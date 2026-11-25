@@ -1,0 +1,16 @@
+{
+  "order": 13,
+  "phase": "Software factory",
+  "title": "Round 13: Enforcing the Gates",
+  "intro": "Both repos are private on a free personal account, and GitHub just told us: 'Upgrade to GitHub Pro or make this repository public' for rulesets and branch protection. Without them, nothing on GitHub's side forces a human to approve the lit zones, or stops an agent pushing straight to main. The factory is built around those gates, so this one needs your call.",
+  "questions": [
+    { "n": 174, "group": "Gates", "type": "choice",
+      "text": "How should the factory's approval gates be enforced?",
+      "context": "With Pro, the gates are real: main is protected, CODEOWNERS review is required for infra, workflows and agent instructions, required checks must pass, and the agent Apps can't bypass any of it. Without it, the only server-side gate left is that an App without the 'workflows' permission can't touch .github/workflows. Everything else (AGENTS.md, infra/, merging to main) would rest on the agents behaving, which the research says never to rely on. Pro covers every private repo on your account, so all future factory projects get it too. GitHub Pro is spending money, so it's your decision; check the current price on github.com/pricing (it has been about $4/month).",
+      "options": [
+        { "id": "a", "label": "Upgrade my account to GitHub Pro", "desc": "Real, enforced gates on every private repo" },
+        { "id": "b", "label": "Make the repos public instead", "desc": "Free and enforced, but reverses Q171 (always private)" },
+        { "id": "c", "label": "Stay free and private with soft gates", "desc": "Workflow files protected by App permissions only; everything else on trust. Not recommended." }
+      ], "rec": "a" }
+  ]
+}

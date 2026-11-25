@@ -220,6 +220,16 @@ Checks run:
 
 **Worth telling:** the build workflow never puts issue text into the prompt. It extracts only a `CHG-<n>` ID through an env var, and it refuses unless that change folder is already merged on main.
 
+### 2026-11-25: First push, and the first gate that stopped us
+
+**What happened:** Round 12 came back. Jon chose his personal account and an always-private factory. Both repos were pushed: SoftwareFactory `main` (the ungated scaffold) and `human-help-desk` (everything so far, one commit).
+
+**What went wrong:**
+- Pushing the gated branch was rejected: the CLI token lacks the `workflow` scope, so GitHub refuses changes to `.github/workflows/`. Jon has to grant the scope himself, so the first gate the factory hit was a real one.
+- GitHub refuses rulesets and branch protection on private repos on a free account. Without them the lit zones can't be enforced. Posted as Round 13 (Q174), recommending GitHub Pro.
+- A regex escaping slip while logging Round 12 glued the new rows onto line 1 of the decision log. It was caught on the next check and repaired with a script that verified all ten rows.
+
+**Worth telling:** the research predicted that gates have to live on the server, not in the prompt, and the first afternoon of real use showed what happens when the server can't enforce them.
 ---
 
 ## Running stats

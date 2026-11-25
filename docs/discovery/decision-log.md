@@ -254,6 +254,13 @@ Jon reframed the work: what he wants is a reusable **software factory**, and HHD
 | 171 | Going public | **Always private.** Overrides the default. The scorecard and evals are still built, for Jon's own use and for demos. | ✅ |
 | 172 | Push the factory scaffold | **Yes.** README and plugins go on main; workflows and agent instructions go as a PR. | ✅ |
 | 173 | Create and push the HHD repo | **Yes**, private, named `human-help-desk` | ✅ |
+### Round 13: Enforcing the Gates (Q174)
+
+Found while pushing: on a free personal account, GitHub refuses rulesets and branch protection on private repos ("Upgrade to GitHub Pro or make this repository public"). The lit-zone gates (Q166) depend on them.
+
+| # | Question | Decision | Status |
+|---|----------|----------|--------|
+| 174 | How to enforce the gates | **GitHub Pro.** Jon upgraded on 2026-11-25. Pro covers protected branches, rulesets and CODEOWNERS on private repos. Environment reviewers need Enterprise, so the infra `apply` gate is CODEOWNERS approval of the infra PR instead. | ✅ |
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
 
