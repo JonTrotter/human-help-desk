@@ -230,6 +230,22 @@ Checks run:
 - A regex escaping slip while logging Round 12 glued the new rows onto line 1 of the decision log. It was caught on the next check and repaired with a script that verified all ten rows.
 
 **Worth telling:** the research predicted that gates have to live on the server, not in the prompt, and the first afternoon of real use showed what happens when the server can't enforce them.
+### 2026-11-25: Agent identities, and the sandbox earns its keep
+
+**What happened:**
+- Jon upgraded to GitHub Pro (Q174), and both repos got a ruleset on main: PRs only, code-owner review on the lit zones.
+- The factory was released as **v0.1.0**.
+- Jon asked Claude to do the App setup itself. GitHub only lets a person create an App, so Claude built a one-page local helper around GitHub's **App manifest flow**: Jon clicked "Create" twice and "Install" twice. The helper stored each App's ID and private key straight into repo secrets, and the key never appeared in the chat.
+- A private `factory-sandbox` repo was set up from the Copier template, and the factory was tested there before touching HHD.
+
+**What the sandbox caught (all fixed in factory PR #4):**
+1. **The reviewer couldn't load the private plugin marketplace.** claude-code-action's clone has no credentials. The fix is to check out the factory at the pinned version with a read-only App token and load the plugins locally. That also fixed a second problem: the URL form always used `main` and ignored the pinned version.
+2. **Removing a test case from inside a file passed the test-integrity gate,** which only looked at deleted files. The check now compares test cases removed against test cases added.
+3. **A failing gate didn't block a merge.** The sandbox ruleset now requires `ac-trace`, `test-integrity` and the tests to pass.
+
+**Worth telling:**
+- On its first real run, the AI reviewer flagged **Claude's own temporary test hack** as a blocking supply-chain risk: the sandbox was pointing at a branch, which can change at any time, with `secrets: inherit`. It was right.
+- The deterministic gate and the AI reviewer independently rejected the same bad PR. That redundancy is the design.
 ---
 
 ## Running stats
