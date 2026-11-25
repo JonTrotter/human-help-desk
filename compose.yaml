@@ -1,0 +1,38 @@
+# Local environment (Q61, D1).
+#   docker build --target runtime -t hhd-app:local .   (Compose 2.24 on Windows can't send this build context)
+#   docker compose up -d                                then open http://localhost:8080
+name: hhd
+
+services:
+  app:
+    image: hhd-app:local
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "8080:8080"
+    environment:
+      RUST_LOG: info
+      DATABASE_URL: postgres://hhd:hhd-local-only@db:5432/hhd
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17.6-bookworm
+    environment:
+      POSTGRES_USER: hhd
+      POSTGRES_PASSWORD: hhd-local-only
+      POSTGRES_DB: hhd
+    ports:
+      - "5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hhd -d hhd"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:

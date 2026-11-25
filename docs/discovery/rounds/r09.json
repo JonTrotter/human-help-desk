@@ -1,0 +1,19 @@
+{
+  "order": 9,
+  "phase": "Website design",
+  "title": "Round 9: Pick a Direction",
+  "intro": "The three modern-enterprise prototypes are in your local Penpot file \"Human Help Desk\" (http://localhost:9001). There's one page per direction, and each page has a home portal and a ticket detail board. Press Play (top right) to click through: home → INC0048213 → back. Every direction uses the same content, so you're judging only the look.",
+  "questions": [
+    { "n": 143, "group": "Prototypes", "type": "choice",
+      "text": "Which direction should become the design system?",
+      "context": "A · Clarity: light, left sidebar, IBM Plex, indigo. Calm and classic, like a big ITSM vendor's portal. B · Console: dark top bar, dense tables, KPI tiles, Inter and JetBrains Mono, teal. Feels like an engineer's tool. C · Concierge: warm, rounded, centered search, chat-bubble tickets, Plus Jakarta Sans, burnt orange. Friendly customer-support SaaS. The palettes are provisional and get recolored from your mascot (Q122).",
+      "options": [
+        { "id": "a", "label": "A · Clarity" },
+        { "id": "b", "label": "B · Console" },
+        { "id": "c", "label": "C · Concierge" },
+        { "id": "d", "label": "Mix", "desc": "Name the parts you want from each in the notes" }
+      ] },
+    { "n": 144, "group": "Prototypes", "type": "text",
+      "text": "Anything you'd change, whichever direction you picked? Covers layout, density, tone of the jokes, and anything missing." }
+  ]
+}

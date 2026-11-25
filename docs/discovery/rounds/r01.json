@@ -1,0 +1,156 @@
+{
+  "order": 1,
+  "phase": "Phase 1 · Vision, scope & constraints",
+  "title": "Round 1: Vision & Scope",
+  "intro": "The broadest questions come first. These answers shape everything that follows, including the hosting platform, the budget, and how much polish goes into the docs.",
+  "questions": [
+    { "n": 1, "group": "The concept", "type": "choice",
+      "text": "Who is the user of the site?",
+      "context": "This decides the voice, the features, and the example content.",
+      "options": [
+        { "id": "a", "label": "Support professionals", "desc": "IT help desk and customer service staff get AI coaching on difficult people" },
+        { "id": "b", "label": "Anyone dealing with a difficult person", "desc": "Coworkers, family, customers, neighbours" },
+        { "id": "c", "label": "Support professionals first, everyone later" }
+      ], "rec": "a" },
+    { "n": 2, "group": "The concept", "type": "choice",
+      "text": "What tone should the site take?",
+      "options": [
+        { "id": "a", "label": "Funny framing, useful advice", "desc": "The joke draws people in, and the advice is real" },
+        { "id": "b", "label": "Pure satire" },
+        { "id": "c", "label": "Sincere and professional" }
+      ], "rec": "a" },
+    { "n": 3, "group": "The concept", "type": "choice",
+      "text": "Is \"Human Help Desk\" the final name, and when should we do branding?",
+      "options": [
+        { "id": "a", "label": "Final name, branding later" },
+        { "id": "b", "label": "Final name, branding now", "desc": "Logo, palette and tagline before any UI work" },
+        { "id": "c", "label": "The name is still open" }
+      ], "rec": "a" },
+    { "n": 4, "group": "The concept", "type": "text",
+      "text": "In one sentence, what does success look like three months from now?",
+      "placeholder": "Describe the outcome you want",
+      "rec": "A live site on three clouds, built from one repo with a fully automated, auditable pipeline, that I can walk an interviewer through." },
+
+    { "n": 5, "group": "Audience for the demonstration", "type": "choice",
+      "text": "Who is this demonstration for?",
+      "context": "This sets the balance between documentation polish and code depth.",
+      "options": [
+        { "id": "a", "label": "Technical interviewers and hiring managers" },
+        { "id": "b", "label": "Potential consulting clients" },
+        { "id": "c", "label": "Mainly my own learning" }
+      ], "rec": "a" },
+    { "n": 6, "group": "Audience for the demonstration", "type": "choice",
+      "text": "Will the repository be public?",
+      "options": [
+        { "id": "a", "label": "Public from day one", "desc": "Reviewers can see the whole history, including PRs and reviews" },
+        { "id": "b", "label": "Private, shared on request" },
+        { "id": "c", "label": "Private now, public later" }
+      ], "rec": "a" },
+    { "n": 7, "group": "Audience for the demonstration", "type": "choice",
+      "text": "If the repo is public, which license should it use?",
+      "options": [
+        { "id": "a", "label": "MIT" },
+        { "id": "b", "label": "Apache 2.0", "desc": "Includes an explicit patent grant" },
+        { "id": "c", "label": "No license (all rights reserved)", "desc": "Others can view the code but not reuse it" }
+      ], "rec": "a" },
+
+    { "n": 8, "group": "Scope boundaries", "type": "choice",
+      "text": "In Phase 1, should the \"basic website\" be a static site or a running application?",
+      "context": "A static site on three CDNs doesn't show much. The AI feature will need a backend eventually anyway.",
+      "options": [
+        { "id": "a", "label": "Containerized app from day one", "desc": "Same container image on every cloud" },
+        { "id": "b", "label": "Static site on each cloud's CDN" },
+        { "id": "c", "label": "Static now, container later" }
+      ], "rec": "a" },
+    { "n": 9, "group": "Scope boundaries", "type": "choice",
+      "text": "Should Phase 1 include any backend API endpoints?",
+      "options": [
+        { "id": "a", "label": "Yes: /api/health and /api/version only", "desc": "Gives the pipeline something real to smoke-test after each deploy" },
+        { "id": "b", "label": "No backend in Phase 1" }
+      ], "rec": "a" },
+    { "n": 10, "group": "Scope boundaries", "type": "choice",
+      "text": "Are user accounts and sign-in in scope?",
+      "options": [
+        { "id": "a", "label": "Yes, but not in Phase 1" },
+        { "id": "b", "label": "Yes, in Phase 1" },
+        { "id": "c", "label": "Never" }
+      ], "rec": "a" },
+    { "n": 11, "group": "Scope boundaries", "type": "choice",
+      "text": "Is a persistent database in scope?",
+      "options": [
+        { "id": "a", "label": "Yes, but not in Phase 1" },
+        { "id": "b", "label": "Yes, in Phase 1" },
+        { "id": "c", "label": "Never" }
+      ], "rec": "a" },
+    { "n": 12, "group": "Scope boundaries", "type": "multi",
+      "text": "Which of these are out of scope for the whole project?",
+      "context": "Select all that apply.",
+      "options": [
+        { "id": "a", "label": "Native mobile apps" },
+        { "id": "b", "label": "Payments and billing" },
+        { "id": "c", "label": "Multi-tenancy" },
+        { "id": "d", "label": "Multiple languages (i18n)" },
+        { "id": "e", "label": "Offline support" }
+      ], "rec": ["a", "b", "c"] },
+
+    { "n": 13, "group": "Multi-cloud intent", "type": "choice",
+      "text": "How should the three clouds relate to each other?",
+      "options": [
+        { "id": "a", "label": "Three independent live stacks", "desc": "One subdomain per cloud, for example aws.*, gcp.* and azure.*" },
+        { "id": "b", "label": "One cloud live at a time, portable to the others" },
+        { "id": "c", "label": "Active-active behind global DNS", "desc": "One domain with failover between clouds. More complex and more expensive." }
+      ], "rec": "a" },
+    { "n": 14, "group": "Multi-cloud intent", "type": "choice",
+      "text": "Should the application code be identical on every cloud?",
+      "context": "This would be the project's main architectural principle: a cloud-agnostic app with cloud-specific infrastructure.",
+      "options": [
+        { "id": "a", "label": "Yes, only the infrastructure differs" },
+        { "id": "b", "label": "Allow cloud-specific app code where useful" }
+      ], "rec": "a" },
+    { "n": 15, "group": "Multi-cloud intent", "type": "choice",
+      "text": "Which hosting model should we use?",
+      "context": "This is the biggest decision in the project. Kubernetes on three clouds costs roughly $200+ a month just sitting idle.",
+      "options": [
+        { "id": "a", "label": "Each cloud's managed serverless containers", "desc": "AWS ECS Fargate, GCP Cloud Run, Azure Container Apps. Idiomatic and cheap." },
+        { "id": "b", "label": "Kubernetes everywhere", "desc": "EKS, GKE and AKS. One platform, high cost and high complexity." },
+        { "id": "c", "label": "Serverless functions", "desc": "Lambda, Cloud Functions, Azure Functions" }
+      ], "rec": "a" },
+
+    { "n": 16, "group": "Constraints", "type": "choice",
+      "text": "What is the monthly cloud budget for all three clouds combined?",
+      "context": "We will set billing alerts at this limit on every cloud.",
+      "options": [
+        { "id": "a", "label": "Under $20 a month" },
+        { "id": "b", "label": "Under $50 a month" },
+        { "id": "c", "label": "Under $100 a month" },
+        { "id": "d", "label": "Over $100 a month" }
+      ], "rec": "b" },
+    { "n": 17, "group": "Constraints", "type": "choice",
+      "text": "Do you already have accounts on AWS, GCP and Azure?",
+      "noteHint": "List which accounts exist, any free credits, and any existing AWS or GCP organization",
+      "options": [
+        { "id": "a", "label": "Yes, all three" },
+        { "id": "b", "label": "Some of them" },
+        { "id": "c", "label": "None yet" }
+      ] },
+    { "n": 18, "group": "Constraints", "type": "choice",
+      "text": "Do you own a domain for this project?",
+      "noteHint": "If you own one, give the domain and registrar. If not, any names you like.",
+      "options": [
+        { "id": "a", "label": "Yes, I own one" },
+        { "id": "b", "label": "Not yet, and .dev is fine" },
+        { "id": "c", "label": "Not yet, and I'd prefer .com" }
+      ] },
+    { "n": 19, "group": "Constraints", "type": "choice",
+      "text": "Is there a deadline or target date?",
+      "noteHint": "If there is one, give the date and what it's for (an interview, for example)",
+      "options": [
+        { "id": "a", "label": "No hard deadline" },
+        { "id": "b", "label": "Yes, there is a date" }
+      ] },
+    { "n": 20, "group": "Constraints", "type": "text",
+      "text": "Which languages and frameworks are you strongest in, and which do you want to show off?",
+      "context": "These might differ. Your NACS project is in Python.",
+      "placeholder": "For example: strongest in Python and C#, want to show TypeScript and Go" }
+  ]
+}

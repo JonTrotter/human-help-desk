@@ -1,0 +1,79 @@
+{
+  "order": 12,
+  "phase": "Software factory",
+  "title": "Round 12: The Software Factory",
+  "intro": "The research is in reports/AI software factory 2026.md. The recommendation is a 'light factory with lit zones': Claude Code as the only agent that writes code, GitHub (issues, labels, rulesets, Actions) as the workflow and the gates, and the reusable parts in your SoftwareFactory repo. I'm already working on the recommended option for each question, logged as tentative, so only answer where you disagree. The last two questions give permission to push; nothing goes to GitHub without them.",
+  "questions": [
+    { "n": 164, "group": "Shape", "type": "choice",
+      "text": "How do the factory and Human Help Desk relate?",
+      "context": "The research warns against a factory whose only product is itself (Gas Town). Keeping HHD as its own repo, consuming the factory like any future project would, keeps that honest.",
+      "options": [
+        { "id": "a", "label": "Two repos: SoftwareFactory, plus HHD as its first customer" },
+        { "id": "b", "label": "One repo: HHD lives inside SoftwareFactory as an example" }
+      ], "rec": "a" },
+    { "n": 165, "group": "Shape", "type": "choice",
+      "text": "What goes in the SoftwareFactory repo?",
+      "context": "Behavior is kept central and versioned; each project keeps only thin stubs that Copier can update. Plugins: factory-core (intake rounds, decision log, research spikes, ADRs, build journal), factory-sdd (EARS specs, AC-tagged tests, builder/reviewer/security agents, gated-path hooks), factory-stack-rust-react (Axum, React, the token pipeline).",
+      "options": [
+        { "id": "a", "label": "All three: a plugin marketplace, reusable workflows, and a Copier template" },
+        { "id": "b", "label": "A plugin marketplace only", "desc": "Projects copy the workflows by hand" },
+        { "id": "c", "label": "A repo template only", "desc": "Simplest, but projects drift and never get updates" }
+      ], "rec": "a" },
+    { "n": 166, "group": "Autonomy", "type": "choice",
+      "text": "How much autonomy should the agents have?",
+      "context": "Dan Shapiro's levels go from 0 (autocomplete) to 5 (a 'dark factory' with no human review). The research recommends level 4: agents write, test, review and merge application code, and you approve only the lit zones (infra, CI workflows, IAM and secrets, agent instructions). Irreversible infra actions (terraform apply) always need your approval.",
+      "options": [
+        { "id": "a", "label": "Level 4: you approve only the gated paths" },
+        { "id": "b", "label": "Level 3: you approve every PR at first, then loosen" },
+        { "id": "c", "label": "Level 5: no human review at all, StrongDM style" }
+      ], "rec": "a" },
+    { "n": 167, "group": "Identity", "type": "choice",
+      "text": "Where do the agents' GitHub identities live?",
+      "context": "Cloud agent runs commit as you, so as a solo developer a 'someone else must approve' rule can't be met. The fix is one small custom GitHub App per role (builder, reviewer), with minimal permissions and no bypass rights, so you are the 'someone else'. You'd create the Apps by hand (a few minutes each, and I'll write the steps). A GitHub organization makes them easy to install on every future repo and looks more enterprise on a portfolio; it's free.",
+      "options": [
+        { "id": "a", "label": "A new free GitHub organization owns the repos and Apps" },
+        { "id": "b", "label": "My personal account owns the repos and Apps" }
+      ], "rec": "a" },
+    { "n": 168, "group": "Identity", "type": "text",
+      "text": "If you chose an organization, what should it be called?",
+      "context": "For example 'trotter-factory' or 'jontrotter-labs'. Leave blank if you chose your personal account. You'd create it at github.com/organizations/new and transfer SoftwareFactory into it." },
+    { "n": 169, "group": "Cost", "type": "choice",
+      "text": "How do CI agent runs pay for Claude?",
+      "context": "A subscription OAuth token (claude setup-token) uses your plan's limits and adds no bill. An API key is billed per token and supports hard spend limits in the Console. Every job is capped either way (max turns, max budget, timeout, one run at a time).",
+      "options": [
+        { "id": "a", "label": "My Claude subscription (OAuth token)" },
+        { "id": "b", "label": "An API key with a monthly spend limit" }
+      ], "rec": "a" },
+    { "n": 170, "group": "Specs", "type": "choice",
+      "text": "Which spec format?",
+      "context": "We already have an EARS spec template with tests tagged by acceptance-criterion ID. OpenSpec adds change folders (propose → apply → archive), which match our 'living spec plus delta' idea. Spec Kit and BMAD are heavier; the research found heavy spec ceremony is the most common complaint.",
+      "options": [
+        { "id": "a", "label": "Our EARS template, plus OpenSpec-style change folders" },
+        { "id": "b", "label": "Adopt GitHub Spec Kit as is" },
+        { "id": "c", "label": "Adopt OpenSpec as is" }
+      ], "rec": "a" },
+    { "n": 171, "group": "Portfolio", "type": "choice",
+      "text": "When does the factory become public?",
+      "context": "The research says what impresses is evidence of verification: a public scorecard (cost per merged PR, human interventions, blocked test-gaming attempts) and evals that are re-run on every model or prompt change.",
+      "options": [
+        { "id": "a", "label": "Private until the scorecard and evals exist, then public" },
+        { "id": "b", "label": "Public now, build in the open" },
+        { "id": "c", "label": "Always private" }
+      ], "rec": "a" },
+    { "n": 172, "group": "Permission", "type": "choice",
+      "text": "May I commit and push the first factory scaffold to SoftwareFactory?",
+      "context": "This is the skeleton (README, the plugin marketplace with the three plugins, the Copier template, and drafts of the reusable workflows). The workflows and agent instructions are human-gated, so they'll arrive as a PR for you to review rather than straight on main.",
+      "options": [
+        { "id": "a", "label": "Yes: README and plugins on main, workflows and agent instructions as a PR" },
+        { "id": "b", "label": "Yes, but everything as a PR" },
+        { "id": "c", "label": "No, keep it local for now" }
+      ], "rec": "a" },
+    { "n": 173, "group": "Permission", "type": "choice",
+      "text": "May I create a private GitHub repo for Human Help Desk and push it?",
+      "context": "HHD is a local git repo with nothing committed yet. The name would be human-help-desk, under the organization from Q167 or your account.",
+      "options": [
+        { "id": "a", "label": "Yes, private, named human-help-desk" },
+        { "id": "b", "label": "Not yet" }
+      ], "rec": "a" }
+  ]
+}

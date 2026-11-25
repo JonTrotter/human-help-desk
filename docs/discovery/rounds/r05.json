@@ -1,0 +1,178 @@
+{
+  "order": 5,
+  "phase": "Security, operations & quality",
+  "title": "Round 5: Secure & Operate",
+  "intro": "A few follow-ups from Round 4, then the security, observability and testing decisions that the quality gates and agents will enforce.",
+  "questions": [
+    { "n": 88, "group": "The Spicy box", "type": "choice",
+      "text": "What did you mean by a profiler \"like jev\"? Which kind of tool scores content as spicy?",
+      "context": "I don't recognise \"jev\". If it's a specific tool, name it under \"Something else\".",
+      "options": [
+        { "id": "a", "label": "A toxicity-scoring API", "desc": "Scores text for toxicity, insults and threats on a 0–1 scale, with a configurable threshold" },
+        { "id": "b", "label": "An open safety-classifier model", "desc": "For example Llama Guard. Runs through the same model provider as the rest of the LLM work." },
+        { "id": "c", "label": "The LLM provider's moderation endpoint" },
+        { "id": "d", "label": "Research it" }
+      ] },
+    { "n": 89, "group": "The Spicy box", "type": "choice",
+      "text": "Who reviews what lands in the Spicy box?",
+      "context": "Pushback: this still decides who holds moderation power. With open Employee sign-up, \"any Employee\" means anyone.",
+      "options": [
+        { "id": "a", "label": "An invite-only Moderator role", "desc": "Employee stays an in-character role" },
+        { "id": "b", "label": "Only me" },
+        { "id": "c", "label": "An AI moderator agent, which escalates borderline cases to me" }
+      ], "rec": "a" },
+    { "n": 90, "group": "The Spicy box", "type": "choice",
+      "text": "What happens to spicy content while it waits for review?",
+      "options": [
+        { "id": "a", "label": "Hidden from the public until approved", "desc": "Content below the threshold publishes immediately" },
+        { "id": "b", "label": "Published, but blurred behind a \"spicy\" warning until reviewed" },
+        { "id": "c", "label": "Rejected automatically, and the author can appeal" }
+      ], "rec": "a" },
+
+    { "n": 91, "group": "Follow-ups", "type": "choice",
+      "text": "OpenTofu or Terraform? (Answering your Q85 question)",
+      "context": "For AI fluency they're effectively the same. OpenTofu reads the same HCL, so everything models learned from Terraform carries over. A few newer features differ, and an agent may occasionally suggest one the other tool lacks, which the plan step catches. OpenTofu has two real advantages: built-in client-side state encryption (a strong DevSecOps point) and an open-source license. Nothing else beats either on fluency.",
+      "options": [
+        { "id": "a", "label": "OpenTofu, with state encryption on" },
+        { "id": "b", "label": "Terraform" }
+      ], "rec": "a" },
+    { "n": 92, "group": "Follow-ups", "type": "choice",
+      "text": "Agents pull work from the backlog on their own (Q74). Who decides what goes into the backlog, and in what order?",
+      "options": [
+        { "id": "a", "label": "I own the backlog", "desc": "Agents pull only issues I've marked ready, in my priority order" },
+        { "id": "b", "label": "A product-owner agent proposes items and I approve them into the backlog" },
+        { "id": "c", "label": "Agents create and prioritise work freely" }
+      ], "rec": "b" },
+    { "n": 93, "group": "Follow-ups", "type": "choice",
+      "text": "How many tasks can agents work on at once?",
+      "context": "Parallel work means more merge conflicts and faster use of your subscription limits.",
+      "options": [
+        { "id": "a", "label": "Up to 2" },
+        { "id": "b", "label": "Up to 5" },
+        { "id": "c", "label": "No limit" }
+      ], "rec": "a" },
+    { "n": 94, "group": "Follow-ups", "type": "choice",
+      "text": "Where do agents get their long-term context?",
+      "options": [
+        { "id": "a", "label": "The repo is the memory", "desc": "AGENTS.md and CLAUDE.md, specs, ADRs and docs. Versioned and reviewed like code." },
+        { "id": "b", "label": "An external vector store or knowledge base" },
+        { "id": "c", "label": "Both" }
+      ], "rec": "a" },
+    { "n": 95, "group": "Follow-ups", "type": "choice",
+      "text": "One repo or several?",
+      "options": [
+        { "id": "a", "label": "One monorepo", "desc": "Backend, frontend, infra, specs and agent config together. Gates enforced by CODEOWNERS paths." },
+        { "id": "b", "label": "A separate infra repo", "desc": "Gives a hard permission boundary for the IaC gate, but agents have to coordinate across repos" }
+      ], "rec": "a" },
+
+    { "n": 96, "group": "Security", "type": "choice",
+      "text": "How is threat modelling done?",
+      "options": [
+        { "id": "a", "label": "The security agent writes a STRIDE threat model for each spec that touches a trust boundary", "desc": "Stored next to the spec" },
+        { "id": "b", "label": "One threat model for the whole system, updated occasionally" },
+        { "id": "c", "label": "None" }
+      ], "rec": "a" },
+    { "n": 97, "group": "Security", "type": "multi",
+      "text": "Which security standards should we map to?",
+      "context": "We won't be certified. Mapping controls to a recognised standard is what an enterprise review looks for.",
+      "options": [
+        { "id": "a", "label": "OWASP ASVS Level 2", "desc": "Web app security requirements" },
+        { "id": "b", "label": "OWASP Top 10 for LLM Applications", "desc": "Prompt injection, data leakage, excessive agency" },
+        { "id": "c", "label": "SLSA supply-chain levels", "desc": "Build provenance and signed artifacts" },
+        { "id": "d", "label": "NIST SSDF", "desc": "Secure software development practices" },
+        { "id": "e", "label": "SOC 2 control mapping" },
+        { "id": "f", "label": "CIS Benchmarks for each cloud" }
+      ], "rec": ["a", "b", "c", "d", "f"] },
+    { "n": 98, "group": "Security", "type": "choice",
+      "text": "How does the running app get its secrets?",
+      "options": [
+        { "id": "a", "label": "From each cloud's secret manager, using its workload identity", "desc": "Secrets Manager, Secret Manager, Key Vault. No secrets in environment config." },
+        { "id": "b", "label": "From one external secret store", "desc": "For example Doppler or Vault" },
+        { "id": "c", "label": "Environment variables set at deploy time" }
+      ], "rec": "a" },
+    { "n": 99, "group": "Security", "type": "choice",
+      "text": "What protects the edge?",
+      "options": [
+        { "id": "a", "label": "Cloudflare proxy in front of every stack", "desc": "WAF managed rules, rate limiting and DDoS protection, on the free or Pro plan" },
+        { "id": "b", "label": "Each cloud's own WAF", "desc": "Costs money on all three" },
+        { "id": "c", "label": "Nothing" }
+      ], "rec": "a" },
+    { "n": 100, "group": "Security", "type": "choice",
+      "text": "Should the stacks accept traffic only from Cloudflare?",
+      "context": "Without this, anyone who finds a stack's own cloud URL can bypass the WAF.",
+      "options": [
+        { "id": "a", "label": "Yes, lock the origins to Cloudflare", "desc": "Authenticated origin pulls with mTLS, or a Cloudflare Tunnel" },
+        { "id": "b", "label": "No" }
+      ], "rec": "a" },
+    { "n": 101, "group": "Security", "type": "choice",
+      "text": "How are dependencies kept up to date?",
+      "context": "You didn't gate dependency changes in Q77, so agents can merge these.",
+      "options": [
+        { "id": "a", "label": "Renovate, auto-merging patch and minor updates when checks pass", "desc": "Major versions go through a spec" },
+        { "id": "b", "label": "Dependabot, same policy" },
+        { "id": "c", "label": "Manual updates" }
+      ], "rec": "a" },
+
+    { "n": 102, "group": "Observability", "type": "choice",
+      "text": "Where do logs, metrics and traces go?",
+      "context": "Stacks are shut down between demos. If telemetry lives only inside each cloud, its history goes when the stack is destroyed.",
+      "options": [
+        { "id": "a", "label": "OpenTelemetry to one cloud-neutral backend", "desc": "For example Grafana Cloud's free tier. One view across all three stacks, and it survives teardowns." },
+        { "id": "b", "label": "OpenTelemetry to each cloud's own tools", "desc": "CloudWatch, Cloud Logging and Trace, Azure Monitor" },
+        { "id": "c", "label": "Both" }
+      ], "rec": "a" },
+    { "n": 103, "group": "Observability", "type": "choice",
+      "text": "Should we define SLOs?",
+      "options": [
+        { "id": "a", "label": "Yes, with error budgets and burn-rate alerts", "desc": "For example 99.5% availability and p95 latency under 500 ms, excluding LLM streaming" },
+        { "id": "b", "label": "Basic uptime checks only" }
+      ], "rec": "a" },
+    { "n": 104, "group": "Observability", "type": "choice",
+      "text": "What drives the status page's real data?",
+      "options": [
+        { "id": "a", "label": "Synthetic checks against all three stacks from outside", "desc": "From the observability backend. A stopped stack shows as \"Human on break\"." },
+        { "id": "b", "label": "Each cloud's own uptime checks" }
+      ], "rec": "a" },
+    { "n": 105, "group": "Observability", "type": "choice",
+      "text": "Who responds to an incident?",
+      "context": "This fits the theme: the bots run the help desk's own incidents.",
+      "options": [
+        { "id": "a", "label": "An on-call agent triages, opens an incident issue and proposes a fix", "desc": "Your approval rules still apply. A postmortem is written by an agent." },
+        { "id": "b", "label": "Alerts go to me and I handle them" }
+      ], "rec": "a" },
+
+    { "n": 106, "group": "Testing", "type": "choice",
+      "text": "What's the minimum test coverage?",
+      "options": [
+        { "id": "a", "label": "70%" },
+        { "id": "b", "label": "80%" },
+        { "id": "c", "label": "90%" }
+      ], "rec": "b" },
+    { "n": 107, "group": "Testing", "type": "choice",
+      "text": "Do we load test?",
+      "options": [
+        { "id": "a", "label": "Yes, a k6 smoke load test against staging on every release" },
+        { "id": "b", "label": "Occasionally, by hand" },
+        { "id": "c", "label": "No" }
+      ], "rec": "a" },
+    { "n": 108, "group": "Testing", "type": "choice",
+      "text": "What accessibility standard do we target?",
+      "options": [
+        { "id": "a", "label": "WCAG 2.2 AA, checked with axe in the E2E tests" },
+        { "id": "b", "label": "Best effort, no formal target" }
+      ], "rec": "a" },
+    { "n": 109, "group": "Testing", "type": "choice",
+      "text": "How do we test LLM behaviour?",
+      "context": "LLM output varies between runs, so ordinary assertions don't work.",
+      "options": [
+        { "id": "a", "label": "An evaluation suite", "desc": "Golden prompts scored by a judge model for tone, safety and staying in character. Prompt-injection attack tests in CI." },
+        { "id": "b", "label": "Mock the LLM in tests and spot-check by hand" }
+      ], "rec": "a" },
+    { "n": 110, "group": "Testing", "type": "choice",
+      "text": "Do we test that the infrastructure deploys identically on every cloud?",
+      "options": [
+        { "id": "a", "label": "Yes, a conformance suite", "desc": "The same contract tests run against each deployed stack: health, auth flow, SSE streaming, headers and TLS" },
+        { "id": "b", "label": "Per-cloud smoke tests only" }
+      ], "rec": "a" }
+  ]
+}

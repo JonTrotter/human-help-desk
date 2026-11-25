@@ -1,0 +1,67 @@
+{
+  "order": 11,
+  "phase": "Research decisions",
+  "title": "Round 11: Research Results",
+  "intro": "Four research spikes are done (docs/research/). I'm already building on the recommended option for each, logged as tentative, so you only need to answer where you disagree. Accepting the defaults is fine.",
+  "questions": [
+    { "n": 156, "group": "LLM", "type": "choice",
+      "text": "LLM provider and switching layer (Q48)",
+      "context": "docs/research/llm-provider.md. OpenRouter gives one API for hundreds of models, including cheap open models (gpt-oss-120b from $0.03/$0.15 per 1M tokens). The app talks to a thin Rust trait, so switching models is a config change gated by the eval suite. Local dev uses a mock provider (no key, no network) or Ollama.",
+      "options": [
+        { "id": "a", "label": "OpenRouter behind a Rust provider trait", "desc": "Realistic total around $3–5/month" },
+        { "id": "b", "label": "Groq direct", "desc": "The fastest, with a true org-wide spend limit and zero data retention. Fewer models." },
+        { "id": "c", "label": "The Anthropic API direct", "desc": "Claude Haiku for everything. Higher quality, higher cost." }
+      ], "rec": "a" },
+    { "n": 157, "group": "LLM", "type": "choice",
+      "text": "Hard monthly LLM spend cap (Q49)",
+      "context": "This is enforced twice: prepaid credits with auto top-up off at the provider, and a ledger in Postgres with per-use-case and per-user daily budgets. When a budget runs out, the site gives an on-brand canned reply instead of an error.",
+      "options": [
+        { "id": "a", "label": "$15 / month" },
+        { "id": "b", "label": "$25 / month" },
+        { "id": "c", "label": "$50 / month" }
+      ], "rec": "a" },
+    { "n": 158, "group": "Identity", "type": "choice",
+      "text": "OIDC provider (Q35)",
+      "context": "docs/research/oidc-provider.md. Self-hosted Keycloak is the only option that covers everything natively and for free: GitHub, Google and passkeys, plus passkeys required for the Moderator and Admin roles only. It's the same container in Compose, CI and every cloud, sharing our Postgres. The extra cost is one small container.",
+      "options": [
+        { "id": "a", "label": "Keycloak, self-hosted everywhere" },
+        { "id": "b", "label": "Zitadel, self-hosted", "desc": "Lighter, but MFA can only be forced per organization, not per role" },
+        { "id": "c", "label": "WorkOS AuthKit (hosted)", "desc": "Free to 1M users, but the passkey-per-role rule moves into our code and local tests wouldn't exercise it" }
+      ], "rec": "a" },
+    { "n": 159, "group": "Moderation", "type": "choice",
+      "text": "Is \"jev\" Jev by TypeSafe AI, and should it power the Spicy box?",
+      "context": "docs/research/spicy-classifier.md. The research is about 85% sure \"jev\" is Jev (TypeSafe AI, launched September 2026), a rubric-based classifier that routes content to allow, warn, review or block. The proposal: Jev scores \"spiciness\" with a rubric that allows for satire, and the free OpenAI Moderation API is a backstop for serious harm. If the classifier is down, content stays held. Thresholds are tested against a labeled set of about 300 items.",
+      "options": [
+        { "id": "a", "label": "Yes, that's it. Jev plus the OpenAI Moderation backstop." },
+        { "id": "b", "label": "That's not the one I meant", "desc": "Say what it was in the notes" },
+        { "id": "c", "label": "Self-host instead", "desc": "IBM Granite Guardian 2B on CPU (about 1 second per item), with no vendor" }
+      ], "rec": "a" },
+    { "n": 160, "group": "Agents", "type": "choice",
+      "text": "Agent orchestration platform (Q70)",
+      "context": "docs/research/agent-orchestration.md. claude-code-action runs every role, started by a small Agent SDK dispatcher on a cron schedule. It handles the self-pull lock, 5 concurrency slots, a retry on a different model then the needs-human label, a GitHub App per role, and a run log for Built by Bots. It runs on your Claude subscription, so your plan's rate limits act as the spend cap. The biggest risk is prompt injection through issue and PR text. Mitigations: agents act only on merged spec files, the action is pinned to a commit SHA, and you own the agents' instruction files.",
+      "options": [
+        { "id": "a", "label": "claude-code-action plus a dispatcher" },
+        { "id": "b", "label": "The same, plus Codex as a second-vendor code reviewer" }
+      ], "rec": "a" },
+    { "n": 161, "group": "Agents", "type": "choice",
+      "text": "Spec format (Q72)",
+      "options": [
+        { "id": "a", "label": "Custom template", "desc": "EARS acceptance criteria with stable IDs, living specs plus per-change deltas, MADR for ADRs, and CI checks that every criterion has a tagged test" },
+        { "id": "b", "label": "OpenSpec as-is" },
+        { "id": "c", "label": "GitHub Spec Kit" }
+      ], "rec": "a" },
+    { "n": 162, "group": "Agents", "type": "choice",
+      "text": "Agent long-term memory (Q94)",
+      "options": [
+        { "id": "a", "label": "The repo is the memory", "desc": "AGENTS.md, per-role reading lists, and lesson files agents propose in their own PRs, with a weekly check for stale files. No vector store at launch." },
+        { "id": "b", "label": "The repo plus a read-only pgvector index from day one" }
+      ], "rec": "a" },
+    { "n": 163, "group": "Process", "type": "choice",
+      "text": "Bootstrap exception: may Claude hand-write the walking skeleton before the agent pipeline exists?",
+      "context": "The pipeline can't build itself from nothing. I've scaffolded the monorepo by hand: the Axum API with /api/health and /api/version, the React shell built from our tokens, a multi-stage Dockerfile and Docker Compose with Postgres. It would be recorded as ADR-0001. Everything after it goes through specs and agents.",
+      "options": [
+        { "id": "a", "label": "Yes, record it as ADR-0001" },
+        { "id": "b", "label": "No, delete it and wait for the pipeline" }
+      ], "rec": "a" }
+  ]
+}

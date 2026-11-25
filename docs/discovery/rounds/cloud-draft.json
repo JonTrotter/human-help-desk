@@ -1,0 +1,170 @@
+{
+  "order": 6,
+  "phase": "Clouds, cost & demo operations",
+  "title": "Round 6: Clouds & Demos",
+  "intro": "Now we get specific about each cloud: how traffic reaches the stacks, the compute, networking and database on each, keeping costs down, and what starting a demo actually looks like.",
+  "questions": [
+    { "n": 111, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "How do we lock the origins to Cloudflare (Q100)?",
+      "context": "This shapes the architecture on all three clouds. A tunnel runs a small outbound-only connector next to the app, so the stack has no public entry point and no load balancer, and every cloud uses the same pattern. The catch is that the connector keeps one instance always running, so Cloud Run and Container Apps can't scale to zero while a stack is up. Load balancers are each cloud's idiomatic choice, but they cost roughly $18–20 a month per cloud while running.",
+      "options": [
+        { "id": "a", "label": "A Cloudflare Tunnel in every stack", "desc": "No public ingress or load balancers. The same pattern everywhere, and cheap." },
+        { "id": "b", "label": "Each cloud's load balancer with mTLS origin pulls", "desc": "ALB, Google's global load balancer, Front Door or App Gateway" },
+        { "id": "c", "label": "Research it" }
+      ], "rec": "a" },
+    { "n": 112, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "Which region should each cloud run in?",
+      "context": "One region per cloud, spread across two availability zones where the service supports it.",
+      "options": [
+        { "id": "a", "label": "US East", "desc": "us-east-1, us-east1, East US" },
+        { "id": "b", "label": "US West" },
+        { "id": "c", "label": "Canada", "desc": "ca-central-1, northamerica-northeast1, Canada Central" },
+        { "id": "d", "label": "Europe" }
+      ] },
+    { "n": 113, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "Where do container images live?",
+      "context": "Cloud Run pulls only from Google's Artifact Registry, and keyless pulls work best from each cloud's own registry.",
+      "options": [
+        { "id": "a", "label": "Build once, then push the same signed image to ECR, Artifact Registry and ACR", "desc": "The same digest everywhere, verified at deploy" },
+        { "id": "b", "label": "GitHub Container Registry, with each cloud pulling from it" }
+      ], "rec": "a" },
+
+    { "n": 114, "group": "AWS", "type": "choice",
+      "text": "Which AWS compute?",
+      "options": [
+        { "id": "a", "label": "ECS on Fargate" },
+        { "id": "b", "label": "Lambda running the same container image", "desc": "Uses the Lambda Web Adapter and response streaming. Scales to zero, with cold starts and a 15-minute limit." }
+      ], "rec": "a" },
+    { "n": 115, "group": "AWS", "type": "choice",
+      "text": "What AWS network layout?",
+      "context": "A NAT gateway costs about $32 a month per availability zone while the stack runs. Private subnets plus NAT is the textbook enterprise layout.",
+      "options": [
+        { "id": "a", "label": "Private subnets with one NAT gateway", "desc": "Textbook. About $32 a month while running." },
+        { "id": "b", "label": "Private subnets with VPC endpoints and no NAT", "desc": "The tunnel connector still needs internet access, so this is probably not workable" },
+        { "id": "c", "label": "Public subnets, no inbound access allowed", "desc": "Tasks have public IPs but security groups block all inbound traffic. The cheapest option. Recorded in an ADR as a deliberate cost trade-off." }
+      ], "rec": "c" },
+    { "n": 116, "group": "AWS", "type": "choice",
+      "text": "Which AWS database?",
+      "options": [
+        { "id": "a", "label": "RDS for PostgreSQL, db.t4g.micro, single availability zone" },
+        { "id": "b", "label": "Aurora Serverless v2 with auto-pause", "desc": "Scales to zero when idle. Slow first connection after a pause." }
+      ], "rec": "a" },
+
+    { "n": 117, "group": "GCP", "type": "choice",
+      "text": "Which GCP database?",
+      "options": [
+        { "id": "a", "label": "Cloud SQL for PostgreSQL, smallest shared-core instance", "desc": "About $9–10 a month while running" },
+        { "id": "b", "label": "AlloyDB", "desc": "Far more expensive. Overkill here." }
+      ], "rec": "a" },
+    { "n": 118, "group": "GCP", "type": "choice",
+      "text": "How is the GCP organisation structured?",
+      "options": [
+        { "id": "a", "label": "An organisation with a folder for the project, and one project per environment", "desc": "Plus a separate project for shared services such as the registry and state" },
+        { "id": "b", "label": "Standalone projects, no organisation" }
+      ], "rec": "a" },
+
+    { "n": 119, "group": "Azure", "type": "choice",
+      "text": "Which Azure database?",
+      "options": [
+        { "id": "a", "label": "Azure Database for PostgreSQL Flexible Server, Burstable B1ms", "desc": "12 months free on new accounts" },
+        { "id": "b", "label": "Azure Cosmos DB for PostgreSQL" }
+      ], "rec": "a" },
+    { "n": 120, "group": "Azure", "type": "choice",
+      "text": "How is Azure structured?",
+      "options": [
+        { "id": "a", "label": "A management group with one subscription per environment" },
+        { "id": "b", "label": "One subscription, with a resource group per environment" }
+      ], "rec": "a" },
+
+    { "n": 121, "group": "Cost control", "type": "choice",
+      "text": "What happens when spending gets close to the budget?",
+      "options": [
+        { "id": "a", "label": "Budget alerts on every cloud, plus a kill switch", "desc": "Crossing 100% automatically shuts down that cloud's running stack" },
+        { "id": "b", "label": "Alerts only" }
+      ], "rec": "a" },
+    { "n": 122, "group": "Cost control", "type": "choice",
+      "text": "Should idle stacks shut down on their own?",
+      "options": [
+        { "id": "a", "label": "Yes, after 4 hours unless marked to stay up", "desc": "The data is snapshotted before shutdown" },
+        { "id": "b", "label": "Yes, every night" },
+        { "id": "c", "label": "No, I'll shut them down myself" }
+      ], "rec": "a" },
+    { "n": 123, "group": "Cost control", "type": "multi",
+      "text": "What cost visibility do we want?",
+      "options": [
+        { "id": "a", "label": "A cost estimate on every IaC pull request", "desc": "Infracost" },
+        { "id": "b", "label": "A weekly cost report issue written by an agent" },
+        { "id": "c", "label": "Cost per demo session shown on the \"Built by bots\" page" }
+      ], "rec": ["a", "b", "c"] },
+
+    { "n": 124, "group": "Running a demo", "type": "choice",
+      "text": "How do you start a demo?",
+      "options": [
+        { "id": "a", "label": "One click in GitHub Actions", "desc": "\"Start demo, cloud = gcp\" builds the stack, restores the data, points the domain at it and posts the URL" },
+        { "id": "b", "label": "A command-line script" },
+        { "id": "c", "label": "A chat command in an issue comment" }
+      ], "rec": "a" },
+    { "n": 125, "group": "Running a demo", "type": "choice",
+      "text": "How long should it take from click to a working site?",
+      "options": [
+        { "id": "a", "label": "Under 15 minutes" },
+        { "id": "b", "label": "Under 30 minutes" },
+        { "id": "c", "label": "No target" }
+      ], "rec": "a" },
+    { "n": 126, "group": "Running a demo", "type": "choice",
+      "text": "Should a demo be able to switch clouds live?",
+      "context": "Moving the main domain from one cloud to another while the audience watches would be a strong demo moment.",
+      "options": [
+        { "id": "a", "label": "Yes, a \"failover\" workflow that moves the domain to another running stack" },
+        { "id": "b", "label": "No, one cloud per demo" }
+      ], "rec": "a" },
+
+    { "n": 127, "group": "Sign-in", "type": "multi",
+      "text": "Which sign-in methods?",
+      "options": [
+        { "id": "a", "label": "GitHub" },
+        { "id": "b", "label": "Google" },
+        { "id": "c", "label": "Passkeys" },
+        { "id": "d", "label": "Email magic link" },
+        { "id": "e", "label": "Email and password" }
+      ], "rec": ["a", "b", "c"] },
+    { "n": 128, "group": "Sign-in", "type": "choice",
+      "text": "Is MFA required for Moderators and Admins?",
+      "options": [
+        { "id": "a", "label": "Yes, phishing-resistant MFA (passkeys or a security key)" },
+        { "id": "b", "label": "Yes, any MFA" },
+        { "id": "c", "label": "No" }
+      ], "rec": "a" },
+
+    { "n": 129, "group": "Content", "type": "choice",
+      "text": "How are knowledge base articles produced?",
+      "options": [
+        { "id": "a", "label": "As content in the repo", "desc": "Agents write Markdown through the same spec and review pipeline as code" },
+        { "id": "b", "label": "In a CMS stored in the database", "desc": "Employees or Moderators edit them in the site" }
+      ], "rec": "a" },
+    { "n": 130, "group": "Content", "type": "choice",
+      "text": "When are the AI-generated seed conversations created (Q44)?",
+      "options": [
+        { "id": "a", "label": "Ahead of time", "desc": "Generated, reviewed and committed as seed data. Every stack gets identical content, at no runtime cost." },
+        { "id": "b", "label": "Live, at runtime, on a schedule" }
+      ], "rec": "a" },
+    { "n": 131, "group": "Content", "type": "choice",
+      "text": "What analytics?",
+      "options": [
+        { "id": "a", "label": "Cookieless, privacy-friendly analytics", "desc": "For example Cloudflare Web Analytics. No consent banner needed." },
+        { "id": "b", "label": "Google Analytics" },
+        { "id": "c", "label": "None" }
+      ], "rec": "a" },
+    { "n": 132, "group": "Content", "type": "text",
+      "text": "Spell out or link \"jev\" so the research agent can find it.",
+      "placeholder": "Product name, URL, or anything you remember about it" },
+    { "n": 133, "group": "Content", "type": "choice",
+      "text": "Which legal pages does the site need?",
+      "context": "Real accounts and user-generated content need at least a privacy policy and terms.",
+      "options": [
+        { "id": "a", "label": "Privacy policy, terms of use and a content policy", "desc": "Written in character, but legally sound" },
+        { "id": "b", "label": "Privacy policy only" },
+        { "id": "c", "label": "None" }
+      ], "rec": "a" }
+  ]
+}

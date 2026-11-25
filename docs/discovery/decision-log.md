@@ -1,0 +1,291 @@
+# Human Help Desk: Discovery Decision Log
+
+> A record of the discovery interview. Each answer is logged with its question number, the decision, and the rationale.
+> Significant decisions will later become formal ADRs in `docs/adr/`. This log will be used to build the execution plan.
+
+**Guiding principle:** This is not an enterprise application, but we build it as if it were one. We follow professional, enterprise-grade practice in process, security, IaC, CI/CD, observability, and documentation.
+
+**Status legend:** ✅ Decided · 🟡 Tentative · ❓ Open · ⏭️ Deferred
+
+---
+
+## Phase 1: Vision, Scope & Constraints (Q1–Q40)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 1 | Who is the user? | Humans pretending to be AI bots. The site satirizes the current state of AI and AI-driven development. The content is written as if for AI bots, but the readers are really human. | Satire concept | 🟡 Clarify mechanics in Q21 |
+| 2 | Tone | Pure satire | n/a | ✅ |
+| 3 | Name and branding | "Human Help Desk" is final. Branding happens now. | n/a | ✅ |
+| 4 | Success in 3 months | "A fully functional website that can be deployed to any of the three stacks without issues, demonstrating full CI/CD with professional-grade DevSecOps. The website is funny, and allows me to demonstrate top shelf desi…" (cut off) | Deployability, CI/CD and DevSecOps are the core success criteria | 🟡 Re-asked as Q24 |
+| 5 | Demonstration audience | "Technical demonstration, to a variety of…" (cut off) | n/a | 🟡 Re-asked as Q25 |
+| 6 | Repo visibility | Private | n/a | 🟡 Implications in Q31 |
+| 7 | License | None needed (private repo) | Follows from Q6 | ✅ |
+| 8 | Phase 1 form | Containerized app from day one | Same image on every cloud. The AI feature will need a backend. | ✅ |
+| 9 | Phase 1 API | `/api/health` and `/api/version` | Smoke-test targets for the pipeline | ✅ |
+| 10 | Auth | Yes, in Phase 1 | n/a | 🟡 Re-asked as Q26 (stray "yes, and"). Phasing in Q34. |
+| 11 | Database | Yes, in Phase 1 | n/a | 🟡 Phasing and topology in Q34, Q36 |
+| 12 | Out of scope | Multi-tenancy, i18n. Mobile apps, payments and offline support were **not** excluded. | n/a | ✅ |
+| 13 | Multi-cloud topology | All three running, or one at a time, with traffic dynamically pointed at a chosen stack. Needs more discussion. | n/a | 🟡 Q38–Q40 |
+| 14 | Identical app code | Yes. Only the infrastructure differs. | Main architectural principle: cloud-agnostic app, cloud-specific IaC | ✅ |
+| 15 | Hosting model | Managed serverless containers (ECS Fargate / Cloud Run / Azure Container Apps) | Idiomatic per cloud and cheap | ✅ |
+| 16 | Budget | Under $50 a month across all clouds | n/a | 🟡 Pressure-tested in Q42 |
+| 17 | Cloud accounts | All three exist | n/a | ✅ |
+| 18 | Domain | `humanhelpdesk.com` (reported available, not yet bought) | .com preferred | 🟡 Registrar in Q41 |
+| 19 | Deadline | None | n/a | ✅ |
+| 20 | Language | Rust | n/a | ✅ Framework in Q32–Q33 |
+
+### Round 2 (Q21–Q42)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 21 | How the satire works | Both: visitors read bot tickets and can sign in as a bot to file their own. There are two account types, "Employee" and "User". | n/a | 🟡 Roles in Q43 |
+| 22 | Real LLM? | Yes. A real LLM writes the help desk's replies. | n/a | ✅ Provider in Q48 |
+| 23 | Initial features | Knowledge base, ticket submission, public ticket queue, status page, bot profiles (all five) | n/a | ✅ |
+| 24 | Success (completes Q4) | Deployable to any of the three stacks without issues. Full CI/CD with professional-grade DevSecOps. Funny, and shows top-shelf design and technical skill. | n/a | ✅ |
+| 25 | Demo audience (completes Q5) | Anyone | n/a | ✅ |
+| 26 | Q10 "yes, and" | Nothing. It was leftover text from the form. Auth is in scope. | n/a | ✅ |
+| 27 | Visual direction | Parody of enterprise IT service management | Deadpan corporate look as the joke | ✅ |
+| 28 | Brand assets | Claude proposes a design system, Jon approves | n/a | ✅ |
+| 29 | Personas | Several bot personas and one mascot | n/a | ✅ Mascot art in Q47 |
+| 30 | Source control and CI | GitHub with GitHub Actions | n/a | ✅ |
+| 31 | Reviewer access | Read-only collaborator invites, case by case | Repo stays private (Q6) | ✅ |
+| 32 | Rust web framework | Axum | n/a | ✅ |
+| 33 | Frontend approach | Jon asked what works best for AI-assisted development | n/a | 🟡 Answered in Q54 |
+| 34 | Phasing | **No talk of phases until the full picture of what's being built is clear** | Jon's direction | ✅ Process rule |
+| 35 | Identity provider | One cloud-neutral OIDC provider | Same users on every stack | ✅ Vendor TBD |
+| 36 | Database topology | One managed Postgres per stack, independent data, no replication, free tier where available | n/a | 🟡 Consequences in Q51–Q52 |
+| 37 | Database engine | PostgreSQL | n/a | ✅ |
+| 38 | DNS | Cloudflare | Cloud-neutral control of traffic steering | ✅ |
+| 39 | Traffic switching | Start with DNS changes made through IaC in the pipeline. Add a health-checked load balancer later. | n/a | ✅ |
+| 40 | Domain layout | `humanhelpdesk.com` follows the active stack. `aws.`, `gcp.` and `azure.` subdomains always reach their own stack. | n/a | ✅ |
+| 41 | Registrar | Cloudflare Registrar | n/a | ✅ Buy soon |
+| 42 | Budget strategy | Only the active stack runs all the time. Stacks may run only for demos and testing. | Stays under $50. Proves rebuild-from-nothing. | ✅ |
+
+### Round 3 (Q43–Q64)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 43 | Account types | Employees staff the help desk. Users are visitors posing as AI bots. | n/a | ✅ |
+| 44 | Who answers tickets | AI-generated seed conversations between a "user" and a "help desk agent". Real users can also answer tickets, or ask questions and get **immediate** LLM responses. | n/a | ✅ |
+| 45 | Sign-up | Open sign-up for both Users and Employees | n/a | 🟡 Conflicts with Q46 moderation. See Q65. |
+| 46 | Moderation | Automated LLM moderation. Flagged items go to Employee review. | n/a | ✅ |
+| 47 | Mascot art | Jon handles it | n/a | ✅ |
+| 48 | LLM access | **Research needed.** Models must be easy to switch. A provider with many low-cost open models may be best. | Model agility | ⏭️ Research spike (Q87) |
+| 49 | LLM spending cap | Research the options first | n/a | ⏭️ Research spike |
+| 50 | Anonymous LLM calls | No. Sign-in is required for anything that calls the LLM. | Abuse and cost control | ✅ |
+| 51 | Per-stack data | Every stack is seeded with the same demo content. User data stays per stack. | Known limitation, to be recorded in an ADR | ✅ |
+| 52 | Data at shutdown | Snapshot at shutdown, restore at startup | Proves backup and restore | ✅ |
+| 53 | Frontend | **Only AI fluency matters** | Primary selection criterion for the tech stack | 🟡 Q66–Q67 |
+| 54 | Streaming | Wants all the design considerations first | n/a | 🟡 Q68 |
+| 55 | Work tracking | GitHub Issues and Projects | n/a | ✅ |
+| 56 | Delivery method | **100% AI-generated.** World-class agent orchestration and spec-driven development. AI writes the code, reviews PRs and merges. A human is required **only for PRs that touch IaC**, and only Jon can approve those. | Central theme of the project | ✅ Detail in Q70–Q87 |
+| 57 | Branching | Trunk-based development | n/a | ✅ |
+| 58 | PR review | Covered by Q56 | n/a | ✅ |
+| 59 | Commits | Conventional Commits with automated versioning and changelog | n/a | ✅ |
+| 60 | Decision records | MADR ADRs in the repo | n/a | ✅ |
+| 61 | Environments | Local (Docker Compose), ephemeral staging, production | n/a | ✅ |
+| 62 | Isolation | A separate account, project or subscription per environment | n/a | ✅ |
+| 63 | Pipeline auth | OIDC workload identity federation | No long-lived keys | ✅ |
+| 64 | Production deploys | Automatic on merge to main | n/a | 🟡 Interaction with on-demand stacks in Q69 |
+
+### Round 4 (Q65–Q87)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 65 | Moderation power | A "Spicy" box. A profiler ("like jev") scores content, and spicy content must be reviewed. | n/a | 🟡 Tool and reviewer role in Q88–Q90 |
+| 66 | Languages | Rust backend (Axum), TypeScript frontend | Compiler strictness plus UI fluency | ✅ |
+| 67 | Frontend framework | React and Vite, built to static files that Axum serves | One container, highest fluency | ✅ |
+| 68 | Streaming | Server-Sent Events | n/a | ✅ |
+| 69 | Merge behaviour | Build, scan, sign and publish the image, then deploy to whichever stacks are running | Works with on-demand stacks | ✅ |
+| 70 | Orchestration platform | Research first | n/a | ⏭️ Research spike |
+| 71 | Agent roles | Spec writer, Architect, Implementer, Test author, Code reviewer, Security reviewer, Docs writer | n/a | ✅ |
+| 72 | Spec format | Research and compare first (Spec Kit vs our own template, among others) | n/a | ⏭️ Research spike |
+| 73 | Spec approval | An AI reviewer approves specs. Jon approves only specs that touch IaC. | n/a | ✅ |
+| 74 | Work intake | Agents pull from a prioritized backlog on their own | n/a | 🟡 Backlog ownership in Q92 |
+| 75 | Tests | Written first, from acceptance criteria, by a separate test author | n/a | ✅ |
+| 76 | Reviewer independence | Separate agent, fresh context, different model where practical | n/a | ✅ |
+| 77 | Changes needing Jon | IaC, CI/CD workflows, CODEOWNERS and repo settings, IAM and secrets config, agents' own instructions and config | Gates the gate | ✅ |
+| 78 | Agent identity | One GitHub App per role, least privilege | n/a | ✅ |
+| 79 | Stuck agents | Retry with a different agent or model, then escalate | n/a | ✅ |
+| 80 | Escalation | GitHub notifications, `needs-human` label, board column | n/a | ✅ |
+| 81 | Agent billing | Claude subscription OAuth token in Actions | n/a | ✅ |
+| 82 | Merge gates | Lint and format, unit tests and coverage, integration tests on real Postgres, Playwright E2E, SAST, dependency and license audit, secret scanning, Trivy, IaC scan, SBOM and signing, ZAP DAST (mutation testing not included) | n/a | ✅ |
+| 83 | Agent telemetry | Log every run (task, model, tools, tokens, cost, outcome) | n/a | ✅ |
+| 84 | "Built by bots" page | Yes, with live agent stats | n/a | ✅ |
+| 85 | IaC tool | Jon leans toward OpenTofu and asked whether anything is better for AI fluency | n/a | 🟡 Q91 |
+| 86 | IaC state | Each cloud's own storage | n/a | ✅ |
+| 87 | Research handling | A research agent writes a comparison, Jon decides, and it's recorded as an ADR | n/a | ✅ |
+
+### Round 5 (Q88–Q110)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 88 | Spicy scorer | A content classifier "like jev" | n/a | 🟡 Tool unidentified. Research, and Q132. |
+| 89 | Spicy reviewer | Invite-only Moderator role. Employee stays in-character only. | Closes the open-sign-up hole | ✅ |
+| 90 | Pending spicy content | Hidden until approved. Content below the threshold publishes immediately. | n/a | ✅ |
+| 91 | IaC tool | OpenTofu with state encryption | Same fluency as Terraform, encrypted state, open license | ✅ |
+| 92 | Backlog ownership | A product-owner agent proposes items, Jon approves them into the backlog | n/a | ✅ |
+| 93 | Agent concurrency | Up to 5 tasks at once | n/a | ✅ |
+| 94 | Agent long-term memory | Deep research wanted | n/a | ⏭️ Research spike |
+| 95 | Repo layout | One monorepo, gates enforced through CODEOWNERS paths | n/a | ✅ |
+| 96 | Threat modeling | STRIDE threat model for each spec that touches a trust boundary, written by the security agent | n/a | ✅ |
+| 97 | Standards | OWASP ASVS L2, OWASP Top 10 for LLM Applications, SLSA, NIST SSDF, CIS Benchmarks | n/a | ✅ |
+| 98 | Runtime secrets | Each cloud's secret manager, accessed through workload identity | n/a | ✅ |
+| 99 | Edge | Cloudflare proxy, WAF and rate limiting in front of every stack | n/a | ✅ |
+| 100 | Origin lock | Origins accept traffic only from Cloudflare | n/a | ✅ Mechanism in Q111 |
+| 101 | Dependencies | Renovate, auto-merging patch and minor updates when checks pass. Major versions go through a spec. | n/a | ✅ |
+| 102 | Telemetry | OpenTelemetry to one cloud-neutral backend | Survives stack teardown | ✅ Vendor TBD |
+| 103 | SLOs | Yes, with error budgets and burn-rate alerts | n/a | ✅ |
+| 104 | Status page data | External synthetic checks | n/a | ✅ |
+| 105 | Incident response | On-call agent triages, opens an incident issue, proposes a fix, writes the postmortem | n/a | ✅ |
+| 106 | Coverage | 90% | n/a | ✅ |
+| 107 | Load testing | k6 smoke load test against staging on every release | n/a | ✅ |
+| 108 | Accessibility | WCAG 2.2 AA, checked with axe in E2E tests | n/a | ✅ |
+| 109 | LLM testing | Evaluation suite: golden prompts scored by a judge model, plus prompt-injection tests in CI | n/a | ✅ |
+| 110 | Cross-cloud parity | Conformance suite run against every deployed stack | n/a | ✅ |
+
+### Round 6: Website Design (Q111–Q134)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 111 | Home page | A parody self-service portal ("How can we help your human today?") | n/a | ✅ |
+| 112 | Main nav | Knowledge Base, Submit a Ticket, Ticket Queue, Status, Bot Directory, Built by Bots | n/a | ✅ |
+| 113 | Ticket types | Formal ITSM types (Incident, Service Request, Problem, Change) applied to humans | n/a | ✅ |
+| 114 | Priority and SLA | P1–P4 with live SLA countdowns | n/a | ✅ |
+| 115 | Ticket states | Full workflow with deadpan labels | n/a | ✅ |
+| 116 | Ticket page | Enterprise ticket detail. Research popular ticket systems and parody the genre. | n/a | ✅ Research item added |
+| 117 | Instant LLM chat | Whatever gives the most comedic setups. **Claude's call: both** a support-chat bubble ("You are #4,812 in queue", endless "Agent is typing…") and suggested fixes while submitting. | Two surfaces, most setups | ✅ |
+| 118 | Ticket → KB article | Jon: it's a parody, only somewhat functional as a real ticketing system | n/a | 🟡 Functional scope in Q135 |
+| 119 | Personas | Made-up personas for both users and help desk agents. The mascot is the brand. | n/a | ✅ |
+| 120 | Bot profile | Avatar and bio, model and version, human-handling stats, badges, karma | n/a | ✅ |
+| 121 | Era of parody | **Jon wants several design prototypes to choose from** | n/a | 🟡 Q137–Q140 |
+| 122 | Palette | Derived from Jon's mascot artwork | n/a | ✅ |
+| 123 | Type | Neutral enterprise sans-serif plus a monospace for IDs and data | n/a | ✅ |
+| 124 | Dark mode | Light and dark, following the system setting, with a toggle | n/a | ✅ |
+| 125 | Components | shadcn/ui (Radix and Tailwind) | AI fluency | ✅ |
+| 126 | Tokens | W3C design-tokens file in the repo, the single source of truth | n/a | ✅ |
+| 127 | Voice | Deadpan interface, jokes in the content | n/a | ✅ |
+| 128 | Edginess | Anything goes. The Spicy box catches the rest. | n/a | 🟡 Pushback in Q141 |
+| 129 | Easter eggs | Maybe, but don't force them. Only where they come up naturally. | n/a | ✅ |
+| 130 | Motion | Minimal and functional | n/a | ✅ |
+| 131 | Devices | Desktop-first, usable on mobile | Matches real enterprise tools | ✅ |
+| 132 | Mascot placement | Logo, empty states, error pages, loading states | n/a | ✅ |
+| 133 | Design tool | Wants something like Figma that is free and good with AI | n/a | 🟡 Q136 |
+| 134 | Design done means | Design spec, design system, clickable prototypes of key pages, content style guide | n/a | ✅ |
+
+### Round 7: Design Follow-ups (Q135–Q141)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 135 | Functional scope | Demo-functional. Accounts, tickets, replies, LLM chat, moderation, status and profiles are real. SLA timers, state changes and escalations are scripted for comedy. | Effort goes where visitors see it | ✅ |
+| 136 | Design tool | Penpot | Free, open source, MCP server for AI | ✅ Setup needed |
+| 137 | Number of directions | 3 | n/a | ✅ |
+| 138 | Directions | All three are variations of **modern enterprise** | n/a | ✅ |
+| 139 | Pages per direction | Home portal and ticket detail | n/a | ✅ |
+| 140 | Mascot and palette | Placeholder mascot and a provisional palette per direction, recolored later | n/a | ✅ |
+| 141 | Content edge | Our own content (seed, home, KB) is PG-13. User content is anything goes, caught by the Spicy box. | First impression for interviewers | ✅ |
+
+### Round 8 (Q142)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 142 | How to prototype | Self-host Penpot locally (Docker Compose) and run the Penpot MCP server locally. Build all three prototypes directly in Penpot. | Free, local, design environment as code | ✅ |
+
+### Round 9: Pick a Direction (Q143–Q144)
+
+Prototypes are in the local Penpot file "Human Help Desk", one page per direction: A · Clarity, B · Console, C · Concierge. Each has a home portal, a ticket detail page and a clickable flow.
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 143 | Design direction | **A · Clarity**: light, left-sidebar navigation, IBM Plex Sans and IBM Plex Mono. Indigo accent, provisional until it's recolored from the mascot (Q122). | Jon's pick (2026-11-23, in the terminal) | ✅ |
+| 144 | Changes to the chosen direction | No visual changes. **Jokes and content creation will be their own design workstream.** For now the prototypes only need a few sample lines. | Jon, in the form (edited 2026-11-24) | ✅ |
+
+### Sequencing directive (2026-11-24, Jon)
+
+| # | Topic | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| D1 | Local first | **Finish the website locally (Docker Compose, Q61) before publishing anything to a cloud.** Cloud-specific discovery (the parked cloud round, `rounds/cloud-draft.json`) and all cloud IaC wait until the local site is done. App-level questions from that draft (sign-in, MFA, KB production, seed content, analytics, the "jev" classifier, legal pages) move forward into local scope. | Jon restated a prior direction. It had not been captured in this log. | ✅ |
+
+### Round 10: App Scope (Q145–Q155)
+
+| # | Question | Decision | Rationale | Status |
+|---|----------|----------|-----------|--------|
+| 145 | Are the 8 new page prototypes good to build from? | **Yes, build from them.** All 10 A · Clarity screens are approved. | Jon clicked through the "Clarity: full site" flow in Play mode and approved it ("i like it, approved", 2026-11-24, in the terminal) | ✅ |
+| 146 | Approve the content style guide? | **Working draft.** Jon: "we will be doing more with this later." The guide stays in force for now, and the content-creation workstream (Q144) will revise it. | Content gets its own design pass | 🟡 |
+| 147 | May persona names nod at real AI brands? | **Deferred to the content-creation workstream.** "GPT-ish 7" stays as a placeholder until then. | Jon: "this will also fall under content creation design" | ⏭️ |
+| 148 | Sign-in methods | **GitHub, Google and passkeys** | Recommended set. All of them go through the one OIDC provider (Q35). | ✅ |
+| 149 | MFA for Moderators and Admins | **Required, and it must be phishing-resistant (a passkey or security key)** | Recommended | ✅ |
+| 150 | How are KB articles produced? | **A CMS stored in the database.** Employees or Moderators edit articles in the site. | Jon's choice over the recommended repo Markdown. It adds an authoring UI, revision history, and moderation of KB edits (Spicy box) to scope. | ✅ |
+| 151 | When are the seed conversations created? | **Live, at runtime, on a schedule** | Jon's choice over the recommended ahead-of-time generation. The site keeps changing, but each run has an ongoing LLM cost, so the LLM spend-cap spike (Q49) has to account for a scheduled generator. Generated content must pass the style guide and the Spicy check before it's published. | ✅ |
+| 152 | What is "jev"? | **Research it.** Jon: "look on the internet." It's added to the Spicy-classifier spike. | n/a | ⏭️ |
+| 153 | Legal pages | **Privacy policy, terms of use and a content policy.** The binding text is plain language, with an optional in-character summary box above it. | Recommended | ✅ |
+| 154 | Analytics, once the site is public | **Cookieless, privacy-friendly analytics, with no consent banner.** The vendor is picked later, and the app ships the hook. | Recommended | ✅ |
+| 155a | Design spec (Q134) | Written: `design/design-spec.md` covers layout, breakpoints, shell, pages and routes, behavior, states, accessibility and the component → shadcn map | Completes "design done" | ✅ |
+| 155 | Mobile design before the build | **Mobile layouts for every page, at 390px in Penpot** | Jon's choice: all 10 screens get a mobile version | ✅ |
+
+### Round 11: Research Results (Q156–Q163)
+
+These defaults are adopted now so work can continue (Jon: "keep going with minimal input"). Jon can override any of them in the form. The research is in `docs/research/`.
+
+| # | Question | Decision (default) | Source | Status |
+|---|----------|----------|-----------|--------|
+| 156 | LLM provider | **OpenRouter behind a Rust `LlmProvider` trait**, with a mock provider for local dev and CI and Ollama optional | llm-provider.md | 🟡 |
+| 157 | LLM spend cap | **$15/month**: prepaid credits with no auto top-up, plus a Postgres ledger (daily, per-use-case and per-user budgets) | llm-provider.md | 🟡 |
+| 158 | OIDC provider | **Keycloak 26.x, self-hosted everywhere**, with passkeys required for Moderator and Admin | oidc-provider.md | 🟡 |
+| 159 | Spicy classifier | **Jev (TypeSafe AI), plus the OpenAI Moderation API as a hard-harm backstop**. If the classifier is down, content stays held. | spicy-classifier.md | 🟡 |
+| 160 | Agent orchestration | **claude-code-action, run by an Agent SDK dispatcher**, with a GitHub App per role | agent-orchestration.md | 🟡 |
+| 161 | Spec format | **A custom template**: EARS criteria with IDs, living specs plus deltas, and MADR | agent-orchestration.md | 🟡 |
+| 162 | Agent memory | **The repo is the memory**; no vector store at launch | agent-orchestration.md | 🟡 |
+| 163 | Bootstrap exception | **Claude hand-writes the walking skeleton** (ADR-0001), and everything after goes through the pipeline | n/a | 🟡 |
+
+### Round 12: The Software Factory (Q164–Q173)
+
+Jon reframed the work: what he wants is a reusable **software factory**, and HHD is the first thing it builds. The research is in `reports/AI software factory 2026.md`. The factory repo is `JonTrotter/SoftwareFactory` (private, empty, created 2026-11-25). Jon answered on 2026-11-25. He accepted the defaults except Q167 (personal account, no org) and Q171 (always private).
+
+| # | Question | Decision (default) | Status |
+|---|----------|----------|--------|
+| 164 | Factory and HHD | **Two repos.** HHD consumes the factory like any future project. | ✅ |
+| 165 | Factory contents | **A plugin marketplace** (factory-core, factory-sdd, factory-stack-rust-react), **reusable workflows**, and a **Copier template** for the project stubs | ✅ |
+| 166 | Autonomy | **Shapiro level 4 with lit zones:** Jon approves only infra, CI, IAM/secrets and agent instructions. Infra `apply` always needs his approval. | ✅ |
+| 167 | Agent identities | **Jon's personal account** owns the repos and one custom GitHub App per role (builder, reviewer). Overrides the org default. | ✅ |
+| 168 | Org name | n/a (no org) | ✅ |
+| 169 | CI billing | **The Claude subscription OAuth token.** Every job is capped (max turns, budget, timeout, concurrency). | ✅ |
+| 170 | Spec format | **Our EARS template plus OpenSpec-style change folders.** This supersedes the delta mechanism in Q161. | ✅ |
+| 171 | Going public | **Always private.** Overrides the default. The scorecard and evals are still built, for Jon's own use and for demos. | ✅ |
+| 172 | Push the factory scaffold | **Yes.** README and plugins go on main; workflows and agent instructions go as a PR. | ✅ |
+| 173 | Create and push the HHD repo | **Yes**, private, named `human-help-desk` | ✅ |
+
+Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
+
+## Research Backlog
+| Topic | From | Notes |
+|---|---|---|
+| LLM provider and model-switching layer | Q48 | Easy model swaps. Consider aggregators of low-cost open models. |
+| LLM spending cap | Q49 | Depends on the provider |
+| Agent orchestration platform | Q70 | Claude Code in Actions vs Agent SDK vs multi-vendor |
+| Spec-driven development format | Q72 | GitHub Spec Kit vs a custom template vs others |
+| OIDC provider vendor | Q35 | Auth0, Clerk, WorkOS, etc. |
+| Spicy content classifier | Q65, Q88, Q152 | Jon referenced "jev", and the research agent should search the web for it (Q152). Identify it and compare alternatives. |
+| Agent long-term memory | Q94 | Deep research requested: repo as memory vs vector store vs hybrid |
+| Observability backend vendor | Q102 | Cloud-neutral, free tier, OpenTelemetry-native |
+| Popular ticket systems to parody | Q116 | Study the genre's conventions. Parody the genre, never copy a brand. |
+
+## Phase 2: Team, Process & Governance
+## Phase 3: Domains, Accounts & Environments
+## Phase 4: Architecture (Phase-1 Website)
+## Phase 5: Application Tech Stack
+## Phase 6: Infrastructure as Code
+## Phase 7: AWS Specifics
+## Phase 8: GCP Specifics
+## Phase 9: Azure Specifics
+## Phase 10: CI/CD & Release Management
+## Phase 11: Security & Compliance
+## Phase 12: Observability & Operations
+## Phase 13: Testing & Quality
+## Phase 14: Cost Management
+## Phase 15: AI Feature (Future)
+## Phase 16: Documentation & Demonstration
+
+---
+
+## Open Questions / Parking Lot

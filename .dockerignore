@@ -1,0 +1,7 @@
+.git
+apps/web/node_modules
+apps/web/dist
+apps/api/target
+docs
+tools/penpot
+specs

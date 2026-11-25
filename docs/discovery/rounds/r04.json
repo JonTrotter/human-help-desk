@@ -1,0 +1,201 @@
+{
+  "order": 4,
+  "phase": "AI-driven delivery",
+  "title": "Round 4: The AI Factory",
+  "intro": "Your Q56 answer makes agent orchestration the centrepiece: AI writes, reviews and merges code, and you approve only infrastructure changes. This round works through how that factory runs, plus a few follow-ups from Round 3.",
+  "questions": [
+    { "n": 65, "group": "Follow-ups", "type": "choice",
+      "text": "Anyone can sign up as an Employee (Q45), and Employees review flagged content (Q46). Should moderation power come from a different role?",
+      "context": "Pushback: with open sign-up, anyone could make themselves a moderator.",
+      "options": [
+        { "id": "a", "label": "\"Employee\" is an in-character role with no special powers", "desc": "Moderation belongs to a separate, invite-only Moderator or Admin role" },
+        { "id": "b", "label": "Employees need approval before they can moderate" },
+        { "id": "c", "label": "Keep it open, any Employee can moderate" }
+      ], "rec": "a" },
+    { "n": 66, "group": "Follow-ups", "type": "choice",
+      "text": "If AI fluency is all that matters (Q53), does Rust stay?",
+      "context": "Models write decent Rust, and Rust's strict compiler gives agents fast, precise feedback, which matters a lot when no human reads the code. TypeScript has the most training data, especially for UI work.",
+      "options": [
+        { "id": "a", "label": "Rust backend (Axum), TypeScript frontend", "desc": "Strict compiler where correctness matters, maximum fluency where the UI work is" },
+        { "id": "b", "label": "Rust everywhere (Axum, templates, HTMX)" },
+        { "id": "c", "label": "TypeScript everywhere", "desc": "Replaces the Rust decision from Q20" }
+      ], "rec": "a" },
+    { "n": 67, "group": "Follow-ups", "type": "choice",
+      "text": "If the frontend is TypeScript, which framework?",
+      "options": [
+        { "id": "a", "label": "React and Vite, built to static files", "desc": "Axum serves the files, so it's still one container. Highest AI fluency." },
+        { "id": "b", "label": "Next.js", "desc": "Server rendering needs a second, Node-based container on every cloud" },
+        { "id": "c", "label": "SvelteKit" },
+        { "id": "d", "label": "Not applicable (no TypeScript frontend)" }
+      ], "rec": "a" },
+    { "n": 68, "group": "Follow-ups", "type": "choice",
+      "text": "How should LLM replies reach the browser? (Design considerations for Q54)",
+      "context": "An LLM reply takes 5–30 seconds, and waiting with a blank screen feels broken. SSE is a one-way stream over plain HTTP. It reconnects on its own and works through Cloudflare, AWS load balancers, Cloud Run and Container Apps, though some API gateways buffer it. WebSockets are two-way and need separate connection handling, idle timeouts and scaling care on all three clouds. Not streaming is the simplest to build and test, but the experience is worst.",
+      "options": [
+        { "id": "a", "label": "Server-Sent Events" },
+        { "id": "b", "label": "WebSockets" },
+        { "id": "c", "label": "No streaming" }
+      ], "rec": "a" },
+    { "n": 69, "group": "Follow-ups", "type": "choice",
+      "text": "Production deploys on merge (Q64), but stacks only run on demand (Q42). What does a merge do?",
+      "options": [
+        { "id": "a", "label": "Build, scan, sign and publish the image, then deploy to whichever stacks are running", "desc": "A stopped stack picks up the latest signed image when it starts" },
+        { "id": "b", "label": "Every merge starts all stacks, deploys and verifies, then shuts them down" },
+        { "id": "c", "label": "Keep one cloud always on as the deploy target" }
+      ], "rec": "a" },
+
+    { "n": 70, "group": "Orchestration platform", "type": "choice",
+      "text": "What runs the agents?",
+      "options": [
+        { "id": "a", "label": "Claude Code agents in GitHub Actions, plus local sessions", "desc": "Triggered by issues, labels and PR events. Lives where the work is." },
+        { "id": "b", "label": "A custom orchestrator built with the Claude Agent SDK", "desc": "Runs as its own service. Most control, and more to build and operate." },
+        { "id": "c", "label": "Several vendors' agents, assigned by role", "desc": "For example Claude, Codex and Copilot. Shows vendor independence." },
+        { "id": "d", "label": "Research first" }
+      ], "rec": "a" },
+    { "n": 71, "group": "Orchestration platform", "type": "multi",
+      "text": "Which agent roles should exist?",
+      "context": "Each role gets its own instructions, tools and permissions.",
+      "options": [
+        { "id": "a", "label": "Spec writer", "desc": "Turns an issue into a spec" },
+        { "id": "b", "label": "Architect", "desc": "Design and ADRs" },
+        { "id": "c", "label": "Implementer" },
+        { "id": "d", "label": "Test author", "desc": "Writes tests from acceptance criteria, separately from the implementer" },
+        { "id": "e", "label": "Code reviewer" },
+        { "id": "f", "label": "Security reviewer" },
+        { "id": "g", "label": "Docs writer" },
+        { "id": "h", "label": "Triage and backlog manager" },
+        { "id": "i", "label": "Release manager" }
+      ], "rec": ["a", "b", "c", "d", "e", "f", "g"] },
+    { "n": 72, "group": "Spec-driven development", "type": "choice",
+      "text": "Which spec format should we use?",
+      "options": [
+        { "id": "a", "label": "GitHub Spec Kit", "desc": "An existing open-source spec, plan and tasks workflow for AI agents" },
+        { "id": "b", "label": "Our own template in the repo", "desc": "Requirements in EARS notation, acceptance criteria, design and tasks" },
+        { "id": "c", "label": "Research and compare first" }
+      ], "rec": "c" },
+    { "n": 73, "group": "Spec-driven development", "type": "choice",
+      "text": "Who approves a spec before it gets built?",
+      "context": "Approving the spec is the cheapest point for human judgement. Everything after it is generated from the spec.",
+      "options": [
+        { "id": "a", "label": "I approve every spec" },
+        { "id": "b", "label": "An AI reviewer approves specs, and I approve only those that touch IaC" },
+        { "id": "c", "label": "AI approves all specs" }
+      ], "rec": "a" },
+    { "n": 74, "group": "Spec-driven development", "type": "choice",
+      "text": "How does work start?",
+      "options": [
+        { "id": "a", "label": "I file an issue, an agent drafts a spec PR, and once it's approved an implementer picks it up" },
+        { "id": "b", "label": "Agents pull from a prioritised backlog on their own" },
+        { "id": "c", "label": "I start agent sessions myself" }
+      ], "rec": "a" },
+    { "n": 75, "group": "Spec-driven development", "type": "choice",
+      "text": "When are tests written?",
+      "options": [
+        { "id": "a", "label": "First, from the spec's acceptance criteria, by a separate test author", "desc": "The implementer can't weaken the tests to make them pass" },
+        { "id": "b", "label": "By the implementer, along with the code" }
+      ], "rec": "a" },
+
+    { "n": 76, "group": "Merge policy and guardrails", "type": "choice",
+      "text": "How independent must the AI reviewer be from the author?",
+      "options": [
+        { "id": "a", "label": "A separate agent with a fresh context, and a different model where practical" },
+        { "id": "b", "label": "Any agent other than the author" }
+      ], "rec": "a" },
+    { "n": 77, "group": "Merge policy and guardrails", "type": "multi",
+      "text": "Which changes need your approval? CODEOWNERS will enforce this.",
+      "context": "Pushback: if only IaC is protected, an agent could change a workflow file or CODEOWNERS and get around the gate. The rules that enforce the gate must themselves be gated.",
+      "options": [
+        { "id": "a", "label": "IaC (infra/)" },
+        { "id": "b", "label": "CI/CD workflows (.github/workflows)" },
+        { "id": "c", "label": "CODEOWNERS, branch rules and repo settings as code" },
+        { "id": "d", "label": "IAM, permissions and secrets configuration" },
+        { "id": "e", "label": "Authentication and authorization code" },
+        { "id": "f", "label": "New or upgraded dependencies" },
+        { "id": "g", "label": "LLM system prompts and moderation rules" },
+        { "id": "h", "label": "The agents' own instructions and config" }
+      ], "rec": ["a", "b", "c", "d", "h"] },
+    { "n": 78, "group": "Merge policy and guardrails", "type": "choice",
+      "text": "Which identity do the agents use on GitHub?",
+      "options": [
+        { "id": "a", "label": "GitHub Apps, one per role, least privilege", "desc": "Reviewers can't push. Authors can't approve their own work. No agent gets cloud credentials." },
+        { "id": "b", "label": "One shared bot account with a token" }
+      ], "rec": "a" },
+    { "n": 79, "group": "Merge policy and guardrails", "type": "choice",
+      "text": "What happens when an agent gets stuck or loops?",
+      "options": [
+        { "id": "a", "label": "Per-task limits on turns, time and cost, then it escalates to me" },
+        { "id": "b", "label": "It retries with a different agent or model, then escalates" },
+        { "id": "c", "label": "No limits" }
+      ], "rec": "b" },
+    { "n": 80, "group": "Merge policy and guardrails", "type": "choice",
+      "text": "How are you told when something needs you?",
+      "options": [
+        { "id": "a", "label": "GitHub notifications, with a needs-human label and a board column" },
+        { "id": "b", "label": "Slack or Discord" },
+        { "id": "c", "label": "Email" }
+      ], "rec": "a" },
+    { "n": 81, "group": "Merge policy and guardrails", "type": "choice",
+      "text": "How are the agents paid for?",
+      "context": "Claude Code in GitHub Actions can run on your Claude subscription through an OAuth token, so it doesn't need a pay-per-token API key.",
+      "options": [
+        { "id": "a", "label": "My Claude subscription, through an OAuth token in Actions" },
+        { "id": "b", "label": "An API key with a hard spending limit" },
+        { "id": "c", "label": "Research first" }
+      ], "rec": "a" },
+
+    { "n": 82, "group": "Quality gates", "type": "multi",
+      "text": "Which checks must pass before an AI can merge?",
+      "context": "With no human reading most of the code, these checks are the only things standing between an agent and production.",
+      "options": [
+        { "id": "a", "label": "Format and lint (rustfmt, clippy, eslint)" },
+        { "id": "b", "label": "Unit tests with a coverage threshold" },
+        { "id": "c", "label": "Integration tests against real Postgres" },
+        { "id": "d", "label": "End-to-end browser tests (Playwright)" },
+        { "id": "e", "label": "Static security analysis (CodeQL or Semgrep)" },
+        { "id": "f", "label": "Dependency and license audit (cargo-deny, npm audit)" },
+        { "id": "g", "label": "Secret scanning" },
+        { "id": "h", "label": "Container image scan (Trivy)" },
+        { "id": "i", "label": "IaC scan (Checkov or tfsec)" },
+        { "id": "j", "label": "SBOM and image signing (Syft, cosign)" },
+        { "id": "k", "label": "Dynamic scan of staging (OWASP ZAP)" },
+        { "id": "l", "label": "Mutation testing", "desc": "Checks that the tests actually catch bugs" }
+      ], "rec": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] },
+    { "n": 83, "group": "Quality gates", "type": "choice",
+      "text": "How do we record what agents did?",
+      "options": [
+        { "id": "a", "label": "Log every run: task, model, tools used, tokens, cost and outcome", "desc": "Stored as pipeline artifacts and summarised on a dashboard" },
+        { "id": "b", "label": "The PR and commit history is enough" }
+      ], "rec": "a" },
+    { "n": 84, "group": "Quality gates", "type": "choice",
+      "text": "Should the site itself show off the AI factory?",
+      "context": "This fits the satire of AI-driven development.",
+      "options": [
+        { "id": "a", "label": "Yes, a \"Built by bots\" page with live agent stats", "desc": "PRs merged, review comments, cost per feature, human interventions" },
+        { "id": "b", "label": "Only in the repo docs" }
+      ], "rec": "a" },
+
+    { "n": 85, "group": "Infrastructure as Code", "type": "choice",
+      "text": "Which IaC tool?",
+      "context": "Judged on AI fluency, as with the app. Models have seen far more Terraform HCL than anything else.",
+      "options": [
+        { "id": "a", "label": "Terraform" },
+        { "id": "b", "label": "OpenTofu", "desc": "Open-source Terraform fork, nearly identical syntax" },
+        { "id": "c", "label": "Pulumi with TypeScript" },
+        { "id": "d", "label": "Each cloud's own tool", "desc": "CDK or CloudFormation, Google's tooling, Bicep. Three tools to maintain." }
+      ], "rec": "a" },
+    { "n": 86, "group": "Infrastructure as Code", "type": "choice",
+      "text": "Where is Terraform state stored?",
+      "options": [
+        { "id": "a", "label": "In each cloud's own storage", "desc": "S3, GCS and Azure Blob, with locking" },
+        { "id": "b", "label": "HCP Terraform (Terraform Cloud) for everything", "desc": "One place, free tier, runs and policy checks" },
+        { "id": "c", "label": "All state in one cloud" }
+      ], "rec": "a" },
+    { "n": 87, "group": "Research", "type": "choice",
+      "text": "How are research questions like Q48 and Q49 (LLM provider, cost cap) handled?",
+      "options": [
+        { "id": "a", "label": "A research agent writes a comparison, and I decide", "desc": "The findings and the decision become an ADR" },
+        { "id": "b", "label": "I research it myself" },
+        { "id": "c", "label": "Research them now, before we go any further" }
+      ], "rec": "a" }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "order": 2,
+  "phase": "Phase 1 · Follow-ups and consequences",
+  "title": "Round 2: Concept & Trade-offs",
+  "intro": "These questions follow up on your Round 1 answers. Some clarify the concept. Others test decisions that pull against each other: auth and a database in Phase 1, switching traffic between clouds, and a $50 budget.",
+  "questions": [
+    { "n": 21, "group": "Clarifying the concept", "type": "choice",
+      "text": "How does the satire work for the visitor?",
+      "context": "You said: people pretending to be AI bots, with content written as if for bots. That can work several ways.",
+      "options": [
+        { "id": "a", "label": "Visitors play the bot", "desc": "The site treats every visitor as an AI agent seeking help with its faulty humans. Visitors are humans in on the joke." },
+        { "id": "b", "label": "Visitors read the bots' tickets", "desc": "Humans browse a support portal where AI bots file tickets about their humans" },
+        { "id": "c", "label": "Both", "desc": "Read the tickets, then log in as a bot and file your own" }
+      ], "rec": "c" },
+    { "n": 22, "group": "Clarifying the concept", "type": "choice",
+      "text": "Does the site use a real LLM anywhere?",
+      "context": "Your original pitch mentioned AI assistance. A real LLM means secrets management, per-request cost, abuse limits and prompt-injection defences, all good DevSecOps material.",
+      "options": [
+        { "id": "a", "label": "Yes, a real LLM writes the help desk's replies" },
+        { "id": "b", "label": "No, that's the joke", "desc": "The \"AI\" is human-written, canned or rule-based" },
+        { "id": "c", "label": "Not in Phase 1, real LLM later" }
+      ], "rec": "c" },
+    { "n": 23, "group": "Clarifying the concept", "type": "multi",
+      "text": "Which features are in Phase 1?",
+      "context": "Auth and a database in Phase 1 need something that uses them.",
+      "options": [
+        { "id": "a", "label": "Knowledge base articles", "desc": "For example: \"Troubleshooting a human who says 'just one quick question'\"" },
+        { "id": "b", "label": "Ticket submission", "desc": "Signed-in bots file a ticket about their human" },
+        { "id": "c", "label": "Public ticket queue", "desc": "Browse and upvote other bots' tickets" },
+        { "id": "d", "label": "A status page", "desc": "\"Human uptime: 61.2%\". It doubles as a real status page for the three stacks." },
+        { "id": "e", "label": "Bot profiles", "desc": "Model name, version, years of human-handling experience" }
+      ], "rec": ["a", "b", "d"] },
+    { "n": 24, "group": "Finishing your Round 1 answers", "type": "text",
+      "text": "Q4 got cut off. Please finish it: what does success look like in three months?",
+      "rec": "Success is a fully functional website that can be deployed to any of the three stacks without issues, demonstrating full CI/CD with professional-grade DevSecOps. The website is funny, and allows me to demonstrate top shelf desi" },
+    { "n": 25, "group": "Finishing your Round 1 answers", "type": "text",
+      "text": "Q5 got cut off. Please finish it: who is the demonstration for?",
+      "rec": "This will be for technical demonstration, to a variety of " },
+    { "n": 26, "group": "Finishing your Round 1 answers", "type": "text",
+      "text": "For Q10 (auth in Phase 1) you started writing \"yes, and…\". What was the rest?",
+      "placeholder": "Leave blank if it was nothing" },
+
+    { "n": 27, "group": "Branding", "type": "choice",
+      "text": "Which visual direction fits the satire?",
+      "options": [
+        { "id": "a", "label": "Parody of enterprise IT service management", "desc": "Overly earnest corporate service-desk look: SLAs, priority badges, ticket IDs. The deadpan is the joke." },
+        { "id": "b", "label": "Retro help desk", "desc": "90s intranet or terminal aesthetic" },
+        { "id": "c", "label": "Slick AI-startup parody", "desc": "Gradients, \"agentic\" buzzwords, a waitlist button" },
+        { "id": "d", "label": "Clean and modern, with the humour in the copy" }
+      ], "rec": "a" },
+    { "n": 28, "group": "Branding", "type": "choice",
+      "text": "Who produces the brand assets (logo, palette, type)?",
+      "options": [
+        { "id": "a", "label": "Claude proposes a design system and I approve it", "desc": "Recorded as tokens in the repo" },
+        { "id": "b", "label": "I design them myself" },
+        { "id": "c", "label": "An outside designer" }
+      ], "rec": "a" },
+    { "n": 29, "group": "Branding", "type": "choice",
+      "text": "Should the help desk have a mascot or a staff persona?",
+      "options": [
+        { "id": "a", "label": "Yes, a named human \"agent\" persona", "desc": "For example, a tired Tier-1 human who signs every reply" },
+        { "id": "b", "label": "Yes, a mascot" },
+        { "id": "c", "label": "No persona" }
+      ], "rec": "a" },
+
+    { "n": 30, "group": "Repository", "type": "choice",
+      "text": "Where will the code and pipelines live?",
+      "options": [
+        { "id": "a", "label": "GitHub, with GitHub Actions" },
+        { "id": "b", "label": "GitLab, with GitLab CI" },
+        { "id": "c", "label": "Azure DevOps" }
+      ], "rec": "a" },
+    { "n": 31, "group": "Repository", "type": "choice",
+      "text": "If the repo is private, how will reviewers see the work?",
+      "context": "Pushback: for a portfolio, the PR history, code reviews and pipeline runs are the evidence. A private repo hides them unless you grant access.",
+      "options": [
+        { "id": "a", "label": "Invite each reviewer as a read-only collaborator" },
+        { "id": "b", "label": "Private while building, public once it's polished" },
+        { "id": "c", "label": "Screen-share walkthroughs only" },
+        { "id": "d", "label": "Reconsider: make it public" }
+      ], "rec": "b" },
+
+    { "n": 32, "group": "Rust stack", "type": "choice",
+      "text": "Which Rust web framework?",
+      "options": [
+        { "id": "a", "label": "Axum", "desc": "Tokio-team maintained, tower middleware, the de facto standard" },
+        { "id": "b", "label": "Actix Web", "desc": "Very fast and mature, its own actor-flavoured ecosystem" },
+        { "id": "c", "label": "Rocket", "desc": "Ergonomic, slower release cadence" }
+      ], "rec": "a" },
+    { "n": 33, "group": "Rust stack", "type": "choice",
+      "text": "How should the frontend be built?",
+      "context": "This trades a pure-Rust showcase against build complexity and design flexibility.",
+      "options": [
+        { "id": "a", "label": "Server-rendered templates with HTMX", "desc": "Askama or Maud templates, little JavaScript. One binary, one container, fast and simple." },
+        { "id": "b", "label": "Leptos full-stack", "desc": "Rust compiled to WebAssembly on the client, SSR on the server. Most impressive, most complex build." },
+        { "id": "c", "label": "Separate TypeScript frontend", "desc": "React or Svelte with a Rust API. Two stacks to build and deploy." }
+      ], "rec": "a" },
+
+    { "n": 34, "group": "Auth and data in Phase 1", "type": "choice",
+      "text": "How should Phase 1 be split, now that it includes auth and a database?",
+      "context": "Pushback: getting one container through a secure pipeline onto three clouds is a large milestone on its own. Proving that path first catches IaC and pipeline problems before stateful services complicate them.",
+      "options": [
+        { "id": "a", "label": "Phase 1a, then 1b", "desc": "1a: site, health and version endpoints, and the full pipeline to all three clouds. 1b: auth and database." },
+        { "id": "b", "label": "Everything together in Phase 1" }
+      ], "rec": "a" },
+    { "n": 35, "group": "Auth and data in Phase 1", "type": "choice",
+      "text": "Which identity provider?",
+      "context": "If traffic can move between clouds, a user must be the same user on every stack. Each cloud's own identity service would split your users into three pools.",
+      "options": [
+        { "id": "a", "label": "One cloud-neutral OIDC provider", "desc": "For example Auth0, Clerk or WorkOS. Same users everywhere, with a free tier." },
+        { "id": "b", "label": "Each cloud's native service", "desc": "Cognito, Identity Platform, Entra External ID. Separate users per cloud." },
+        { "id": "c", "label": "Self-hosted Keycloak", "desc": "Full control. One more stateful service to run and pay for." },
+        { "id": "d", "label": "Build our own in Rust", "desc": "Not advised: rolling your own auth is a DevSecOps red flag" }
+      ], "rec": "a" },
+    { "n": 36, "group": "Auth and data in Phase 1", "type": "choice",
+      "text": "Where does the database live, given that traffic can switch between clouds?",
+      "context": "Three managed Postgres instances (RDS, Cloud SQL, Azure Flexible Server) cost about $40–50 a month together, which is the whole budget. A database per cloud also means each stack has different data.",
+      "options": [
+        { "id": "a", "label": "One shared serverless Postgres outside the three clouds", "desc": "For example Neon. Consistent data, scales to zero, free tier. The clouds host only compute." },
+        { "id": "b", "label": "One managed Postgres per cloud, independent data" },
+        { "id": "c", "label": "One per cloud, with replication", "desc": "Expensive and complex. Only worth it for a real active-active demo." },
+        { "id": "d", "label": "Primary in one cloud, other stacks connect across clouds" }
+      ], "rec": "a" },
+    { "n": 37, "group": "Auth and data in Phase 1", "type": "choice",
+      "text": "Which database engine?",
+      "options": [
+        { "id": "a", "label": "PostgreSQL", "desc": "Works with sqlx compile-time-checked queries in Rust" },
+        { "id": "b", "label": "MySQL" },
+        { "id": "c", "label": "A document database" }
+      ], "rec": "a" },
+
+    { "n": 38, "group": "Traffic steering", "type": "choice",
+      "text": "Where should DNS for humanhelpdesk.com live?",
+      "context": "If one cloud's DNS controls which cloud gets traffic, that cloud becomes a single point of failure for the others.",
+      "options": [
+        { "id": "a", "label": "Cloudflare, a cloud-neutral DNS provider", "desc": "Free plan, managed by Terraform. Also gives a CDN and WAF in front of all three stacks." },
+        { "id": "b", "label": "AWS Route 53" },
+        { "id": "c", "label": "Azure DNS or Google Cloud DNS" }
+      ], "rec": "a" },
+    { "n": 39, "group": "Traffic steering", "type": "choice",
+      "text": "How is traffic pointed at a stack?",
+      "options": [
+        { "id": "a", "label": "A pipeline job changes DNS through IaC", "desc": "Auditable, reviewed in a PR, about 0 dollars. Switching takes minutes." },
+        { "id": "b", "label": "A load balancer with health checks and automatic failover", "desc": "Cloudflare Load Balancing, about $5+ a month. Switching takes seconds." },
+        { "id": "c", "label": "Start with A, add B later" }
+      ], "rec": "c" },
+    { "n": 40, "group": "Traffic steering", "type": "choice",
+      "text": "What domain layout should we use?",
+      "options": [
+        { "id": "a", "label": "Apex follows the active stack, subdomains stay direct", "desc": "humanhelpdesk.com goes to the active cloud. aws., gcp. and azure.humanhelpdesk.com always reach their own stack." },
+        { "id": "b", "label": "Subdomains only, no switching" },
+        { "id": "c", "label": "Separate domains per cloud" }
+      ], "rec": "a" },
+    { "n": 41, "group": "Traffic steering", "type": "choice",
+      "text": "Which registrar should we buy humanhelpdesk.com from?",
+      "context": "Buy it soon: an available .com can be taken at any time.",
+      "options": [
+        { "id": "a", "label": "Cloudflare Registrar", "desc": "At-cost pricing, no markup, pairs with Cloudflare DNS" },
+        { "id": "b", "label": "AWS Route 53 Domains" },
+        { "id": "c", "label": "A registrar I already use" }
+      ], "rec": "a" },
+    { "n": 42, "group": "Budget reality check", "type": "choice",
+      "text": "How do we stay under $50 a month with three stacks?",
+      "context": "Cloud Run and Container Apps can scale to zero. ECS Fargate can't by default, and the AWS load balancer alone costs about $16–20 a month. Add NAT gateways, logs and a database, and three always-on stacks go over $50.",
+      "options": [
+        { "id": "a", "label": "Only the active stack runs all the time", "desc": "Standby stacks scale to zero, or the pipeline tears them down and recreates them. This also proves the IaC can rebuild from nothing." },
+        { "id": "b", "label": "Raise the budget so all three run all the time", "desc": "Probably $80–120 a month" },
+        { "id": "c", "label": "Keep all three running, cut costs aggressively", "desc": "No NAT gateways, minimal logging, public subnets" }
+      ], "rec": "a" }
+  ]
+}

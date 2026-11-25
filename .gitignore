@@ -1,0 +1,17 @@
+# Rust
+/target/
+apps/api/target/
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+# Env and secrets
+.env
+.env.*
+!.env.example
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

@@ -1,0 +1,63 @@
+{
+  "order": 7,
+  "phase": "Website design",
+  "title": "Round 7: Design Follow-ups",
+  "intro": "This is a short round. It settles the design tool and what the prototypes you asked for (Q121) should cover. Once you submit it, I'll start building the prototypes.",
+  "questions": [
+    { "n": 135, "group": "Your Q118 question", "type": "choice",
+      "text": "Yes, \"somewhat functional\" makes sense. How functional should it be?",
+      "context": "Parody sites work best when the core actions are real, so visitors can play along, and everything behind them is staged for the joke. A real workflow engine (routing, escalation rules, assignment) would be a lot of work no one sees.",
+      "options": [
+        { "id": "a", "label": "Demo-functional", "desc": "Real accounts, tickets, replies, LLM chat, moderation, status and profiles. SLA timers, state changes and escalations are scripted for comedy." },
+        { "id": "b", "label": "A fully working ticketing system" },
+        { "id": "c", "label": "Mostly static content with a few interactive features" }
+      ], "rec": "a" },
+    { "n": 136, "group": "Design tool (your Q133 question)", "type": "choice",
+      "text": "Which free, AI-friendly design tool should we use?",
+      "context": "Your claude.ai account includes a Design artifact type: a canvas for websites, screens and UI mockups that I can create and edit directly, with no extra cost. Penpot is the main open-source Figma alternative and has an MCP server for AI tools. Figma's free plan is the industry standard, but check how much AI access it gives before relying on it.",
+      "options": [
+        { "id": "a", "label": "Claude Design canvas", "desc": "AI-native and already in your account. I build the designs and you review them in the browser." },
+        { "id": "b", "label": "Penpot", "desc": "Open source and free. Closest to Figma. Has an MCP server." },
+        { "id": "c", "label": "Figma, free plan" },
+        { "id": "d", "label": "Research and compare first" }
+      ], "rec": "a" },
+    { "n": 137, "group": "Prototypes to choose from (Q121)", "type": "choice",
+      "text": "How many visual directions should I prototype?",
+      "options": [
+        { "id": "a", "label": "2" },
+        { "id": "b", "label": "3" },
+        { "id": "c", "label": "5" }
+      ], "rec": "b" },
+    { "n": 138, "group": "Prototypes to choose from (Q121)", "type": "multi",
+      "text": "Which directions should be in the line-up?",
+      "options": [
+        { "id": "a", "label": "Modern enterprise", "desc": "Clean and dense. The joke is all in the content." },
+        { "id": "b", "label": "Dated enterprise portal", "desc": "2008-era intranet: bevels, grey modals, breadcrumbs" },
+        { "id": "c", "label": "Modern with legacy relics", "desc": "Clean, with the occasional \"Classic view\" page" },
+        { "id": "d", "label": "Retro terminal help desk", "desc": "Green-screen mainframe ticketing" },
+        { "id": "e", "label": "Corporate memo brutalism", "desc": "Stark, form-heavy, rubber-stamp energy" }
+      ], "rec": ["a", "b", "c"] },
+    { "n": 139, "group": "Prototypes to choose from (Q121)", "type": "choice",
+      "text": "Which pages should each direction show?",
+      "options": [
+        { "id": "a", "label": "Home portal and ticket detail", "desc": "The two pages that best show the look" },
+        { "id": "b", "label": "Home only" },
+        { "id": "c", "label": "All the key pages" }
+      ], "rec": "a" },
+    { "n": 140, "group": "Prototypes to choose from (Q121)", "type": "choice",
+      "text": "The palette comes from your mascot (Q122), which doesn't exist yet. What do the prototypes use?",
+      "options": [
+        { "id": "a", "label": "A placeholder mascot and a provisional palette per direction", "desc": "Recoloured once your mascot exists" },
+        { "id": "b", "label": "Wait for my mascot before prototyping" },
+        { "id": "c", "label": "I'll share a rough sketch first" }
+      ], "rec": "a" },
+    { "n": 141, "group": "Content edge (Q128 pushback)", "type": "choice",
+      "text": "Should seed content follow the same \"anything goes\" rule as user content?",
+      "context": "Pushback: seed content and the home page are the first thing an interviewer sees. The Spicy box only catches user submissions, not content we write ourselves.",
+      "options": [
+        { "id": "a", "label": "Our own content stays sharp but presentable (PG-13). User content is anything goes, with the Spicy box." },
+        { "id": "b", "label": "Anything goes everywhere" },
+        { "id": "c", "label": "PG-13 everywhere" }
+      ], "rec": "a" }
+  ]
+}

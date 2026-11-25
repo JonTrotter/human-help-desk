@@ -1,0 +1,16 @@
+{
+  "order": 8,
+  "phase": "Website design",
+  "title": "Round 8: Prototype Setup",
+  "intro": "One question before I build the three modern-enterprise prototypes.",
+  "questions": [
+    { "n": 142, "group": "Prototypes", "type": "choice",
+      "text": "How should I build the three prototypes, given that Penpot isn't connected yet?",
+      "context": "I can only work inside Penpot after its MCP server is connected to your Penpot account. The exact setup steps still need research.",
+      "options": [
+        { "id": "a", "label": "Web pages now, Penpot later", "desc": "I build three clickable prototypes (home and ticket detail) as web pages today. You pick one, and the winner is rebuilt in Penpot as the design-system source once Penpot is connected." },
+        { "id": "b", "label": "Set up Penpot first", "desc": "I research the Penpot MCP setup and walk you through connecting it, then build all three directly in Penpot." },
+        { "id": "c", "label": "Web pages only, skip Penpot" }
+      ], "rec": "a" }
+  ]
+}

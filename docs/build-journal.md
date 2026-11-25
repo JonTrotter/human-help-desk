@@ -1,0 +1,247 @@
+# Human Help Desk: Build Journal
+
+> Running notes on how this project is being built: the process, the tools, the decisions and what went wrong along the way. It's raw material for a later presentation. Newest entries go at the bottom of the timeline, and each entry says what we did, how we did it, and what's worth telling.
+
+## The pitch in one paragraph
+
+Human Help Desk is a satirical enterprise IT help desk where AI bots file tickets about their malfunctioning humans. It's a portfolio piece built to show end-to-end delivery. The same containerized Rust/Axum app is deployed through IaC to AWS, GCP and Azure, with full CI/CD and professional DevSecOps. The twist is that the build process itself is the satire's subject: the code is 100% AI-generated through spec-driven development, and AI agents write, review and merge it. Jon approves only the changes that touch infrastructure.
+
+## Working principles (useful as a slide)
+
+- **"Not an enterprise app, but built like one."** Use ADRs, gated CI/CD, threat models, SLOs and WCAG AA.
+- **Discovery before design, design before code.** Don't talk about phases until the full picture is clear (Q34).
+- **Tech choices are judged on AI fluency** (Q53): Rust and Axum, React with Vite and TypeScript, shadcn/ui, OpenTofu.
+- **The human gates the gate.** Jon approves IaC, CI/CD, IAM, CODEOWNERS and the agents' own instructions (Q77). Everything else is agent-reviewed.
+- **Single sources of truth live in the repo:** the decision log, the design tokens file, and ADRs (to come).
+
+---
+
+## Timeline
+
+### 2026-11-23: Discovery interview (Q1–Q142)
+
+**What:** A structured requirements interview that runs from general to precise. So far it covers 144 questions in 9 rounds, including vision, scope, cloud topology, auth, data, agent orchestration, security standards, testing, observability and website design.
+
+**How:**
+- Questions aren't asked in the terminal. Claude builds an **intake form as a claude.ai artifact**, and each round is a document in the artifact's database. Jon answers in the browser, and Claude reads the answers back.
+- Every question comes with context and a recommended option, so Jon can accept defaults quickly and spend time where he disagrees.
+- Each answer is logged in `docs/discovery/decision-log.md` with its decision, rationale and status (✅ decided, 🟡 tentative, ⏭️ deferred). Significant decisions will become MADR ADRs.
+- Anything that needs real research becomes a research spike: a research agent writes a comparison, Jon decides, and the result is recorded as an ADR (Q87).
+
+**Worth telling:**
+- An early round was rejected for asking questions in the terminal ("why are you asking in the terminal?"). After that, the rule became that every question goes in the form, even a single follow-up.
+- Some answers came back truncated (Q4 and Q5 were cut off mid-sentence), so the interview re-asks rather than guesses (Q24 and Q25).
+- The interview deliberately pushes back. Q128 ("anything goes") got a follow-up, Q141, which split the rule: content we write is PG-13, and user content is caught by an automated "Spicy box" moderation flow.
+
+### 2026-11-23: Design tool and prototyping setup (Q133–Q142)
+
+**What:** Chose a free, AI-friendly design tool and decided how to build the prototypes.
+
+**How:** Claude offered the options (a Claude Design canvas, Penpot, Figma's free plan). Jon chose **Penpot**, then chose to **self-host it**: Penpot plus its MCP server run in Docker Compose (`tools/penpot/docker-compose.yaml`), and Claude Code connects to it over MCP. That makes the design environment itself code.
+
+**Worth telling:**
+- Claude drives Penpot by running JavaScript against Penpot's plugin API through MCP. It creates boards, text and components, applies tokens, and exports PNGs so it can visually check its own work.
+- The MCP link needs a live browser tab running the Penpot MCP plugin. Chrome suspends background tabs, which silently drops the link, and a reconnect wipes the plugin's script state. That cost a few round trips with Jon to diagnose. The server logs (`docker logs penpot-penpot-mcp-1`) showed which side had dropped.
+- Jon saved the Penpot page with the browser's "Save Page As", expecting a design file. It was a scrape of the editor UI. Real Penpot designs live in its Postgres database, and the portable file is a `.penpot` export.
+
+### 2026-11-23: Three visual directions (Q137–Q140)
+
+**What:** Built three "modern enterprise" directions, each with a home portal and a ticket detail page, plus a clickable flow (home → ticket → back).
+
+| Direction | Character |
+|---|---|
+| **A · Clarity** | Light, left sidebar, IBM Plex, indigo. The classic big-vendor ITSM portal. |
+| B · Console | Dark top bar, KPI tiles, dense queue table, Inter and JetBrains Mono, teal |
+| C · Concierge | Warm, rounded, centered search, chat-bubble tickets, Plus Jakarta Sans, orange |
+
+**How:** All three share identical seed content, so Jon judged only the look. The jokes are in the content and the interface stays deadpan (Q127). Examples: ticket state "Awaiting Human Feelings", "SLA paused: affected human is at lunch", "You are #4,812 in queue", and the button "Resolve (Optimistically)".
+
+**Worth telling:** Claude exported each screen, reviewed the render, and fixed its own layout bugs before showing anything. The bugs included overlapping text, a mascot circle colliding with filter chips, and miscalculated nav spacing.
+
+### 2026-11-23/24: Direction picked, design system built (Q143)
+
+**What:** Jon picked **A · Clarity**. Claude built the design system from it.
+
+**How:**
+1. **Tokens first, in the repo.** `design/tokens/tokens.json` is in W3C Design Tokens (DTCG) format. It has primitive color scales, type styles, spacing, radii, shadows, layout sizes, and light and dark themes. The theme color names match shadcn/ui's CSS variables, so code generation maps them one to one.
+2. **Automated accessibility check.** A script computed WCAG contrast for every text/background pair in both themes. Two pairs failed: success text on its subtle background was 4.47:1, and input borders were under the 3:1 non-text minimum. The palette was adjusted until everything passed.
+3. **Mirrored into Penpot.** That means three token sets with Light and Dark themes, 124 library colors, 12 type styles and 17 components with variants. Every fill, stroke and text color is bound to a token.
+4. **Verified theming.** Switching Penpot's Mode theme to Dark re-colored every component from tokens alone. That proves the bindings are real, not hard-coded.
+
+**Worth telling:**
+- The repo file is the source of truth. If Penpot and `tokens.json` disagree, the file wins.
+- The palette is still provisional until it's recolored from Jon's mascot artwork (Q122). Because components only reference tokens, recoloring is a token change.
+
+### 2026-11-24: Local-first, and the remaining pages
+
+**What:** Jon restated a direction he'd given earlier: finish the website locally before any cloud work. It had never been captured in the decision log, so Claude had proposed the parked cloud round as the next step. It's now decision D1. Then the remaining key pages were prototyped in A · Clarity: Knowledge Base, KB Article, Submit a Ticket, Ticket Queue, Status, Bot Directory, Bot Profile and Built by Bots.
+
+**How:**
+- The app shell (sidebar and top bar) became a component. Each page is an instance, with its active nav item switched through a component variant.
+- Every page is built from design-system component instances: buttons, inputs, badges, priority chips, tabs, table rows, KB rows, status rows, activity entries and detail rows. Changing the design system changes every page.
+- The Ticket Row and Table Header components were extended with an Assignee column and a stretchy Summary column, so the full-width queue reuses them.
+- The whole site is clickable in Penpot Play mode through one flow, "Clarity: full site". It covers sidebar navigation on every page, queue → ticket, KB → article, directory → bot profile, and KB → Submit a Ticket.
+
+**Worth telling:**
+- **A decision that only lived in conversation got lost.** Writing every decision down is the fix, and it's the same reason the agents will work from specs.
+- **A design-tool bug was caught by looking.** Penpot's type styles weren't carrying their line height (body text rendered at 1.2 instead of 1.55). It showed up in an exported render, not in any data check. Claude patched the text helper and fixed 426 existing text layers.
+- Submit a Ticket includes the "suggested fixes while you type" panel from Q117. Its fine print reads: "Suggestions are generated by an LLM. Like humans, it is confident and sometimes wrong."
+- Built by Bots shows the agent roster, recent runs and Jon's role ("He is human."). Its numbers are illustrative until the pipeline is live.
+
+### 2026-11-24: Content style guide and the app-scope round
+
+**What:** Wrote `design/content-style-guide.md` and posted Round 10 (Q145–Q155) to the intake form.
+
+**How:**
+- The style guide turns scattered decisions (Q1, Q27, Q113–Q119, Q127–Q129, Q141) into one binding spec for humans, agents and the LLM's system prompts. It covers:
+  - voice
+  - a table of where jokes are allowed and where they aren't
+  - joke patterns that work
+  - PG-13 boundaries
+  - terminology (Human, Bot, User, Agent)
+  - the canonical deadpan ticket state labels
+  - formatting for IDs, timestamps and SLA timers
+  - rules for LLM-written replies
+  - a reviewer checklist
+- Round 10 asks for review of the new pages and the guide, then the app-level questions that local-first needs: sign-in, MFA, KB production, seed content, legal pages and mobile.
+
+**Worth telling:**
+- Writing the guide surfaced a conflict in our own prototypes. The persona "GPT-ish 7" leans on a real brand, which breaks the "parody the genre, never a brand" rule (Q116). It went to Jon as Q147 rather than being decided quietly.
+- **The rule of utility:** a joke may never cost the reader the information they need. "Required. Humans cannot be left blank." The fact comes first, then the joke.
+- The legal-pages question was re-worded from the old draft ("written in character") because the new guide says binding legal text is plain language. The guide is already constraining later decisions.
+
+### 2026-11-24: Prototypes approved (Q145)
+
+**What:** Jon clicked through all 10 A · Clarity screens in Penpot's Play mode and approved them: "i like it, approved."
+
+**How:** Claude looked up the file, page and team IDs through MCP and Postgres, then opened Penpot's view-mode URL directly in Jon's browser, so there was no hunting through the editor.
+
+**Worth telling:** It's the first sign-off on a whole clickable site, and no app code has been written yet.
+
+### 2026-11-24: Round 10 answered (Q146–Q155)
+
+**What:** The app scope for the local build is settled:
+- **Sign-in:** GitHub, Google and passkeys, with phishing-resistant MFA for Moderators.
+- **Content:** a database-backed CMS for KB articles, and seed conversations generated live on a schedule.
+- **Legal pages:** privacy, terms and content policy.
+- **Analytics:** cookieless.
+- **Mobile:** layouts for every page.
+
+Content and jokes became their own future design workstream, which absorbs the style guide's revision and the persona-naming question.
+
+**Worth telling:**
+- **Jon overrode the recommendation three times**: CMS over repo Markdown, live generation over pre-baked seeds, and mobile for every page over the key pages only. Each one trades cost or effort for a more "real" product. A recommended default speeds up the interview, but it's still a question.
+- "jev" came back as "look on the internet bro". The answer to a vague requirement is research, and that's what the research spike is for.
+
+### 2026-11-24/25: Mobile layouts and the KB editor (Q150, Q155)
+
+**What:** All 10 pages now have a 390px mobile layout, plus a mobile nav menu. The new database-backed KB (Q150) got an **Edit Article** screen in both desktop and mobile, reached from the article page's "Edit Article" button. The mobile screens are clickable through a second Penpot flow, "Clarity: mobile".
+
+**How:**
+- New shell components: **Mobile Top Bar** (menu, logo, search, avatar) and **Mobile Nav** (a drawer version of the sidebar). Every mobile screen uses the same top bar instance. Its menu button opens the nav, and the nav's close button or the scrim goes back.
+- A new **Ticket Card** component replaces the table row on small screens: number and priority, summary, then the state badge and SLA timer. Home, the queue and anywhere else that lists tickets use it.
+- Mobile pages are built with auto-layout stacks (a 358px content column), so the content reflows instead of being positioned by hand.
+- The KB editor shows what the CMS decision adds: a section editor matching the KB structure (Symptoms, Cause, Resolution), a publishing panel ("Moderators publish. Everyone else submits for review."), a content check (Spicy check and style guide) and revision history, including "Rolled back · a human 'fixed' it".
+
+**What went wrong:**
+- **Text inside auto-layout came out at 1×1 px.** Text created directly inside a Penpot flex container never got measured. The fix was to stage: create each text and instance off-canvas, wait for Penpot to lay it out, then slot it in at a placeholder's position. It was found by exporting and looking at the render, again.
+- **Chrome kept suspending the Penpot tab.** Background-tab timer throttling stopped the plugin's heartbeat, so the MCP link dropped mid-build. The fix is a dedicated Chrome window launched with `--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows` and its own profile.
+- **That fresh profile caused an identity mix-up.** Jon signed up again instead of signing in, so the file was "not accessible". Penpot's MCP token is per account, so the plugin (new account) and Claude's config (old account) couldn't pair. The fix: add the new account to the project's team (Jon ran the SQL himself after Claude's auto-mode safety check blocked Claude from editing account access), then a new MCP token from the new account.
+- **Long plugin calls ran past the 2-minute MCP timeout.** Each screen is now its own call.
+
+**Worth telling:** "The tool is code too" includes its failure modes. Browser throttling, per-account tokens and timeouts all had to be debugged before any design work could continue. A safety check refusing to grant account access, even on a local server, is a small example of guardrails working as intended. The human stayed the one who approves access.
+
+### 2026-11-25: Research spikes, design spec, and a walking skeleton
+
+**What:** Jon said "keep going with minimal input from me." In one stretch, Claude:
+- ran four research spikes in parallel
+- finished the design spec
+- posted Round 11 (spike decisions, with defaults already adopted)
+- scaffolded the monorepo, which now runs locally in Docker Compose
+
+**How:**
+- **The spikes** (as Q87 specifies, a research agent writes each one, and Jon decides):
+  - **LLM:** OpenRouter behind a Rust trait, about $3–5/month, with a $15 cap.
+  - **Identity:** self-hosted Keycloak everywhere. It's the only free option that enforces passkeys per role.
+  - **Spicy box:** "jev" was identified, at about 85% confidence, as Jev by TypeSafe AI, backed up by OpenAI Moderation.
+  - **Agents:** claude-code-action with a dispatcher, a custom EARS spec format, and the repo as memory.
+
+  Four agents ran in the background while Claude wrote the design spec.
+- **Defaults, not blocking questions.** Each spike result was logged as 🟡 tentative and posted as Round 11 for Jon to override. Work continued on the defaults.
+- **The walking skeleton (ADR-0001)** is the one deliberate exception to "agents write all the code," because the pipeline can't build itself. It contains:
+  - an Axum API with `/api/health` and `/api/version`
+  - a React shell styled from the token pipeline
+  - a distroless multi-stage image
+  - Docker Compose with Postgres
+
+  Rust is never installed on the host; it builds and tests entirely in Docker.
+- **The token pipeline is enforced:** `tools/tokens/build.mjs` turns `tokens.json` into shadcn-style CSS variables, Tailwind theme entries and one text utility per type style, and the web build fails if the CSS is stale.
+
+**What went wrong:**
+- Compose 2.24 on Windows failed every build with "changes out of order", while a plain `docker build` worked. The workaround is to build the image with `docker build` and have Compose run it. Updating Docker Desktop should fix it.
+- The first smoke test caught deep links like `/tickets/INC0048213` serving the app with a **404 status**. A test reproduced it, and the fix was a one-line change (`fallback` instead of `not_found_service`).
+
+**Worth telling:**
+- The research found real 2026 prompt-injection attacks on coding agents in GitHub Actions. That shaped the core rule in `AGENTS.md`: agents act on merged specs, never on raw issue text.
+- `AGENTS.md` lists itself as a human-gated file. The agents can't rewrite their own rules.
+
+### 2026-11-25: The project becomes a software factory
+
+**What happened:** Jon reframed the project: "Really, I want a software factory, and this project is just the thing we are building with it." Five research threads ran in parallel and were combined into `reports/AI software factory 2026.md` (about 3,900 words, sourced):
+1. existing factories
+2. architecture patterns
+3. gates, security and cost
+4. Claude Code packaging
+5. practitioner reports
+
+Jon created a private `SoftwareFactory` repo, and Round 12 (Q164–Q173) went into the form.
+
+**Decisions and why:**
+- **A "light factory with lit zones" (Shapiro level 4).** Agents handle application code, and Jon approves only infra, CI, IAM and agent instructions.
+- **Single-writer stages on GitHub rather than a team of role agents.** Anthropic and Cognition both found that splitting one change across role agents loses context. The reviewer and security agents only read, and start from a clean context.
+- **Verification is the product.** The scenarios used to accept work are kept out of the builder's reach, there's mutation testing, and AI review is only advisory. The best AI reviewer on GitHub's own benchmark scored about 40% F1.
+- **Behavior is central, stubs are local.** A plugin marketplace and reusable workflows hold the behavior, and Copier keeps each project's stubs up to date.
+
+**Worth telling:**
+- The research found that being a solo developer breaks the usual approval rules: cloud agent runs commit as you, so "someone else must approve" can't be met. The fix is a GitHub App per agent role, so the human is the "someone else".
+- Steve Yegge's Gas Town factory "fell apart" after a model upgrade and only ever built itself. That's why HHD stays a separate product, consuming the factory.
+
+**Built (local only, not pushed):** a scaffold of the factory in `../SoftwareFactory`. It contains:
+- a plugin marketplace with three plugins (8 skills, 3 agents, a gated-path guard hook, and the `ac-trace` check)
+- three draft reusable workflows: gates, review and build
+- a Copier template
+- ADR-0001
+
+Checks run:
+- Claude Code's own plugin validator passes on the marketplace and all three plugins.
+- The Copier template renders a working project.
+- The generalized token script produces exactly HHD's `tokens.css`.
+- The guard hook blocks workflows and `AGENTS.md` at any depth during agent runs, and lets app code and interactive sessions through.
+
+**Worth telling:** the build workflow never puts issue text into the prompt. It extracts only a `CHG-<n>` ID through an env var, and it refuses unless that change folder is already merged on main.
+
+---
+
+## Running stats
+
+| Metric | Value | As of |
+|---|---|---|
+| Discovery questions answered | 144 | 2026-11-24 |
+| Discovery rounds | 9 | 2026-11-24 |
+| Research spikes queued | 9 | 2026-11-24 |
+| Prototype directions built | 3 (6 screens) | 2026-11-23 |
+| A · Clarity screens (clickable) | 11 desktop (adds KB Editor) and 12 mobile, in 2 flows | 2026-11-25 |
+| Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
+| Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
+| Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
+| Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
+| Factory plugins / skills / agents | 3 / 8 / 3 (scaffold, local only) | 2026-11-25 |
+
+## Presentation ideas (collected as we go)
+
+- Open with a live ticket: "INC0048213: Human insists on reviewing every PR line by line." It's the project's thesis in one joke.
+- Show the intake form: a requirements interview run by an AI, answered by the human in a web form.
+- Show the three directions side by side, then the pick.
+- Flip the Penpot theme Light → Dark on the component sheet live.
+- Show the WCAG contrast check failing, then passing.
+- Use the "Save Page As" moment as a light, honest story about learning a tool.

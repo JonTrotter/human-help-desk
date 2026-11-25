@@ -1,0 +1,170 @@
+{
+  "order": 3,
+  "phase": "Product, AI & ways of working",
+  "title": "Round 3: Product & Process",
+  "intro": "These questions follow up on Round 2. They cover roles, the LLM, the consequences of a separate database per stack, and an answer to your frontend question. Then we start on how the work will be run.",
+  "questions": [
+    { "n": 43, "group": "Roles and content", "type": "choice",
+      "text": "What are the \"Employee\" and \"User\" accounts?",
+      "options": [
+        { "id": "a", "label": "Employees staff the help desk, Users are the bots", "desc": "Employees are human staff who answer and moderate tickets. Users are visitors posing as AI bots who file tickets." },
+        { "id": "b", "label": "Employees are site admins only", "desc": "Users file tickets, the LLM answers, and Employees manage the site" }
+      ], "rec": "a" },
+    { "n": 44, "group": "Roles and content", "type": "choice",
+      "text": "Who answers a ticket?",
+      "context": "Having a human approve the LLM's reply fits the joke (\"the AI is really humans\") and is real enterprise practice for generative AI.",
+      "options": [
+        { "id": "a", "label": "The LLM drafts and an Employee approves or edits", "desc": "Human-in-the-loop. Replies aren't instant." },
+        { "id": "b", "label": "The LLM replies instantly, and Employees can override" },
+        { "id": "c", "label": "Employees write replies, with the LLM suggesting" }
+      ], "rec": "b" },
+    { "n": 45, "group": "Roles and content", "type": "choice",
+      "text": "How do people get accounts?",
+      "options": [
+        { "id": "a", "label": "Users sign up freely, Employees by invite only" },
+        { "id": "b", "label": "Invite only for everyone" },
+        { "id": "c", "label": "Open sign-up for both" }
+      ], "rec": "a" },
+    { "n": 46, "group": "Roles and content", "type": "choice",
+      "text": "How is user-submitted content moderated before it appears in the public queue?",
+      "context": "Anything public that users write needs a moderation story, especially with an LLM involved.",
+      "options": [
+        { "id": "a", "label": "Automated LLM moderation, flagged items go to Employee review" },
+        { "id": "b", "label": "Every ticket waits for Employee approval" },
+        { "id": "c", "label": "Publish immediately, with a report button" }
+      ], "rec": "a" },
+    { "n": 47, "group": "Roles and content", "type": "choice",
+      "text": "Who creates the mascot artwork?",
+      "options": [
+        { "id": "a", "label": "Claude designs it as an SVG in the design system" },
+        { "id": "b", "label": "I draw it or commission it" },
+        { "id": "c", "label": "An AI image generator, then cleaned up" }
+      ], "rec": "a" },
+
+    { "n": 48, "group": "The LLM", "type": "choice",
+      "text": "How does each stack reach the LLM?",
+      "context": "Each cloud now hosts Claude in its own model service. Using that lets each stack authenticate with its cloud identity, so there are no API keys to store or rotate. It also keeps the app identical, with a small provider interface.",
+      "options": [
+        { "id": "a", "label": "Claude through each cloud's model service", "desc": "Amazon Bedrock, Google Vertex AI, Microsoft Foundry. Keyless, idiomatic, billed to each cloud." },
+        { "id": "b", "label": "The Anthropic API directly from every stack", "desc": "One provider and one bill. An API key in each cloud's secret manager." },
+        { "id": "c", "label": "A different model provider per cloud", "desc": "Shows off the provider abstraction, but replies vary between stacks" }
+      ], "rec": "a" },
+    { "n": 49, "group": "The LLM", "type": "choice",
+      "text": "What's the monthly LLM spending cap?",
+      "context": "This is enforced in the app with per-user quotas and a global daily budget, on top of cloud billing alerts.",
+      "options": [
+        { "id": "a", "label": "$10 a month" },
+        { "id": "b", "label": "$25 a month" },
+        { "id": "c", "label": "No app-level cap, billing alerts only" }
+      ], "rec": "a" },
+    { "n": 50, "group": "The LLM", "type": "choice",
+      "text": "Can anonymous visitors trigger LLM calls?",
+      "options": [
+        { "id": "a", "label": "No, sign-in is required for anything that calls the LLM" },
+        { "id": "b", "label": "Yes, with a CAPTCHA and strict per-IP limits" }
+      ], "rec": "a" },
+
+    { "n": 51, "group": "A separate database per stack", "type": "choice",
+      "text": "If traffic switches clouds, a user who signs in afterwards will see none of their tickets. Is that acceptable?",
+      "context": "This follows from independent databases (Q36) combined with the apex domain following the active stack (Q40). Sign-in still works everywhere because the OIDC provider is shared.",
+      "options": [
+        { "id": "a", "label": "Yes. Seed every stack with the same demo content, and user data stays per stack.", "desc": "Recorded as a known limitation in an ADR" },
+        { "id": "b", "label": "Yes, each stack is completely its own world" },
+        { "id": "c", "label": "No, reconsider a shared database" }
+      ], "rec": "a" },
+    { "n": 52, "group": "A separate database per stack", "type": "choice",
+      "text": "What happens to a stack's data when the stack is shut down between demos?",
+      "context": "Free tiers mostly won't help. GCP Cloud SQL has none. AWS and Azure offer 12-month new-account deals. Running only during demos keeps costs low, but a destroyed database takes its data with it.",
+      "options": [
+        { "id": "a", "label": "Snapshot at shutdown, restore at startup", "desc": "Also proves backup and restore, which is an enterprise favourite" },
+        { "id": "b", "label": "Accept the loss and reseed demo data each time" },
+        { "id": "c", "label": "Keep the databases running all the time", "desc": "Roughly $30–45 a month for all three" }
+      ], "rec": "a" },
+
+    { "n": 53, "group": "Frontend (answering your Q33 question)", "type": "choice",
+      "text": "Which frontend approach works best for AI-assisted development?",
+      "context": "AI coding works best with technology that is stable, popular and well documented, because models have seen a lot of it. They are most fluent in TypeScript and React. Rust UI frameworks like Leptos change their APIs between versions, so generated code is often out of date. Axum with server templates and HTMX has a small, stable surface that AI handles well, and it keeps the project in one language.",
+      "options": [
+        { "id": "a", "label": "Axum, Askama templates and HTMX", "desc": "One language, one binary, stable. Good AI fluency." },
+        { "id": "b", "label": "Rust API with a TypeScript frontend", "desc": "React or SvelteKit. Best AI fluency and design flexibility, but two languages and two builds." },
+        { "id": "c", "label": "Leptos full-stack Rust", "desc": "Most impressive. Weakest AI fluency." }
+      ], "rec": "a" },
+    { "n": 54, "group": "Frontend (answering your Q33 question)", "type": "choice",
+      "text": "How should LLM replies appear in the UI?",
+      "options": [
+        { "id": "a", "label": "Stream them with Server-Sent Events", "desc": "Text appears as it's generated. HTMX has an SSE extension." },
+        { "id": "b", "label": "Stream them over WebSockets" },
+        { "id": "c", "label": "No streaming, show the full reply when it's done" }
+      ], "rec": "a" },
+
+    { "n": 55, "group": "Ways of working", "type": "choice",
+      "text": "Where is the work tracked?",
+      "options": [
+        { "id": "a", "label": "GitHub Issues and a GitHub Projects board", "desc": "Linked to PRs and commits, all in one place" },
+        { "id": "b", "label": "Jira" },
+        { "id": "c", "label": "Linear" }
+      ], "rec": "a" },
+    { "n": 56, "group": "Ways of working", "type": "choice",
+      "text": "Which delivery method?",
+      "options": [
+        { "id": "a", "label": "Kanban with WIP limits", "desc": "Suits a solo developer working in bursts" },
+        { "id": "b", "label": "Scrum with two-week sprints" },
+        { "id": "c", "label": "No formal method" }
+      ], "rec": "a" },
+    { "n": 57, "group": "Ways of working", "type": "choice",
+      "text": "Which branching model?",
+      "options": [
+        { "id": "a", "label": "Trunk-based development", "desc": "Short-lived branches, PRs into main, main always deployable" },
+        { "id": "b", "label": "GitFlow", "desc": "develop, release and hotfix branches" },
+        { "id": "c", "label": "GitHub Flow with release branches" }
+      ], "rec": "a" },
+    { "n": 58, "group": "Ways of working", "type": "choice",
+      "text": "You're working solo. How are pull requests reviewed?",
+      "options": [
+        { "id": "a", "label": "Branch protection, required checks, AI review and a self-review checklist", "desc": "No direct pushes to main, not even yours" },
+        { "id": "b", "label": "Recruit a human reviewer" },
+        { "id": "c", "label": "No reviews" }
+      ], "rec": "a" },
+    { "n": 59, "group": "Ways of working", "type": "choice",
+      "text": "Which commit convention?",
+      "options": [
+        { "id": "a", "label": "Conventional Commits with automated versions and changelog", "desc": "For example, release-please" },
+        { "id": "b", "label": "Free-form messages" }
+      ], "rec": "a" },
+    { "n": 60, "group": "Ways of working", "type": "choice",
+      "text": "How are architecture decisions recorded?",
+      "options": [
+        { "id": "a", "label": "ADRs in the repo (MADR format)", "desc": "docs/adr, reviewed in PRs like code" },
+        { "id": "b", "label": "A wiki" },
+        { "id": "c", "label": "Not formally" }
+      ], "rec": "a" },
+
+    { "n": 61, "group": "Environments and access", "type": "choice",
+      "text": "Which environments do we need?",
+      "context": "Stacks only run when needed (Q42), so extra environments cost little while they're off.",
+      "options": [
+        { "id": "a", "label": "Local, staging and production", "desc": "Local runs in Docker Compose. Staging is created by the pipeline for testing, then destroyed. Production runs for demos." },
+        { "id": "b", "label": "Local, dev, staging and production" },
+        { "id": "c", "label": "Local and production only" }
+      ], "rec": "a" },
+    { "n": 62, "group": "Environments and access", "type": "choice",
+      "text": "How are environments isolated within each cloud?",
+      "options": [
+        { "id": "a", "label": "A separate account, project or subscription per environment", "desc": "An AWS Organization with accounts, GCP projects in a folder, Azure subscriptions. The enterprise standard." },
+        { "id": "b", "label": "One per cloud, separated by naming and tags" }
+      ], "rec": "a" },
+    { "n": 63, "group": "Environments and access", "type": "choice",
+      "text": "How does the pipeline sign in to the clouds?",
+      "options": [
+        { "id": "a", "label": "OIDC workload identity federation from GitHub Actions", "desc": "Short-lived tokens. No long-lived cloud keys anywhere." },
+        { "id": "b", "label": "Access keys stored in GitHub secrets" }
+      ], "rec": "a" },
+    { "n": 64, "group": "Environments and access", "type": "choice",
+      "text": "Who can deploy to production?",
+      "options": [
+        { "id": "a", "label": "Only the pipeline, after a manual approval", "desc": "A GitHub environment with a required reviewer (you). No hand-run deploys." },
+        { "id": "b", "label": "The pipeline deploys automatically on merge to main" },
+        { "id": "c", "label": "The pipeline or me, by hand" }
+      ], "rec": "a" }
+  ]
+}

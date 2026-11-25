@@ -1,0 +1,467 @@
+<title>Human Help Desk Discovery</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: sticky ticket-queue header, round rail on the left, question tickets in a single readable column */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #15202b; --muted: #5a6875; --line: #dbe2e8;
+  --accent: #0d6b63; --accent-ink: #ffffff; --accent-soft: #e0f0ed;
+  --warn: #9a5800; --warn-soft: #fbefdc; --ok: #1d7340; --ok-soft: #e2f3e8;
+  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1318; --surface: #151c23; --ink: #e5ecf2; --muted: #93a2b0; --line: #26323d;
+  --accent: #46c0b1; --accent-ink: #062320; --accent-soft: #12302c;
+  --warn: #f0b45a; --warn-soft: #33260f; --ok: #6fd295; --ok-soft: #12301e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1318; --surface: #151c23; --ink: #e5ecf2; --muted: #93a2b0; --line: #26323d;
+  --accent: #46c0b1; --accent-ink: #062320; --accent-soft: #12302c;
+  --warn: #f0b45a; --warn-soft: #33260f; --ok: #6fd295; --ok-soft: #12301e; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+.bar-inner { max-width: 1120px; margin: 0 auto; padding-block: 12px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.brand { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
+.brand b { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+.brand span { color: var(--muted); font-size: 13px; }
+.meter { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.meter .track { width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter .fill { height: 100%; background: var(--accent); width: 0; transition: width .25s; }
+.save { font-size: 13px; color: var(--muted); min-width: 9ch; }
+.save.err { color: var(--warn); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 6px; cursor: pointer; font-size: 13.5px; font-weight: 500; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 24px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; align-items: start; }
+@media (max-width: 760px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 84px); display: flex; flex-direction: column; gap: 4px; }
+.rail h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.rail a { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 9px 10px; border-radius: 6px; text-decoration: none; color: inherit; border: 1px solid transparent; }
+.rail a:hover { background: var(--surface); }
+.rail a[aria-current="true"] { background: var(--surface); border-color: var(--line); }
+.rail .rt { font-weight: 600; font-size: 14px; }
+.rail .rn { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); grid-column: 1; }
+.rail .rc { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); grid-row: 1 / span 2; grid-column: 2; align-self: center; font-variant-numeric: tabular-nums; }
+.rail .rc.done { color: var(--ok); }
+@media (max-width: 760px) {
+  .rail { position: static; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+  .rail h2 { display: none; }
+  .rail a { flex: 0 0 auto; background: var(--surface); border-color: var(--line); }
+}
+
+.main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.intro h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.015em; text-wrap: balance; }
+.intro .eyebrow { font-family: var(--font-mono); font-size: 12px; color: var(--accent); letter-spacing: .04em; }
+.intro p { color: var(--muted); margin: 0; max-width: 68ch; }
+.how { font-size: 13.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-width: 72ch; }
+.how b { color: var(--ink); }
+.banner { border-radius: 8px; padding: 12px 14px; font-size: 14px; background: var(--ok-soft); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
+.banner.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.group { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 18px 0 0; }
+
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 96px; }
+.q.answered { border-left: 3px solid var(--accent); padding-left: 16px; }
+.qhead { display: flex; align-items: center; gap: 10px; }
+.qid { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-weight: 600; }
+.pill { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+.pill.on { background: var(--accent-soft); color: var(--accent); }
+.q h3 { margin: 0; font-size: 16.5px; font-weight: 600; line-height: 1.4; max-width: 70ch; text-wrap: pretty; }
+.ctx { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 72ch; }
+.opts { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.opt { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.opt:hover { border-color: var(--muted); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt input { margin: 3px 0 0; accent-color: var(--accent); grid-row: 1 / span 2; }
+.opt .ol { font-weight: 500; }
+.opt .od { grid-column: 2; font-size: 13px; color: var(--muted); }
+.rec { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); align-self: center; grid-row: 1; grid-column: 3; white-space: nowrap; }
+textarea { width: 100%; min-height: 64px; resize: vertical; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; background: var(--bg); line-height: 1.5; }
+textarea:focus { border-color: var(--accent); outline: none; }
+.note summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
+.note summary:hover { color: var(--ink); }
+.note[open] summary { margin-bottom: 6px; }
+.suggest { font-size: 13px; color: var(--muted); }
+.suggest button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-weight: 600; font-size: 13px; }
+
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 32px 22px; color: var(--muted); max-width: 60ch; }
+.empty b { color: var(--ink); display: block; font-size: 16px; margin-bottom: 4px; }
+.foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.confirm { font-size: 13.5px; color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="bar"><div class="bar-inner">
+  <div class="brand"><b>Human Help Desk</b><span>Discovery intake · answers go to Claude</span></div>
+  <div class="meter" id="meter" hidden><div class="track"><div class="fill" id="fill"></div></div><span id="count">0 / 0</span></div>
+  <div class="save" id="save" aria-live="polite"></div>
+  <div class="actions" id="actions" hidden>
+    <button class="btn" id="btn-rec" type="button">Use recommended for unanswered</button>
+    <button class="btn" id="btn-copy" type="button">Copy as text</button>
+    <button class="btn primary" id="btn-submit" type="button">Submit round</button>
+  </div>
+</div></div>
+
+<div class="wrap">
+  <nav class="rail" id="rail" aria-label="Rounds"><h2>Rounds</h2></nav>
+  <main class="main" id="main">
+    <div class="empty" id="loading"><b>Loading questions…</b>Connecting to the answer store.</div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const S = { db: null, rounds: [], answers: {}, cur: null, dirty: {}, saving: {}, timer: {}, failed: false, readOnly: false, confirmSubmit: false };
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids) if (c != null) n.append(c);
+    return n;
+  };
+  const pad = (n) => String(n).padStart(3, '0');
+
+  const round = () => S.rounds.find(r => r.id === S.cur);
+  const ans = (rid) => (S.answers[rid] ||= { round: rid, answers: {}, submitted: false });
+  const qa = (rid, n) => (ans(rid).answers[String(n)] ||= {});
+  const answered = (q, a) => {
+    if (!a) return false;
+    if (q.type === 'text') return !!(a.text && a.text.trim());
+    if (q.type === 'multi') return (a.choices && a.choices.length > 0) || !!(a.custom && a.custom.trim());
+    if (a.choice === 'custom') return !!(a.custom && a.custom.trim());
+    return !!a.choice;
+  };
+  const countFor = (r) => { const A = S.answers[r.id]?.answers || {}; const qs = r.questions || []; return [qs.filter(q => answered(q, A[String(q.n)])).length, qs.length]; };
+
+  function setSave(msg, err) { const s = $('save'); s.textContent = msg; s.classList.toggle('err', !!err); }
+
+  // ---------- browser backup (per-viewer draft; the db is the record) ----------
+  const draftKey = (rid) => 'hhd-draft-' + rid;
+  function writeDraft(rid) { try { localStorage.setItem(draftKey(rid), JSON.stringify(ans(rid))); } catch {} }
+  function readDraft(rid) { try { return JSON.parse(localStorage.getItem(draftKey(rid)) || 'null'); } catch { return null; } }
+
+  // ---------- saving ----------
+  // One write in flight per round. A write that doesn't settle in SAVE_TIMEOUT counts as failed,
+  // and every failure retries on its own with backoff, so a stuck or refused write never stops saving.
+  const SAVE_TIMEOUT = 10000, DEBOUNCE = 1500;
+  S.seq = 0; S.lastOk = {}; S.attempts = {}; S.notBefore = {};
+  function schedule(rid, ms) {
+    clearTimeout(S.timer[rid]);
+    const wait = Math.max(ms, (S.notBefore[rid] || 0) - Date.now());
+    S.timer[rid] = setTimeout(() => flush(rid), wait);
+  }
+  function touch(rid) {
+    if (S.readOnly) return;
+    S.dirty[rid] = true; S.confirmSubmit = false;
+    ans(rid).editedAt = new Date().toISOString();
+    writeDraft(rid);
+    if (!S.attempts[rid]) setSave('Unsaved changes');
+    schedule(rid, DEBOUNCE);
+    updateMeta();
+  }
+  async function flush(rid) {
+    clearTimeout(S.timer[rid]);
+    if (!S.db || !S.dirty[rid] || S.readOnly) return;
+    if (S.saving[rid]) { schedule(rid, 500); return; }
+    const seq = ++S.seq;
+    S.dirty[rid] = false; S.saving[rid] = seq; setSave('Saving…');
+    const body = JSON.parse(JSON.stringify({ ...ans(rid), round: rid, updatedAt: new Date().toISOString() }));
+    ans(rid).updatedAt = body.updatedAt;
+    let outcome;
+    const write = Promise.resolve().then(() => S.db.doc('answers/' + rid).set(body));
+    try { outcome = await Promise.race([write.then(() => 'ok'), new Promise(r => setTimeout(() => r('timeout'), SAVE_TIMEOUT))]); }
+    catch (e) { outcome = e || {}; }
+    if (outcome === 'timeout') {
+      // If this slow write lands after a newer one, it would overwrite it: save the latest again.
+      write.then(() => { if ((S.lastOk[rid] || 0) > seq) { S.dirty[rid] = true; schedule(rid, 200); } }, () => {});
+    }
+    if (S.saving[rid] === seq) S.saving[rid] = 0;
+    if (outcome === 'ok') {
+      S.lastOk[rid] = seq; S.attempts[rid] = 0; S.notBefore[rid] = 0;
+      if (S.dirty[rid]) schedule(rid, DEBOUNCE); else setSave('All changes saved');
+      updateMeta();
+      return;
+    }
+    S.dirty[rid] = true;
+    if (outcome && outcome.code === 'invalid_argument') { S.readOnly = true; setSave('You can read this form but not save answers.', true); updateMeta(); return; }
+    if (outcome && outcome.code === 'quota_exceeded') { setSave('The answer store is full. Use Copy as text and paste your answers to Claude.', true); return; }
+    const n = S.attempts[rid] = (S.attempts[rid] || 0) + 1;
+    const wait = Math.min(30000, 2000 * 2 ** (n - 1)) + Math.random() * 500;
+    S.notBefore[rid] = Date.now() + wait;
+    setSave(`Not saved yet, retrying in ${Math.round(wait / 1000)}s. Your answers are kept in this browser.`, true);
+    schedule(rid, wait);
+    updateMeta();
+  }
+  const flushAll = () => { for (const rid in S.dirty) if (S.dirty[rid]) flush(rid); };
+  document.addEventListener('focusout', (e) => { if (e.target.matches?.('textarea') && S.cur) flush(S.cur); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
+  window.addEventListener('pagehide', flushAll);
+  const pending = (rid) => !!(S.dirty[rid] || S.saving[rid]);
+
+  // ---------- header meta ----------
+  function updateMeta() {
+    const r = round();
+    if (!r) { $('meter').hidden = true; $('actions').hidden = true; return; }
+    const [done, total] = countFor(r);
+    $('meter').hidden = false; $('actions').hidden = false;
+    $('count').textContent = `${done} / ${total} answered`;
+    $('fill').style.width = total ? (100 * done / total) + '%' : '0';
+    const open = total - done;
+    const a = S.answers[r.id];
+    const sub = $('btn-submit');
+    if (S.confirmSubmit) sub.textContent = `Submit with ${open} unanswered`;
+    else sub.textContent = a?.submitted ? 'Submit again' : 'Submit round';
+    sub.disabled = S.readOnly;
+    const b = $('banner');
+    if (b) {
+      b.hidden = !a?.submitted;
+      const waiting = pending(r.id);
+      b.classList.toggle('warn', waiting);
+      b.textContent = waiting
+        ? 'Submitting… This finishes once your answers are saved. Keep this page open.'
+        : `Submitted and saved. Tell Claude in the terminal that "${r.title}" is ready. Edits you make now still save.`;
+    }
+    $('btn-rec').disabled = S.readOnly || !(r.questions || []).some(q => !answered(q, a?.answers?.[String(q.n)]) && q.rec != null);
+    for (const q of r.questions || []) {
+      const card = document.getElementById('q-' + q.n); if (!card) continue;
+      const ok = answered(q, a?.answers?.[String(q.n)]);
+      card.classList.toggle('answered', ok);
+      const p = card.querySelector('.pill'); p.textContent = ok ? 'Answered' : 'Open'; p.classList.toggle('on', ok);
+    }
+    renderRail();
+  }
+
+  // ---------- rail ----------
+  function renderRail() {
+    const rail = $('rail');
+    rail.replaceChildren(el('h2', { text: 'Rounds' }));
+    for (const r of S.rounds) {
+      const [d, t] = countFor(r);
+      const sub = S.answers[r.id]?.submitted;
+      rail.append(el('a', { href: '#' + r.id, 'aria-current': r.id === S.cur ? 'true' : 'false' },
+        el('span', { class: 'rt', text: r.title || r.id }),
+        el('span', { class: 'rn', text: `Q${r.questions?.[0]?.n ?? '?'}–Q${r.questions?.[r.questions.length - 1]?.n ?? '?'}${sub ? ' · submitted' : ''}` }),
+        el('span', { class: 'rc' + (d === t && t ? ' done' : ''), text: `${d}/${t}` })));
+    }
+  }
+
+  // ---------- question cards ----------
+  function card(r, q) {
+    const rid = r.id;
+    const a = S.answers[rid]?.answers?.[String(q.n)] || {};
+    const name = `q${q.n}`;
+    const body = [];
+    if (q.type === 'text') {
+      const ta = el('textarea', { id: `${name}-text`, rows: 3, placeholder: q.placeholder || 'Your answer' });
+      ta.value = a.text || '';
+      ta.addEventListener('input', () => { qa(rid, q.n).text = ta.value; touch(rid); });
+      body.push(ta);
+      if (q.rec) body.push(el('div', { class: 'suggest' }, 'Suggested: ', el('span', { text: `"${q.rec}" ` }),
+        el('button', { type: 'button', text: 'Use this', onclick: () => { ta.value = q.rec; qa(rid, q.n).text = q.rec; touch(rid); } })));
+    } else {
+      const multi = q.type === 'multi';
+      const fs = el('fieldset', { class: 'opts' }, el('legend', { class: 'ctx', style: 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)', text: q.text }));
+      const recs = Array.isArray(q.rec) ? q.rec : [q.rec];
+      const customBox = el('textarea', { id: `${name}-custom`, rows: 2, placeholder: multi ? 'Anything else (optional)' : 'Write your own answer' });
+      customBox.value = a.custom || '';
+      customBox.hidden = !multi && a.choice !== 'custom';
+      customBox.addEventListener('input', () => { qa(rid, q.n).custom = customBox.value; touch(rid); });
+      const pick = () => {
+        const cur = qa(rid, q.n);
+        if (multi) {
+          cur.choices = [...fs.querySelectorAll('input:checked')].map(i => i.value);
+          cur.labels = cur.choices.map(id => q.options.find(o => o.id === id)?.label);
+        } else {
+          const v = fs.querySelector('input:checked')?.value;
+          cur.choice = v; cur.label = v === 'custom' ? 'Custom' : q.options.find(o => o.id === v)?.label;
+          customBox.hidden = v !== 'custom';
+          if (v === 'custom') customBox.focus();
+        }
+        touch(rid);
+      };
+      for (const o of q.options || []) {
+        const checked = multi ? (a.choices || []).includes(o.id) : a.choice === o.id;
+        fs.append(el('label', { class: 'opt' },
+          el('input', { type: multi ? 'checkbox' : 'radio', name, value: o.id, id: `${name}-${o.id}`, checked, onchange: pick }),
+          el('span', { class: 'ol', text: o.label }),
+          recs.includes(o.id) ? el('span', { class: 'rec', text: 'Recommended' }) : null,
+          o.desc ? el('span', { class: 'od', text: o.desc }) : null));
+      }
+      if (!multi) fs.append(el('label', { class: 'opt' },
+        el('input', { type: 'radio', name, value: 'custom', id: `${name}-custom-r`, checked: a.choice === 'custom', onchange: pick }),
+        el('span', { class: 'ol', text: 'Something else' }),
+        null, el('span', { class: 'od', text: 'Describe it in your own words' })));
+      body.push(fs, customBox);
+    }
+    const note = el('textarea', { id: `${name}-note`, rows: 2, placeholder: q.noteHint || 'Context, conditions, or pushback for Claude' });
+    note.value = a.note || '';
+    note.addEventListener('input', () => { qa(rid, q.n).note = note.value; touch(rid); });
+    const det = el('details', { class: 'note', open: !!(a.note || q.noteHint) }, el('summary', { text: q.noteHint ? 'Details' : 'Add a note or push back' }), note);
+    return el('article', { class: 'q', id: 'q-' + q.n },
+      el('div', { class: 'qhead' }, el('span', { class: 'qid', text: 'Q-' + pad(q.n) }), el('span', { class: 'pill', text: 'Open' })),
+      el('h3', { text: q.text }),
+      q.context ? el('p', { class: 'ctx', text: q.context }) : null,
+      ...body, det);
+  }
+
+  function renderRound() {
+    const main = $('main');
+    const r = round();
+    if (!r) {
+      main.replaceChildren(el('div', { class: 'empty' }, el('b', { text: 'No questions yet' }),
+        'Claude posts each round of discovery questions here. Ask Claude in the terminal for the next round.'));
+      updateMeta(); return;
+    }
+    const kids = [el('header', { class: 'intro' },
+      el('div', { class: 'eyebrow', text: r.phase || '' }), el('h1', { text: r.title || r.id }), r.intro ? el('p', { text: r.intro }) : null)];
+    if (S.rounds[0]?.id === r.id) kids.push(el('div', { class: 'how' },
+      el('b', { text: 'How this works. ' }),
+      'Pick an option for each question, or choose "Something else" and write your own. Answers save automatically. Add a note to any question to explain or push back. When you finish, select Submit round, then tell Claude in the terminal that the round is in.'));
+    kids.push(el('div', { class: 'banner', id: 'banner', hidden: true }));
+    let g = null;
+    for (const q of r.questions || []) {
+      if (q.group && q.group !== g) { g = q.group; kids.push(el('h2', { class: 'group', text: g })); }
+      kids.push(card(r, q));
+    }
+    const foot = el('div', { class: 'foot' });
+    const fsub = el('button', { class: 'btn primary', type: 'button', text: 'Submit round', onclick: submit });
+    foot.append(fsub);
+    kids.push(foot);
+    main.replaceChildren(...kids);
+    updateMeta();
+  }
+
+  // ---------- actions ----------
+  function useRecommended() {
+    const r = round(); if (!r) return;
+    for (const q of r.questions || []) {
+      const cur = qa(r.id, q.n);
+      if (answered(q, cur) || q.rec == null) continue;
+      if (q.type === 'text') cur.text = q.rec;
+      else if (q.type === 'multi') { cur.choices = [...q.rec]; cur.labels = cur.choices.map(id => q.options.find(o => o.id === id)?.label); }
+      else { cur.choice = q.rec; cur.label = q.options.find(o => o.id === q.rec)?.label; }
+    }
+    touch(r.id); renderRound();
+  }
+  function submit() {
+    const r = round(); if (!r || S.readOnly) return;
+    const [d, t] = countFor(r);
+    if (d < t && !S.confirmSubmit) {
+      S.confirmSubmit = true; updateMeta();
+      const first = (r.questions || []).find(q => !answered(q, S.answers[r.id]?.answers?.[String(q.n)]));
+      setSave(`${t - d} unanswered. Select the button again to submit anyway.`, true);
+      if (first) document.getElementById('q-' + first.n)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    S.confirmSubmit = false;
+    const a = ans(r.id); a.submitted = true; a.submittedAt = new Date().toISOString();
+    writeDraft(r.id);
+    S.dirty[r.id] = true; S.notBefore[r.id] = 0; flush(r.id);
+    updateMeta();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function asText() {
+    const r = round(); if (!r) return '';
+    const A = S.answers[r.id]?.answers || {};
+    const lines = [`${r.title}`, ''];
+    for (const q of r.questions || []) {
+      const a = A[String(q.n)] || {};
+      let v;
+      if (q.type === 'text') v = a.text || '(unanswered)';
+      else if (q.type === 'multi') v = [...(a.labels || []), a.custom].filter(Boolean).join('; ') || '(unanswered)';
+      else v = a.choice === 'custom' ? a.custom : (a.label || '(unanswered)');
+      lines.push(`Q${q.n}. ${q.text}`, `  Answer: ${v}`);
+      if (a.note) lines.push(`  Note: ${a.note}`);
+    }
+    return lines.join('\n');
+  }
+  async function copy() {
+    const t = asText();
+    try { await navigator.clipboard.writeText(t); setSave('Copied to clipboard'); }
+    catch {
+      const ta = el('textarea', { rows: 12 }); ta.value = t;
+      $('main').prepend(ta); ta.select(); setSave('Select all and copy the text above', true);
+    }
+  }
+  $('btn-rec').addEventListener('click', useRecommended);
+  $('btn-copy').addEventListener('click', copy);
+  $('btn-submit').addEventListener('click', submit);
+
+  // ---------- routing ----------
+  function pickCurrent() {
+    const h = location.hash.slice(1);
+    if (h && S.rounds.some(r => r.id === h)) S.cur = h;
+    else if (!S.rounds.some(r => r.id === S.cur)) {
+      const firstOpen = S.rounds.find(r => !S.answers[r.id]?.submitted);
+      S.cur = (firstOpen || S.rounds[S.rounds.length - 1])?.id || null;
+    }
+  }
+  window.addEventListener('hashchange', () => { flushAll(); pickCurrent(); renderRound(); window.scrollTo(0, 0); });
+
+  // A browser copy edited later than the stored answers wins, and is saved again.
+  function adoptDrafts() {
+    for (const r of S.rounds) {
+      const d = readDraft(r.id);
+      if (!d || !d.editedAt) continue;
+      const remote = S.answers[r.id];
+      const remoteEdit = remote?.editedAt || remote?.updatedAt || '';
+      if (d.editedAt > remoteEdit) { S.answers[r.id] = d; S.dirty[r.id] = true; schedule(r.id, 300); }
+    }
+  }
+
+  // ---------- boot ----------
+  async function boot() {
+    let db = null;
+    for (let i = 0; i < 50 && !window.claude?.use; i++) await new Promise(r => setTimeout(r, 200));
+    try { db = await window.claude?.use?.('db'); } catch { db = null; }
+    if (!db) {
+      $('main').replaceChildren(el('div', { class: 'empty' }, el('b', { text: 'Answers can’t be saved in this view' }),
+        'Open this page on claude.ai while signed in to load the questions and save your answers.'));
+      return;
+    }
+    S.db = db;
+    let gotRounds = false, gotAnswers = false, adopted = false;
+    const maybeAdopt = () => { if (gotRounds && gotAnswers && !adopted) { adopted = true; adoptDrafts(); renderRound(); } };
+    const slow = setTimeout(() => { if (!gotRounds) setSave('Still connecting to the answer store…', true); }, 10000);
+    db.collection('answers').onSnapshot(snap => {
+      const first = !gotAnswers; gotAnswers = true;
+      let changed = false;
+      for (const d of snap.docs) {
+        if (S.dirty[d.id] || S.saving[d.id] || d.metadata.hasPendingWrites) continue;
+        const v = d.data();
+        const local = S.answers[d.id];
+        // Ignore echoes of older saves: only take remote data that is newer than what this page last saved.
+        if (local && local.updatedAt && (!v.updatedAt || v.updatedAt <= local.updatedAt)) continue;
+        if (JSON.stringify(v) !== JSON.stringify(local)) { S.answers[d.id] = JSON.parse(JSON.stringify(v)); changed = true; }
+      }
+      if (first) maybeAdopt();
+      else if (changed && gotRounds) renderRound();
+    }, () => setSave("Couldn't load saved answers.", true));
+    db.collection('rounds').orderBy('order').onSnapshot(snap => {
+      gotRounds = true; clearTimeout(slow);
+      if ($('save').textContent.startsWith('Still connecting')) setSave('');
+      const next = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const sameCur = JSON.stringify(next.find(r => r.id === S.cur)) === JSON.stringify(round());
+      S.rounds = next;
+      const before = S.cur; pickCurrent();
+      if (!adopted) { maybeAdopt(); if (adopted) return; }
+      if (!sameCur || before !== S.cur || !$('main').querySelector('.q, .empty:not(#loading)')) renderRound(); else renderRail();
+    }, () => { clearTimeout(slow); $('main').replaceChildren(el('div', { class: 'empty' }, el('b', { text: 'Couldn’t load questions' }), 'Reload the page to try again.')); });
+  }
+  boot();
+})();
+</script>

@@ -1,0 +1,87 @@
+{
+  "order": 10,
+  "phase": "App scope (local first)",
+  "title": "Round 10: App Scope",
+  "intro": "Local first (D1): these are the app-level questions we need before building the site locally. Cloud questions stay parked. Two things to review first: 8 new page prototypes in Penpot (A · Clarity page, flow \"Clarity: full site\") and the content style guide at design/content-style-guide.md.",
+  "questions": [
+    { "n": 145, "group": "Review", "type": "choice",
+      "text": "Are the 8 new page prototypes good to build from?",
+      "context": "They are Knowledge Base, KB Article, Submit a Ticket, Ticket Queue, Status, Bot Directory, Bot Profile and Built by Bots. They're in Penpot on the A · Clarity page. Press Play and choose the \"Clarity: full site\" flow.",
+      "options": [
+        { "id": "a", "label": "Yes, build from them" },
+        { "id": "b", "label": "Yes, with changes", "desc": "List them in the notes" },
+        { "id": "c", "label": "No, rework needed", "desc": "Say what's wrong in the notes" }
+      ], "rec": "a" },
+    { "n": 146, "group": "Review", "type": "choice",
+      "text": "Approve the content style guide?",
+      "context": "design/content-style-guide.md covers voice, where jokes are allowed (never in buttons, errors, legal or accessibility text), PG-13 boundaries, terminology, the canonical ticket state labels, formatting, and rules for LLM-written replies.",
+      "options": [
+        { "id": "a", "label": "Approve as written" },
+        { "id": "b", "label": "Approve with changes", "desc": "List them in the notes" }
+      ], "rec": "a" },
+    { "n": 147, "group": "Review", "type": "choice",
+      "text": "Bot persona names: may they nod at real AI brands?",
+      "context": "The prototypes use \"GPT-ish 7\", which leans on a real trademark. The style guide says to parody the genre, never a brand (Q116). Fully invented names (Tessellate, Lint Lad, Quorum-3) carry no brand risk and still read as AI.",
+      "options": [
+        { "id": "a", "label": "Fully invented names only", "desc": "Rename GPT-ish 7, for example to \"Promptly 7\"" },
+        { "id": "b", "label": "Light nods are fine", "desc": "Allow a few, never a real logo or product name" }
+      ], "rec": "a" },
+    { "n": 148, "group": "Sign-in", "type": "multi",
+      "text": "Which sign-in methods?",
+      "context": "This goes through one cloud-neutral OIDC provider (Q35, vendor research pending). Whatever we pick must also work in the local Docker Compose setup.",
+      "options": [
+        { "id": "a", "label": "GitHub" },
+        { "id": "b", "label": "Google" },
+        { "id": "c", "label": "Passkeys" },
+        { "id": "d", "label": "Email magic link" },
+        { "id": "e", "label": "Email and password" }
+      ], "rec": ["a", "b", "c"] },
+    { "n": 149, "group": "Sign-in", "type": "choice",
+      "text": "Is MFA required for Moderators and Admins?",
+      "options": [
+        { "id": "a", "label": "Yes, phishing-resistant MFA (passkeys or a security key)" },
+        { "id": "b", "label": "Yes, any MFA" },
+        { "id": "c", "label": "No" }
+      ], "rec": "a" },
+    { "n": 150, "group": "Content", "type": "choice",
+      "text": "How are knowledge base articles produced?",
+      "options": [
+        { "id": "a", "label": "As content in the repo", "desc": "Agents write Markdown through the same spec and review pipeline as code" },
+        { "id": "b", "label": "In a CMS stored in the database", "desc": "Employees or Moderators edit them in the site" }
+      ], "rec": "a" },
+    { "n": 151, "group": "Content", "type": "choice",
+      "text": "When are the AI-generated seed conversations created (Q44)?",
+      "options": [
+        { "id": "a", "label": "Ahead of time", "desc": "Generated, reviewed against the style guide and committed as seed data. Identical everywhere, at no runtime cost." },
+        { "id": "b", "label": "Live, at runtime, on a schedule" }
+      ], "rec": "a" },
+    { "n": 152, "group": "Content", "type": "text",
+      "text": "Spell out or link \"jev\" so the research agent can find it.",
+      "context": "This is for the Spicy content classifier (Q65, Q88).",
+      "placeholder": "Product name, URL, or anything you remember about it" },
+    { "n": 153, "group": "Content", "type": "choice",
+      "text": "Which legal pages does the site need?",
+      "context": "Real accounts and user-generated content need at least a privacy policy and terms. Under the style guide, the binding text is written in plain language with no jokes. An in-character summary can sit above it.",
+      "options": [
+        { "id": "a", "label": "Privacy policy, terms of use and a content policy", "desc": "Plain-language binding text, plus an optional in-character summary box" },
+        { "id": "b", "label": "Privacy policy only" },
+        { "id": "c", "label": "None for now", "desc": "Add before anything is public" }
+      ], "rec": "a" },
+    { "n": 154, "group": "Content", "type": "choice",
+      "text": "What analytics, when the site goes public?",
+      "context": "This doesn't affect the local build. Deciding now lets the app ship the right hooks.",
+      "options": [
+        { "id": "a", "label": "Cookieless, privacy-friendly analytics", "desc": "No consent banner needed" },
+        { "id": "b", "label": "Google Analytics" },
+        { "id": "c", "label": "None" }
+      ], "rec": "a" },
+    { "n": 155, "group": "Design", "type": "choice",
+      "text": "How much mobile design before we build?",
+      "context": "The site is desktop-first and must be usable on mobile (Q131). The prototypes are desktop only.",
+      "options": [
+        { "id": "a", "label": "Mobile layouts for the key pages", "desc": "Home, Ticket Detail and Submit a Ticket at 390px in Penpot. The rest follows the same patterns." },
+        { "id": "b", "label": "No mobile mockups", "desc": "Rely on responsive components, and check mobile in Playwright and axe tests" },
+        { "id": "c", "label": "Mobile layouts for every page" }
+      ], "rec": "a" }
+  ]
+}
