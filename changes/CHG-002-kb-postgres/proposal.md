@@ -2,6 +2,7 @@
 
 - Spec: SPEC-001
 - Status: approved
+- Depends on: human-help-desk#8 (gated). It adds the CI Postgres service and runs the Rust tests against it. Don't open the build issue until #8 has merged. AC-001-19 and AC-001-20 can't be verified in CI before then.
 - Decisions: Q150 (CMS in the database, behind a repository), Q178 (in-memory seed first, Postgres next), Q82 (integration tests on real Postgres), Q180 (sqlx with runtime queries and embedded migrations), Q181 (fail fast without a database)
 
 ## Why
@@ -33,12 +34,12 @@ CHG-001 put the Knowledge Base behind a `KbRepository` trait with an in-memory s
 - **Startup:** `main.rs` reads `DATABASE_URL`, connects, migrates, then serves (AC-001-16, AC-001-17). Add the pool to the router state.
 - **Docker:**
   - The `api-test` stage copies `apps/api/migrations` as well as `src`.
-  - It builds the tests with `cargo test --release --no-run`.
-  - It sets `CMD ["cargo", "test", "--release"]`, so the tests run when the image runs. CI runs `docker run --network host -e DATABASE_URL=… hhd-api-test` with a Postgres service (human-help-desk#8).
+  - It builds the tests with `cargo test --release --no-run`. `docker build` can't reach a database, so the build compiles the tests without running them.
+  - CI runs every test, unit and Postgres alike, with `docker run --network host -e DATABASE_URL=… hhd-api-test cargo test --release` against its Postgres service (human-help-desk#8). That step is the only place the Postgres tests run in CI. If it doesn't run them, the PR's `api` check proves nothing, so the PR description must show the test count from that step's log.
   - `api-build` also copies `migrations`.
   - `docker-compose.yml` already passes `DATABASE_URL` to the app.
 - **Local:** document in AGENTS.md "Commands" how to run the API tests against the compose database: `docker compose up -d db`, then `docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-local-only@127.0.0.1:5433/hhd hhd-api-test`. AGENTS.md is gated, so put that line in `docs/` instead and mention it in the PR.
-- **Out of scope:** the article page, the editor, and the LLM ledger tables. Don't touch `.github/`. CI already has its Postgres service (human-help-desk#8).
+- **Out of scope:** the article page, the editor, and the LLM ledger tables. Don't touch `.github/`. The CI side is human-help-desk#8, which merges first.
 
 ## Delta notes
 - SPEC-001 gains AC-001-16 to AC-001-20 when this change merges. Update the spec's Scope ("Postgres persistence" moves from Out to In), its `decisions`, and its Implementation line.
