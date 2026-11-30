@@ -265,6 +265,21 @@ Checks run:
 - GitHub's release tags are now immutable (a ruleset with no bypass), because the reviewer pointed out that the builder App could have moved one.
 ---
 
+### 2026-11-30: CHG-001, the first feature through the factory (Knowledge Base list)
+
+**What happened:** The builder implemented CHG-001 test-first on `factory/CHG-001`. The API side is `GET /api/kb/articles` (search, category filter and popularity order) and `GET /api/kb/categories`, behind a `KbRepository` trait with an in-memory seed of 14 articles (Q150, Q178). KB0000001 is about coffee (Q129). The web side adds React Router, the `/kb` page with search, 6 category cards and Popular articles, and the loading, empty and error states. It also adds the first web test suite: Vitest, Testing Library and vitest-axe, all pinned. The tests were written first and failed (10 of 10 red) before the page existed. All 15 criteria are traced to tagged tests: 9 Rust tests and 10 web tests.
+
+**Decisions made in the build (inside the spec):**
+- Selecting a selected category card again clears the filter. A search and a category can combine, and the heading says both.
+- "Clear search" in the empty state clears the search and the category, so it always returns to Popular articles.
+- Committed `apps/api/Cargo.lock` so the API image builds reproducibly. It builds and tests on the pinned Rust 1.88 image.
+
+**What went wrong:**
+- `@testing-library/jest-dom@8` needs Vitest 5, which doesn't support this project's Vite 6. Pinned jest-dom 6 with Vitest 3 instead.
+- axe can't check color contrast in jsdom (there's no canvas), so AC-001-15 covers structure, names and ARIA in both themes, but not contrast. Contrast gets real coverage when Playwright and axe arrive with the E2E change.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |

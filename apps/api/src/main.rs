@@ -1,6 +1,8 @@
 //! Human Help Desk API: serves the JSON API under `/api` and the built SPA for everything else.
 
-use std::net::SocketAddr;
+mod kb;
+
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{routing::get, Json, Router};
 use serde::Serialize;
@@ -38,6 +40,7 @@ pub fn app(static_dir: &str) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/version", get(version))
+        .merge(kb::router(Arc::new(kb::InMemoryKbRepository::seeded())))
         .fallback_service(spa)
         .layer(TraceLayer::new_for_http())
 }
@@ -103,5 +106,15 @@ mod tests {
         let body = res.into_body().collect().await.unwrap().to_bytes();
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(v["name"], "hhd-api");
+    }
+
+    #[tokio::test]
+    async fn ac_001_1_kb_articles_route_is_mounted() {
+        let res = app("./static")
+            .oneshot(Request::get("/api/kb/articles").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["content-type"], "application/json");
     }
 }

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -15,22 +16,23 @@ const NAV = [
 
 function Brand() {
   return (
-    <a href="/" className="flex items-center gap-3">
+    <Link to="/" className="flex items-center gap-3">
       <span aria-hidden className="size-8 rounded-full border-2 border-primary bg-accent" />
       <span className="text-label text-[15px]">Human Help Desk</span>
-    </a>
+    </Link>
   )
 }
 
-function NavList({ active }: { active: string }) {
+function NavList({ active, onNavigate }: { active: string; onNavigate?: () => void }) {
   return (
     <ul className="flex flex-col gap-1">
       {NAV.map(({ label, href, icon: Icon }) => {
         const current = href === active
         return (
           <li key={href}>
-            <a
-              href={href}
+            <Link
+              to={href}
+              onClick={onNavigate}
               aria-current={current ? 'page' : undefined}
               className={cn(
                 'flex h-10 items-center gap-3 rounded-md px-3',
@@ -39,7 +41,7 @@ function NavList({ active }: { active: string }) {
             >
               <Icon aria-hidden className="size-5" />
               {label}
-            </a>
+            </Link>
           </li>
         )
       })}
@@ -79,7 +81,7 @@ export function AppShell({ active = '/', children }: { active?: string; children
               </Button>
             </div>
             <nav aria-label="Main">
-              <NavList active={active} />
+              <NavList active={active} onNavigate={() => setOpen(false)} />
             </nav>
           </div>
         </div>
