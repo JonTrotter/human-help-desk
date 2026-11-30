@@ -56,3 +56,43 @@ jobs:
       # The image already holds the compiled tests, so this doesn't rebuild.
       - name: Run the Rust tests against Postgres
         run: docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-ci-only@127.0.0.1:5432/hhd hhd-api-test cargo test --release
+  e2e:
+    name: e2e (Playwright and axe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # Runs against the production container and Postgres, as docker-compose.yml defines them.
+      - name: Start the app and database
+        working-directory: .
+        run: |
+          docker build --target runtime -t hhd-app:local .
+          docker compose up -d
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://localhost:8080/api/health
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      # Until CHG-003 adds the "e2e" script, these steps do nothing.
+      - name: Install the Playwright browser
+        run: if npm run | grep -q '^  e2e$'; then npx playwright install --with-deps chromium; fi
+      - run: npm run e2e --if-present
+        env:
+          BASE_URL: http://localhost:8080
+      - if: failure()
+        working-directory: .
+        run: docker compose logs --no-color
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
