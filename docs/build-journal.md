@@ -346,6 +346,36 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 **Result:** 17 E2E tests pass and 1 is skipped (the drawer test at desktop, where there's no drawer). 15 Vitest tests pass, including the existing AC-001 ones. A deliberately failing test exits non-zero and leaves its PNG and trace ZIP in `playwright-report/` (AC-002-6).
 
+**Later:** that skipped test failed the test-integrity gate, which rejects any `.skip`. The factory repaired it itself (see the next entry). The drawer test now pins a mobile viewport and runs in both projects, so nothing is skipped.
+
+---
+
+### 2026-11-30: The factory learns to unstick its own PRs (v0.4.0 to v0.4.3)
+
+**Why:** HHD #5 sat red until someone noticed. Jon: "part of the factory should be checking for merge conflicts and resolving them."
+
+**What v0.4 added:**
+- **Check fixing.** When CI or a gate fails on a builder PR, the builder reads the failed log, fixes the code (never the check), and pushes. It gets up to 3 rounds, then hands off to a human.
+- **Conflict resolution.** On every push to `main`, and every 3 hours, open PRs that conflict get `main` merged in.
+  - Clean merges are pushed by a script.
+  - Real conflicts go to the builder.
+  - Conflicts in gated paths go to Jon.
+- **No silent builds.** A build that ends without a PR posts the builder's last message on the issue and fails. This came from CHG-002's first attempt, which ran 32 turns and pushed nothing.
+
+**Live tests, in the sandbox and then for real:**
+- **A broken refactor** (sandbox #17): the builder read the failed log, restored the trimming of leading and trailing hyphens, and the PR merged itself.
+- **Two PRs editing the same line** (sandbox #21 and #22): the builder merged both doc edits into one sentence, ran the tests, and the PR merged itself.
+- **A conflict that pulled in workflow files** (HHD #10): handed to a human, as designed, because the builder App can't push workflows. I resolved it.
+- **HHD #17 (CHG-003)** was the real test. Getting it unstuck took four fixes:
+  1. The builder App needed Actions read permission, which Jon granted.
+  2. `claude-code-action` refused runs that the builder's own push had started.
+  3. On `workflow_run` events, it gave the builder no edit or git tools, so 13 turns came to nothing.
+  4. The conflict resolver couldn't start the builder on `push` events at all, so it now uses the Claude Code CLI.
+
+  With v0.4.3, the builder fixed #17 in one round. The PR merged itself with all 8 checks passing. On the way, the builder also found and fixed a real drawer bug: Escape stopped working after a click on the panel background.
+
+**The lesson for the presentation:** the sandbox proved each mechanism worked, but only a real builder PR exposed the identity and permission gaps. A test where I push the broken commit isn't the same as one where the builder does.
+
 ---
 
 ## Running stats
@@ -360,9 +390,9 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 1 (CHG-001 Knowledge Base list, PR #5, merged by the builder App) | 2026-11-30 |
+| Features shipped by the factory | 3: CHG-001 (KB list), CHG-002 (KB on Postgres) and CHG-003 (E2E and axe), all merged by the builder App | 2026-11-30 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.3.4 (10 releases), with gates, review, respond, settle and auto-merge | 2026-11-30 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.4.3 (14 releases), with gates, review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
 
 ## Presentation ideas (collected as we go)
 
