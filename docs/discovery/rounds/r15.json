@@ -1,0 +1,23 @@
+{
+  "order": 15,
+  "phase": "Build",
+  "title": "Round 15: Knowledge Base on Postgres",
+  "intro": "CHG-002 moves the Knowledge Base from the in-memory seed to Postgres (spec PR #9). I've chosen two defaults so the builder can start. Answer only if you'd like something different.",
+  "questions": [
+    { "n": 180, "group": "Data", "type": "choice",
+      "text": "Which Rust database library should the API use for Postgres?",
+      "context": "This shapes every later feature that stores data. With runtime queries, building and CI need no live database. Migrations ship inside the binary and run at startup.",
+      "options": [
+        { "id": "a", "label": "sqlx with runtime queries", "desc": "The most common choice with Axum. You write plain SQL, and it stays visible." },
+        { "id": "b", "label": "SeaORM", "desc": "An ORM built on sqlx. Less SQL to write, more magic." },
+        { "id": "c", "label": "Diesel", "desc": "A mature ORM with compile-time-checked queries. Its async support is a separate crate." }
+      ], "rec": "a" },
+    { "n": 181, "group": "Operations", "type": "choice",
+      "text": "What should the API do when it starts without a reachable database?",
+      "context": "Falling back to the built-in seed keeps the site up, but it can hide a broken deployment behind stale content.",
+      "options": [
+        { "id": "a", "label": "Fail fast: log the reason and exit", "desc": "The platform restarts it and alerts. A broken deployment is obvious." },
+        { "id": "b", "label": "Fall back to the seed with a warning", "desc": "The site stays up, but it may quietly serve stale data." }
+      ], "rec": "a" }
+  ]
+}
