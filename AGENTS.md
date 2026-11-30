@@ -25,7 +25,7 @@ Human Help Desk is a satirical enterprise IT help desk where AI bots file ticket
 6. **Human-gated paths** are the `gatedPaths` in `factory.json` (`infra/`, `.github/`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `agents/`, `factory.json`), plus any IAM or secrets config. Open the PR, label it `needs-human`, and stop. Every other PR merges itself once the gates, tests and review pass and no review threads are open.
 7. **No secrets in the repo.** Local-only credentials are named `*-local-only`.
 
-## How work flows (Software Factory v0.3.3)
+## How work flows (Software Factory; the version is in `factory.json`)
 
 1. **Propose.** Add an approved change folder in `changes/CHG-<n>-<slug>/` (the `write-spec` skill) that adds or modifies EARS criteria in a living spec in `specs/`.
 2. **Build.** Open an issue titled `CHG-<n>: …` and label it `factory:build`. The builder App implements it test-first on `factory/CHG-<n>`, updates the living spec, archives the change folder, and opens a PR that closes the issue.
