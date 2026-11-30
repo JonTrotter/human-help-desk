@@ -378,6 +378,22 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 ---
 
+### 2026-11-30: CHG-004, the Knowledge Base article page
+
+**What happened:** The builder implemented CHG-004 test-first on `factory/CHG-004`. `/kb/:number` now renders a full article: a breadcrumb, the title with a Mono meta caption, the category badge, Symptoms, Cause and Resolution, a Note callout, "Was this helpful?", and a right rail (On this page, Article details, Related) that stacks below the article under 1280px. The API gained `GET /api/kb/articles/{number}` and `POST …/feedback`. A second migration adds the bodies and feedback counts and writes deadpan copy for all 14 seed articles. KB0000001 is still about coffee. These are the site's first unauthenticated writes, so SPEC-001 is now `trust-boundary: true` and the security reviewer runs on the PR.
+
+**How:**
+1. **One set of API tests, two stores.** The article tests are HTTP-level scenarios (full shape, related ordering, 17 kinds of bad or missing numbers, views, feedback, the 1 KiB limit, unknown fields, no dedup). A macro runs each one against the in-memory repository and against Postgres, so the two can't drift. That's 16 tests, plus 2 concurrency tests against Postgres: 20 parallel views and 20 parallel votes, all counted.
+2. **Atomic counters, one statement.** The views bump is an `UPDATE … RETURNING` inside a CTE joined to the category, so the response shows the new count with no read-then-write race. Feedback is one `UPDATE` with a `CASE` on a bound boolean.
+3. **Order of rejection is a spec detail.** AC-001-24 says a bad number wins over a bad body. So the feedback handler takes the raw body and reads it only after the number and the article check out. Axum's body-limit layer would have answered `413` before the handler ran.
+4. **Replay-safe migration.** The existing test replays every migration's SQL on a migrated database. The new columns use `ADD COLUMN IF NOT EXISTS` with defaults, and the body `UPDATE` only fills empty bodies, so a replay can't undo an edit. A new test proves it.
+
+**What went wrong (and was useful):** Very little. The API tests passed on the first run. One web test failed, and the bug was in the test: `querySelector` doesn't match the element it's called on. Q183 makes every section plain text, so the 14 bodies have no HTML at all. A test fails the seed if any `<`, `!`, `...` or straight double quote appears in it.
+
+**Open items:** rate limiting on the new writes waits for the platform's edge protection. Q182 and Q183 are cited by the proposal but aren't in the decision log yet.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -390,7 +406,7 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 3: CHG-001 (KB list), CHG-002 (KB on Postgres) and CHG-003 (E2E and axe), all merged by the builder App | 2026-11-30 |
+| Features shipped by the factory | 4: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe) and CHG-004 (KB article page), built by the builder App | 2026-11-30 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.4.3 (14 releases), with gates, review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
 

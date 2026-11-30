@@ -1,7 +1,7 @@
 # CHG-004: Knowledge Base article page
 
 - Spec: SPEC-001 (Knowledge Base)
-- Status: approved
+- Status: implemented
 - Decisions: Q150 (CMS in the database), Q182 (anonymous "Was this helpful?" counts), Q183 (article bodies as structured sections)
 
 ## Why

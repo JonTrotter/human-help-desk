@@ -23,6 +23,7 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 - **AC-002-4**: When a visitor loads `/kb` directly (a deep link or a reload), the server shall respond `200` and the page shall render the Knowledge Base.
 - **AC-002-5**: At the mobile viewport, when the visitor opens the ☰ menu, the nav drawer shall open, move focus into itself, and close on Escape, returning focus to the menu button.
 - **AC-002-6**: If a test fails, then the suite shall keep a trace and a screenshot in `apps/web/playwright-report/`.
+- **AC-002-7**: The E2E suite shall run axe on `/kb/KB0000001` in both themes at both viewports, with no violations, and cover feedback through to the thank-you state.
 
 ## Design
 - **Tools:** `@playwright/test` and `@axe-core/playwright`, dev dependencies with exact versions. `apps/web/playwright.config.ts` runs Chromium only, with `baseURL` from `BASE_URL`, a `mobile` (390×844) and a `desktop` (1440×900) project, `trace: "retain-on-failure"`, `screenshot: "only-on-failure"`, and the HTML reporter writing to `playwright-report/` without opening it.
@@ -33,5 +34,8 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 **Implementation (CHG-003):** `apps/web/playwright.config.ts`, `apps/web/e2e/` (`a11y`, `kb`, `nav-drawer` and `suite` specs, plus a token lookup helper), `apps/web/tsconfig.e2e.json`, the `NavDrawer` in `apps/web/src/components/app/AppShell.tsx` with unit tests in `AppShell.test.tsx`. axe found one real contrast failure: the top bar's "Ctrl K" hint used the placeholder color (4.18:1) for real text. It now uses `text-muted-foreground`.
 
+**Implementation (CHG-004):** 4 more axe tests in `apps/web/e2e/a11y.spec.ts` for `/kb/KB0000001` (2 themes, times the 2 viewport projects), and `apps/web/e2e/kb-article.spec.ts`: feedback through to the thank-you line and a reload, list-to-article navigation, deep link and Related, the rail layout either side of 1280px, and the not-found state.
+
 ## Delta
 - CHG-003 (archived in `changes/archive/CHG-003-e2e-a11y/`): added AC-002-1 to AC-002-6.
+- CHG-004 (archived in `changes/archive/CHG-004-kb-article/`): added AC-002-7.

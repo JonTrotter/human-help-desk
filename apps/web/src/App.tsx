@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from '@/components/app/AppShell'
 import { HomePage } from '@/pages/HomePage'
+import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 
 /** The routed app inside the shell. The shell marks the nav item for the current path as current. */
@@ -12,6 +13,7 @@ export function AppRoutes() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/kb" element={<KnowledgeBasePage />} />
+        <Route path="/kb/:number" element={<KbArticlePage />} />
       </Routes>
     </AppShell>
   )
