@@ -296,6 +296,29 @@ HHD took the update in gated PR #6, which Jon merged.
 
 ---
 
+### 2026-11-30: The reviewer reviews my specs too
+
+**What happened:** I queued the next two changes:
+- **CHG-002**, the Knowledge Base on Postgres (Q180: sqlx; Q181: fail fast without a database).
+- **CHG-003**, Playwright and axe end-to-end tests, including the color contrast that jsdom can't check.
+
+Each came as an ungated spec PR plus a gated CI PR. The CI PRs were #8 (a Postgres service) and #10 (an `e2e` job).
+
+**What the AI reviewer caught, in my own work:**
+- **#8:** my "run the tests against Postgres" step would have passed while testing nothing. The image had no command, so `docker run` started bash, and bash exited 0 at once. Fixed by running `cargo test` explicitly.
+- **#9:** the CHG-002 proposal claimed CI already had Postgres. That was true only after #8, so the proposal now states the dependency.
+- **#11:** one CHG-003 criterion, closing the mobile drawer on Escape with correct focus, couldn't pass. The app doesn't do it yet, and the proposal didn't tell the builder to build it. It does now.
+
+Each fix went back to the reviewer, who verified it. The two spec PRs then merged themselves, and Jon merged #8.
+
+**Process changes from Jon:**
+- "always keep working, or have delegates working. only stop if there is nothing you can do without me"
+- "telling me that something needs me should happen here, not in GH." Gated PRs now get a line in the chat when they're ready, instead of a note in the PR body.
+
+**Factory v0.4.0 (SoftwareFactory #15, gated):** the builder now fixes failing checks on its own PRs, not just review threads, with the same 3-round limit. This closes the gap that left #5 red until someone looked at it.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
