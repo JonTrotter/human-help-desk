@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test --if-present   # unit and axe tests (SPEC-001 adds them)
       - run: npm run build
   api:
     name: api (cargo test in Docker)
