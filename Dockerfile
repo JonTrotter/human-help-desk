@@ -18,15 +18,25 @@ COPY apps/api/Cargo.toml apps/api/Cargo.lock* ./
 RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
 
 FROM api-deps AS api-build
+COPY apps/api/build.rs ./
+COPY apps/api/migrations ./migrations
 COPY apps/api/src ./src
 ARG GIT_COMMIT=dev
 ENV GIT_COMMIT=${GIT_COMMIT}
 RUN touch src/main.rs && cargo build --release
 
-# ---- API tests (docker build --target api-test .) ----
+# ---- API tests ----
+# docker build can't reach a database, so the build only compiles the tests (CHG-002).
+# Run them, unit and Postgres alike, with:
+#   docker run --rm --network host -e DATABASE_URL=postgres://... hhd-api-test
+# The Postgres tests fail without DATABASE_URL. They never skip.
 FROM api-deps AS api-test
+COPY apps/api/build.rs ./
+COPY apps/api/migrations ./migrations
 COPY apps/api/src ./src
-RUN cargo test --release
+COPY apps/api/tests ./tests
+RUN touch src/main.rs && cargo test --release --no-run
+CMD ["cargo", "test", "--release"]
 
 # ---- Runtime: distroless, non-root ----
 FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
