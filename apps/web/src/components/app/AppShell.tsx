@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -63,31 +63,38 @@ function NavDrawer({ active, onClose }: { active: string; onClose: () => void })
     closeRef.current?.focus()
   }, [])
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
-      return
+  // Listen on the document, not the dialog: a click on the panel background moves focus to <body>,
+  // and Escape and the Tab trap must keep working from there.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      const panel = panelRef.current
+      if (event.key !== 'Tab' || !panel) return
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const current = document.activeElement
+      if (event.shiftKey && (current === first || !panel.contains(current))) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (current === last || !panel.contains(current))) {
+        event.preventDefault()
+        first.focus()
+      }
     }
-    if (event.key !== 'Tab' || !panelRef.current) return
-    const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
-    if (focusable.length === 0) return
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    const current = document.activeElement
-    if (event.shiftKey && (current === first || !panelRef.current.contains(current))) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && (current === last || !panelRef.current.contains(current))) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-40 xl:hidden" role="dialog" aria-modal="true" aria-label="Menu" onKeyDown={onKeyDown}>
+    <div className="fixed inset-0 z-40 xl:hidden" role="dialog" aria-modal="true" aria-label="Menu">
       <div aria-hidden data-testid="nav-drawer-scrim" className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div ref={panelRef} className="relative flex h-full w-80 flex-col bg-sidebar px-3 py-4">
+      <div ref={panelRef} data-testid="nav-drawer-panel" className="relative flex h-full w-80 flex-col bg-sidebar px-3 py-4">
         <div className="flex items-center justify-between px-3 pb-4">
           <Brand />
           <Button

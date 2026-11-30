@@ -64,4 +64,20 @@ describe('AppShell nav drawer', () => {
     await user.tab({ shift: true })
     expect(drawer).toContainElement(document.activeElement as HTMLElement)
   })
+
+  it('AC-002-5: still closes on Escape after a click on the panel background', async () => {
+    const { user, menuButton } = await openDrawer()
+    await user.click(screen.getByTestId('nav-drawer-panel'))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument()
+    expect(menuButton).toHaveFocus()
+  })
+
+  it('AC-002-5: keeps Tab inside the drawer after a click on the panel background', async () => {
+    const { user, drawer } = await openDrawer()
+    await user.click(screen.getByTestId('nav-drawer-panel'))
+    await user.tab()
+    expect(drawer).toContainElement(document.activeElement as HTMLElement)
+    expect(screen.getByRole('button', { name: 'Page action' })).not.toHaveFocus()
+  })
 })
