@@ -10,15 +10,15 @@ CHG-004 added the first unauthenticated writes. The review found nothing serious
 
 ## Delta (ADDED)
 - **AC-001-32**: If `POST /api/kb/articles/:number/feedback` arrives without `Content-Type: application/json` (parameters such as `charset` are allowed), the API shall return `415` with the JSON error body, and change nothing. This forces a CORS preflight, so another site can't make visitors' browsers vote.
-- **AC-001-33**: When a client sends `HEAD /api/kb/articles/:number`, the API shall respond as for `GET`, but without adding a view. Only `GET` adds a view.
-- **AC-001-34**: The API shall time out any request that takes longer than 10 seconds, including the time spent reading its body, with `408`, or `503` when that's how the timeout layer reports it. A slow-body client can't hold a connection open indefinitely.
+- **AC-001-33**: When a client sends `HEAD /api/kb/articles/:number`, the API shall respond as for `GET`, but without adding a view. Only `GET` adds a view. Every article response (`GET` and `HEAD`) shall carry `Cache-Control: no-store`, so caches can't swallow views.
+- **AC-001-34**: The API shall time out any request that takes longer than 10 seconds, including the time spent reading its body, with `408` and the JSON error body `{ "error": "<message>" }`. A slow-body client can't hold a connection open indefinitely. Tests may shorten the limit through configuration.
 - **AC-001-35**: If an article path segment isn't valid percent-encoded UTF-8, the API shall return `404` with the JSON error body, not the framework's plain-text `400`.
 - **AC-001-36**: When an article isn't found, the page shall show the not-found state without repeating the requested number, unless it's a well-formed `KB` number.
 
 ## Design
 - **Content type:** check the header before reading the body. Keep the existing order after that: number, then existence (404), then size (413), then shape (400). The content-type check (415) comes after the 404 checks, so a bad number still gets 404.
-- **HEAD:** use a separate `head` handler, or check the method, so `view_article` runs only for `GET`. Set `Cache-Control: no-store` on the article response, so caches don't swallow views. Note this in the PR.
-- **Timeout:** add `tower_http::timeout::TimeoutLayer` (or `RequestBodyTimeoutLayer` plus a handler timeout) for the API routes, with a 10-second constant. Enable the `timeout` feature in `tower-http`. The static SPA routes may share it.
+- **HEAD:** use a separate `head` handler, or check the method, so `view_article` runs only for `GET`. `Cache-Control: no-store` is part of AC-001-33.
+- **Timeout:** add `tower_http::timeout::TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, …)`, plus a body-read timeout, for the API routes. Use a 10-second default that the tests can override, and map the response to the JSON error body. Enable the `timeout` feature in `tower-http`.
 - **Path rejection:** use a custom extractor, or map `Path` rejections to the JSON 404.
 - **Tests:** every criterion has a named test over HTTP. The Postgres tests follow CHG-002's rules: they fail without `DATABASE_URL` and never skip.
 - **Out of scope:** rate limiting (edge), sign-in, and per-user feedback.
