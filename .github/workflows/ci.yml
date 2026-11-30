@@ -54,7 +54,7 @@ jobs:
         run: |
           docker build --target runtime -t hhd-app:local .
           docker compose up -d
-          curl --retry 30 --retry-connrefused --retry-delay 2 -fsS http://localhost:8080/api/health
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://localhost:8080/api/health
       - uses: actions/setup-node@v5
         with:
           node-version: 22
