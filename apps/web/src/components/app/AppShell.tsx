@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -49,9 +49,83 @@ function NavList({ active, onNavigate }: { active: string; onNavigate?: () => vo
   )
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * The mobile nav drawer (design spec §4): focus moves in when it opens and is trapped while it's open.
+ * Escape, the ✕ button, the scrim or following a link closes it, and focus returns to the menu button.
+ */
+function NavDrawer({ active, onClose }: { active: string; onClose: () => void }) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeRef.current?.focus()
+  }, [])
+
+  // Listen on the document, not the dialog: a click on the panel background moves focus to <body>,
+  // and Escape and the Tab trap must keep working from there.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      const panel = panelRef.current
+      if (event.key !== 'Tab' || !panel) return
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const current = document.activeElement
+      if (event.shiftKey && (current === first || !panel.contains(current))) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (current === last || !panel.contains(current))) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-40 xl:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+      <div aria-hidden data-testid="nav-drawer-scrim" className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div ref={panelRef} data-testid="nav-drawer-panel" className="relative flex h-full w-80 flex-col bg-sidebar px-3 py-4">
+        <div className="flex items-center justify-between px-3 pb-4">
+          <Brand />
+          <Button
+            ref={closeRef}
+            data-drawer-close
+            variant="ghost"
+            size="icon"
+            className="text-foreground"
+            aria-label="Close menu"
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </div>
+        <nav aria-label="Main">
+          <NavList active={active} onNavigate={onClose} />
+        </nav>
+      </div>
+    </div>
+  )
+}
+
 /** App shell from the design spec §4: fixed sidebar at >= 1280px, top bar plus drawer below that. */
 export function AppShell({ active = '/', children }: { active?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+
+  function closeDrawer() {
+    setOpen(false)
+    menuButtonRef.current?.focus()
+  }
   return (
     <div className="min-h-dvh">
       <a
@@ -70,26 +144,19 @@ export function AppShell({ active = '/', children }: { active?: string; children
         </nav>
       </aside>
 
-      {open && (
-        <div className="fixed inset-0 z-40 xl:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button className="absolute inset-0 bg-black/50" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="relative flex h-full w-80 flex-col bg-sidebar px-3 py-4">
-            <div className="flex items-center justify-between px-3 pb-4">
-              <Brand />
-              <Button variant="ghost" size="icon" className="text-foreground" aria-label="Close menu" onClick={() => setOpen(false)}>
-                <X />
-              </Button>
-            </div>
-            <nav aria-label="Main">
-              <NavList active={active} onNavigate={() => setOpen(false)} />
-            </nav>
-          </div>
-        </div>
-      )}
+      {open && <NavDrawer active={active} onClose={closeDrawer} />}
 
       <div className="xl:pl-[var(--layout-sidebar-width)]">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-2 xl:h-[var(--layout-topbar-height)] xl:px-10">
-          <Button variant="ghost" size="icon" className="text-foreground xl:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+          <Button
+            ref={menuButtonRef}
+            variant="ghost"
+            size="icon"
+            className="text-foreground xl:hidden"
+            aria-label="Open menu"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          >
             <Menu />
           </Button>
           <div className="xl:hidden">
@@ -102,7 +169,7 @@ export function AppShell({ active = '/', children }: { active?: string; children
               className="flex-1 bg-transparent outline-none placeholder:text-placeholder"
               placeholder="Search tickets, articles, humans…"
             />
-            <kbd className="text-mono text-placeholder">Ctrl K</kbd>
+            <kbd className="text-mono text-muted-foreground">Ctrl K</kbd>
           </label>
           <div className="ml-auto flex items-center gap-2">
             <Button className="hidden xl:inline-flex">Ask an Agent</Button>

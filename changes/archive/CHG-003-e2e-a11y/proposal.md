@@ -1,7 +1,7 @@
 # CHG-003: End-to-end and accessibility tests
 
 - Spec: SPEC-002 (new: Accessibility and end-to-end quality)
-- Status: approved
+- Status: implemented
 - Depends on: CHG-002 (the app needs Postgres), human-help-desk#10 (the CI `e2e` job)
 - Decisions: Q82 (Playwright E2E as a merge gate), Q108 (WCAG 2.2 AA checked with axe in E2E), Q124 (themes follow `prefers-color-scheme`; the toggle isn't built yet)
 
