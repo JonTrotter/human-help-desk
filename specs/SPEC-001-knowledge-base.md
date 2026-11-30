@@ -2,9 +2,9 @@
 id: SPEC-001
 title: Knowledge Base
 status: implemented
-touches: [web, api]
+touches: [web, api, db]
 trust-boundary: false
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,8 +13,8 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179]
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order), the `/kb` page (search, 6 category cards, Popular articles), and the loading, empty and error states.
-- Out: the article page (`/kb/:number`), the editor, Postgres persistence (CHG-002), sign-in, and the content workstream's final copy (Q147).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, and Postgres persistence with embedded migrations and the seed (CHG-002).
+- Out: the article page (`/kb/:number`), the editor, the LLM ledger tables, sign-in, and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
 Living criteria are added here by change folders in `changes/`.
@@ -38,6 +38,13 @@ Living criteria are added here by change folders in `changes/`.
 - **AC-001-14**: While on `/kb`, the app shell shall mark the Knowledge Base nav item as current (`aria-current="page"`).
 - **AC-001-15**: The `/kb` page shall have no axe violations in light and dark themes, tested in the web unit tests (Playwright and axe across breakpoints come with the E2E change).
 
+**Persistence (Postgres)**
+- **AC-001-16**: When the API starts, it shall apply any pending database migrations from `apps/api/migrations` before it accepts requests.
+- **AC-001-17**: If `DATABASE_URL` is not set, or the database can't be reached or migrated at startup, then the API shall log the reason and exit with a non-zero status, instead of serving requests.
+- **AC-001-18**: The migrations shall create the KB schema and insert the CHG-001 seed articles (at least 12, covering all 6 categories, with `KB0000001` about coffee). Running them on a database that is already migrated shall change nothing.
+- **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts.
+- **AC-001-20**: When an article is unpublished in the database, the API shall leave it out of `GET /api/kb/articles` and out of every category's `articleCount`.
+
 ## Design
 - **Layout and components:** `design/design-spec.md` §5 (Knowledge Base row) and §7 (States), plus the Penpot screens "A · Knowledge Base" (desktop) and "M · Knowledge Base" (mobile).
 - **Styling:** tokens only (AGENTS.md rule 3). Category cards and KB rows are built from the existing shadcn-style primitives. Article numbers use the Mono style.
@@ -49,5 +56,8 @@ Living criteria are added here by change folders in `changes/`.
 
 **Implementation (CHG-001):** `apps/api/src/kb.rs` (`KbRepository` trait, `InMemoryKbRepository` seed, `/api/kb/articles` and `/api/kb/categories`), `apps/web/src/pages/KnowledgeBasePage.tsx`, `apps/web/src/lib/kb-api.ts`, and React Router in `apps/web/src/App.tsx`.
 
+**Implementation (CHG-002):** `apps/api/src/db.rs` (`DATABASE_URL`, connect, embedded `sqlx` migrations, fail-fast startup), `apps/api/migrations/` (`kb_category`, `kb_article` and the seed), `PgKbRepository` and the async `KbRepository` contract in `apps/api/src/kb.rs` (search and filters in SQL, `ILIKE` with escaped wildcards and bound parameters), `apps/api/tests/startup.rs` (runs the binary), and the `api-test` Docker stage (`cargo test --release --no-run`; tests run with `DATABASE_URL`, see `docs/running-api-tests.md`). `InMemoryKbRepository` and the Rust seed are test-only now, and a test keeps the seed identical to the migration.
+
 ## Delta
 - CHG-001 (archived in `changes/archive/CHG-001-kb-list/`): added AC-001-1 to AC-001-15.
+- CHG-002 (archived in `changes/archive/CHG-002-kb-postgres/`): added AC-001-16 to AC-001-20.

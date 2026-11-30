@@ -270,6 +270,8 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 177 | What auto-merges | **Every PR that touches no gated path,** whoever wrote it (Jon: "have the factory auto merge anything that does not need me"). Gated PRs get `needs-human` and wait for Jon. | ✅ |
 | 178 | First KB data source | **An in-memory seed behind a `KbRepository` trait** (CHG-001). Postgres follows in CHG-002, together with a CI Postgres service, which is a gated change. | 🟡 |
 | 179 | KB categories | **Power & Caffeine, Sleep & Firmware, Meetings & Connectivity, Access & Badges, Performance & Motivation, Peripherals.** The slugs are stable, and the names are placeholders until the content workstream (Q147). | 🟡 |
+| 180 | Postgres access in Rust | **sqlx 0.8 with runtime queries** (no compile-time `query!` macros, so builds and CI need no database), and **embedded migrations** (`sqlx::migrate!`) applied at startup. Alternatives were Diesel and SeaORM. sqlx is the most common choice with Axum, and it keeps SQL visible. | 🟡 |
+| 181 | API startup without a database | **Fail fast:** with no `DATABASE_URL`, or an unreachable database, the API exits non-zero. It never quietly falls back to the in-memory seed, which would hide a broken deployment. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
