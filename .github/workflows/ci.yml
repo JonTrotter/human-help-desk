@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Build the Rust tests (Dockerfile target api-test)
         run: docker build --target api-test -t hhd-api-test .
-      # The api-test image runs the tests as its command, so they can reach the Postgres service.
-      # Until CHG-002 adds that command, the tests still run during the build above.
+      # docker build can't reach the service container, so the tests run in a container on the host network.
+      # The image already holds the compiled tests, so this doesn't rebuild.
       - name: Run the Rust tests against Postgres
-        run: docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-ci-only@127.0.0.1:5432/hhd hhd-api-test
+        run: docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-ci-only@127.0.0.1:5432/hhd hhd-api-test cargo test --release
