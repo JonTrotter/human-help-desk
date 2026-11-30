@@ -36,7 +36,7 @@ Living criteria are added here by change folders in `changes/`.
 - **AC-001-12**: While articles are loading, the page shall show skeleton rows shaped like the list, without shimmer when `prefers-reduced-motion` is set.
 - **AC-001-13**: If the API request fails, then the page shall show the error state with the fact, what to do, and a Retry button that refetches.
 - **AC-001-14**: While on `/kb`, the app shell shall mark the Knowledge Base nav item as current (`aria-current="page"`).
-- **AC-001-15**: The `/kb` page shall have no axe violations in light and dark themes, tested in the web unit tests (Playwright and axe across breakpoints come with the E2E change).
+- **AC-001-15**: The `/kb` page shall have no axe violations in light and dark themes, tested in the web unit tests. jsdom can't check color contrast, so contrast and the mobile and desktop breakpoints are covered by SPEC-002 (AC-002-2).
 
 **Persistence (Postgres)**
 - **AC-001-16**: When the API starts, it shall apply any pending database migrations from `apps/api/migrations` before it accepts requests.

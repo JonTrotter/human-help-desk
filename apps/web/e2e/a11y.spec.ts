@@ -1,0 +1,30 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+import { themeColor } from './tokens'
+
+const ROUTES = [
+  { path: '/', heading: undefined },
+  { path: '/kb', heading: 'Knowledge Base' },
+] as const
+const THEMES = ['light', 'dark'] as const
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+// 2 routes x 2 themes here, x 2 viewports from the mobile and desktop projects: 8 tests.
+for (const route of ROUTES) {
+  for (const theme of THEMES) {
+    test(`AC-002-2: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(route.path)
+      if (route.heading) await expect(page.getByRole('heading', { level: 1, name: route.heading })).toBeVisible()
+      // Wait for data so axe checks the loaded page, not the skeleton.
+      if (route.path === '/kb') await expect(page.getByRole('heading', { name: 'Popular articles' })).toBeVisible()
+
+      // The theme must have applied before axe runs, or the contrast check proves nothing.
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}

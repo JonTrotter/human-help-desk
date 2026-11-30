@@ -333,6 +333,21 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 ---
 
+### 2026-11-30: CHG-003, Playwright and axe against the real container
+
+**What happened:** The builder implemented CHG-003 test-first on `factory/CHG-003`. `apps/web` now has a Playwright suite (`npm run e2e`) that runs in Chromium against the production container at `BASE_URL`, with axe checking `/` and `/kb` in both themes at 390×844 and 1440×900. That's 8 named accessibility tests, plus the KB search and category flow, deep links, and the mobile nav drawer. SPEC-002 is new and holds AC-002-1 to AC-002-6.
+
+**How:**
+1. **Drawer first, in jsdom.** Five Vitest tests (AC-002-5) failed against the old `AppShell`: focus stayed on ☰, Escape did nothing, and there was no trap. The drawer is now its own `NavDrawer`. It focuses ✕ on open, wraps Tab and Shift+Tab, and closes on Escape, ✕, the scrim or a link, returning focus to ☰. The scrim is no longer a second "Close menu" button in the tab order.
+2. **Themes are proven, not assumed.** Each axe test emulates `prefers-color-scheme`, then checks the body's computed background against the theme's `background` token, read from `tokens.json`. Only then does axe run.
+3. **Two runners, no overlap.** Vitest only includes `src/**/*.test.*`. Playwright only looks in `e2e/`. The e2e files get their own `tsconfig.e2e.json`, so `tsc -b` type-checks them too.
+
+**What went wrong (and was useful):** The first real run failed all 4 desktop axe tests on color contrast. The top bar's "Ctrl K" hint used the placeholder color for real text, at 4.18:1 in light and 4.23:1 in dark. jsdom could never have caught that, which is the point of this change. The fix was the right token (`text-muted-foreground`), not a disabled rule. The Playwright drawer test also failed once on a race: focus moves in from a React effect just after the click, so the test now polls for it.
+
+**Result:** 17 E2E tests pass and 1 is skipped (the drawer test at desktop, where there's no drawer). 15 Vitest tests pass, including the existing AC-001 ones. A deliberately failing test exits non-zero and leaves its PNG and trace ZIP in `playwright-report/` (AC-002-6).
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
