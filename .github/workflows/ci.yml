@@ -1,0 +1,39 @@
+# Human Help Desk's own build and tests. The factory adds gates, review and settle (factory.yml).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  web:
+    name: web (lint, build, tokens check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test --if-present   # unit and axe tests (SPEC-001 adds them)
+      - run: npm run build
+  api:
+    name: api (cargo test in Docker)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build and run the Rust tests (Dockerfile target api-test)
+        run: docker build --target api-test -t hhd-api-test .

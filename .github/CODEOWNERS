@@ -1,0 +1,9 @@
+# Lit zones: a human must approve these. Pair with a ruleset that requires code-owner review
+# and gives the agent Apps no bypass.
+/infra/        @JonTrotter
+/.github/      @JonTrotter
+/.claude/      @JonTrotter
+/agents/       @JonTrotter
+AGENTS.md      @JonTrotter
+CLAUDE.md      @JonTrotter
+/factory.json  @JonTrotter

@@ -246,6 +246,23 @@ Checks run:
 **Worth telling:**
 - On its first real run, the AI reviewer flagged **Claude's own temporary test hack** as a blocking supply-chain risk: the sandbox was pointing at a branch, which can change at any time, with `secrets: inherit`. It was right.
 - The deterministic gate and the AI reviewer independently rejected the same bad PR. That redundancy is the design.
+### 2026-11-30: The factory ships code with no human involved
+
+**What happened:** Between v0.1.0 and v0.3.3, the sandbox found a problem, Claude fixed it, and Jon approved only the gated PRs. On the second end-to-end run, factory-sandbox issue #13 (CHG-003, `truncate`) became PR #14, written test-first by the builder App, reviewed green, and **merged by the builder App** with no clicks from Jon. The two agent runs cost about $0.31 combined, billed to the subscription. Factory PR #13 was the first factory change to merge itself. HHD then adopted the factory through `copier copy`.
+
+**What the sandbox caught (each one fixed and released):**
+- **v0.1.1:** the reviewer couldn't load the private plugin marketplace, and test integrity missed a test removed from inside a file.
+- **v0.2.0:** review findings were never answered or resolved. Jon asked whether that was planned or a miss, and it was a miss. Out of that came the respond loop and the no-AI settle job, and unresolved threads now block merging.
+- The reviewer would write "Verified" but never resolve the thread, so a script resolves verified threads instead. GitHub needs contents:write to resolve a thread, so settle uses the builder's token (Q175).
+- **v0.2.1:** claude-code-action refuses to run when a bot starts the workflow. Each workflow now allows exactly one named bot, never `*`.
+- **v0.2.2:** the review job went green while posting nothing (5 silent permission denials). The model's final message is now posted by a script, and a missing summary fails the job.
+- **v0.3.0 to v0.3.1:** after a green run, nothing merged the PR. Auto-merge now covers every ungated PR (Q177), and the factory reviews its own PRs.
+- **v0.3.2 to v0.3.3:** builder PRs close their issue, and project-owned files are never overwritten by the template.
+
+**Worth telling:**
+- The AI reviewer flagged Claude's own temporary test hacks as supply-chain risks every time, and it was right every time.
+- The pattern that kept working was "the model judges, scripts act": resolving threads, posting summaries, merging and archiving all moved out of the model and into plain steps.
+- GitHub's release tags are now immutable (a ruleset with no bypass), because the reviewer pointed out that the builder App could have moved one.
 ---
 
 ## Running stats
@@ -261,7 +278,7 @@ Checks run:
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3 (scaffold, local only) | 2026-11-25 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.3.3 (10 releases), with gates, review, respond, settle and auto-merge | 2026-11-30 |
 
 ## Presentation ideas (collected as we go)
 

@@ -1,0 +1,45 @@
+# Thin caller: all behavior lives in the factory's reusable workflows, pinned to a version.
+name: factory
+
+on:
+  pull_request:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    if: github.event_name == 'pull_request'
+    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.3.3
+    with:
+      factory-ref: v0.3.3
+    secrets: inherit
+
+  review:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.3.3
+    with:
+      factory-ref: v0.3.3
+      max-rounds: 3
+      builder-app-slug: jontrotter-factory-builder
+    secrets: inherit
+
+  build:
+    if: github.event_name == 'issues' && github.event.label.name == 'factory:build'
+    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.3.3
+    with:
+      factory-ref: v0.3.3
+    secrets: inherit
+
+  respond:
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.3.3
+    with:
+      factory-ref: v0.3.3
+      reviewer-login: jontrotter-factory-reviewer[bot]
+      max-rounds: 3
+    secrets: inherit

@@ -261,6 +261,14 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | # | Question | Decision | Status |
 |---|----------|----------|--------|
 | 174 | How to enforce the gates | **GitHub Pro.** Jon upgraded on 2026-11-25. Pro covers protected branches, rulesets and CODEOWNERS on private repos. Environment reviewers need Enterprise, so the infra `apply` gate is CODEOWNERS approval of the infra PR instead. | ✅ |
+### Round 14 and direct instructions: running the factory (Q175–Q177)
+
+| # | Question | Decision | Status |
+|---|----------|----------|--------|
+| 175 | Who resolves verified review threads | **The builder App's token, in the no-AI settle job.** `resolveReviewThread` needs contents:write, and the reviewer is read-only. A third "gatekeeper" App is the alternative. | 🟡 |
+| 176 | How many fix rounds before a human takes over | **3** by default (Jon), set per project with `review_max_rounds` | ✅ |
+| 177 | What auto-merges | **Every PR that touches no gated path,** whoever wrote it (Jon: "have the factory auto merge anything that does not need me"). Gated PRs get `needs-human` and wait for Jon. | ✅ |
+
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
 

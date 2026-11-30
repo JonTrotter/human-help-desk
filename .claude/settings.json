@@ -1,0 +1,12 @@
+{
+  "extraKnownMarketplaces": {
+    "software-factory": {
+      "source": { "source": "github", "repo": "JonTrotter/SoftwareFactory", "ref": "v0.3.3" }
+    }
+  },
+  "enabledPlugins": {
+    "factory-core@software-factory": true,
+    "factory-sdd@software-factory": true,
+    "factory-stack-rust-react@software-factory": true
+  }
+}
