@@ -280,6 +280,22 @@ Checks run:
 
 ---
 
+### 2026-11-30: The first feature merges itself, after the factory fixes its own gate
+
+**What happened:** The ac-trace gate held CHG-001's PR #5 at 10 of 15 criteria traced. The builder had named its Rust tests `ac_001_1_…`, because Rust identifiers can't contain hyphens, and the gate only knew `AC-001-1`. So a bug in the gate blocked the merge, and the gate still did its job.
+
+**The fix went through the factory itself:**
+1. Factory PR #14 taught ac-trace the snake_case form.
+2. The AI reviewer caught a real flaw in the first attempt: a `\b` would still have missed `test_ac_001_1`.
+3. The fix gained 6 fixture tests, and the reviewer verified it.
+4. Settle resolved the thread, and the builder App merged it. It was released as v0.3.4.
+
+HHD took the update in gated PR #6, which Jon merged.
+
+**Result:** PR #5 re-ran on v0.3.4. It traced 15 of 15 criteria, CI and review passed, and no threads were open. The builder App merged it, closed issue #4, marked SPEC-001 `implemented` and archived the change folder. Jon's only click was merging the gated factory update. The build cost about $1.45 notional over 34 turns.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -292,8 +308,9 @@ Checks run:
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
+| Features shipped by the factory | 1 (CHG-001 Knowledge Base list, PR #5, merged by the builder App) | 2026-11-30 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.3.3 (10 releases), with gates, review, respond, settle and auto-merge | 2026-11-30 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.3.4 (10 releases), with gates, review, respond, settle and auto-merge | 2026-11-30 |
 
 ## Presentation ideas (collected as we go)
 
