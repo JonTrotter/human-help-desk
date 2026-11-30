@@ -3,6 +3,11 @@ name: factory
 
 on:
   pull_request:
+  push:
+    branches: [main]      # main moved: merge it into conflicting PRs
+  schedule:
+    - cron: "41 */3 * * *"   # a backstop sweep for conflicts
+  workflow_dispatch:
   issues:
     types: [labeled]
   issue_comment:
@@ -14,32 +19,40 @@ permissions:
 jobs:
   gates:
     if: github.event_name == 'pull_request'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.3.4
+    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.4.0
     with:
-      factory-ref: v0.3.4
+      factory-ref: v0.4.0
     secrets: inherit
 
   review:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.3.4
+    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.4.0
     with:
-      factory-ref: v0.3.4
+      factory-ref: v0.4.0
       max-rounds: 3
       builder-app-slug: jontrotter-factory-builder
     secrets: inherit
 
   build:
     if: github.event_name == 'issues' && github.event.label.name == 'factory:build'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.3.4
+    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.4.0
     with:
-      factory-ref: v0.3.4
+      factory-ref: v0.4.0
     secrets: inherit
 
   respond:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
-    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.3.4
+    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.4.0
     with:
-      factory-ref: v0.3.4
+      factory-ref: v0.4.0
       reviewer-login: jontrotter-factory-reviewer[bot]
+      max-rounds: 3
+    secrets: inherit
+
+  conflicts:
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: JonTrotter/SoftwareFactory/.github/workflows/resolve-conflicts.yml@v0.4.0
+    with:
+      factory-ref: v0.4.0
       max-rounds: 3
     secrets: inherit
