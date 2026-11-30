@@ -1,7 +1,7 @@
 # CHG-001: Knowledge Base list (API and /kb page)
 
 - Spec: SPEC-001
-- Status: approved
+- Status: implemented
 - Decisions: Q150 (CMS in the database, behind a repository), Q178 (in-memory seed first), Q179 (the 6 categories)
 
 ## Why
