@@ -1,7 +1,7 @@
 # CHG-002: Knowledge Base on Postgres
 
 - Spec: SPEC-001
-- Status: approved
+- Status: implemented
 - Depends on: human-help-desk#8 (gated). It adds the CI Postgres service and runs the Rust tests against it. Don't open the build issue until #8 has merged. AC-001-19 and AC-001-20 can't be verified in CI before then.
 - Decisions: Q150 (CMS in the database, behind a repository), Q178 (in-memory seed first, Postgres next), Q82 (integration tests on real Postgres), Q180 (sqlx with runtime queries and embedded migrations), Q181 (fail fast without a database)
 

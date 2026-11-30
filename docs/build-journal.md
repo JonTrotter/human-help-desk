@@ -294,6 +294,20 @@ HHD took the update in gated PR #6, which Jon merged.
 
 **Result:** PR #5 re-ran on v0.3.4. It traced 15 of 15 criteria, CI and review passed, and no threads were open. The builder App merged it, closed issue #4, marked SPEC-001 `implemented` and archived the change folder. Jon's only click was merging the gated factory update. The build cost about $1.45 notional over 34 turns.
 
+### 2026-11-30: CHG-002, the Knowledge Base moves to Postgres
+
+**What happened:** The builder implemented CHG-002 test-first on `factory/CHG-002`, now that #8 (the CI Postgres service) has merged. The API now refuses to start without a database. It reads `DATABASE_URL`, connects, applies the embedded `sqlx` migrations, and only then binds the port. If any step fails, it logs the reason and exits non-zero (AC-001-16, AC-001-17). The KB reads from Postgres through `PgKbRepository`. `InMemoryKbRepository` stays as the test double.
+
+**How:**
+1. **One contract, two stores.** The repository contract tests are written once, as generic async functions, and a macro runs them against both repositories over the same fixture: the seed plus an unpublished draft with the most views. That's 5 contract tests per store, all named `ac_001_19_…`.
+2. **A schema per test.** Each Postgres test creates its own schema, points `search_path` at it through the connection URL, migrates, and drops the schema afterwards, even when the test panics. Tests run in parallel and leave nothing behind.
+3. **No silent skips.** Without `DATABASE_URL`, the Postgres tests fail and say how to run them. The `api-test` Docker stage now only compiles the tests. CI runs them against its Postgres service.
+4. **Testing the binary itself.** An integration test starts the real `hhd-api` binary. It checks the non-zero exit without a database, and that the first response it serves already sees the migrated schema.
+
+**What went wrong (and was useful):** The first run of the search contract failed for both stores at once: `q=%` matched KB0000002 ("3% battery") and also KB0000014 ("productivity at 0%"). The test had the wrong expectation, not the code. Both stores agreed, which is the point of a shared contract. One subtle Docker trap was also avoided: the `api-test` stage has to `touch src/main.rs`, or the integration test could run the dependency-cache stage's dummy `fn main` binary.
+
+**Result:** 32 Rust tests: 29 unit and contract tests and 3 binary tests, of which 16 need Postgres. They pass locally in the `api-test` image against Postgres 17.6. Q180 and Q181 are cited by the change but aren't in the decision log yet, so they're flagged in the PR. AGENTS.md "Commands" still says `docker build --target api-test` runs the tests. It's gated, so the new instructions are in `docs/running-api-tests.md`, and the PR asks Jon to update AGENTS.md.
+
 ---
 
 ### 2026-11-30: The reviewer reviews my specs too
