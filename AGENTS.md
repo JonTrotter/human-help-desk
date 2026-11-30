@@ -22,8 +22,17 @@ Human Help Desk is a satirical enterprise IT help desk where AI bots file ticket
 3. **Tokens only.** Never hard-code a color, font size, radius or spacing in UI code. Use Tailwind utilities generated from `tokens.css`. Change values only in `design/tokens/tokens.json`, then run `npm run tokens` in `apps/web`.
 4. **Accessibility is not optional.** Meet WCAG 2.2 AA. axe must pass in both themes, at mobile and desktop widths.
 5. **Conventional Commits.** For example, `feat(api): …` or `fix(web): …`.
-6. **Human-gated paths** (`infra/`, `.github/workflows/`, `CODEOWNERS`, IAM and secrets config, `AGENTS.md`, `CLAUDE.md`, `agents/`): open the PR, label it `needs-human`, and stop.
+6. **Human-gated paths** are the `gatedPaths` in `factory.json` (`infra/`, `.github/`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `agents/`, `factory.json`), plus any IAM or secrets config. Open the PR, label it `needs-human`, and stop. Every other PR merges itself once the gates, tests and review pass and no review threads are open.
 7. **No secrets in the repo.** Local-only credentials are named `*-local-only`.
+
+## How work flows (Software Factory v0.3.3)
+
+1. **Propose.** Add an approved change folder in `changes/CHG-<n>-<slug>/` (the `write-spec` skill) that adds or modifies EARS criteria in a living spec in `specs/`.
+2. **Build.** Open an issue titled `CHG-<n>: …` and label it `factory:build`. The builder App implements it test-first on `factory/CHG-<n>`, updates the living spec, archives the change folder, and opens a PR that closes the issue.
+3. **Review.** Gates (`ac-trace`, test integrity), CI (`web`, `api`) and the AI reviewer run. The builder answers findings for up to 3 rounds, the reviewer verifies them, and settle resolves the verified threads.
+4. **Merge.** Ungated PRs auto-merge. Gated ones wait for Jon.
+
+The process skills come from the factory plugins (`.claude/settings.json`), and the workflows from `.github/workflows/factory.yml`. Update them with `copier update`.
 
 ## Layout
 

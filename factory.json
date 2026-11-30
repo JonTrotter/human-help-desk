@@ -1,0 +1,19 @@
+{
+  "project": "human-help-desk",
+  "factoryVersion": "v0.3.3",
+  "stack": "rust-react",
+  "autonomy": "level-4-lit-zones",
+  "humanApprover": "JonTrotter",
+  "intake": { "formUrl": "https://claude.ai/artifact/BPCgHLXiQZHLLFVX3zNfF7" },
+  "gatedPaths": [
+    "infra/",
+    ".github/",
+    "CODEOWNERS",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/",
+    "agents/",
+    "factory.json"
+  ],
+  "budgets": { "buildMaxUsdPerRun": 5, "reviewModel": "sonnet", "buildModel": "opus" }
+}

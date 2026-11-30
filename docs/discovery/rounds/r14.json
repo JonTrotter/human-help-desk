@@ -1,0 +1,15 @@
+{
+  "order": 14,
+  "phase": "Software factory",
+  "title": "Round 14: Who Resolves Review Threads",
+  "intro": "The review loop works in the sandbox (factory PR #6). One finding: GitHub only lets an App resolve a review thread if it has write access to the repo's contents. The reviewer is deliberately read-only, so a no-AI 'settle' step does the resolving. I'm already using the builder App's token for it. Answer only if you'd rather have a separate App.",
+  "questions": [
+    { "n": 175, "group": "Identity", "type": "choice",
+      "text": "Which identity should resolve review threads once the reviewer has verified a fix?",
+      "context": "Either way, the decision is the reviewer's own 'Verified in <sha>' reply, and the settle step is a plain script with no AI that never reads PR content. The only difference is the audit trail: with the builder's token, GitHub shows the builder as having resolved the thread. A gatekeeper App makes it explicit that no AI resolved anything, and it could later own other mechanical actions like labels and merges. Setting it up is two clicks with the same helper page as before.",
+      "options": [
+        { "id": "a", "label": "Keep using the builder App's token", "desc": "No setup. The audit trail says 'builder'." },
+        { "id": "b", "label": "Add a third, no-AI 'gatekeeper' App", "desc": "Cleaner audit trail. Two clicks to create and install." }
+      ], "rec": "a" }
+  ]
+}
