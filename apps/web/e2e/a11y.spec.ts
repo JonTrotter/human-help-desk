@@ -28,3 +28,19 @@ for (const route of ROUTES) {
     })
   }
 }
+
+// AC-002-7 (CHG-004): the KB article page, 2 themes here x 2 viewports from the projects: 4 tests.
+for (const theme of THEMES) {
+  test(`AC-002-7: /kb/KB0000001 has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/kb/KB0000001')
+    await expect(page.getByRole('heading', { level: 1, name: 'Human will not boot before coffee' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Was this helpful?' })).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}

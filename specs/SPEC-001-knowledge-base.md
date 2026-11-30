@@ -3,8 +3,8 @@ id: SPEC-001
 title: Knowledge Base
 status: implemented
 touches: [web, api, db]
-trust-boundary: false
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181]
+trust-boundary: true
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,8 +13,8 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181]
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, and Postgres persistence with embedded migrations and the seed (CHG-002).
-- Out: the article page (`/kb/:number`), the editor, the LLM ledger tables, sign-in, and the content workstream's final copy (Q147).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004).
+- Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
 Living criteria are added here by change folders in `changes/`.
@@ -45,6 +45,27 @@ Living criteria are added here by change folders in `changes/`.
 - **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts.
 - **AC-001-20**: When an article is unpublished in the database, the API shall leave it out of `GET /api/kb/articles` and out of every category's `articleCount`.
 
+**Article API (CHG-004)**
+- **AC-001-21**: When a client requests `GET /api/kb/articles/:number` for a published article, the API shall return `200` with `number`, `title`, `category` (slug and name), `summary`, `appliesTo`, `symptoms`, `cause`, `resolution`, `note` (or `null`), `views`, `helpful` (yes and no counts), `updatedAt`, and up to 3 `related` articles from the same category (each with `number` and `title`).
+- **AC-001-22**: If `:number` is not `KB` plus 7 digits, or no published article has that number, then the API shall return `404` with a JSON body `{ "error": "<message>" }`.
+- **AC-001-23**: When a client requests an article, the API shall add 1 to its `views` count.
+- **AC-001-24**: When a client sends `POST /api/kb/articles/:number/feedback` with `{ "helpful": true }` or `{ "helpful": false }`, the API shall add 1 to the matching count and return `204`. If `:number` is malformed or no published article has it, the API shall return `404`, checked before the body, to match AC-001-22. Otherwise, if the body is anything other than exactly that object, it shall return `400`.
+- **AC-001-31**: The API shall validate `:number` as `KB` plus exactly 7 digits before it reaches any query. All values shall be bound parameters. It shall reject feedback bodies over 1 KiB with `413`, and reject unknown fields with `400`. The server doesn't deduplicate feedback: the counts are totals of submissions, not of people (Q182).
+- **AC-001-25**: The migrations shall give every seed article a body: `appliesTo`, `symptoms`, `cause` and `resolution`, with a `note` on at least 3 articles. The copy follows the content style guide (PG-13 and dry), and `KB0000001` stays about coffee (AC-001-18).
+
+**Article page (`/kb/:number`, CHG-004)**
+- **AC-001-26**: When a visitor opens an article, the page shall show:
+  - a breadcrumb (Knowledge Base › Category)
+  - the H1 title, with a meta caption giving the number in the Mono style, the updated date and the view count
+  - the category badge
+  - the Symptoms, Cause and Resolution sections, each as an H2
+  - the Note callout when there is one
+  - a right rail with "On this page" (links to the sections), "Article details" and "Related"
+- **AC-001-27**: Below 1280px, the right rail shall stack below the article content (design-spec §3).
+- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31).
+- **AC-001-29**: If the article doesn't exist, the page shall show the not-found state (§7), with a link back to the Knowledge Base. While it loads, it shall show a skeleton shaped like the article. If the request fails, it shall show the error state with Retry.
+- **AC-001-30**: Every article in the `/kb` list and in "Related" shall link to its page, and the page shall be reachable by deep link (a reload on `/kb/KB0000001` renders it).
+
 ## Design
 - **Layout and components:** `design/design-spec.md` §5 (Knowledge Base row) and §7 (States), plus the Penpot screens "A · Knowledge Base" (desktop) and "M · Knowledge Base" (mobile).
 - **Styling:** tokens only (AGENTS.md rule 3). Category cards and KB rows are built from the existing shadcn-style primitives. Article numbers use the Mono style.
@@ -58,6 +79,9 @@ Living criteria are added here by change folders in `changes/`.
 
 **Implementation (CHG-002):** `apps/api/src/db.rs` (`DATABASE_URL`, connect, embedded `sqlx` migrations, fail-fast startup), `apps/api/migrations/` (`kb_category`, `kb_article` and the seed), `PgKbRepository` and the async `KbRepository` contract in `apps/api/src/kb.rs` (search and filters in SQL, `ILIKE` with escaped wildcards and bound parameters), `apps/api/tests/startup.rs` (runs the binary), and the `api-test` Docker stage (`cargo test --release --no-run`; tests run with `DATABASE_URL`, see `docs/running-api-tests.md`). `InMemoryKbRepository` and the Rust seed are test-only now, and a test keeps the seed identical to the migration.
 
+**Implementation (CHG-004):** migration `20261130000002_kb_article_body.sql` adds `applies_to`, `symptoms`, `cause`, `resolution` (text, not null, default `''`), `note` (text, null), and `helpful_yes` and `helpful_no` (bigint, default 0, never negative), and fills the 14 seed bodies only where `symptoms` is empty, so a replay never overwrites an edit. In `apps/api/src/kb.rs`: `parse_number` (`KB` plus 7 ASCII digits, before any query), `KbRepository::view_article` (one `UPDATE … SET views = views + 1 … RETURNING` joined to the category, so the bump is atomic and the response shows the new count; `updated_at` doesn't move), `is_published` and `record_feedback` (one atomic `UPDATE` of `helpful_yes` or `helpful_no`), and the routes `GET /api/kb/articles/{number}` and `POST /api/kb/articles/{number}/feedback`. Feedback checks the number and the article first (`404`), then reads at most 1 KiB of body (`413`), then parses it strictly with `deny_unknown_fields` (`400`). Related is up to 3 other published articles in the category by views descending, then id. `updatedAt` is UTC, `YYYY-MM-DDTHH:MM:SSZ`. The article tests run over HTTP against both repositories. The web side is `apps/web/src/pages/KbArticlePage.tsx` (the article, the rail, the skeleton, not-found and error states, and the feedback control, which stores `yes` or `no` under `hhd.kb.feedback.<number>`), `fetchArticle` and `sendFeedback` in `kb-api.ts`, the `/kb/:number` route, and title links in the `/kb` rows. The rail width is a new token, `layout.rail-width` (352px). The layout is one column below `xl` (1280px) and `minmax(0,1fr)` plus the rail from `xl`. Rate limiting is deferred to the platform's edge protection.
+
 ## Delta
 - CHG-001 (archived in `changes/archive/CHG-001-kb-list/`): added AC-001-1 to AC-001-15.
 - CHG-002 (archived in `changes/archive/CHG-002-kb-postgres/`): added AC-001-16 to AC-001-20.
+- CHG-004 (archived in `changes/archive/CHG-004-kb-article/`): added AC-001-21 to AC-001-31 (the article API, view counts, feedback, seed bodies and the `/kb/:number` page) and set `trust-boundary: true`.

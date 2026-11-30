@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Search } from 'lucide-react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { fetchArticles, fetchCategories, type KbArticle, type KbCategory } from '@/lib/kb-api'
 import { cn } from '@/lib/utils'
@@ -43,7 +44,9 @@ function ArticleRow({ article, categoryName }: { article: KbArticle; categoryNam
   return (
     <li className="flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:gap-4">
       <span className="text-mono text-primary md:w-24 md:shrink-0">{article.number}</span>
-      <span className="flex-1 text-body">{article.title}</span>
+      <Link to={`/kb/${article.number}`} className="flex-1 text-body hover:underline">
+        {article.title}
+      </Link>
       <span className="text-caption text-muted-foreground">
         {categoryName} · {plural(article.views, 'view')}
       </span>

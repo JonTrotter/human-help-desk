@@ -4,10 +4,11 @@
 use std::{fmt, future::Future, sync::Arc};
 
 use axum::{
-    extract::{Query, State},
+    body::{to_bytes, Body},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,50 @@ impl Article {
         format!("KB{:07}", self.id)
     }
 }
+
+/// Parses an article number: `KB` plus exactly 7 ASCII digits, nothing else (AC-001-22, AC-001-31).
+/// Anything else is `None` and never reaches a query.
+pub fn parse_number(number: &str) -> Option<u32> {
+    let digits = number.strip_prefix("KB")?;
+    if digits.len() != 7 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// An article body (Q183): plain-text sections, paragraphs separated by a blank line.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ArticleBody {
+    pub applies_to: String,
+    pub symptoms: String,
+    pub cause: String,
+    pub resolution: String,
+    pub note: Option<String>,
+}
+
+/// A related article: another published article in the same category.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelatedArticle {
+    pub id: u32,
+    pub title: String,
+}
+
+/// One published article with everything the article page shows (AC-001-21).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArticleDetail {
+    pub article: Article,
+    pub category_name: String,
+    pub body: ArticleBody,
+    pub helpful_yes: u64,
+    pub helpful_no: u64,
+    /// UTC, RFC 3339 with seconds, for example `2026-11-30T09:14:00Z`.
+    pub updated_at: String,
+    /// Up to 3, by views descending (then id).
+    pub related: Vec<RelatedArticle>,
+}
+
+/// The most related articles an article page lists.
+pub const RELATED_LIMIT: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Category {
@@ -78,17 +123,50 @@ pub trait KbRepository: Send + Sync + 'static {
 
     /// The categories in display order, each with its count of published articles.
     fn categories(&self) -> impl Future<Output = Result<Vec<Category>, RepoError>> + Send;
+
+    /// Adds 1 to a published article's views in one atomic update, then returns the article with the new
+    /// count (AC-001-23). `None` if no published article has this id.
+    fn view_article(&self, id: u32) -> impl Future<Output = Result<Option<ArticleDetail>, RepoError>> + Send;
+
+    /// Whether a published article has this id.
+    fn is_published(&self, id: u32) -> impl Future<Output = Result<bool, RepoError>> + Send;
+
+    /// Adds 1 to the article's `helpful_yes` or `helpful_no` in one atomic update (AC-001-24).
+    /// `false` if no published article has this id.
+    fn record_feedback(&self, id: u32, helpful: bool) -> impl Future<Output = Result<bool, RepoError>> + Send;
 }
 
 #[cfg(test)]
 pub struct InMemoryKbRepository {
-    articles: Vec<Article>,
+    articles: std::sync::Mutex<Vec<Article>>,
+    /// `(helpful_yes, helpful_no)` by article id.
+    feedback: std::sync::Mutex<std::collections::HashMap<u32, (u64, u64)>>,
 }
+
+/// The in-memory body for an article: the real bodies live in the migration (AC-001-25).
+/// Article 1 has a note, so the in-memory contract covers both shapes.
+#[cfg(test)]
+pub fn test_body(id: u32) -> ArticleBody {
+    ArticleBody {
+        applies_to: format!("Applies to {id}"),
+        symptoms: format!("Symptoms {id}.\n\nSecond paragraph."),
+        cause: format!("Cause {id}."),
+        resolution: format!("Resolution {id}."),
+        note: (id == 1).then(|| "Note 1.".to_owned()),
+    }
+}
+
+#[cfg(test)]
+pub const TEST_UPDATED_AT: &str = "2026-11-30T09:14:00Z";
 
 #[cfg(test)]
 impl InMemoryKbRepository {
     pub fn new(articles: Vec<Article>) -> Self {
-        Self { articles }
+        Self { articles: std::sync::Mutex::new(articles), feedback: Default::default() }
+    }
+
+    fn snapshot(&self) -> Vec<Article> {
+        self.articles.lock().unwrap().clone()
     }
 
     pub fn seeded() -> Self {
@@ -101,8 +179,8 @@ impl KbRepository for InMemoryKbRepository {
     async fn articles(&self, filter: &ArticleFilter) -> Result<Vec<Article>, RepoError> {
         let needle = filter.q.as_deref().map(str::to_lowercase);
         let mut found: Vec<Article> = self
-            .articles
-            .iter()
+            .snapshot()
+            .into_iter()
             .filter(|a| a.published)
             .filter(|a| filter.category.as_deref().is_none_or(|slug| a.category == slug))
             .filter(|a| {
@@ -110,21 +188,68 @@ impl KbRepository for InMemoryKbRepository {
                     a.title.to_lowercase().contains(n) || a.summary.to_lowercase().contains(n)
                 })
             })
-            .cloned()
             .collect();
         found.sort_by(|a, b| b.views.cmp(&a.views).then(a.id.cmp(&b.id)));
         Ok(found)
     }
 
     async fn categories(&self) -> Result<Vec<Category>, RepoError> {
+        let articles = self.snapshot();
         Ok(CATEGORIES
             .iter()
             .map(|(slug, name)| Category {
                 slug: slug.to_string(),
                 name: name.to_string(),
-                article_count: self.articles.iter().filter(|a| a.published && a.category == *slug).count() as u64,
+                article_count: articles.iter().filter(|a| a.published && a.category == *slug).count() as u64,
             })
             .collect())
+    }
+
+    async fn view_article(&self, id: u32) -> Result<Option<ArticleDetail>, RepoError> {
+        let article = {
+            let mut articles = self.articles.lock().unwrap();
+            let Some(a) = articles.iter_mut().find(|a| a.id == id && a.published) else { return Ok(None) };
+            a.views += 1;
+            a.clone()
+        };
+        let mut related: Vec<Article> = self
+            .snapshot()
+            .into_iter()
+            .filter(|a| a.published && a.category == article.category && a.id != id)
+            .collect();
+        related.sort_by(|a, b| b.views.cmp(&a.views).then(a.id.cmp(&b.id)));
+        let (helpful_yes, helpful_no) = self.feedback.lock().unwrap().get(&id).copied().unwrap_or_default();
+        Ok(Some(ArticleDetail {
+            category_name: CATEGORIES.iter().find(|(s, _)| *s == article.category).map_or("", |(_, n)| n).to_owned(),
+            body: test_body(id),
+            helpful_yes,
+            helpful_no,
+            updated_at: TEST_UPDATED_AT.to_owned(),
+            related: related
+                .into_iter()
+                .take(RELATED_LIMIT)
+                .map(|a| RelatedArticle { id: a.id, title: a.title })
+                .collect(),
+            article,
+        }))
+    }
+
+    async fn is_published(&self, id: u32) -> Result<bool, RepoError> {
+        Ok(self.snapshot().iter().any(|a| a.id == id && a.published))
+    }
+
+    async fn record_feedback(&self, id: u32, helpful: bool) -> Result<bool, RepoError> {
+        if !self.is_published(id).await? {
+            return Ok(false);
+        }
+        let mut feedback = self.feedback.lock().unwrap();
+        let counts = feedback.entry(id).or_default();
+        if helpful {
+            counts.0 += 1;
+        } else {
+            counts.1 += 1;
+        }
+        Ok(true)
     }
 }
 
@@ -199,6 +324,89 @@ impl KbRepository for PgKbRepository {
             .map(|(slug, name, count)| Category { slug, name, article_count: count.max(0) as u64 })
             .collect())
     }
+
+    async fn view_article(&self, id: u32) -> Result<Option<ArticleDetail>, RepoError> {
+        // One statement: the views bump is atomic, and the row it returns already has the new count.
+        let row: Option<DetailRow> = sqlx::query_as(
+            r#"WITH bumped AS (
+                   UPDATE kb_article SET views = views + 1
+                   WHERE id = $1 AND published
+                   RETURNING id, title, category, summary, views, published, applies_to, symptoms, cause,
+                             resolution, note, helpful_yes, helpful_no, updated_at
+               )
+               SELECT b.id, b.title, b.category, b.summary, b.views, b.published, c.name,
+                      b.applies_to, b.symptoms, b.cause, b.resolution, b.note, b.helpful_yes, b.helpful_no,
+                      to_char(b.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+               FROM bumped b JOIN kb_category c ON c.slug = b.category"#,
+        )
+        .bind(id_param(id)?)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((id, title, category, summary, views, published, category_name, applies_to, symptoms, cause, resolution, note, yes, no, updated_at)) = row
+        else {
+            return Ok(None);
+        };
+        let article = article_from_row((id, title, category, summary, views, published))?;
+        let related: Vec<(i32, String)> = sqlx::query_as(
+            r"SELECT id, title FROM kb_article
+              WHERE published AND category = $1 AND id <> $2
+              ORDER BY views DESC, id
+              LIMIT $3",
+        )
+        .bind(&article.category)
+        .bind(id)
+        .bind(RELATED_LIMIT as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Some(ArticleDetail {
+            category_name,
+            body: ArticleBody { applies_to, symptoms, cause, resolution, note },
+            helpful_yes: count(yes),
+            helpful_no: count(no),
+            updated_at,
+            related: related
+                .into_iter()
+                .map(|(id, title)| Ok(RelatedArticle { id: u32::try_from(id).map_err(|_| RepoError(format!("article id {id} is out of range")))?, title }))
+                .collect::<Result<_, RepoError>>()?,
+            article,
+        }))
+    }
+
+    async fn is_published(&self, id: u32) -> Result<bool, RepoError> {
+        let found: Option<i32> = sqlx::query_scalar("SELECT id FROM kb_article WHERE id = $1 AND published")
+            .bind(id_param(id)?)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(found.is_some())
+    }
+
+    async fn record_feedback(&self, id: u32, helpful: bool) -> Result<bool, RepoError> {
+        let done = sqlx::query(
+            r"UPDATE kb_article
+              SET helpful_yes = helpful_yes + CASE WHEN $2 THEN 1 ELSE 0 END,
+                  helpful_no  = helpful_no  + CASE WHEN $2 THEN 0 ELSE 1 END
+              WHERE id = $1 AND published",
+        )
+        .bind(id_param(id)?)
+        .bind(helpful)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+}
+
+type DetailRow = (
+    i32, String, String, String, i64, bool, String,
+    String, String, String, String, Option<String>, i64, i64, String,
+);
+
+/// Article ids are 1 to 9,999,999, so they always fit the `integer` column.
+fn id_param(id: u32) -> Result<i32, RepoError> {
+    i32::try_from(id).map_err(|_| RepoError(format!("article id {id} is out of range")))
+}
+
+fn count(n: i64) -> u64 {
+    n.max(0) as u64
 }
 
 #[derive(Serialize, Debug)]
@@ -225,6 +433,80 @@ pub struct ListParams {
     category: Option<String>,
 }
 
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRefDto {
+    slug: String,
+    name: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HelpfulDto {
+    yes: u64,
+    no: u64,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedDto {
+    number: String,
+    title: String,
+}
+
+/// `GET /api/kb/articles/:number` (AC-001-21).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ArticleDetailDto {
+    number: String,
+    title: String,
+    category: CategoryRefDto,
+    summary: String,
+    applies_to: String,
+    symptoms: String,
+    cause: String,
+    resolution: String,
+    note: Option<String>,
+    views: u64,
+    helpful: HelpfulDto,
+    updated_at: String,
+    related: Vec<RelatedDto>,
+}
+
+impl From<ArticleDetail> for ArticleDetailDto {
+    fn from(d: ArticleDetail) -> Self {
+        Self {
+            number: d.article.number(),
+            title: d.article.title,
+            category: CategoryRefDto { slug: d.article.category, name: d.category_name },
+            summary: d.article.summary,
+            applies_to: d.body.applies_to,
+            symptoms: d.body.symptoms,
+            cause: d.body.cause,
+            resolution: d.body.resolution,
+            note: d.body.note,
+            views: d.article.views,
+            helpful: HelpfulDto { yes: d.helpful_yes, no: d.helpful_no },
+            updated_at: d.updated_at,
+            related: d
+                .related
+                .into_iter()
+                .map(|r| RelatedDto { number: format!("KB{:07}", r.id), title: r.title })
+                .collect(),
+        }
+    }
+}
+
+/// The only accepted feedback body: exactly `{ "helpful": true }` or `{ "helpful": false }` (AC-001-24).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeedbackBody {
+    helpful: bool,
+}
+
+/// Feedback bodies over this many bytes are rejected with `413` (AC-001-31).
+pub const FEEDBACK_MAX_BYTES: usize = 1024;
+
 #[derive(Serialize)]
 struct ApiError {
     error: String,
@@ -232,6 +514,15 @@ struct ApiError {
 
 fn bad_request(message: String) -> Response {
     (StatusCode::BAD_REQUEST, Json(ApiError { error: message })).into_response()
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(ApiError { error: message.to_owned() })).into_response()
+}
+
+/// One message for a malformed number and a missing article, so the two are indistinguishable (AC-001-22).
+fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "No published article has that number. Article numbers are KB plus 7 digits.")
 }
 
 fn unavailable(e: RepoError) -> Response {
@@ -282,10 +573,47 @@ async fn list_categories<R: KbRepository>(State(repo): State<Arc<R>>) -> Respons
     }
 }
 
+async fn get_article<R: KbRepository>(State(repo): State<Arc<R>>, Path(number): Path<String>) -> Response {
+    let Some(id) = parse_number(&number) else { return not_found() };
+    match repo.view_article(id).await {
+        Ok(Some(detail)) => Json(ArticleDetailDto::from(detail)).into_response(),
+        Ok(None) => not_found(),
+        Err(e) => unavailable(e),
+    }
+}
+
+/// `POST /api/kb/articles/:number/feedback` (AC-001-24, AC-001-31). The number is checked before the body:
+/// a bad number or a missing article is `404` whatever the body is. The server doesn't deduplicate (Q182).
+async fn post_feedback<R: KbRepository>(
+    State(repo): State<Arc<R>>,
+    Path(number): Path<String>,
+    body: Body,
+) -> Response {
+    let Some(id) = parse_number(&number) else { return not_found() };
+    match repo.is_published(id).await {
+        Ok(true) => {}
+        Ok(false) => return not_found(),
+        Err(e) => return unavailable(e),
+    }
+    let Ok(bytes) = to_bytes(body, FEEDBACK_MAX_BYTES).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Feedback is too large. Send { \"helpful\": true } or { \"helpful\": false }.");
+    };
+    let Ok(FeedbackBody { helpful }) = serde_json::from_slice::<FeedbackBody>(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, "Send { \"helpful\": true } or { \"helpful\": false }, and nothing else.");
+    };
+    match repo.record_feedback(id, helpful).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(e) => unavailable(e),
+    }
+}
+
 /// The `/api/kb` routes, already bound to a repository.
 pub fn router<R: KbRepository>(repo: Arc<R>) -> Router {
     Router::new()
         .route("/api/kb/articles", get(list_articles::<R>))
+        .route("/api/kb/articles/{number}", get(get_article::<R>))
+        .route("/api/kb/articles/{number}/feedback", post(post_feedback::<R>))
         .route("/api/kb/categories", get(list_categories::<R>))
         .with_state(repo)
 }
@@ -557,8 +885,238 @@ mod tests {
         };
     }
 
+    /// The article API (CHG-004), checked over HTTP against both repositories with the same fixtures.
+    mod article_api {
+        use super::*;
+        use axum::http::Method;
+
+        pub async fn send(app: Router, method: Method, uri: &str, body: impl Into<Body>) -> (u16, Vec<u8>) {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(body.into())
+                .unwrap();
+            let res = app.oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            (status, res.into_body().collect().await.unwrap().to_bytes().to_vec())
+        }
+
+        pub async fn get(app: &Router, number: &str) -> (u16, Value) {
+            let (status, body) = send(app.clone(), Method::GET, &format!("/api/kb/articles/{number}"), Body::empty()).await;
+            (status, serde_json::from_slice(&body).unwrap())
+        }
+
+        pub async fn feedback(app: &Router, number: &str, body: impl Into<Body>) -> (u16, Vec<u8>) {
+            send(app.clone(), Method::POST, &format!("/api/kb/articles/{number}/feedback"), body).await
+        }
+
+        fn assert_error_body(body: &[u8]) {
+            let v: Value = serde_json::from_slice(body).unwrap();
+            let obj = v.as_object().unwrap();
+            assert_eq!(obj.len(), 1, "{v}");
+            assert!(!obj["error"].as_str().unwrap().is_empty());
+        }
+
+        async fn helpful(app: &Router, number: &str) -> (u64, u64) {
+            let (_, v) = get(app, number).await;
+            (v["helpful"]["yes"].as_u64().unwrap(), v["helpful"]["no"].as_u64().unwrap())
+        }
+
+        async fn total_views(app: &Router) -> u64 {
+            let (_, list) = get_json(app.clone(), "/api/kb/articles").await;
+            list.as_array().unwrap().iter().map(|a| a["views"].as_u64().unwrap()).sum()
+        }
+
+        /// The seed plus 4 extra peripherals articles and an unpublished draft (id 15, the most views).
+        pub fn fixture() -> Vec<Article> {
+            let mut all = contract::fixture();
+            for (id, views) in [(16, 9000), (17, 8000), (18, 100), (19, 5000)] {
+                all.push(art(id, "peripherals", views, &format!("Peripheral {id}"), "s"));
+            }
+            all
+        }
+
+        pub async fn returns_the_full_article(app: Router) {
+            let (status, v) = get(&app, "KB0000001").await;
+            assert_eq!(status, 200);
+            let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+            keys.sort();
+            assert_eq!(
+                keys,
+                ["appliesTo", "category", "cause", "helpful", "note", "number", "related", "resolution", "summary",
+                 "symptoms", "title", "updatedAt", "views"]
+            );
+            assert_eq!(v["number"], "KB0000001");
+            assert_eq!(v["title"], "Human will not boot before coffee");
+            assert_eq!(v["category"], serde_json::json!({ "slug": "power-and-caffeine", "name": "Power & Caffeine" }));
+            assert!(v["summary"].as_str().unwrap().starts_with("Symptoms: no response"));
+            for field in ["appliesTo", "symptoms", "cause", "resolution"] {
+                assert!(v[field].is_string(), "{field}");
+            }
+            assert!(v["note"].is_string() || v["note"].is_null());
+            assert_eq!(v["views"], 12409, "the view that returned it is counted");
+            assert_eq!(v["helpful"], serde_json::json!({ "yes": 0, "no": 0 }));
+            let updated = v["updatedAt"].as_str().unwrap();
+            assert_eq!(updated.len(), 20, "{updated}");
+            assert!(updated.ends_with('Z') && &updated[10..11] == "T", "{updated}");
+            assert_eq!(v["related"], serde_json::json!([
+                { "number": "KB0000002", "title": "Human runs on 3% battery after lunch" },
+                { "number": "KB0000014", "title": "Office coffee machine down; human productivity at 0%" },
+            ]), "same category, views descending, not itself");
+        }
+
+        pub async fn related_is_at_most_3_published_by_views(app: Router) {
+            // Peripherals: 12 (4876), 13 (1987), draft 15 (unpublished), 16 (9000), 17 (8000), 18 (100), 19 (5000).
+            let (_, v) = get(&app, "KB0000012").await;
+            let related: Vec<&str> = v["related"].as_array().unwrap().iter().map(|r| r["number"].as_str().unwrap()).collect();
+            assert_eq!(related, ["KB0000016", "KB0000017", "KB0000019"]);
+            let (_, v) = get(&app, "KB0000009").await;
+            assert_eq!(v["related"][0]["number"], "KB0000008");
+            assert_eq!(v["related"].as_array().unwrap().len(), 1);
+        }
+
+        pub async fn bad_or_unknown_numbers_are_404(app: Router) {
+            for number in [
+                "KB000001", "KB00000001", "kb0000001", "Kb0000001", "KB000000a", "KB-000001", "KB+000001",
+                "KB0000001%20", "%20KB0000001", "KB%EF%BC%91000000", "INC0048213", "0000001", "KB",
+                "KB0000001'%20OR%20'1'='1", // not a number, so it never reaches a query
+                "KB0000000", "KB0000099", "KB9999999", // well formed, no article
+                "KB0000015", // unpublished
+            ] {
+                let (status, body) = send(app.clone(), Method::GET, &format!("/api/kb/articles/{number}"), Body::empty()).await;
+                assert_eq!(status, 404, "{number}");
+                assert_error_body(&body);
+            }
+            let (_, list) = get_json(app, "/api/kb/articles").await;
+            assert_eq!(list.as_array().unwrap().len(), 18, "nothing was changed or removed");
+        }
+
+        pub async fn each_request_adds_one_view(app: Router) {
+            let before = total_views(&app).await;
+            assert_eq!(get(&app, "KB0000005").await.1["views"], 11033);
+            assert_eq!(get(&app, "KB0000005").await.1["views"], 11034);
+            let (_, list) = get_json(app.clone(), "/api/kb/articles?q=mute").await;
+            assert_eq!(list[0]["views"], 11034, "the list shows the new count");
+            get(&app, "KB0000099").await;
+            get(&app, "KB0000015").await;
+            assert_eq!(total_views(&app).await, before + 2, "404s count nothing");
+            let (_, list) = get_json(app, "/api/kb/articles?category=peripherals").await;
+            assert!(!numbers(&list).contains(&"KB0000015".to_owned()), "a view doesn't publish the draft");
+        }
+
+        pub async fn feedback_counts_yes_and_no(app: Router) {
+            let (status, body) = feedback(&app, "KB0000003", r#"{"helpful":true}"#).await;
+            assert_eq!(status, 204);
+            assert!(body.is_empty());
+            assert_eq!(feedback(&app, "KB0000003", r#" { "helpful" : false } "#).await.0, 204);
+            assert_eq!(feedback(&app, "KB0000003", r#"{"helpful":true}"#).await.0, 204);
+            assert_eq!(helpful(&app, "KB0000003").await, (2, 1));
+            assert_eq!(helpful(&app, "KB0000004").await, (0, 0), "other articles are untouched");
+        }
+
+        pub async fn feedback_bad_bodies_are_400(app: Router) {
+            for body in [
+                "", "null", "true", "[]", "{}", "not json", r#"{"helpful":"true"}"#, r#"{"helpful":null}"#,
+                r#"{"helpful":1}"#, r#"{"Helpful":true}"#, r#"{"helpful":true,"helpful":false}"#,
+                r#"{"helpful":true}{"helpful":true}"#, r#"[{"helpful":true}]"#,
+            ] {
+                let (status, res) = feedback(&app, "KB0000003", body).await;
+                assert_eq!(status, 400, "{body}");
+                assert_error_body(&res);
+            }
+            assert_eq!(helpful(&app, "KB0000003").await, (0, 0), "nothing was counted");
+        }
+
+        pub async fn feedback_checks_the_number_before_the_body(app: Router) {
+            let oversized = format!(r#"{{"helpful":true}}{}"#, " ".repeat(2048));
+            for number in ["KB0000099", "KB0000015", "KB000001", "nope", "KB0000001x"] {
+                for body in [r#"{"helpful":true}"#.to_owned(), "garbage".to_owned(), oversized.clone()] {
+                    let (status, res) = feedback(&app, number, body.clone()).await;
+                    assert_eq!(status, 404, "{number} with a {}-byte body", body.len());
+                    assert_error_body(&res);
+                }
+            }
+        }
+
+        pub async fn feedback_input_limits(app: Router) {
+            let valid = r#"{"helpful":true}"#;
+            let at_limit = format!("{valid}{}", " ".repeat(FEEDBACK_MAX_BYTES - valid.len()));
+            assert_eq!(at_limit.len(), 1024);
+            assert_eq!(feedback(&app, "KB0000006", at_limit.clone()).await.0, 204, "exactly 1 KiB is accepted");
+            let (status, res) = feedback(&app, "KB0000006", format!("{at_limit} ")).await;
+            assert_eq!(status, 413, "over 1 KiB is rejected");
+            assert_error_body(&res);
+            let (status, _) = feedback(&app, "KB0000006", r#"{"helpful":true,"bot":"me"}"#).await;
+            assert_eq!(status, 400, "unknown fields are rejected");
+            // No deduplication (Q182): every accepted submission counts.
+            for _ in 0..3 {
+                assert_eq!(feedback(&app, "KB0000006", valid).await.0, 204);
+            }
+            assert_eq!(helpful(&app, "KB0000006").await, (4, 0));
+        }
+    }
+
+    macro_rules! article_tests {
+        ($run:path) => {
+            #[tokio::test]
+            async fn ac_001_21_get_article_returns_the_full_article() {
+                $run(article_api::fixture(), article_api::returns_the_full_article).await
+            }
+            #[tokio::test]
+            async fn ac_001_21_related_is_at_most_3_same_category_by_views() {
+                $run(article_api::fixture(), article_api::related_is_at_most_3_published_by_views).await
+            }
+            #[tokio::test]
+            async fn ac_001_22_ac_001_31_malformed_missing_or_unpublished_numbers_are_404() {
+                $run(article_api::fixture(), article_api::bad_or_unknown_numbers_are_404).await
+            }
+            #[tokio::test]
+            async fn ac_001_23_each_article_request_adds_one_view() {
+                $run(article_api::fixture(), article_api::each_request_adds_one_view).await
+            }
+            #[tokio::test]
+            async fn ac_001_24_feedback_counts_yes_and_no_and_returns_204() {
+                $run(article_api::fixture(), article_api::feedback_counts_yes_and_no).await
+            }
+            #[tokio::test]
+            async fn ac_001_24_feedback_with_any_other_body_is_400() {
+                $run(article_api::fixture(), article_api::feedback_bad_bodies_are_400).await
+            }
+            #[tokio::test]
+            async fn ac_001_24_ac_001_31_feedback_checks_the_number_before_the_body() {
+                $run(article_api::fixture(), article_api::feedback_checks_the_number_before_the_body).await
+            }
+            #[tokio::test]
+            async fn ac_001_31_feedback_size_limit_unknown_fields_and_no_dedup() {
+                $run(article_api::fixture(), article_api::feedback_input_limits).await
+            }
+        };
+    }
+
+    #[test]
+    fn ac_001_22_ac_001_31_parse_number_accepts_only_kb_plus_7_ascii_digits() {
+        assert_eq!(parse_number("KB0000001"), Some(1));
+        assert_eq!(parse_number("KB9999999"), Some(9_999_999));
+        assert_eq!(parse_number("KB0000000"), Some(0));
+        for bad in ["", "KB", "KB000001", "KB00000001", "kb0000001", "KB000000a", " KB0000001", "KB0000001 ",
+                    "KB-000001", "KB+000001", "KB０００００１", "KB0000001\n", "KB0000001'--"] {
+            assert_eq!(parse_number(bad), None, "{bad:?}");
+        }
+    }
+
     mod in_memory {
         use super::*;
+
+        async fn app_with<F, Fut>(articles: Vec<Article>, test: F)
+        where
+            F: FnOnce(Router) -> Fut,
+            Fut: std::future::Future<Output = ()>,
+        {
+            test(router(Arc::new(InMemoryKbRepository::new(articles)))).await
+        }
+
+        article_tests!(app_with);
 
         async fn run<F, Fut>(test: F)
         where
@@ -611,6 +1169,126 @@ mod tests {
         }
 
         contract_tests!(run);
+
+        async fn app_with<F, Fut>(articles: Vec<Article>, test: F)
+        where
+            F: FnOnce(Router) -> Fut + Send + 'static,
+            Fut: std::future::Future<Output = ()> + Send + 'static,
+        {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = pool_with(&url, &articles).await;
+                    test(router(Arc::new(PgKbRepository::new(pool)))).await
+                })
+                .await
+        }
+
+        article_tests!(app_with);
+
+        #[tokio::test]
+        async fn ac_001_23_concurrent_views_are_all_counted() {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    let app = router(Arc::new(PgKbRepository::new(pool.clone())));
+                    let tasks: Vec<_> = (0..20)
+                        .map(|_| {
+                            let app = app.clone();
+                            tokio::spawn(async move { article_api::get(&app, "KB0000007").await.0 })
+                        })
+                        .collect();
+                    for t in tasks {
+                        assert_eq!(t.await.unwrap(), 200);
+                    }
+                    let views: i64 = sqlx::query_scalar("SELECT views FROM kb_article WHERE id = 7").fetch_one(&pool).await.unwrap();
+                    assert_eq!(views, 3021 + 20);
+                    let updated_moved: bool =
+                        sqlx::query_scalar("SELECT updated_at <> created_at FROM kb_article WHERE id = 7").fetch_one(&pool).await.unwrap();
+                    assert!(!updated_moved, "a view isn't an edit, so updatedAt stays");
+                })
+                .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_24_concurrent_feedback_is_all_counted() {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    let app = router(Arc::new(PgKbRepository::new(pool)));
+                    let tasks: Vec<_> = (0..20)
+                        .map(|i| {
+                            let app = app.clone();
+                            let body = if i % 4 == 0 { r#"{"helpful":false}"# } else { r#"{"helpful":true}"# };
+                            tokio::spawn(async move { article_api::feedback(&app, "KB0000008", body).await.0 })
+                        })
+                        .collect();
+                    for t in tasks {
+                        assert_eq!(t.await.unwrap(), 204);
+                    }
+                    let (_, v) = article_api::get(&app, "KB0000008").await;
+                    assert_eq!(v["helpful"], serde_json::json!({ "yes": 15, "no": 5 }));
+                })
+                .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_25_every_seed_article_has_a_body_in_the_style_guide() {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    let app = router(Arc::new(PgKbRepository::new(pool)));
+                    let mut notes = 0;
+                    for a in seed() {
+                        let (status, v) = article_api::get(&app, &a.number()).await;
+                        assert_eq!(status, 200, "{}", a.number());
+                        let mut texts = vec![];
+                        for field in ["appliesTo", "symptoms", "cause", "resolution"] {
+                            let text = v[field].as_str().unwrap();
+                            assert!(!text.trim().is_empty(), "{} has no {field}", a.number());
+                            texts.push(text.to_owned());
+                        }
+                        if let Some(note) = v["note"].as_str() {
+                            assert!(!note.trim().is_empty());
+                            notes += 1;
+                            texts.push(note.to_owned());
+                        }
+                        for text in texts {
+                            assert_eq!(text, text.trim(), "{}: no leading or trailing whitespace", a.number());
+                            assert!(!text.contains("\n\n\n"), "{}: paragraphs are separated by one blank line", a.number());
+                            assert!(!text.contains('!'), "{}: no exclamation marks", a.number());
+                            assert!(!text.contains("..."), "{}: use the ellipsis character", a.number());
+                            assert!(!text.contains('"'), "{}: curly quotes in prose", a.number());
+                            assert!(!text.contains('<') && !text.contains('>'), "{}: plain text, no HTML (Q183)", a.number());
+                        }
+                    }
+                    assert!(notes >= 3, "at least 3 articles have a note, found {notes}");
+                    let (_, coffee) = article_api::get(&app, "KB0000001").await;
+                    assert_eq!(coffee["title"], "Human will not boot before coffee", "KB0000001 stays about coffee");
+                    assert!(coffee["resolution"].as_str().unwrap().contains("coffee"));
+                    assert!(coffee["symptoms"].as_str().unwrap().contains("\n\n"), "multi-paragraph sections");
+                })
+                .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_25_replaying_the_body_migration_keeps_edited_bodies() {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    pool.execute("UPDATE kb_article SET symptoms = 'Edited.', note = NULL WHERE id = 1").await.unwrap();
+                    let body_migration = MIGRATOR.iter().find(|m| m.version == 20261130000002).expect("body migration");
+                    sqlx::raw_sql(&body_migration.sql).execute(&pool).await.unwrap();
+                    let (symptoms, note): (String, Option<String>) =
+                        sqlx::query_as("SELECT symptoms, note FROM kb_article WHERE id = 1").fetch_one(&pool).await.unwrap();
+                    assert_eq!((symptoms.as_str(), note), ("Edited.", None));
+                })
+                .await
+        }
 
         async fn all_rows(pool: &PgPool) -> Vec<Article> {
             let rows: Vec<ArticleRow> = sqlx::query_as(
