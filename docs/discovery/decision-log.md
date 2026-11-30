@@ -272,6 +272,8 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 179 | KB categories | **Power & Caffeine, Sleep & Firmware, Meetings & Connectivity, Access & Badges, Performance & Motivation, Peripherals.** The slugs are stable, and the names are placeholders until the content workstream (Q147). | 🟡 |
 | 180 | Postgres access in Rust | **sqlx 0.8 with runtime queries** (no compile-time `query!` macros, so builds and CI need no database), and **embedded migrations** (`sqlx::migrate!`) applied at startup. Alternatives were Diesel and SeaORM. sqlx is the most common choice with Axum, and it keeps SQL visible. | 🟡 |
 | 181 | API startup without a database | **Fail fast:** with no `DATABASE_URL`, or an unreachable database, the API exits non-zero. It never quietly falls back to the in-memory seed, which would hide a broken deployment. | 🟡 |
+| 182 | KB "Was this helpful?" before sign-in | **Anonymous yes and no counts** in Postgres. The device remembers its own answer, so the buttons don't come back after a reload. Rate limiting comes with the edge protection. Per-user feedback waits for sign-in. | 🟡 |
+| 183 | KB article body format | **Structured plain-text sections** (Applies to, Symptoms, Cause, Resolution, plus an optional Note), each rendered as paragraphs. No Markdown or HTML from the database yet, so there's nothing to sanitize. The KB Editor change can revisit this. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
