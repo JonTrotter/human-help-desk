@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-test('AC-002-5: the mobile nav drawer takes focus, traps it and closes on Escape', async ({ page, viewport }) => {
-  test.skip((viewport?.width ?? 0) >= 1280, 'The drawer exists only below 1280px; the desktop sidebar is always shown.')
+// The drawer exists only below 1280px (the desktop sidebar is always shown), so pin a
+// mobile viewport. The test then runs, rather than being skipped, in every project.
+test.use({ viewport: { width: 390, height: 844 } })
+
+test('AC-002-5: the mobile nav drawer takes focus, traps it and closes on Escape', async ({ page }) => {
   await page.goto('/kb')
   const menuButton = page.getByRole('button', { name: 'Open menu' })
   await menuButton.click()
