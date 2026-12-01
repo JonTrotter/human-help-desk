@@ -20,6 +20,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-014](#chg-014-home-desktop-row) | Home: desktop row | SPEC-004, AC-004-20 to AC-004-24 | Shipped |
 | [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
+| [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -197,6 +198,19 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 - **Data:** none
 - **Tests:** `pages/NotFoundPage.test.tsx` (AC-002-8), `components/app/AppShell.test.tsx` (AC-002-9), the `ac_002_10_*` tests in `main.rs` (AC-002-10). E2E: `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-002-12).
 - **Decisions:** Q132, Q208 (hide nav items for unbuilt pages), Q209 (the Not Found page), Q210 (JSON `404` for unknown `/api` paths)
+
+## CHG-017: Scripted ticket life events
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-006, AC-006-30 to AC-006-38
+- **Change:** `changes/CHG-017-scripted-ticket-events/`
+- **API:** no new routes. `GET /api/tickets/{number}` gains `events` (due scripted events) and `sla` (`targetSeconds`, `elapsedSeconds`, `pausedNote`). `state` in the detail and in `GET /api/tickets` items is the scripted state while the stored state is `new`.
+- **Backend:** `tickets/script.rs` (new: `fnv1a64`, `SplitMix64`, `script`, `due_events`, `sla_at`, `effective_state`, and the copy pools), called from `get_ticket` and the queue's row query in `tickets.rs`
+- **Frontend:** `pages/ticket/TicketActivity.tsx` (system entries merged with replies), `pages/ticket/SlaMeter.tsx` (new), placed by `pages/TicketPage.tsx`; types and SLA helpers in `lib/tickets-api.ts`
+- **Data:** none. Events are computed on read, with no table, job or migration.
+- **Tests:** `tickets/tests/mod.rs` (`ac_006_30` to `ac_006_34`), `pages/ticket/TicketActivity.test.tsx` (AC-006-35), `pages/ticket/SlaMeter.test.tsx` (AC-006-36, AC-006-37). E2E: `e2e/ticket-events.spec.ts` (AC-006-38).
+- **Decisions:** Q114, Q115, Q135 (scripted SLA, states and escalations), Q206, Q211 (this feature next), Q212 (computed on read, seeded from the number), Q213 (the script), Q214 (the scripted state everywhere), Q215 (system entry look), Q216 (the SLA meter)
 
 ## How to keep this current
 
