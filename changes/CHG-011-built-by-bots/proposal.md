@@ -55,7 +55,8 @@ The run log is treated as untrusted at every hop, even though only the builder A
 | API | It parses with typed structs and ignores unknown fields. It caps the records it loads (10,000) and holds no free text. |
 | Page | It renders numbers and fixed role labels as text. Nothing from the file is used as HTML or as a URL, except PR and issue links built from a configured repo URL and an integer `number`. |
 
+- **AC-007-12**: The page shall label turns and spend as **self-reported** by each run, with a short note: an agent shares its runner, so these figures come from the run itself. Outcome and duration are labeled as coming from GitHub, because the factory takes them from the Actions API (factory v0.6.0).
 - **AC-007-11**: The API shall load at most 10,000 records and deserialize them into typed fields only. A record whose `role` isn't one of the 6 known roles is skipped and counted, and links are built only from the configured repo URL and an integer `number`.
 
 ## Delta notes
-- New `specs/SPEC-007-built-by-bots.md` with status `implemented` and AC-007-1 to AC-007-11. `trust-boundary: true`: the file comes from a branch written by an automated identity, so the security reviewer runs on the build.
+- New `specs/SPEC-007-built-by-bots.md` with status `implemented` and AC-007-1 to AC-007-12. `trust-boundary: true`: the file comes from a branch written by an automated identity, so the security reviewer runs on the build.
