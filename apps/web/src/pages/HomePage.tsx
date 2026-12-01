@@ -280,7 +280,7 @@ function MyOpenTickets() {
   }
 
   return (
-    <section aria-labelledby={headingId} className="mt-10">
+    <section aria-labelledby={headingId}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-3">
           <h2 id={headingId} className="text-h3">
@@ -323,9 +323,18 @@ export function HomePage() {
         </ul>
       </section>
 
-      {me && <MyOpenTickets />}
-
-      <HumanStatus />
+      {/*
+        AC-004-20 to AC-004-23 (CHG-014): one row at 1280px, main column then the rail, top-aligned. Below it, one
+        column. Human status spans the row when it's alone (signed out, loading, or a 401 hid My open tickets).
+        DOM order is the visual order: nothing here reorders with CSS.
+      */}
+      <div
+        data-testid="home-row"
+        className="mt-10 grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)] xl:items-start xl:gap-5"
+      >
+        {me && <MyOpenTickets />}
+        <HumanStatus />
+      </div>
       <TrendingArticles />
     </>
   )

@@ -587,6 +587,18 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - The checker probes on start, but the API caches a status response for 30 s, so a fresh stack can serve the empty state to the first E2E visit. The signed-out E2E test reloads until the rows show, instead of assuming a check has already landed.
 - Moving `StateLabel` and the maps into one `.tsx` file tripped the fast-refresh lint warning. I disabled that rule for the one file, with a reason, as `button.tsx` already does, because the change's design names that file.
 
+### 2026-12-01: Home's desktop row (CHG-014)
+
+**What:** At 1280px and wider, Home now puts "My open tickets" and "Human status" side by side, the way the Penpot `A · Home Portal` board shows them: tickets in the main column, Human status in the 352px rail, a 20px gap, both top-aligned, and Trending articles full width below. Below 1280px, and whenever My open tickets doesn't show, nothing changes from what CHG-012 and CHG-013 shipped. The change is layout only, with no new copy, data, state or API code.
+
+**How:**
+- **Test-first, with the work split by what each tool can see.** jsdom can't measure layout, so eight new `HomePage.test.tsx` tests (AC-004-20 to AC-004-23) check the row's classes, which section sits in which container, DOM order, a ban on reordering utilities, and axe signed in and out. Seven of them failed before the change. The geometry goes to a new `e2e/home-row.spec.ts` (AC-004-24), which measures bounding boxes at 390 and 1440, checks `scrollWidth`, and runs axe 8 times. That's the same split the KB article rail used (AC-001-27).
+- **One wrapper and one class.** The two sections moved into a single grid container that carries the old `mt-10` and `gap-10`, so mobile spacing stays the same to the pixel. Human status gets `xl:only:col-span-full`. CSS `:only-child` covers all three "My open tickets isn't there" cases (still loading, signed out, and the `401` where the component returns `null` after mounting) without passing any state between the sections.
+
+**Worth telling:**
+- The `401` case is why the CSS answer beats a React one. `HomePage` can't know that `MyOpenTickets` has hidden itself without lifting its state, but the browser can see that the grid has one child.
+- The known trade-off is in the spec rather than hidden. Signed in, Human status renders full width for a moment and then moves into the rail once `useMe()` resolves, because holding the column open would need the placeholder that Q186 forbids.
+
 ---
 
 ## Running stats
@@ -601,7 +613,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 12: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets) and CHG-013 (Home human status), all built by the builder App | 2026-12-01 |
+| Features shipped by the factory | 13: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status) and CHG-014 (Home desktop row), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 

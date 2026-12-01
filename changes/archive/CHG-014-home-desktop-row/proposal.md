@@ -1,7 +1,7 @@
 # CHG-014: Home: desktop row for My open tickets and Human status
 
 - Spec: SPEC-004 (Home), `trust-boundary: false`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-012 (My open tickets, merged in #76) and CHG-013 (Human status, merged in #78). Both sections are on main, which is what Q198 waited for.
 - Decisions: Q186 (no empty slots on Home), Q198 (the two-column row is a follow-up once both slices are on main), Q199 (the row starts at 1280px), Q200 (column sizes, gap and alignment), Q201 (Human status takes the full width when My open tickets doesn't show)
 
