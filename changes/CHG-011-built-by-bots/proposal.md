@@ -44,5 +44,18 @@ The site's punchline is that bots built it. This page proves it, with numbers fr
 - **Copy:** in-character headings are fine, but numbers and the "How this works" section are plain and accurate. Spend is labeled "notional", because the factory runs on a subscription.
 - **Out of scope:** charts over time, per-feature cost, human merge counts (the run log doesn't record merges yet), and live refresh without a rebuild.
 
+## Security
+The run log is treated as untrusted at every hop, even though only the builder App can write it.
+
+| Hop | Control |
+|---|---|
+| Writer | Factory v0.6.0 jobs print metrics only, with no prompts, arguments or PR text. The collector accepts only records that are anchored at the start of a line, schema-checked, the right role for their job, and the last of their role (SoftwareFactory#27). |
+| Branch | A ruleset lets only the builder App create, update, delete or force-push `factory-telemetry` (Q192). |
+| Bake (CI) | The snapshot is capped at 2 MB, parsed line by line, reduced to the allowlisted fields and type-checked (#67). |
+| API | It parses with typed structs and ignores unknown fields. It caps the records it loads (10,000) and holds no free text. |
+| Page | It renders numbers and fixed role labels as text. Nothing from the file is used as HTML or as a URL, except PR and issue links built from a configured repo URL and an integer `number`. |
+
+- **AC-007-11**: The API shall load at most 10,000 records and deserialize them into typed fields only. A record whose `role` isn't one of the 6 known roles is skipped and counted, and links are built only from the configured repo URL and an integer `number`.
+
 ## Delta notes
-- New `specs/SPEC-007-built-by-bots.md` with status `implemented` and AC-007-1 to AC-007-10. `trust-boundary: false`: the endpoint reads a file baked in at build time and returns public numbers only.
+- New `specs/SPEC-007-built-by-bots.md` with status `implemented` and AC-007-1 to AC-007-11. `trust-boundary: true`: the file comes from a branch written by an automated identity, so the security reviewer runs on the build.
