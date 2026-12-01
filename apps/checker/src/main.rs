@@ -65,28 +65,6 @@ pub async fn probe(client: &reqwest::Client, base: &str, service: &Service, time
     Probe { ok, latency_ms }
 }
 
-/// The longest the checker waits for the app to start before its first round: one interval.
-pub const STARTUP_WAIT: Duration = INTERVAL;
-
-/// Waits until `base` answers HTTP at all (any status code), polling every `every`, for up to `limit`. Returns
-/// whether it answered. Compose starts the checker as soon as the app's container starts, before the app has
-/// migrated and is listening; probing then would record a failure for every service on each fresh start.
-/// After `limit` the checker probes anyway, so an app that never starts is still recorded as down.
-pub async fn wait_for_app(client: &reqwest::Client, base: &str, limit: Duration, every: Duration) -> bool {
-    let deadline = Instant::now() + limit;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if let Ok(Ok(_)) = tokio::time::timeout(left.min(PROBE_TIMEOUT), client.get(base).send()).await {
-            return true;
-        }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return false;
-        }
-        tokio::time::sleep(every.min(left)).await;
-    }
-}
-
 /// Inserts one result. The database sets the time.
 pub async fn record(pool: &PgPool, key: &str, probe: Probe) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO status_check (service_key, ok, latency_ms) VALUES ($1, $2, $3)")
@@ -156,12 +134,9 @@ async fn main() -> ExitCode {
     let services = services();
     let client = client();
     log("info", &format!("probing {} services at {base} every {}s", services.len(), INTERVAL.as_secs()));
+    let mut ticks = tokio::time::interval(INTERVAL);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let work = async {
-        if !wait_for_app(&client, &base, STARTUP_WAIT, Duration::from_secs(1)).await {
-            log("warn", &format!("{base} didn't answer within {}s; probing anyway", STARTUP_WAIT.as_secs()));
-        }
-        let mut ticks = tokio::time::interval(INTERVAL);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             ticks.tick().await;
             round(&client, &pool, &base, &services).await;
