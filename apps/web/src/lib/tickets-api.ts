@@ -1,0 +1,168 @@
+/** Client for tickets (SPEC-006). The server validates everything again and calculates priority itself. */
+
+export type Level = 'high' | 'medium' | 'low'
+export type Priority = 'P1' | 'P2' | 'P3' | 'P4'
+
+export type TicketForm = {
+  type: string
+  name: string
+  role: string
+  tenureYears: string
+  summary: string
+  description: string
+  impact: Level
+  urgency: Level
+}
+
+export type FieldName = 'type' | 'name' | 'role' | 'tenureYears' | 'summary' | 'description' | 'impact' | 'urgency'
+export type FieldErrors = Partial<Record<FieldName, string>>
+
+export type Ticket = {
+  number: string
+  type: string
+  summary: string
+  description: string
+  affectedHuman: { name: string; role: string; tenureYears: number }
+  impact: Level
+  urgency: Level
+  priority: Priority
+  state: string
+  visibility: string
+  createdAt: string
+  authorName: string
+}
+
+export const LEVELS: readonly { value: Level; label: string }[] = [
+  { value: 'high', label: 'High' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'low', label: 'Low' },
+]
+
+/** The standard ITSM impact × urgency matrix (AC-006-4). For display only: the server calculates its own. */
+const MATRIX: Record<Level, Record<Level, Priority>> = {
+  high: { high: 'P1', medium: 'P2', low: 'P3' },
+  medium: { high: 'P2', medium: 'P3', low: 'P4' },
+  low: { high: 'P3', medium: 'P4', low: 'P4' },
+}
+
+export function priorityFor(impact: Level, urgency: Level): Priority {
+  return MATRIX[impact][urgency]
+}
+
+/** Priority labels (content style guide, Q114). */
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  P1: 'Critical',
+  P2: 'High',
+  P3: 'Moderate',
+  P4: 'Low',
+}
+
+/** Deadpan state labels (content style guide, Q115). Unknown states show as they are. */
+const STATE_LABELS: Record<string, string> = {
+  new: 'New',
+  triaged: 'Triaged',
+  in_progress: 'In Progress',
+  waiting_on_human: 'Awaiting Human Feelings',
+  pending_budget: 'Pending Budget Cycle',
+  root_cause_unknown: 'Root Cause: Unknown',
+  scheduled: 'Scheduled · Very Risky',
+  resolved: 'Resolved',
+  resolved_disputed: 'Resolved (Allegedly)',
+  reopened: 'Reopened Anyway',
+}
+
+export function stateLabel(state: string) {
+  return STATE_LABELS[state] ?? state
+}
+
+/** The messages match the API's, so a server `400` maps to the same inline message (AC-006-8). */
+export const MESSAGES: Record<FieldName, string> = {
+  type: 'Choose a ticket type: Incident, Service Request, Problem or Change.',
+  name: "Enter the affected human's name, up to 60 characters.",
+  role: "Enter the affected human's role, up to 60 characters.",
+  tenureYears: 'Enter tenure as a whole number of years from 0 to 80.',
+  summary: 'Enter a summary of 5 to 120 characters.',
+  description: 'Enter a description of 10 to 4,000 characters.',
+  impact: 'Choose an impact: High, Medium or Low.',
+  urgency: 'Choose an urgency: High, Medium or Low.',
+}
+
+/** The API's field names (AC-006-2) to the form's. */
+const API_FIELDS: Record<string, FieldName> = {
+  type: 'type',
+  'affectedHuman.name': 'name',
+  'affectedHuman.role': 'role',
+  'affectedHuman.tenureYears': 'tenureYears',
+  summary: 'summary',
+  description: 'description',
+  impact: 'impact',
+  urgency: 'urgency',
+}
+
+/** Field order on the page. Focus goes to the first invalid one (AC-006-8). */
+export const FIELD_ORDER: readonly FieldName[] = ['type', 'name', 'role', 'tenureYears', 'summary', 'description', 'impact', 'urgency']
+
+/** Length in Unicode scalar values, like the API's `chars().count()` (AC-006-2). */
+const scalars = (s: string) => [...s].length
+const inRange = (s: string, min: number, max: number) => scalars(s.trim()) >= min && scalars(s.trim()) <= max
+
+/** The same rules as the API (AC-006-2), so most mistakes are caught before sending. */
+export function validateTicket(form: TicketForm): FieldErrors {
+  const errors: FieldErrors = {}
+  if (!['incident', 'request', 'problem', 'change'].includes(form.type)) errors.type = MESSAGES.type
+  if (!inRange(form.name, 1, 60)) errors.name = MESSAGES.name
+  if (!inRange(form.role, 1, 60)) errors.role = MESSAGES.role
+  const tenure = form.tenureYears.trim()
+  if (!/^\d{1,2}$/.test(tenure) || Number(tenure) > 80) errors.tenureYears = MESSAGES.tenureYears
+  if (!inRange(form.summary, 5, 120)) errors.summary = MESSAGES.summary
+  if (!inRange(form.description, 10, 4000)) errors.description = MESSAGES.description
+  return errors
+}
+
+/** A `400` from the API, mapped to the form field it names (AC-006-8). */
+export class TicketFieldError extends Error {
+  readonly field: FieldName | undefined
+
+  constructor(field: FieldName | undefined, message: string) {
+    super(message)
+    this.field = field
+  }
+}
+
+/** `POST /api/tickets` (AC-006-1). Resolves to the new ticket's number. */
+export async function createTicket(form: TicketForm): Promise<string> {
+  const res = await fetch('/api/tickets', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      type: form.type,
+      affectedHuman: { name: form.name.trim(), role: form.role.trim(), tenureYears: Number(form.tenureYears.trim()) },
+      summary: form.summary.trim(),
+      description: form.description.trim(),
+      impact: form.impact,
+      urgency: form.urgency,
+    }),
+  })
+  const body = (await res.json().catch(() => ({}))) as { number?: unknown; error?: unknown; field?: unknown }
+  if (res.status === 201 && typeof body.number === 'string') return body.number
+  if (res.status === 400) {
+    const field = typeof body.field === 'string' ? API_FIELDS[body.field] : undefined
+    throw new TicketFieldError(field, field ? MESSAGES[field] : 'Check the ticket and try again.')
+  }
+  throw new Error(typeof body.error === 'string' ? body.error : `POST /api/tickets failed with ${res.status}`)
+}
+
+export class TicketNotFoundError extends Error {}
+
+/** `GET /api/tickets/:number` (AC-006-6). */
+export async function fetchTicket(number: string, signal?: AbortSignal): Promise<Ticket> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}`, {
+    signal,
+    credentials: 'same-origin',
+    headers: { accept: 'application/json' },
+  })
+  if (res.status === 404) throw new TicketNotFoundError()
+  if (!res.ok) throw new Error(`GET /api/tickets failed with ${res.status}`)
+  return (await res.json()) as Ticket
+}

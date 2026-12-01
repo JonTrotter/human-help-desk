@@ -1,0 +1,41 @@
+# Keeps actions and dependencies current. Factory references use release tags, which a no-bypass ruleset in SoftwareFactory makes immutable. Action updates touch .github/, so they are gated.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /apps/api
+    schedule:
+      interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
+    # Majors usually need code changes, so they're planned changes with a spec, not routine bumps (Q190).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      cargo:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
+    # Majors usually need code changes, so they're planned changes with a spec, not routine bumps (Q190).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm:
+        update-types: ["minor", "patch"]

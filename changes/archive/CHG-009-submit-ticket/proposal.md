@@ -1,7 +1,7 @@
 # CHG-009: Submit a Ticket (core)
 
 - Spec: SPEC-006 (new: Tickets), `trust-boundary: true`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-006 (sign-in, #34) and CHG-007 (Home portal, which creates SPEC-004 and `/tickets/new`). Don't open the build issue until both have merged.
 - Decisions: Q21, Q43 (Users and Employees file tickets), Q113 (types), Q114 (P1–P4), Q115 (states), Q90 (spicy content is held until approved), Q135 (demo-functional), Q188 (every new ticket is held until the Spicy classifier exists)
 

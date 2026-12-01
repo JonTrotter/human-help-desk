@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { fetchMe, roleLabel, signOut, type Me } from '@/lib/auth-api'
+import { roleLabel, signOut } from '@/lib/auth-api'
+import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 
 const NAV = [
@@ -116,21 +117,6 @@ function NavDrawer({ active, onClose }: { active: string; onClose: () => void })
       </div>
     </div>
   )
-}
-
-/** The signed-in account, `null` when signed out, `undefined` while it's loading (AC-003-9, AC-003-10). */
-function useMe() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined)
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchMe(controller.signal)
-      .then(setMe)
-      .catch(() => {
-        if (!controller.signal.aborted) setMe(null)
-      })
-    return () => controller.abort()
-  }, [])
-  return me
 }
 
 /** The top bar's account area: "Sign in" while signed out, name, role and "Sign out" while signed in. */

@@ -61,14 +61,15 @@ for (const theme of THEMES) {
   })
 }
 
-// AC-004-8 (CHG-007): Home with its loaded panels and the /tickets/new placeholder, 2 themes x 2 viewports each.
+// AC-004-8 (CHG-007): Home with its loaded panels, and AC-006-10 (CHG-009): /tickets/new signed out, showing the
+// sign-in prompt. 2 themes x 2 viewports each. Signed-in /tickets/new and Ticket Detail are in tickets.spec.ts.
 const HOME_ROUTES = [
   { path: '/', ready: { role: 'region', name: 'Trending articles' } },
-  { path: '/tickets/new?type=incident', ready: { role: 'heading', name: 'Submit a Ticket' } },
+  { path: '/tickets/new?type=incident', ready: { role: 'link', name: 'Sign in to continue' } },
 ] as const
 for (const route of HOME_ROUTES) {
   for (const theme of THEMES) {
-    test(`AC-004-8: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    test(`AC-004-8 AC-006-10: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme })
       await page.goto(route.path)
       await expect(page.getByRole(route.ready.role, { name: route.ready.name })).toBeVisible()

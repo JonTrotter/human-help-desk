@@ -279,6 +279,9 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 186 | Building Home | **In slices, as each data source arrives:** hero search, Action Cards and Trending articles now (CHG-007). My open tickets and Recent public tickets come with tickets, Human Status with the Status page, and the chat banner with chat. Empty slots are never rendered. | 🟡 |
 | 187 | Synthetic checks locally | **A separate `checker` container** probes the app every 60 s from outside it, and writes results to Postgres through an insert-only DB role. In the cloud, a provider uptime monitor can write the same records later (Q104). | 🟡 |
 | 188 | New tickets before moderation exists | **Every new ticket is held:** it's visible only to its author and to Employees, Moderators and Admins, until the Spicy classifier and moderation queue exist (Q90). Then low-scoring tickets publish immediately and spicy ones wait for review. | 🟡 |
+| 191 | Ticket Queue before moderation exists | **Users see only their own tickets, and Employees, Moderators and Admins see every ticket.** The public queue (Q23) arrives with moderation (Q90, Q188), in the same layout. | 🟡 |
+| 189 | Pinning factory references | **Release tags, not commit SHAs.** SoftwareFactory's ruleset makes `v*` tags immutable, with no bypass even for admins, so re-pointing one already takes factory admin. Tags keep `copier update` and Dependabot readable. Revisit if the factory gets a second admin or the ruleset changes. | 🟡 |
+| 190 | Dependabot major versions | **Ignored for Cargo and npm.** Majors usually need code changes, so they're planned changes with a spec. Minor and patch updates still arrive, grouped, after the 7-day cooldown. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
@@ -288,7 +291,7 @@ Q160 changes with this round: the orchestration is now **GitHub as the state mac
 |---|---|---|
 | LLM provider and model-switching layer | Q48 | Easy model swaps. Consider aggregators of low-cost open models. |
 | LLM spending cap | Q49 | Depends on the provider |
-| Edge protection for the public API | CHG-004/005 security reviews | Rate limiting on the KB view and feedback writes (Q182), plus header-read and idle-connection timeouts. The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
+| Edge protection for the public API | CHG-004/005 security reviews, CHG-009 review | Rate limiting on the KB view and feedback writes (Q182) and on ticket filing (`POST /api/tickets`, where flooding could run out the 7-digit ticket sequence; see SPEC-006 Security), plus header-read and idle-connection timeouts. The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
 | Agent orchestration platform | Q70 | Claude Code in Actions vs Agent SDK vs multi-vendor |
 | Spec-driven development format | Q72 | GitHub Spec Kit vs a custom template vs others |
 | OIDC provider vendor | Q35 | Auth0, Clerk, WorkOS, etc. |

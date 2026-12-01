@@ -136,7 +136,10 @@ describe('Home portal (/)', () => {
     const user = userEvent.setup()
     renderAt('/')
     await user.click(screen.getByRole('link', { name: /^Problem/ }))
-    expect(await screen.findByText('You picked: Problem')).toBeInTheDocument()
+    // Signed out here, so /tickets/new shows the sign-in prompt, which returns to this type (AC-006-7).
+    const signIn = await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeInTheDocument()
+    expect(signIn).toHaveAttribute('href', `/api/auth/login?returnTo=${encodeURIComponent('/tickets/new?type=problem')}`)
   })
 
   it('AC-004-6: Trending articles lists the 5 most-viewed, with Mono numbers, titles, categories and links', async () => {
