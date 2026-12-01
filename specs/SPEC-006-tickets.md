@@ -69,6 +69,17 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **Web:** `src/lib/tickets-api.ts` (client validation with the same rules and messages as the API, the priority matrix for display, labels, `createTicket`, `fetchTicket`), `src/lib/use-me.ts` (shared with `AppShell`), `src/pages/NewTicketPage.tsx`, `src/pages/TicketPage.tsx`, and the `/tickets/:number` route.
 - **Copy:** the signed-out prompt and the "awaiting review" notice are plain language (style guide §3).
 
+## Security
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A caller files as someone else, or without signing in | The author comes from the server session (`CurrentUser.subject`), never from the body. No session gets `401`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_1_sign_in_off_refuses_tickets` |
+| Tampering | Cross-site form posts, or a client-chosen number or priority | Same-origin `Origin` check first (ADR-0002). The number comes from the database sequence, and priority is calculated on the server. | `ac_006_1_cross_origin_or_missing_origin_is_403`, `ac_006_3_numbers_use_the_type_prefix_and_are_unique_from_the_sequence`, `ac_006_4_priority_is_calculated_on_the_server` |
+| Repudiation | An author denies filing a ticket | The author's subject, display name and creation time are stored at filing time. | `ac_006_5_new_tickets_are_new_and_held_with_author_and_time` |
+| Information disclosure | Held tickets leak to other users or to signed-out visitors, or through probing | One identical `404` for malformed, missing and unreadable tickets. `Cache-Control: no-store`. An unauthenticated caller can't probe validation (AC-006-11). | `ac_006_6_everyone_else_gets_the_same_404`, `ac_006_11_checks_run_in_order_and_the_first_failure_wins` |
+| Denial of service | Oversized or malformed bodies | 32 KiB body limit (`413`), strict shape, and field length limits before any write. | `ac_006_2_multi_byte_maximums_fit_and_bodies_over_32_kib_get_413`, `ac_006_2_api_returns_400_naming_the_field_and_writes_nothing` |
+| Denial of service | **Accepted risk (pending Jon's confirmation).** A signed-in User or Employee scripts valid `POST`s. Each one uses a value of `ticket_number_seq` (at most 9,999,999, no cycle, because AC-006-3 fixes the 7 digits) and adds a row of up to about 16 KB. Once the sequence runs out, every filing returns `500` until the sequence is reset by hand. | Filing needs a signed-in User or Employee. Rate limiting is the platform's edge protection (Q99), as it is for the KB writes (Q182). It's tracked in the decision log's Research Backlog ("Edge protection for the public API"). An in-app per-author limit would be a new criterion, so it needs its own change. | None (no in-app behavior) |
+| Elevation of privilege | A role without filing rights files, or a non-author reads a held ticket | Role checks in one place: `CurrentUser::can_file_tickets` and `CurrentUser::is_staff`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_6_author_and_staff_can_read_the_ticket` |
+
 ## Test map
 | AC | Tests |
 |---|---|

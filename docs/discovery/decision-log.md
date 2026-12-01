@@ -290,7 +290,7 @@ Q160 changes with this round: the orchestration is now **GitHub as the state mac
 |---|---|---|
 | LLM provider and model-switching layer | Q48 | Easy model swaps. Consider aggregators of low-cost open models. |
 | LLM spending cap | Q49 | Depends on the provider |
-| Edge protection for the public API | CHG-004/005 security reviews | Rate limiting on the KB view and feedback writes (Q182), plus header-read and idle-connection timeouts. The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
+| Edge protection for the public API | CHG-004/005 security reviews, CHG-009 review | Rate limiting on the KB view and feedback writes (Q182) and on ticket filing (`POST /api/tickets`, where flooding could run out the 7-digit ticket sequence; see SPEC-006 Security), plus header-read and idle-connection timeouts. The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
 | Agent orchestration platform | Q70 | Claude Code in Actions vs Agent SDK vs multi-vendor |
 | Spec-driven development format | Q72 | GitHub Spec Kit vs a custom template vs others |
 | OIDC provider vendor | Q35 | Auth0, Clerk, WorkOS, etc. |
