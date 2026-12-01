@@ -35,15 +35,15 @@ pub const TOO_LONG: &str = "Keep replies to 2,000 characters or fewer.";
 pub const LIMIT_REACHED: &str =
     "This ticket has reached 200 replies. Submit a new ticket to continue.";
 
-/// The request body's shape: exactly one field, `body` (AC-006-21). Everything else comes from the server
+/// The request body's shape: exactly one field, `body`, which is a string (AC-006-21 step 6). Everything else comes from the server
 /// (AC-006-22), so `authorName`, `authorRole` or `visibility` in the body are rejected here.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewReplyBody {
-    pub body: Value,
+    pub body: String,
 }
 
-/// Parses the request body: a JSON object with exactly one field, `body` (AC-006-21). Serde accepts a
+/// Parses the request body: a JSON object with exactly one string field, `body` (AC-006-21 step 6). Serde accepts a
 /// one-element array for a one-field struct, so the object check comes first.
 pub fn parse_reply_body(bytes: &[u8]) -> Option<NewReplyBody> {
     match serde_json::from_slice::<Value>(bytes).ok()? {
@@ -58,7 +58,7 @@ pub fn validate_reply(body: &NewReplyBody) -> Result<String, FieldError> {
         field: "body",
         message,
     };
-    let s = body.body.as_str().map(str::trim).ok_or(err(REQUIRED))?;
+    let s = body.body.trim();
     match s.chars().count() {
         0 => Err(err(REQUIRED)),
         n if n > REPLY_MAX_CHARS => Err(err(TOO_LONG)),

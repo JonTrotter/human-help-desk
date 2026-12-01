@@ -1072,8 +1072,6 @@ fn ac_006_21_reply_validation_trims_and_counts_unicode_scalar_values() {
     };
     assert_eq!(reply_body(json!("")), Err(required));
     assert_eq!(reply_body(json!(" \n\t ")), Err(required));
-    assert_eq!(reply_body(json!(null)), Err(required));
-    assert_eq!(reply_body(json!(42)), Err(required));
     assert_eq!(reply_body(json!("😀".repeat(2001))), Err(too_long));
 }
 
@@ -1095,6 +1093,11 @@ fn ac_006_21_extra_fields_are_rejected_by_the_shape() {
         b"null",
         b"{}",
         br#"{"body":"hi","x":1}"#,
+        // Step 6: `body` must be a string, so other types get the shape error, not the field error.
+        br#"{"body":null}"#,
+        br#"{"body":7}"#,
+        br#"{"body":["hi"]}"#,
+        br#"{"body":{"text":"hi"}}"#,
     ] {
         assert!(
             parse_reply_body(bad).is_none(),
@@ -1124,6 +1127,16 @@ async fn ac_006_21_extra_fields_are_rejected_by_the_shape_over_http() {
                 "Send the reply as a JSON object with only a body field."
             );
             assert!(body.get("field").is_none());
+            assert_private(&headers);
+        }
+        // Step 6: a `body` that isn't a string is a shape error, with no `field`.
+        for v in [json!({ "body": null }), json!({ "body": 7 }), json!({ "body": ["hi"] })] {
+            let (status, headers, body) = h.reply(&employee, &number, &v).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+            assert_eq!(
+                body,
+                json!({ "error": "Send the reply as a JSON object with only a body field." })
+            );
             assert_private(&headers);
         }
         assert_eq!(h.reply_count().await, 0);
@@ -1340,8 +1353,6 @@ async fn ac_006_21_invalid_bodies_get_400_and_write_nothing() {
         for (v, message) in [
             (json!(""), "Required. Replies cannot be left blank."),
             (json!("  \n\n  "), "Required. Replies cannot be left blank."),
-            (json!(null), "Required. Replies cannot be left blank."),
-            (json!(7), "Required. Replies cannot be left blank."),
             (
                 json!("x".repeat(2001)),
                 "Keep replies to 2,000 characters or fewer.",
