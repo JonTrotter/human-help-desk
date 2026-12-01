@@ -69,12 +69,14 @@ const HOME_ROUTES = [
 ] as const
 for (const route of HOME_ROUTES) {
   for (const theme of THEMES) {
-    test(`AC-004-8 AC-006-10: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    test(`AC-004-8 AC-004-19 AC-006-10: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme })
       await page.goto(route.path)
       await expect(page.getByRole(route.ready.role, { name: route.ready.name })).toBeVisible()
       if (route.path === '/') {
         await expect(page.getByRole('region', { name: 'Trending articles' }).getByRole('listitem')).toHaveCount(5)
+        // AC-004-19 (CHG-013): the Human status section, loaded.
+        await expect(page.getByRole('region', { name: 'Human status' }).getByRole('link', { name: 'Go to System Status' })).toBeVisible()
       }
 
       const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)

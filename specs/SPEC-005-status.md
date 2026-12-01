@@ -15,7 +15,7 @@ decisions: [Q104, Q187]
 
 ## Scope
 - In: the `checker` service and its insert-only DB role, the shared service config, `GET /api/status`, derived incidents, seed incident history, and the `/status` page.
-- Out: cloud monitors, alerting, the Home "Human Status" panel (a later Home slice, Q186), manual incident editing and check pruning.
+- Out: cloud monitors, alerting, the Home "Human status" section (SPEC-004, AC-004-15 to AC-004-19), manual incident editing and check pruning.
 
 ## Acceptance criteria (EARS)
 

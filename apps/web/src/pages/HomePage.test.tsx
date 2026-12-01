@@ -40,6 +40,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/kb/categories') return json(CATEGORIES)
     if (url.pathname === '/api/health') return json({ status: 'ok' })
+    if (url.pathname === '/api/status') return json({ overall: 'operational', services: [], activeIncidents: [], pastIncidents: [] })
     if (mode === 'empty') return json([])
     const q = url.searchParams.get('q')?.trim().toLowerCase()
     return json(ARTICLES.filter((a) => !q || a.title.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q)))

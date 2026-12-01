@@ -1,7 +1,7 @@
 # CHG-013: Home: Human status
 
 - Spec: SPEC-004 (Home), `trust-boundary: false`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-008 (Status page, merged in #43). Independent of CHG-012 (My open tickets), so it can build in parallel. Both add one section to `HomePage.tsx`, and this change keeps its own edit there to a single line (see Design).
 - Decisions: Q186 (Home is built in slices as its data arrives), Q187 (synthetic checks locally), Q196 (this slice is next), Q197 (what the card shows), Q198 (where it sits and how fresh it is)
 

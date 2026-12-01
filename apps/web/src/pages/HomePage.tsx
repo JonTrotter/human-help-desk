@@ -11,6 +11,7 @@ import {
   type KbCategory,
 } from '@/lib/kb-api'
 import { TICKET_TYPES, type TicketType } from '@/lib/ticket-types'
+import { HumanStatus } from '@/pages/home/HumanStatus'
 
 const TRENDING_COUNT = 5
 
@@ -191,6 +192,7 @@ export function HomePage() {
         </ul>
       </section>
 
+      <HumanStatus />
       <TrendingArticles />
     </>
   )
