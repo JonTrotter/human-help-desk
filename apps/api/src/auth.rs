@@ -41,6 +41,8 @@ const LOGIN_TTL_SECS: i64 = 600;
 /// Sessions end 8 hours after sign-in, or after 1 hour without a request, whichever is first (AC-003-6).
 const SESSION_ABSOLUTE_SECS: i64 = 8 * 60 * 60;
 const SESSION_IDLE_SECS: i64 = 60 * 60;
+/// The longest `returnTo` the API keeps. Longer values are ignored, so a login can't store an arbitrary blob (AC-003-3).
+const MAX_RETURN_TO_BYTES: usize = 2048;
 /// The most clock skew the `iat` check allows (AC-003-4). `exp` gets none.
 const MAX_LEEWAY_SECS: u64 = 60;
 /// How long discovery and JWKS stay cached before they're fetched again.
@@ -101,9 +103,10 @@ pub fn secure_cookies(public_url: &str) -> bool {
 }
 
 /// A `returnTo` value is kept only if it's a same-site path: one leading `/`, not `//` or `/\`, and no
-/// backslashes or control characters anywhere (AC-003-3).
+/// backslashes or control characters anywhere, and at most 2048 bytes (AC-003-3).
 pub fn safe_return_to(value: &str) -> Option<&str> {
-    let ok = value.starts_with('/')
+    let ok = value.len() <= MAX_RETURN_TO_BYTES
+        && value.starts_with('/')
         && !value.starts_with("//")
         && !value.contains('\\')
         && !value.chars().any(char::is_control);
@@ -351,6 +354,7 @@ async fn start_login(auth: &Auth, return_to: Option<&str>) -> Result<(String, St
         .add_scope(Scope::new("email".into()))
         .set_pkce_challenge(challenge)
         .url();
+    prune_expired(pool).await?;
     let login_id = random_id();
     sqlx::query("INSERT INTO auth_login (id_hash, state, nonce, pkce_verifier, return_to) VALUES ($1, $2, $3, $4, $5)")
         .bind(hash(&login_id))
@@ -362,6 +366,27 @@ async fn start_login(auth: &Auth, return_to: Option<&str>) -> Result<(String, St
         .await
         .map_err(|e| format!("couldn't store the login attempt: {e}"))?;
     Ok((url.to_string(), login_id))
+}
+
+/// Deletes login attempts past the 10-minute limit (AC-003-3) and sessions past the absolute or idle limit
+/// (AC-003-6). It runs on every login, the one endpoint anyone can call to write a row, so storage stays bounded.
+async fn prune_expired(pool: &PgPool) -> Result<(), String> {
+    sqlx::query("DELETE FROM auth_login WHERE created_at <= now() - make_interval(secs => $1)")
+        .bind(LOGIN_TTL_SECS as f64)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("couldn't delete expired login attempts: {e}"))?;
+    sqlx::query(
+        "DELETE FROM auth_session \
+         WHERE created_at <= now() - make_interval(secs => $1) \
+            OR last_seen_at <= now() - make_interval(secs => $2)",
+    )
+    .bind(SESSION_ABSOLUTE_SECS as f64)
+    .bind(SESSION_IDLE_SECS as f64)
+    .execute(pool)
+    .await
+    .map_err(|e| format!("couldn't delete expired sessions: {e}"))?;
+    Ok(())
 }
 
 #[derive(Deserialize)]

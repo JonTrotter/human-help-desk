@@ -286,6 +286,14 @@ fn ac_003_3_return_to_must_be_a_same_site_path() {
 }
 
 #[test]
+fn ac_003_3_return_to_is_capped_at_2048_bytes() {
+    let max = format!("/{}", "a".repeat(2047));
+    assert_eq!(safe_return_to(&max), Some(max.as_str()));
+    let over = format!("/{}", "a".repeat(2048));
+    assert_eq!(safe_return_to(&over), None);
+}
+
+#[test]
 fn ac_003_1_settings_come_from_the_environment() {
     let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
     assert!(OidcSettings::from_env(env(&[])).unwrap().is_none(), "sign-in is off without OIDC_ISSUER");
@@ -351,6 +359,35 @@ async fn ac_003_3_unsafe_return_to_is_ignored() {
             assert_eq!(res.status(), StatusCode::SEE_OTHER);
             assert_eq!(res.headers()[header::LOCATION], "/", "{bad}");
         }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_3_over_long_return_to_is_not_stored() {
+    with_harness("http://localhost:8080", |h| async move {
+        h.login(Some(&format!("/{}", "a".repeat(60_000)))).await;
+        let stored: Option<String> = sqlx::query_scalar("SELECT return_to FROM auth_login").fetch_one(&h.pool).await.unwrap();
+        assert_eq!(stored, None);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_3_login_deletes_expired_login_attempts() {
+    with_harness("http://localhost:8080", |h| async move {
+        let count = || {
+            let pool = h.pool.clone();
+            async move { sqlx::query_scalar::<_, i64>("SELECT count(*) FROM auth_login").fetch_one(&pool).await.unwrap() }
+        };
+        h.login(None).await;
+        h.login(None).await;
+        sqlx::query("UPDATE auth_login SET created_at = now() - interval '11 minutes' WHERE ctid IN (SELECT ctid FROM auth_login LIMIT 1)")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        h.login(None).await;
+        assert_eq!(count().await, 2, "the abandoned attempt past the 10-minute limit is gone");
     })
     .await
 }
@@ -575,6 +612,28 @@ async fn ac_003_6_sessions_expire_after_8_hours_absolute_or_1_hour_idle() {
         // Active just now, but signed in over 8 hours ago.
         age("UPDATE auth_session SET created_at = now() - interval '8 hours 1 minute', last_seen_at = now()").await;
         assert_eq!(h.me(Some(&cookie)).await.0, StatusCode::UNAUTHORIZED);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_6_expired_sessions_are_deleted_when_a_login_starts() {
+    with_harness("http://localhost:8080", |h| async move {
+        let idle = h.sign_in().await;
+        let old = h.sign_in().await;
+        let live = h.sign_in().await;
+        let set = |sql: &'static str, cookie: String| {
+            let pool = h.pool.clone();
+            async move {
+                let id = cookie.strip_prefix("hhd_session=").unwrap().to_owned();
+                sqlx::query(sql).bind(Sha256::digest(id.as_bytes()).to_vec()).execute(&pool).await.unwrap();
+            }
+        };
+        set("UPDATE auth_session SET last_seen_at = now() - interval '61 minutes' WHERE id_hash = $1", idle).await;
+        set("UPDATE auth_session SET created_at = now() - interval '8 hours 1 minute' WHERE id_hash = $1", old).await;
+        h.login(None).await;
+        assert_eq!(h.sessions().await, 1, "only the live session is left");
+        assert_eq!(h.me(Some(&live)).await.0, StatusCode::OK);
     })
     .await
 }
