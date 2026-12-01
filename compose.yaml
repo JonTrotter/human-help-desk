@@ -1,6 +1,7 @@
 # Local environment (Q61, D1).
 #   docker build --target runtime -t hhd-app:local .   (Compose 2.24 on Windows can't send this build context)
 #   docker compose up -d                                then open http://localhost:8080
+# Keycloak (SPEC-003) is on http://localhost:8081. See docs/running-locally-with-sign-in.md.
 name: hhd
 
 services:
@@ -14,9 +15,52 @@ services:
     environment:
       RUST_LOG: info
       DATABASE_URL: postgres://hhd:hhd-local-only@db:5432/hhd
+      # Sign-in (SPEC-003). The browser sees Keycloak at localhost:8081, the app at keycloak:8080.
+      PUBLIC_URL: http://localhost:8080
+      OIDC_ISSUER: http://localhost:8081/realms/hhd
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/hhd
+      OIDC_CLIENT_ID: hhd-web
+      OIDC_CLIENT_SECRET: hhd-web-secret-local-only
     depends_on:
       db:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  # Local identity provider (AC-003-1). start-dev is for local use only; real deployments come later.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak-local-only
+      # One public issuer everywhere; server-to-server calls on keycloak:8080 get backchannel URLs.
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-local-only
+    volumes:
+      - ./deploy/keycloak/hhd-realm.json:/opt/keycloak/data/import/hhd-realm.json:ro
+    ports:
+      - "8081:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    # /health/ready on the management port. The image has no curl, so bash talks HTTP itself.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200'
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 60
 
   db:
     image: postgres:17.6-bookworm
@@ -28,6 +72,8 @@ services:
       - "5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      # Creates Keycloak's database on a fresh volume (AC-003-1).
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hhd -d hhd"]
       interval: 5s

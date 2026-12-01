@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '@/components/app/AppShell'
 
 function renderShell() {
@@ -79,5 +79,52 @@ describe('AppShell nav drawer', () => {
     await user.tab()
     expect(drawer).toContainElement(document.activeElement as HTMLElement)
     expect(screen.getByRole('button', { name: 'Page action' })).not.toHaveFocus()
+  })
+})
+
+describe('AppShell account area', () => {
+  function stubFetch(handler: (url: string, init?: RequestInit) => Response) {
+    const calls: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      calls.push({ url, init })
+      return handler(url, init)
+    })
+    return calls
+  }
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-003-9: shows "Sign in" while signed out, going to /sign-in with the current page', async () => {
+    stubFetch(() => json(401, { error: "You're not signed in." }))
+    render(
+      <MemoryRouter initialEntries={['/kb?q=coffee']}>
+        <AppShell active="/kb">page</AppShell>
+      </MemoryRouter>,
+    )
+    const signIn = await screen.findByRole('link', { name: 'Sign in' })
+    expect(signIn).toHaveAttribute('href', '/sign-in?returnTo=%2Fkb%3Fq%3Dcoffee')
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-10: shows the display name, role and "Sign out" while signed in', async () => {
+    const calls = stubFetch((url) =>
+      url === '/api/me'
+        ? json(200, { name: 'Test Moderator', email: 'moderator@hhd.local', roles: ['user', 'moderator'] })
+        : json(200, { logoutUrl: '/' }),
+    )
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    renderShell()
+    const banner = screen.getByRole('banner')
+    expect(await within(banner).findByText('Test Moderator')).toBeInTheDocument()
+    expect(within(banner).getByText('Moderator')).toBeInTheDocument()
+    expect(within(banner).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+
+    await userEvent.setup().click(within(banner).getByRole('button', { name: 'Sign out' }))
+    const logout = calls.find((c) => c.url === '/api/auth/logout')
+    expect(logout?.init?.method).toBe('POST')
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
   })
 })

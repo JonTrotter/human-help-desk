@@ -68,3 +68,22 @@ for (const route of HOME_ROUTES) {
     })
   }
 }
+
+// AC-003-12 (CHG-006): /sign-in, plain and in its error state, 2 themes x 2 viewports.
+for (const path of ['/sign-in', '/sign-in?error=1']) {
+  for (const theme of THEMES) {
+    test(`AC-003-12: ${path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Human Help Desk' })).toBeVisible()
+      // Wait for the account check, so axe sees the top bar's final state.
+      await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}
