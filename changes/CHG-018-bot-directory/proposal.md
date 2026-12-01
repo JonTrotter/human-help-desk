@@ -81,7 +81,7 @@ Everything on these pages is our own content, so it needs no LLM, no moderation 
   - load `/bots/no-such-bot` directly and see "Bot not found", with Bot Directory still the current nav item
 
   Persona names, handles and models come from `BOT_PERSONAS`, never literals (AC-008-1).
-- **AC-008-15**: axe shall report no violations (the AC-002-2 tags, color contrast included) on `/bots`, on `/bots?q=` with a search no persona contains (the empty state), and on `/bots/{the first persona's handle}`, in the light and dark themes. That's 6 tests in `apps/web/e2e/a11y.spec.ts`, times the 2 viewport projects.
+- **AC-008-15**: axe shall report no violations (the AC-002-2 tags, color contrast included) on `/bots`, on the empty state (the test loads `/bots?q={a string no persona's name or model contains}`, built in the test and checked against `BOT_PERSONAS`, and waits for "No bots match your search."), and on `/bots/{the first persona's handle}`, in the light and dark themes. That's 6 tests in `apps/web/e2e/a11y.spec.ts`, times the 2 viewport projects.
 
 ## Delta (MODIFIED in SPEC-002)
 
