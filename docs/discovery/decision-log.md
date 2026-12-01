@@ -278,6 +278,7 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 185 | First sign-in change | **A local Keycloak realm with seeded accounts for each role**, in Compose and CI. GitHub and Google brokering wait for OAuth apps that Jon registers. Passkey step-up for Moderators and Admins (Q149) is its own change. | 🟡 |
 | 186 | Building Home | **In slices, as each data source arrives:** hero search, Action Cards and Trending articles now (CHG-007). My open tickets and Recent public tickets come with tickets, Human Status with the Status page, and the chat banner with chat. Empty slots are never rendered. | 🟡 |
 | 187 | Synthetic checks locally | **A separate `checker` container** probes the app every 60 s from outside it, and writes results to Postgres through an insert-only DB role. In the cloud, a provider uptime monitor can write the same records later (Q104). | 🟡 |
+| 188 | New tickets before moderation exists | **Every new ticket is held:** it's visible only to its author and to Employees, Moderators and Admins, until the Spicy classifier and moderation queue exist (Q90). Then low-scoring tickets publish immediately and spicy ones wait for review. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
