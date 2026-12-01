@@ -406,7 +406,27 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 **What went wrong (and was useful):** Very little. The API tests passed on the first run. One web test failed, and the bug was in the test: `querySelector` doesn't match the element it's called on. Q183 makes every section plain text, so the 14 bodies have no HTML at all. A test fails the seed if any `<`, `!`, `...` or straight double quote appears in it.
 
-**Open items:** rate limiting on the new writes waits for the platform's edge protection. Q182 and Q183 are cited by the proposal but aren't in the decision log yet.
+**Open items:** rate limiting on the new writes waits for the platform's edge protection. Q182 and Q183 are cited by the proposal but aren't in the decision log yet. (They are: they arrived with the spec PR.)
+
+---
+
+### 2026-11-30: The security reviewer existed but never ran (factory v0.5.0, CHG-005)
+
+**What happened:** CHG-004 added the site's first unauthenticated write endpoint, and its spec was marked `trust-boundary: true`. When I checked, nothing had run the security review. The factory has shipped a `security-reviewer` agent since v0.1, but no workflow ever called it.
+
+**What I did:**
+1. **A retroactive review.** A delegate agent followed the security-reviewer's own instructions against the merged code. Verdict: "fix before next release". There was nothing critical, high or medium, but there were three low findings:
+   - Another site could make visitors' browsers vote, because the endpoint didn't require a JSON content type.
+   - HEAD requests counted as views.
+   - There was no request timeout.
+2. **CHG-005, API hardening.** The findings became 5 acceptance criteria. The reviewer tightened the spec twice: `no-store` became testable, and the timeout became exactly `408`. Then the builder built it.
+3. **Factory v0.5.0.** `review.yml` now runs the security reviewer whenever a PR touches a spec with `trust-boundary: true` or a file in `securityPaths`. HHD's `securityPaths` cover the Dockerfile, compose, CI workflows and both dependency manifests, so every new dependency gets a security pass.
+
+**Result:** CHG-005 (#28) was the first PR with an automatic security review. It posted a STRIDE table and the verdict **"Safe to merge"**, with every CHG-004 finding fixed and tested. The builder App merged it with no fix rounds.
+
+One low item remains. The timeout only starts once the request headers arrive, so slow-header and idle connections are left to edge protection. It's on the research backlog.
+
+**The lesson for the presentation:** an agent definition sitting in the repo isn't a control. Check that something actually runs it.
 
 ---
 
@@ -422,9 +442,9 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 5: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page) and CHG-005 (API hardening), built by the builder App | 2026-12-01 |
+| Features shipped by the factory | 5: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page) and CHG-005 (API hardening), all merged by the builder App | 2026-11-30 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.4.3 (14 releases), with gates, review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.0 (15 releases), with gates, review, security review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
 
 ## Presentation ideas (collected as we go)
 
