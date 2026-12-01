@@ -1,6 +1,6 @@
 # Running locally with sign-in (SPEC-003)
 
-`docker compose up` now starts three services: `db` (Postgres), `keycloak` and `app`. The app waits until Keycloak is healthy.
+`docker compose up` starts `db` (Postgres), `keycloak`, `app`, the status `checker`, and `checker-role`, a one-shot job that gives the checker's database role its login. The app waits until Keycloak is healthy.
 
 | What | URL |
 |---|---|
@@ -41,6 +41,25 @@ Postgres creates Keycloak's database from `deploy/postgres/init/` only when it c
 docker compose down -v
 docker compose up -d
 ```
+
+To keep your local data instead, create Keycloak's database in the existing volume by running the init script once:
+
+```bash
+docker exec -i hhd-db-1 psql -U hhd -d postgres < deploy/postgres/init/10-keycloak.sql
+```
+
+## Windows: Docker Desktop builder errors
+
+On Docker Desktop for Windows, `docker compose up --build` can fail with `changes out of order: "apps/web" "Cargo.toml"` or `no http response from session`. Build the images with a `docker-container` builder instead, then start Compose without `--build`:
+
+```bash
+docker buildx create --name hhd-builder --driver docker-container
+docker buildx build --builder hhd-builder --load --target runtime -t hhd-app:local .
+docker buildx build --builder hhd-builder --load --target checker -t hhd-checker:local .
+docker compose up -d
+```
+
+You only need `docker buildx create` once. Rebuild both images after code changes.
 
 ## Running the API outside Compose
 

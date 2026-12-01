@@ -1,0 +1,105 @@
+# Architecture
+
+How Human Help Desk fits together, for builders who need to find code fast. The feature-by-feature map, with routes, files, tables and tests, is in [features.md](features.md). Decisions are in `docs/discovery/decision-log.md` and `docs/adr/`.
+
+## Components
+
+| Component | What it is | Where |
+|---|---|---|
+| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
+| `db` | Postgres 17. Holds the `hhd` database (app data, sessions, status checks) and Keycloak's `keycloak` database | `compose.yaml`, `deploy/postgres/init/10-keycloak.sql` |
+| `keycloak` | Local OIDC provider (Keycloak 26.8.2, `start-dev`), realm `hhd` with roles `user`, `employee`, `moderator` and `admin`, and one seeded account per role | `deploy/keycloak/hhd-realm.json` |
+| `checker` | Synthetic monitor for `/status`. Every 60 s it probes each service in `config/status-services.json` from outside the app and inserts one `status_check` row per probe as `hhd_checker` | `apps/checker` (crate `hhd-checker`), `Dockerfile` stage `checker` |
+| `checker-role` | One-shot job: gives the `hhd_checker` role `LOGIN` and its local-only password. The migration creates the role and its column-level `INSERT` grant | `compose.yaml` |
+
+```mermaid
+flowchart LR
+  browser[Browser: React SPA] -- "/ and deep links" --> app
+  browser -- "/api/* + hhd_session cookie" --> app
+  browser -- "sign-in form" --> keycloak[Keycloak :8081]
+  app[app: Axum API + static SPA :8080] -- "sqlx" --> db[(Postgres)]
+  app -- "discovery, token, JWKS (OIDC_INTERNAL_URL)" --> keycloak
+  keycloak --> db
+  checker -- "HTTP probes every 60 s" --> app
+  checker -- "INSERT status_check as hhd_checker" --> db
+  checkerrole[checker-role, one-shot] -- "ALTER ROLE hhd_checker LOGIN" --> db
+```
+
+## How a request flows
+
+1. The SPA calls `fetch('/api/…')` through a small client in `apps/web/src/lib/*-api.ts`. In dev, Vite on :5173 proxies `/api` to :8080.
+2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. Every request runs inside a timeout middleware (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, and a `TraceLayer`.
+3. Handlers validate input by hand, in the order the spec gives, and the first failure wins.
+4. Storage differs by module:
+   - Knowledge Base and status sit behind repository traits: `KbRepository` (`PgKbRepository`, plus a test-only `InMemoryKbRepository`) and `StatusRepository` (`PgStatusRepository`, `InMemoryStatusRepository`).
+   - Tickets and auth have no trait. Handlers run `sqlx` queries directly on the pool from `Auth::pool()`.
+5. All SQL is runtime `sqlx` with bound parameters (Q180). `LIKE` input is escaped (`like_contains` in `kb.rs`, `like_pattern` in `tickets.rs`).
+
+## Auth and roles
+
+- **BFF sessions (ADR-0002, Q184):** the API is the confidential OIDC client (Authorization Code with PKCE S256). `GET /api/auth/login` stores the login attempt in `auth_login`. `GET /api/auth/callback` verifies the ID token and writes `auth_session`, keyed by the SHA-256 of a 256-bit random ID. The browser holds only the `HttpOnly`, `SameSite=Lax` `hhd_session` cookie. Tokens never reach it.
+- **Session lifetime:** 8 hours absolute or 1 hour idle. Each login prunes expired attempts and sessions.
+- **Who is signed in:** `Auth::user_from_headers` (used by tickets) or the `CurrentUser` extractor (used by `/api/me`), both in `apps/api/src/auth.rs`. The `roles` claim is filtered to the 4 known roles.
+- **Role checks live in one place:** `impl CurrentUser` in `auth.rs`, with `can_file_tickets` (`user` or `employee`) and `is_staff` (`employee`, `moderator` or `admin`). Queue scope is decided only by `scope_for` in `tickets.rs`.
+- **CSRF:** state-changing authenticated routes check `Auth::is_same_origin` (`Origin` equals `PUBLIC_URL`), and `logout` does the same check inline. Anonymous KB feedback instead requires `Content-Type: application/json`, which forces a CORS preflight (AC-001-32).
+- **Sign-in off:** without `OIDC_ISSUER` the API starts with sign-in off, and every visitor is signed out. Half-configured OIDC stops startup.
+- **Web:** `useMe()` (`src/lib/use-me.ts`) returns `undefined` while loading, `null` when signed out, or the account.
+
+## Migrations
+
+`apps/api/migrations/*.sql` are embedded at build time by `sqlx::migrate!` (`db.rs`, `MIGRATOR`; `build.rs` rebuilds on change). On startup, `main` connects and applies pending migrations before it binds the port. A missing `DATABASE_URL`, an unreachable database or a failed migration logs the reason and exits non-zero (AC-001-16, AC-001-17). Rules: add a new timestamped file, never edit a merged one, and make it safe to replay (`IF NOT EXISTS`, `ON CONFLICT`, AC-001-18). Name files `YYYYMMDDNNNNNN_<slug>.sql`.
+
+## Error and cache conventions
+
+- **Errors:** JSON `{ "error": "<message>" }`. Ticket field errors add `"field"`. Messages follow the content style guide: what happened, then what to do.
+- **No probing:** malformed, missing and forbidden resources share one `404` body (KB articles, tickets). Path extraction takes `Result<Path<…>, PathRejection>`, so bad encoding is the same JSON `404`.
+- **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
+- **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me` and auth responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
+- **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
+
+## Tests
+
+| Kind | Where | Runs with |
+|---|---|---|
+| Rust unit and HTTP tests | `#[cfg(test)] mod tests` in `main.rs` and `kb.rs`, and `auth/tests.rs`, `status/tests.rs`, `tickets/tests.rs`, `apps/checker/src/tests.rs` | `docker build --target api-test`, then run the image with `DATABASE_URL` (`docs/running-api-tests.md`) |
+| Rust Postgres integration | Same files, through `db::test_db::TestDb`: a throwaway schema per test, dropped afterwards. Without `DATABASE_URL` they fail, never skip | Same, CI job `api` |
+| Startup (real binary) | `apps/api/tests/startup.rs` | Same |
+| Web unit and component | `apps/web/src/**/*.test.tsx` (Vitest, jsdom, Testing Library, `vitest-axe`), setup in `src/test/setup.ts`. Realm and compose checks are in `src/test/identity-config.test.ts` | `npm test`, CI job `web` |
+| E2E and accessibility | `apps/web/e2e/*.spec.ts` (Playwright, `@axe-core/playwright`), `mobile` (390 px) and `desktop` (1440 px) projects, both themes | `npm run e2e` against `docker compose up` (`docs/running-e2e-tests.md`), CI job `e2e` |
+
+Test names carry the AC ID: `ac_006_12_…` in Rust, `AC-006-15: …` in TypeScript (AGENTS.md rule 2). Specs keep a test map per AC.
+
+## Running locally
+
+```bash
+docker build --target runtime -t hhd-app:local .   # Compose 2.24 on Windows can't send the build context
+docker compose up -d                                # app :8080, Keycloak :8081, Postgres :5433
+cd apps/web && npm run dev                          # Vite :5173, proxies /api to :8080
+```
+
+Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG-006, and the Windows Docker Desktop builder workaround are in [running-locally-with-sign-in.md](running-locally-with-sign-in.md).
+
+## Module layout
+
+**`apps/api/src`**
+
+| File | Owns |
+|---|---|
+| `main.rs` | Startup (OIDC settings, connect and migrate, bind), the router, the timeout middleware, `/api/health`, `/api/version` |
+| `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
+| `auth.rs` (+ `auth/tests.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
+| `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
+| `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |
+| `tickets.rs` (+ `tickets/tests.rs`) | Tickets: validation, priority matrix, numbers, create, detail, queue, `scope_for` |
+
+**`apps/web/src`**
+
+| Path | Owns |
+|---|---|
+| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell` |
+| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out |
+| `components/ui/button.tsx` | shadcn-style `Button` |
+| `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
+| `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`) |
+| `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
+| `test/` | Vitest setup and config tests |

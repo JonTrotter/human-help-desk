@@ -1,0 +1,197 @@
+# Feature index
+
+Where each feature lives: its spec and criteria, change folder, API routes, code, data, tests and decisions. For how the parts fit together, read [architecture.md](architecture.md) first. Paths are relative to the repo root. Backend files are in `apps/api/src/` and frontend files in `apps/web/src/` unless the path says otherwise. Q-numbers are in `docs/discovery/decision-log.md`.
+
+| Change | Feature | Spec and ACs | Status |
+|---|---|---|---|
+| [CHG-001](#chg-001-knowledge-base-list) | Knowledge Base list | SPEC-001, AC-001-1 to AC-001-15 | Shipped |
+| [CHG-002](#chg-002-knowledge-base-on-postgres) | Knowledge Base on Postgres | SPEC-001, AC-001-16 to AC-001-20 | Shipped |
+| [CHG-003](#chg-003-e2e-and-accessibility-suite) | E2E and accessibility suite | SPEC-002, AC-002-1 to AC-002-6 | Shipped |
+| [CHG-004](#chg-004-knowledge-base-article-page) | Knowledge Base article page | SPEC-001, AC-001-21 to AC-001-31; SPEC-002, AC-002-7 | Shipped |
+| [CHG-005](#chg-005-api-hardening) | API hardening | SPEC-001, AC-001-32 to AC-001-36 | Shipped |
+| [CHG-006](#chg-006-sign-in) | Sign-in | SPEC-003, AC-003-1 to AC-003-12 | Shipped |
+| [CHG-007](#chg-007-home-portal) | Home portal (signed-out parts) | SPEC-004, AC-004-1, AC-004-2, AC-004-4 to AC-004-9; SPEC-001, AC-001-9 (extended), AC-001-37, AC-001-38 | Shipped |
+| [CHG-008](#chg-008-status-page-and-checker) | Status page and checker | SPEC-005, AC-005-1 to AC-005-8 | Shipped |
+| [CHG-009](#chg-009-submit-a-ticket-and-ticket-detail) | Submit a Ticket and Ticket Detail | SPEC-006, AC-006-1 to AC-006-11; SPEC-004, AC-004-5 and AC-004-9 (modified) | Shipped |
+| [CHG-010](#chg-010-ticket-queue) | Ticket Queue | SPEC-006, AC-006-12 to AC-006-18 | Shipped |
+| [CHG-011](#chg-011-built-by-bots) | Built by Bots | SPEC-007 (new), AC-007-1 to AC-007-12 | Specced |
+| [CHG-012](#chg-012-home-my-open-tickets) | Home: My open tickets | SPEC-004, AC-004-10 to AC-004-14; SPEC-006, AC-006-19 | Shipped |
+| [CHG-013](#chg-013-home-human-status) | Home: Human status | SPEC-004, AC-004-15 to AC-004-19 | Shipped |
+| [CHG-014](#chg-014-home-desktop-row) | Home: desktop row | SPEC-004, AC-004-20 to AC-004-24 | Shipped |
+| [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
+
+AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
+
+Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav and account area in `components/app/AppShell.tsx`, and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
+
+## CHG-001: Knowledge Base list
+
+- **Spec:** `specs/SPEC-001-knowledge-base.md`, AC-001-1 to AC-001-15
+- **Change:** `changes/archive/CHG-001-kb-list/`
+- **API:** `GET /api/kb/articles` (`q`, `category`; ordered by views), `GET /api/kb/categories`
+- **Backend:** `kb.rs`: `KbRepository`, `CATEGORIES`, `list_articles`, `list_categories`, `router`
+- **Frontend:** `/kb` route, `pages/KnowledgeBasePage.tsx` (`CategoryCard`, `ArticleRow`, `SkeletonRows`, `EmptyState`, `ErrorState`), `lib/kb-api.ts` (`fetchArticles`, `fetchCategories`)
+- **Data:** none at first. The in-memory seed is now test-only. The tables came with CHG-002.
+- **Tests:** `kb.rs` tests (`ac_001_1` to `ac_001_7`), `main.rs` (`ac_001_1_kb_articles_route_is_mounted`), `pages/KnowledgeBasePage.test.tsx` (AC-001-8 to AC-001-15). E2E: `e2e/kb.spec.ts` (added by CHG-003).
+- **Decisions:** Q150 (CMS in the database, behind a repository), Q178 (in-memory seed first), Q179 (the 6 categories), Q129
+
+## CHG-002: Knowledge Base on Postgres
+
+- **Spec:** SPEC-001, AC-001-16 to AC-001-20
+- **Change:** `changes/archive/CHG-002-kb-postgres/`
+- **API:** no new routes. Behavior unchanged.
+- **Backend:** `db.rs` (`database_url`, `connect_and_migrate`, `MIGRATOR`, `test_db::TestDb`), `kb.rs` (`PgKbRepository`, `like_contains`), startup in `main.rs`, `apps/api/build.rs`
+- **Frontend:** none
+- **Data:** `apps/api/migrations/20261130000001_kb_schema_and_seed.sql`: tables `kb_category` and `kb_article`, and the seed
+- **Tests:** `main.rs` (`ac_001_16`, `ac_001_17`), `apps/api/tests/startup.rs` (runs the real binary), `kb.rs` (`ac_001_18` to `ac_001_20`, the same HTTP tests over both repositories)
+- **Decisions:** Q82 (integration tests on real Postgres), Q150, Q178, Q180 (`sqlx` with runtime queries and embedded migrations), Q181 (fail fast without a database)
+
+## CHG-003: E2E and accessibility suite
+
+- **Spec:** `specs/SPEC-002-quality.md`, AC-002-1 to AC-002-6
+- **Change:** `changes/archive/CHG-003-e2e-a11y/`
+- **API:** none
+- **Frontend:** `NavDrawer` in `components/app/AppShell.tsx`. Suite setup in `apps/web/playwright.config.ts` (`mobile` and `desktop` projects) and `apps/web/tsconfig.e2e.json`.
+- **Data:** none
+- **Tests:** `e2e/suite.spec.ts` (AC-002-1, AC-002-6), `e2e/a11y.spec.ts` (AC-002-2), `e2e/kb.spec.ts` (AC-002-3, AC-002-4), `e2e/nav-drawer.spec.ts` and `components/app/AppShell.test.tsx` (AC-002-5), and the token helper `e2e/tokens.ts`
+- **Decisions:** Q82 (Playwright E2E as a merge gate), Q108 (WCAG 2.2 AA with axe), Q124 (themes follow `prefers-color-scheme`)
+
+## CHG-004: Knowledge Base article page
+
+- **Spec:** SPEC-001, AC-001-21 to AC-001-31; SPEC-002, AC-002-7
+- **Change:** `changes/archive/CHG-004-kb-article/`
+- **API:** `GET /api/kb/articles/{number}` (adds a view), `POST /api/kb/articles/{number}/feedback` (`{ "helpful": bool }`, `204`)
+- **Backend:** `kb.rs`: `parse_number`, `KbRepository::view_article`, `is_published`, `record_feedback`, `get_article`, `post_feedback`, `ArticleDetailDto`, `FEEDBACK_MAX_BYTES`
+- **Frontend:** `/kb/:number` route, `pages/KbArticlePage.tsx` (`Article`, `Feedback`, `RailCard`, `ArticleSkeleton`, `NotFound`, `ErrorState`), `lib/kb-api.ts` (`fetchArticle`, `sendFeedback`). The visitor's vote is kept in `localStorage` under `hhd.kb.feedback.<number>`. The rail width token is `layout.rail-width`.
+- **Data:** `apps/api/migrations/20261130000002_kb_article_body.sql`: body sections and `helpful_yes` and `helpful_no` on `kb_article`
+- **Tests:** `kb.rs` (`ac_001_21` to `ac_001_25`, `ac_001_31`), `pages/KbArticlePage.test.tsx` (AC-001-26 to AC-001-30). E2E: `e2e/kb-article.spec.ts`, and `e2e/a11y.spec.ts` (AC-002-7).
+- **Decisions:** Q150, Q182 (anonymous "Was this helpful?" counts, no deduplication), Q183 (bodies as structured plain-text sections)
+
+## CHG-005: API hardening
+
+- **Spec:** SPEC-001, AC-001-32 to AC-001-36
+- **Change:** `changes/archive/CHG-005-api-hardening/`
+- **API:** `HEAD /api/kb/articles/{number}` (no view). Feedback requires `Content-Type: application/json` (`415`). Every request has the 10 s timeout (`408`).
+- **Backend:** `kb.rs` (`head_article`, `is_json`, `no_store`, `PathRejection` handling), `main.rs` (`timeout` middleware, `REQUEST_TIMEOUT`, `REQUEST_TIMEOUT_MS`, `app_with_timeout`)
+- **Frontend:** `NotFound` in `pages/KbArticlePage.tsx` echoes the number only when it is well formed
+- **Data:** none
+- **Tests:** `kb.rs` (`ac_001_32`, `ac_001_33`, `ac_001_35`), `main.rs` (`ac_001_34`), `pages/KbArticlePage.test.tsx` (AC-001-36)
+- **Decisions:** Q182 (anonymous counts, edge rate limiting later)
+
+## CHG-006: Sign-in
+
+- **Spec:** `specs/SPEC-003-identity.md`, AC-003-1 to AC-003-12. ADR: `docs/adr/0002-browser-sessions-bff.md`.
+- **Change:** `changes/archive/CHG-006-sign-in/`
+- **API:** `GET /api/auth/login?returnTo=`, `GET /api/auth/callback`, `POST /api/auth/logout` (same-origin, returns `logoutUrl`), `GET /api/me`
+- **Backend:** `auth.rs` (`OidcSettings`, `Auth`, `CurrentUser`, `login`, `callback`, `complete_sign_in`, `logout`, `me`, `prune_expired`, `secure_cookies`, `safe_return_to`), the OIDC settings check in `main.rs`. Infra: the `keycloak` service in `compose.yaml`, `deploy/keycloak/hhd-realm.json` and `deploy/postgres/init/10-keycloak.sql`.
+- **Frontend:** `/sign-in` route, `pages/SignInPage.tsx`, the `Account` area in `components/app/AppShell.tsx`, `lib/auth-api.ts` (`fetchMe`, `signOut`, `loginUrl`, `safeReturnTo`, `roleLabel`)
+- **Data:** `apps/api/migrations/20261201000001_auth_sessions.sql` (`auth_login`, `auth_session`), `20261201000002_auth_expiry_indexes.sql`
+- **Tests:** `auth/tests.rs` (`ac_003_1`, `ac_003_3` to `ac_003_8`), `test/identity-config.test.ts` (AC-003-1, AC-003-2), `pages/SignInPage.test.tsx` (AC-003-9, AC-003-11), `components/app/AppShell.test.tsx` (AC-003-9, AC-003-10). E2E: `e2e/sign-in.spec.ts` (real Keycloak form), and `e2e/a11y.spec.ts` (AC-003-12).
+- **Decisions:** Q35 and Q158 (Keycloak 26.x, self-hosted), Q43 (User and Employee accounts), Q89 (Moderator is invite-only), Q148 (GitHub, Google and passkeys later), Q184 (BFF sessions in Postgres), Q185 (local realm with seeded accounts first)
+
+## CHG-007: Home portal
+
+- **Spec:** `specs/SPEC-004-home.md`, AC-004-1, AC-004-2, AC-004-4 to AC-004-9; SPEC-001, AC-001-9 (extended: URL-driven `/kb` search), AC-001-37, AC-001-38
+- **Change:** `changes/archive/CHG-007-home-portal/`
+- **API:** `GET /api/kb/articles` rejects a `q` over 100 characters with `400` (`MAX_QUERY_CHARS` in `kb.rs`)
+- **Frontend:** `/` route, `pages/HomePage.tsx` (`HeroSearch`, `ActionCard`, `TrendingArticles`), `lib/ticket-types.ts` (`TICKET_TYPES`, `ticketTypeFor`), `lib/kb-api.ts` (`cleanQuery`, `MAX_QUERY_LENGTH`), URL search in `pages/KnowledgeBasePage.tsx`. `/tickets/new` started here as a placeholder that CHG-009 replaced.
+- **Data:** none
+- **Tests:** `pages/HomePage.test.tsx` (AC-004-1, AC-004-2, AC-004-4, AC-004-6, AC-004-7, AC-001-37), `pages/NewTicketPage.test.tsx` (AC-004-5, AC-004-9), `pages/KnowledgeBasePage.test.tsx` (AC-001-9, AC-001-37), `kb.rs` (`ac_001_38`). E2E: `e2e/home.spec.ts`, and `e2e/a11y.spec.ts` (AC-004-8).
+- **Decisions:** Q113 (the 4 ticket types), Q186 (Home ships in slices as its data arrives)
+
+## CHG-008: Status page and checker
+
+- **Spec:** `specs/SPEC-005-status.md`, AC-005-1 to AC-005-8
+- **Change:** `changes/archive/CHG-008-status-page/`
+- **API:** `GET /api/status` (`503` when the database is unreachable)
+- **Backend:** `status.rs` (`StatusRepository`, `PgStatusRepository`, `state_of`, `outage_windows`, `build`, `CACHE_TTL`), `apps/checker/src/main.rs`, `config/status-services.json` (shared by both). Infra: the `checker` and `checker-role` services in `compose.yaml`, and the Dockerfile stages `checker-build` and `checker`.
+- **Frontend:** `/status` route, `pages/StatusPage.tsx` (`StatusRow`, `Incidents`, `SkeletonRows`, `EmptyState`, `ErrorState`), `lib/status-api.ts`, `lib/status-display.tsx` (moved here by CHG-013)
+- **Data:** `apps/api/migrations/20261201000003_status_checks.sql`: `status_check`, `status_incident` (seed history), and the `hhd_checker` role with column-level `INSERT`
+- **Tests:** `status/tests.rs` (`ac_005_1`, `ac_005_2`, `ac_005_4` to `ac_005_6`), `apps/checker/src/tests.rs` (`ac_005_1` to `ac_005_3`), `main.rs` (`ac_005_4_status_route_is_mounted`), `pages/StatusPage.test.tsx` (AC-005-6, AC-005-7). E2E: `e2e/status.spec.ts`, and `e2e/a11y.spec.ts` (AC-005-8).
+- **Decisions:** Q104 (status from external synthetic checks), Q187 (a separate checker container now, a cloud monitor later)
+
+## CHG-009: Submit a Ticket and Ticket Detail
+
+- **Spec:** `specs/SPEC-006-tickets.md`, AC-006-1 to AC-006-11; SPEC-004, AC-004-5 and AC-004-9 (modified)
+- **Change:** `changes/archive/CHG-009-submit-ticket/`
+- **API:** `POST /api/tickets` (`201` with `number` and `Location`), `GET /api/tickets/{number}` (author or staff, otherwise `404`)
+- **Backend:** `tickets.rs` (`create_ticket`, `validate`, `priority`, `is_ticket_number`, `insert`, `get_ticket`, `no_store`, `TICKET_MAX_BYTES`), `auth.rs` (`CurrentUser::can_file_tickets`, `is_staff`, `Auth::is_same_origin`)
+- **Frontend:** `/tickets/new` route, `pages/NewTicketPage.tsx` (`TicketFormView`, `Field`, `LevelSelect`); `/tickets/:number` route, `pages/TicketPage.tsx` (`TicketView`, `NotFound`, `ErrorState`); `lib/tickets-api.ts` (`validateTicket`, `priorityFor`, `createTicket`, `fetchTicket`, `MESSAGES`), `lib/use-me.ts`
+- **Data:** `apps/api/migrations/20261202000001_tickets.sql`: `ticket`, `ticket_number_seq`, `ticket_author_created_idx`
+- **Tests:** `tickets/tests.rs` (`ac_006_1` to `ac_006_6`, `ac_006_11`), `pages/NewTicketPage.test.tsx` (AC-006-6 to AC-006-9, AC-004-5, AC-004-9). The Ticket Detail page tests are in `NewTicketPage.test.tsx`. `TicketPage.tsx` has no test file of its own. E2E: `e2e/tickets.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-10).
+- **Decisions:** Q21, Q43 (Users and Employees file tickets), Q90 (spicy content is held), Q113 (types), Q114 (P1 to P4), Q115 (states), Q135 (demo-functional), Q188 (every new ticket is held until the Spicy classifier exists)
+
+## CHG-010: Ticket Queue
+
+- **Spec:** SPEC-006, AC-006-12 to AC-006-18
+- **Change:** `changes/archive/CHG-010-ticket-queue/`
+- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`)
+- **Backend:** `tickets.rs` (`list_tickets`, `parse_list_query`, `scope_for`, `like_pattern`, `fetch_queue`, `LIST_WHERE`, `TAB_WHERE`, `PAGE_SIZE`)
+- **Frontend:** `/tickets` route, `pages/TicketQueuePage.tsx` (`TicketTable` from 1024px, `TicketCards` below it, `Pagination`, `PriorityChip`), `lib/tickets-api.ts` (`fetchTicketQueue`, `QUEUE_TABS`, `PRIORITY_BADGE`, `isoDateTime`, `stateLabel`)
+- **Data:** `apps/api/migrations/20261203000001_ticket_queue.sql`: `ticket_created_idx`
+- **Tests:** `tickets/tests.rs` (`ac_006_12` to `ac_006_14`), `pages/TicketQueuePage.test.tsx` (AC-006-15 to AC-006-17). E2E: `e2e/ticket-queue.spec.ts` (AC-006-18).
+- **Decisions:** Q112 (Ticket Queue in the main nav), Q188, Q191 (before moderation, a User sees their own tickets and staff see every ticket)
+
+## CHG-011: Built by Bots
+
+Specced, not built. It waits on factory v0.6.0 (the run log on the `factory-telemetry` branch) and a gated CI change that bakes the snapshot into the image.
+
+- **Spec:** `specs/SPEC-007-built-by-bots.md` (created by the build), AC-007-1 to AC-007-12
+- **Change:** `changes/CHG-011-built-by-bots/`
+- **API (planned):** `GET /api/factory/stats` (`Cache-Control: public, max-age=300`), from a `runs.jsonl` snapshot at `TELEMETRY_FILE` loaded once at startup. No database.
+- **Frontend (planned):** `/built-by-bots` page. The nav item already links there from `components/app/AppShell.tsx`, but `App.tsx` has no route for it yet.
+- **Tests (planned):** a fixture snapshot under `apps/api/tests/fixtures/`, and an E2E spec with axe (AC-007-10)
+- **Decisions:** Q83 (log every agent run), Q84 (the Built by Bots page), Q192 (run records on `factory-telemetry`, baked in at build time)
+
+## CHG-012: Home: My open tickets
+
+- **Spec:** SPEC-004, AC-004-10 to AC-004-14; SPEC-006, AC-006-19
+- **Change:** `changes/archive/CHG-012-home-my-tickets/`
+- **API:** `GET /api/tickets?tab=open&mine=true&page=1`. `mine` narrows to the session's own tickets for every role.
+- **Backend:** `tickets.rs` (`mine` in `parse_list_query` and `scope_for`)
+- **Frontend:** `MyOpenTickets` and `MyTicketsSkeleton` in `pages/HomePage.tsx`, shown only when `useMe()` returns an account; `mine` in `fetchTicketQueue`
+- **Data:** none
+- **Tests:** `tickets/tests.rs` (`ac_006_19`), `pages/HomePage.test.tsx` (AC-004-10 to AC-004-13). E2E: `e2e/home-my-tickets.spec.ts` (AC-004-14).
+- **Decisions:** Q186, Q191, Q193 (this slice next), Q194 (`mine=true` means tickets the account filed, whatever its role), Q195 (up to 5, signed in only)
+
+## CHG-013: Home: Human status
+
+- **Spec:** SPEC-004, AC-004-15 to AC-004-19
+- **Change:** `changes/archive/CHG-013-home-human-status/`
+- **API:** reads the existing `GET /api/status`. No API change.
+- **Frontend:** `pages/home/HumanStatus.tsx` (`Loaded`, `Skeleton`, `StatusLink`), `lib/status-display.tsx` (`STATE_LABEL`, `BANNER`, `DOT`, `SURFACE`, `StateLabel`, shared with `StatusPage.tsx`)
+- **Data:** none
+- **Tests:** `pages/home/HumanStatus.test.tsx` (AC-004-15 to AC-004-18), `pages/HomePage.test.tsx` (AC-004-15). E2E: `e2e/home.spec.ts`, and `e2e/a11y.spec.ts` (AC-004-19).
+- **Decisions:** Q186, Q187, Q196 (this slice next), Q197 (what the card shows), Q198 (where it sits and how fresh it is)
+
+## CHG-014: Home: desktop row
+
+- **Spec:** SPEC-004, AC-004-20 to AC-004-24
+- **Change:** `changes/archive/CHG-014-home-desktop-row/`
+- **API:** none. Layout only.
+- **Frontend:** the `data-testid="home-row"` grid in `pages/HomePage.tsx`, and `xl:only:col-span-full` on `HumanStatus`
+- **Data:** none
+- **Tests:** `pages/HomePage.test.tsx` (AC-004-20 to AC-004-24). E2E: `e2e/home-row.spec.ts` (AC-004-24).
+- **Decisions:** Q186, Q198, Q199 (the row starts at 1280px), Q200 (column sizes, gap and alignment), Q201 (Human status takes the full width when alone)
+
+## CHG-015: Ticket replies
+
+In build. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-006, AC-006-20 to AC-006-29
+- **Change:** `changes/CHG-015-ticket-replies/`
+- **API:** `POST /api/tickets/{number}/replies` (`{ "body": "…" }`, `201`; `409` after 200 replies). `GET /api/tickets/{number}` gains `replies` and `canReply`.
+- **Backend:** `tickets.rs` or a new `tickets/replies.rs`, and `CurrentUser::can_reply_to` in `auth.rs`
+- **Frontend:** `pages/ticket/TicketActivity.tsx` (the Activity section and the reply form), rendered by `pages/TicketPage.tsx`
+- **Data:** `apps/api/migrations/20261204000001_ticket_replies.sql`: `ticket_reply`
+- **Tests:** `tickets/tests.rs` (`ac_006_20` to `ac_006_24`), `pages/ticket/TicketActivity.test.tsx` (AC-006-25 to AC-006-28). E2E: `e2e/ticket-replies.spec.ts` (AC-006-29).
+- **Decisions:** Q135 (replies are real), Q188, Q202 (this feature next), Q203 (replies are held with the ticket's audience), Q204 (who can reply), Q205 (limits), Q206 (Activity layout and order), Q207 (API shape)
+
+## How to keep this current
+
+Every builder PR that adds or changes a feature updates this file in the same PR:
+
+- A new change gets a row in the table and its own section. A changed feature gets its section updated: routes, files, tables, migrations, tests and Q-numbers.
+- When a change moves from `changes/` to `changes/archive/`, update its folder path and status.
+- If the structure changes (a new component or service, a new module in `apps/api/src`, a new top-level folder in `apps/web/src`, or a new convention for errors, caching, auth or tests), update [architecture.md](architecture.md) too.
+- Check every path and route against the code. Don't copy them from the proposal.
