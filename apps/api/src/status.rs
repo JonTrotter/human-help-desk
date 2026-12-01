@@ -1,7 +1,13 @@
 //! Status page API (SPEC-005, CHG-008): `GET /api/status`, computed from the checker's `status_check` rows.
 //! Nothing here writes. States, uptime and incidents are all derived on read (AC-005-4, AC-005-5).
 
-use std::{collections::HashMap, fmt, future::Future, sync::{Arc, LazyLock}, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    collections::HashMap,
+    fmt,
+    future::Future,
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     extract::State,
@@ -12,6 +18,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPool;
+use tokio::sync::Mutex;
 
 /// The monitored services, shared with the checker (AC-005-2).
 pub const CONFIG_JSON: &str = include_str!("../../../config/status-services.json");
@@ -248,11 +255,19 @@ impl StatusRepository for PgStatusRepository {
 pub struct InMemoryStatusRepository {
     pub data: StatusData,
     pub fail: bool,
+    /// How long each load takes, so tests can overlap requests.
+    pub delay_ms: u64,
+    /// How many times `load` ran.
+    pub loads: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(test)]
 impl StatusRepository for InMemoryStatusRepository {
     async fn load(&self, _keys: &[String], _now_ms: i64) -> Result<StatusData, RepoError> {
+        self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.delay_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+        }
         if self.fail {
             return Err(RepoError("database unreachable".into()));
         }
@@ -422,12 +437,38 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-async fn get_status<S: StatusRepository>(State(repo): State<Arc<S>>) -> Response {
-    let config = services();
-    let keys: Vec<String> = config.iter().map(|s| s.key.clone()).collect();
-    let now = now_ms();
-    let mut res = match repo.load(&keys, now).await {
-        Ok(data) => Json(build(config, &data, now)).into_response(),
+/// How long a built response is reused. Checks land once a minute, so 30 s keeps the page fresh while
+/// any number of anonymous requests cost at most one load per window (security review on PR #43).
+pub const CACHE_TTL: Duration = Duration::from_secs(30);
+
+/// The repository plus a single-flight, short-TTL cache of the last good response.
+/// Failures aren't cached, so Retry reaches the database again.
+struct StatusState<S> {
+    repo: Arc<S>,
+    cache: Mutex<Option<(Instant, Arc<StatusDto>)>>,
+}
+
+impl<S: StatusRepository> StatusState<S> {
+    async fn dto(&self) -> Result<Arc<StatusDto>, RepoError> {
+        // Holding the lock across the load makes concurrent callers wait for one query, not start their own.
+        let mut cache = self.cache.lock().await;
+        if let Some((at, dto)) = cache.as_ref() {
+            if at.elapsed() < CACHE_TTL {
+                return Ok(dto.clone());
+            }
+        }
+        let config = services();
+        let keys: Vec<String> = config.iter().map(|s| s.key.clone()).collect();
+        let now = now_ms();
+        let dto = Arc::new(build(config, &self.repo.load(&keys, now).await?, now));
+        *cache = Some((Instant::now(), dto.clone()));
+        Ok(dto)
+    }
+}
+
+async fn get_status<S: StatusRepository>(State(state): State<Arc<StatusState<S>>>) -> Response {
+    let mut res = match state.dto().await {
+        Ok(dto) => Json(&*dto).into_response(),
         Err(e) => {
             tracing::error!(error = %e, "status query failed");
             let error = "The status page can't reach its records right now. Try again in a minute.";
@@ -440,7 +481,8 @@ async fn get_status<S: StatusRepository>(State(repo): State<Arc<S>>) -> Response
 
 /// The `/api/status` route, already bound to a repository.
 pub fn router<S: StatusRepository>(repo: Arc<S>) -> Router {
-    Router::new().route("/api/status", get(get_status::<S>)).with_state(repo)
+    let state = Arc::new(StatusState { repo, cache: Mutex::new(None) });
+    Router::new().route("/api/status", get(get_status::<S>)).with_state(state)
 }
 
 #[cfg(test)]

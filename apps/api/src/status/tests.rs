@@ -238,6 +238,39 @@ async fn ac_005_6_unreachable_database_is_503_json() {
     assert!(!obj["error"].as_str().unwrap().contains("unreachable"), "no internal detail leaks");
 }
 
+async fn status_of(app: Router) -> StatusCode {
+    app.oneshot(Request::get("/api/status").body(Body::empty()).unwrap()).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn ac_005_4_concurrent_requests_share_one_load() {
+    let repo = Arc::new(InMemoryStatusRepository { delay_ms: 50, ..Default::default() });
+    let app = router(repo.clone());
+    let (a, b, c) = tokio::join!(status_of(app.clone()), status_of(app.clone()), status_of(app.clone()));
+    assert_eq!([a, b, c], [StatusCode::OK; 3]);
+    assert_eq!(repo.loads.load(std::sync::atomic::Ordering::SeqCst), 1, "single-flight");
+}
+
+#[tokio::test]
+async fn ac_005_4_repeat_requests_within_ttl_reuse_the_load() {
+    let repo = Arc::new(InMemoryStatusRepository::default());
+    let app = router(repo.clone());
+    assert_eq!(status_of(app.clone()).await, StatusCode::OK);
+    assert_eq!(status_of(app.clone()).await, StatusCode::OK);
+    assert_eq!(repo.loads.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let (_, cache, _) = get(InMemoryStatusRepository::default()).await;
+    assert_eq!(cache, "no-store", "server cache doesn't change client caching");
+}
+
+#[tokio::test]
+async fn ac_005_6_failures_are_not_cached() {
+    let repo = Arc::new(InMemoryStatusRepository { fail: true, ..Default::default() });
+    let app = router(repo.clone());
+    assert_eq!(status_of(app.clone()).await, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(status_of(app.clone()).await, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(repo.loads.load(std::sync::atomic::Ordering::SeqCst), 2, "retry reaches the database");
+}
+
 #[test]
 fn ac_005_4_times_are_rfc3339_utc() {
     assert_eq!(iso(0), "1970-01-01T00:00:00Z");
