@@ -444,6 +444,38 @@ One low item remains. The timeout only starts once the request headers arrive, s
 
 ---
 
+### 2026-12-01: Parallel tracks, a usage-limit outage, and a security reviewer on every PR
+
+**What happened:** Jon pointed out that the work looked idle ("seems like things are pretty idle"). He was right. I'd been running one serial pipeline: spec, then build, then review, then the next spec. Now several tracks run at once:
+- the sign-in build (CHG-006)
+- the Home build (CHG-007)
+- the Status build (CHG-008)
+- the tickets spec (CHG-009)
+- CI speed-ups
+- factory hardening
+
+The conflict resolver handled the overlap. Twice it merged decision-log rows from two specs that had both appended below Q185.
+
+**Then the usage limit hit.** The Claude subscription is shared between Jon's session and the factory, so the CHG-007 build and three reviews all failed with "You've hit your 5-hour limit". The no-silent-build guard from v0.4 reported it on the issue. After the reset, re-running the failed jobs was enough. Factory v0.5.1 now labels such a build `factory:paused` instead of `needs-human`.
+
+**The security reviewer earned its keep.** It ran on every trust-boundary PR and found a real medium-severity issue each time:
+- **Sign-in (#34):** an unauthenticated login endpoint wrote a row per request, so anyone could fill the disk. The builder fixed it.
+- **Home (#38):** the new `/kb?q=` reflected arbitrary text into headings. The builder is fixing it.
+- **Factory v0.5.1 (my own PR):**
+  - The pause check grepped model-written text, so an injected or innocent "rate limit" could skip human review and loop forever.
+  - My auto-resume let any agent holding the builder token start builds.
+
+  I cut both. Only a human dispatches builds.
+- **CI speed-ups (#39, mine too):**
+  - A `git mv` from `apps/` into `docs/` would look docs-only and skip every test.
+  - The new Docker actions were pinned to movable tags.
+
+  It's fixed with `--no-renames` and commit-SHA pins. Factory v0.5.2 then pinned every action and added Dependabot.
+
+**The lesson for the presentation:** the most valuable reviewer was the one that distrusted me as much as the bots. Three of the five medium findings were in code I wrote by hand.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -458,7 +490,7 @@ One low item remains. The timeout only starts once the request headers arrive, s
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
 | Features shipped by the factory | 6: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening) and CHG-006 (sign-in), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.0 (15 releases), with gates, review, security review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.2 (17 releases), with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 
 ## Presentation ideas (collected as we go)
 
