@@ -1,0 +1,33 @@
+{
+  "_comment": "SPEC-005 (AC-005-2): the services the checker probes and the status page lists, in display order. url is a path on the app's base URL.",
+  "services": [
+    {
+      "key": "api-health",
+      "name": "Core Consciousness",
+      "url": "/api/health",
+      "success": [200],
+      "incidentTitle": "Core Consciousness is unresponsive"
+    },
+    {
+      "key": "kb-list",
+      "name": "Knowledge Retrieval",
+      "url": "/api/kb/articles",
+      "success": [200],
+      "incidentTitle": "Knowledge Retrieval is returning blank stares"
+    },
+    {
+      "key": "kb-article",
+      "name": "Article Recall",
+      "url": "/api/kb/articles/KB0000001",
+      "success": [200, 404],
+      "incidentTitle": "Article Recall can't remember anything"
+    },
+    {
+      "key": "web",
+      "name": "Visual Cortex",
+      "url": "/",
+      "success": [200],
+      "incidentTitle": "Visual Cortex is seeing nothing"
+    }
+  ]
+}

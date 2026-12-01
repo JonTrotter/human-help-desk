@@ -294,6 +294,8 @@ HHD took the update in gated PR #6, which Jon merged.
 
 **Result:** PR #5 re-ran on v0.3.4. It traced 15 of 15 criteria, CI and review passed, and no threads were open. The builder App merged it, closed issue #4, marked SPEC-001 `implemented` and archived the change folder. Jon's only click was merging the gated factory update. The build cost about $1.45 notional over 34 turns.
 
+---
+
 ### 2026-11-30: CHG-002, the Knowledge Base moves to Postgres
 
 **What happened:** The builder implemented CHG-002 test-first on `factory/CHG-002`, now that #8 (the CI Postgres service) has merged. The API now refuses to start without a database. It reads `DATABASE_URL`, connects, applies the embedded `sqlx` migrations, and only then binds the port. If any step fails, it logs the reason and exits non-zero (AC-001-16, AC-001-17). The KB reads from Postgres through `PgKbRepository`. `InMemoryKbRepository` stays as the test double.
@@ -378,36 +380,6 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 ---
 
-### 2026-12-01: CHG-006, sign-in through a real Keycloak
-
-The builder added sign-in (SPEC-003, ADR 0002). Keycloak 26.8.2 now runs in Compose with a committed `hhd` realm: four roles, one confidential client (`hhd-web`, code flow with PKCE S256 only), and one seeded account per role. The API is the OIDC client. It starts the login, exchanges the code, checks the ID token, and stores a session in Postgres keyed by the SHA-256 of a 256-bit ID. The browser only gets an `HttpOnly` cookie. The SPA gained a `/sign-in` page and an account area in the top bar.
-
-**How the token checks are tested.** Keycloak always signs correctly, so it can't show that the API rejects a bad token. The Rust tests start a fake OIDC provider on a real socket, with its own RSA key, and hand the API ten kinds of bad ID token: `alg: none`, HS256 keyed with the client secret (algorithm confusion), an unknown key, the wrong or trailing-slash issuer, the wrong audience or nonce, expired, `iat` two minutes ahead, and no nonce. Each one has to end at `/sign-in?error=1` with no session row. The fake also advertises its endpoints on a "public" issuer URL, which proves the API makes server-to-server calls on the internal URL. Playwright then signs in through Keycloak's real login form, checks `/api/me`, signs out through Keycloak's end-session endpoint, and confirms `/api/me` is `401`.
-
-**What went wrong.**
-- The new migration broke an existing test, AC-001-18, which replays every migration's SQL. `CREATE TABLE` became `CREATE TABLE IF NOT EXISTS`. Older specs keep paying off.
-- Fetching `/api/me` from the app shell broke 7 Knowledge Base tests. Their fetch mocks answered every URL with an article list. The fix was in the product code, not the tests: `fetchMe` now checks the shape of the body and treats anything odd as signed out.
-- axe failed `/sign-in` on contrast. The `lg` button size adds `text-body-lg`. That utility only sets type, but `tailwind-merge` reads any `text-*` class as a color and drops `text-primary-foreground`, so the label went dark on blue. The page uses the default size now. The `lg` size is a latent bug worth a follow-up (teach `tailwind-merge` the custom type utilities).
-- `pkill -f target/release/hhd-api` killed its own shell, because the command line contained the pattern. Small, but it cost a step.
-
-**Decisions made in the build.** The PKCE verifier, state and nonce live server-side (`auth_login`, single use, 10 minutes), not in a cookie. `localhost.evil.test` gets `Secure` cookies even though it "starts with `http://localhost`". With no `OIDC_ISSUER` the API starts with sign-in off, so the API tests and the startup test still run without Keycloak. AGENTS.md is gated, so the Keycloak notes went into `docs/running-locally-with-sign-in.md`.
-
-### 2026-12-01: CHG-005, API hardening from the CHG-004 security review
-
-**What happened:** The builder implemented CHG-005 test-first on `factory/CHG-005`. A retroactive security review of CHG-004 found three low issues and two informational ones. All five are now fixed and have tests. Feedback must be sent as `application/json` (`415` otherwise), so a cross-site form can't vote without a CORS preflight. `HEAD` on an article no longer adds a view, and every article response carries `Cache-Control: no-store`. Every request times out after 10 seconds with a JSON `408`, including a body that trickles in. A path that isn't valid UTF-8 gets the usual JSON `404` instead of Axum's plain-text `400`. The not-found page no longer repeats a malformed number, so a crafted link can't put its own words on the page.
-
-**How:**
-1. **Same macro, two stores.** The new content-type, `HEAD` and bad-encoding scenarios go into the existing `article_tests!` macro, so each runs against the in-memory repository and against Postgres with no extra wiring.
-2. **The rejection order is part of the spec.** The order is number, then existence (`404`), then content type (`415`), then size (`413`), then shape (`400`). One test sends every pairing of a bad content type with a valid, oversized or garbage body, and checks the order holds.
-3. **A timeout without a new dependency.** The design suggested `tower_http::TimeoutLayer` with its `timeout` feature. A small `axum::middleware::from_fn` around `tokio::time::timeout` does the same job, writes the JSON body directly, and needs no change to `Cargo.toml`, which is a security path. Handlers read their bodies inside that future, so a slow-body client is cut off too. The test is a real TCP socket: it promises 16 bytes, sends 2, and waits for the `408`.
-4. **An explicit `HEAD`.** Axum answers `HEAD` with the `GET` handler unless a `HEAD` handler is registered. That's how `HEAD` added views. The new handler only checks `is_published`.
-
-**What went wrong (and was useful):** In the test module, a glob import of the test helpers clashed with `axum::routing::get`, and clippy flagged a `Result<_, Response>` as a large error type. Both were quick fixes. The tests passed once the code compiled.
-
-**Open items:** `HEAD` returns the status and content type a `GET` would, but no `Content-Length`, because working that out would mean building the article without counting a view. Rate limiting is still waiting for the platform's edge protection.
-
----
-
 ### 2026-11-30: CHG-004, the Knowledge Base article page
 
 **What happened:** The builder implemented CHG-004 test-first on `factory/CHG-004`. `/kb/:number` now renders a full article: a breadcrumb, the title with a Mono meta caption, the category badge, Symptoms, Cause and Resolution, a Note callout, "Was this helpful?", and a right rail (On this page, Article details, Related) that stacks below the article under 1280px. The API gained `GET /api/kb/articles/{number}` and `POST …/feedback`. A second migration adds the bodies and feedback counts and writes deadpan copy for all 14 seed articles. KB0000001 is still about coffee. These are the site's first unauthenticated writes, so SPEC-001 is now `trust-boundary: true` and the security reviewer runs on the PR.
@@ -441,6 +413,38 @@ The builder added sign-in (SPEC-003, ADR 0002). Keycloak 26.8.2 now runs in Comp
 One low item remains. The timeout only starts once the request headers arrive, so slow-header and idle connections are left to edge protection. It's on the research backlog.
 
 **The lesson for the presentation:** an agent definition sitting in the repo isn't a control. Check that something actually runs it.
+
+---
+
+### 2026-12-01: CHG-006, sign-in through a real Keycloak
+
+The builder added sign-in (SPEC-003, ADR 0002). Keycloak 26.8.2 now runs in Compose with a committed `hhd` realm: four roles, one confidential client (`hhd-web`, code flow with PKCE S256 only), and one seeded account per role. The API is the OIDC client. It starts the login, exchanges the code, checks the ID token, and stores a session in Postgres keyed by the SHA-256 of a 256-bit ID. The browser only gets an `HttpOnly` cookie. The SPA gained a `/sign-in` page and an account area in the top bar.
+
+**How the token checks are tested.** Keycloak always signs correctly, so it can't show that the API rejects a bad token. The Rust tests start a fake OIDC provider on a real socket, with its own RSA key, and hand the API ten kinds of bad ID token: `alg: none`, HS256 keyed with the client secret (algorithm confusion), an unknown key, the wrong or trailing-slash issuer, the wrong audience or nonce, expired, `iat` two minutes ahead, and no nonce. Each one has to end at `/sign-in?error=1` with no session row. The fake also advertises its endpoints on a "public" issuer URL, which proves the API makes server-to-server calls on the internal URL. Playwright then signs in through Keycloak's real login form, checks `/api/me`, signs out through Keycloak's end-session endpoint, and confirms `/api/me` is `401`.
+
+**What went wrong.**
+- The new migration broke an existing test, AC-001-18, which replays every migration's SQL. `CREATE TABLE` became `CREATE TABLE IF NOT EXISTS`. Older specs keep paying off.
+- Fetching `/api/me` from the app shell broke 7 Knowledge Base tests. Their fetch mocks answered every URL with an article list. The fix was in the product code, not the tests: `fetchMe` now checks the shape of the body and treats anything odd as signed out.
+- axe failed `/sign-in` on contrast. The `lg` button size adds `text-body-lg`. That utility only sets type, but `tailwind-merge` reads any `text-*` class as a color and drops `text-primary-foreground`, so the label went dark on blue. The page uses the default size now. The `lg` size is a latent bug worth a follow-up (teach `tailwind-merge` the custom type utilities).
+- `pkill -f target/release/hhd-api` killed its own shell, because the command line contained the pattern. Small, but it cost a step.
+
+**Decisions made in the build.** The PKCE verifier, state and nonce live server-side (`auth_login`, single use, 10 minutes), not in a cookie. `localhost.evil.test` gets `Secure` cookies even though it "starts with `http://localhost`". With no `OIDC_ISSUER` the API starts with sign-in off, so the API tests and the startup test still run without Keycloak. AGENTS.md is gated, so the Keycloak notes went into `docs/running-locally-with-sign-in.md`.
+
+---
+
+### 2026-12-01: CHG-005, API hardening from the CHG-004 security review
+
+**What happened:** The builder implemented CHG-005 test-first on `factory/CHG-005`. A retroactive security review of CHG-004 found three low issues and two informational ones. All five are now fixed and have tests. Feedback must be sent as `application/json` (`415` otherwise), so a cross-site form can't vote without a CORS preflight. `HEAD` on an article no longer adds a view, and every article response carries `Cache-Control: no-store`. Every request times out after 10 seconds with a JSON `408`, including a body that trickles in. A path that isn't valid UTF-8 gets the usual JSON `404` instead of Axum's plain-text `400`. The not-found page no longer repeats a malformed number, so a crafted link can't put its own words on the page.
+
+**How:**
+1. **Same macro, two stores.** The new content-type, `HEAD` and bad-encoding scenarios go into the existing `article_tests!` macro, so each runs against the in-memory repository and against Postgres with no extra wiring.
+2. **The rejection order is part of the spec.** The order is number, then existence (`404`), then content type (`415`), then size (`413`), then shape (`400`). One test sends every pairing of a bad content type with a valid, oversized or garbage body, and checks the order holds.
+3. **A timeout without a new dependency.** The design suggested `tower_http::TimeoutLayer` with its `timeout` feature. A small `axum::middleware::from_fn` around `tokio::time::timeout` does the same job, writes the JSON body directly, and needs no change to `Cargo.toml`, which is a security path. Handlers read their bodies inside that future, so a slow-body client is cut off too. The test is a real TCP socket: it promises 16 bytes, sends 2, and waits for the `408`.
+4. **An explicit `HEAD`.** Axum answers `HEAD` with the `GET` handler unless a `HEAD` handler is registered. That's how `HEAD` added views. The new handler only checks `is_published`.
+
+**What went wrong (and was useful):** In the test module, a glob import of the test helpers clashed with `axum::routing::get`, and clippy flagged a `Result<_, Response>` as a large error type. Both were quick fixes. The tests passed once the code compiled.
+
+**Open items:** `HEAD` returns the status and content type a `GET` would, but no `Content-Length`, because working that out would mean building the article without counting a view. Rate limiting is still waiting for the platform's edge protection.
 
 ---
 
@@ -486,6 +490,22 @@ The conflict resolver handled the overlap. Twice it merged decision-log rows fro
   It's fixed with `--no-renames` and commit-SHA pins. Factory v0.5.2 then pinned every action and added Dependabot.
 
 **The lesson for the presentation:** the most valuable reviewer was the one that distrusted me as much as the bots. Three of the five medium findings were in code I wrote by hand.
+
+---
+
+### 2026-12-01: CHG-008, the status page and its outside observer
+
+**What happened:** The builder implemented CHG-008 test-first on `factory/CHG-008`. `/status` now exists, and it's fed by something that isn't the app. A new `checker` container probes four services every 60 seconds over the compose network and writes one row per probe as `hhd_checker`, a role that can only `INSERT` into `status_check`. `GET /api/status` derives everything else on read: each service's state from its last 3 checks, 90 daily uptime percentages, and incidents from runs of failures. The page shows the banner, Status Rows with text labels and an accessible uptime bar, then active and past incidents. Three seeded past incidents ("Elevated latency in Knowledge Retrieval") make a fresh database look like a real status page.
+
+**How:**
+1. **A Cargo workspace.** The design asked for the checker "in the Rust workspace", but there wasn't one. A root `Cargo.toml` now holds `apps/api` and `apps/checker` with one lockfile, so CI's existing `cargo test` inside `api-test` runs the checker's tests too, with no change to the gated workflow.
+2. **One config, embedded twice.** `config/status-services.json` is compiled into both binaries with `include_str!`, so the checker and the API can't disagree about keys, names or order.
+3. **Incidents as gaps and islands.** One window-function query turns 30 days of checks into runs of equal results; a small state machine in Rust opens an outage at the first failure of 3 and closes it at the third of 3 successes. Nothing writes incidents at runtime.
+4. **A password that isn't in a migration.** The migration creates `hhd_checker` `NOLOGIN` with its grant. A one-shot compose service sets `LOGIN` and the `*-local-only` password from env. A Postgres test switches to the role with `SET ROLE` and proves `SELECT`, `UPDATE`, `DELETE`, other tables and `CREATE` are all denied.
+
+**What went wrong (and was useful):** The first version of the probe loop "joined" the probes by awaiting them one by one, which is sequential, not concurrent; it now spawns a task per probe. The shutdown future was also recreated each tick, which could miss a `SIGTERM` that arrived mid-round; it's now created once.
+
+**Open items:** The API still connects as the owner role; the design's "SELECT only" API role arrives with the cloud DB roles. Check pruning past 90 days is out of scope. An outage that started more than 30 days ago shows its start as the start of the window.
 
 ---
 
@@ -566,7 +586,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 10: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-009 (submit a ticket), CHG-010 (ticket queue) and CHG-012 (Home: my open tickets), all built by the builder App. CHG-008 (status page) is in its PR. | 2026-12-01 |
+| Features shipped by the factory | 11: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue) and CHG-012 (Home: my open tickets), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 

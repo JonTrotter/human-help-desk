@@ -1,6 +1,7 @@
 # Local environment (Q61, D1).
 #   docker build --target runtime -t hhd-app:local .   (Compose 2.24 on Windows can't send this build context)
 #   docker compose up -d                                then open http://localhost:8080
+# The checker (SPEC-005) builds its own image stage on first `up`, or: docker build --target checker -t hhd-checker:local .
 # Keycloak (SPEC-003) is on http://localhost:8081. See docs/running-locally-with-sign-in.md.
 name: hhd
 
@@ -61,6 +62,46 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 60
+
+  # The external synthetic monitor for /status (SPEC-005, Q104, Q187). It reaches the app over the compose
+  # network like an outside monitor would, has no inbound port, and writes as hhd_checker (INSERT only).
+  checker:
+    image: hhd-checker:local
+    build:
+      context: .
+      target: checker
+    environment:
+      CHECK_BASE_URL: http://app:8080
+      DATABASE_URL: postgres://hhd_checker:hhd-checker-local-only@db:5432/hhd
+    depends_on:
+      app:
+        condition: service_started
+      checker-role:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # One-shot: gives hhd_checker a login and its local-only password. The app's migration creates the role and
+  # its INSERT grant; this only sets the password, which lives here rather than in a migration.
+  checker-role:
+    image: postgres:17.6-bookworm
+    environment:
+      PGHOST: db
+      PGUSER: hhd
+      PGPASSWORD: hhd-local-only
+      PGDATABASE: hhd
+      CHECKER_DB_PASSWORD: hhd-checker-local-only
+    command:
+      - sh
+      - -c
+      - |
+        psql -v ON_ERROR_STOP=1 -v pw="$$CHECKER_DB_PASSWORD" <<'SQL'
+        SELECT 'CREATE ROLE hhd_checker NOLOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_checker') \gexec
+        ALTER ROLE hhd_checker LOGIN PASSWORD :'pw';
+        SQL
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
   db:
     image: postgres:17.6-bookworm
