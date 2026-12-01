@@ -277,6 +277,7 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 184 | Browser sign-in architecture | **Backend-for-frontend:** Axum is the confidential OIDC client (Authorization Code with PKCE). Sessions live in Postgres, and only an HttpOnly cookie reaches the browser, so the SPA never holds tokens. ADR-0002. | 🟡 |
 | 185 | First sign-in change | **A local Keycloak realm with seeded accounts for each role**, in Compose and CI. GitHub and Google brokering wait for OAuth apps that Jon registers. Passkey step-up for Moderators and Admins (Q149) is its own change. | 🟡 |
 | 186 | Building Home | **In slices, as each data source arrives:** hero search, Action Cards and Trending articles now (CHG-007). My open tickets and Recent public tickets come with tickets, Human Status with the Status page, and the chat banner with chat. Empty slots are never rendered. | 🟡 |
+| 188 | New tickets before moderation exists | **Every new ticket is held:** it's visible only to its author and to Employees, Moderators and Admins, until the Spicy classifier and moderation queue exist (Q90). Then low-scoring tickets publish immediately and spicy ones wait for review. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
