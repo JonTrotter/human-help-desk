@@ -11,9 +11,22 @@ import {
   type KbCategory,
 } from '@/lib/kb-api'
 import { TICKET_TYPES, type TicketType } from '@/lib/ticket-types'
+import {
+  PRIORITY_BADGE,
+  SignedOutError,
+  fetchTicketQueue,
+  isoDateTime,
+  stateLabel,
+  type QueueItem,
+} from '@/lib/tickets-api'
+import { useMe } from '@/lib/use-me'
+import { cn } from '@/lib/utils'
 import { HumanStatus } from '@/pages/home/HumanStatus'
 
 const TRENDING_COUNT = 5
+/** "My open tickets" shows up to 5 of page 1 (Q195). */
+const MY_TICKETS_COUNT = 5
+const MY_TICKETS_SKELETON_ROWS = 3
 
 type Trending = { status: 'loading' } | { status: 'error' } | { status: 'ok'; articles: KbArticle[]; categories: KbCategory[] }
 
@@ -167,9 +180,127 @@ function TrendingArticles() {
   )
 }
 
-/** Home portal, signed-out slice (SPEC-004, design spec §5). */
+type MyTickets =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'signed-out' }
+  | { status: 'ok'; tickets: QueueItem[]; open: number }
+
+function MyTicketsSkeleton() {
+  return (
+    <div aria-busy="true">
+      <p className="sr-only" role="status">
+        Loading your open tickets…
+      </p>
+      <ul aria-hidden className="divide-y rounded-lg border bg-card">
+        {Array.from({ length: MY_TICKETS_SKELETON_ROWS }, (_, i) => (
+          <li
+            key={i}
+            data-testid="my-tickets-skeleton-row"
+            className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none"
+          >
+            <span className="h-4 w-24 rounded-sm bg-muted" />
+            <span className="h-4 w-10 rounded-sm bg-muted" />
+            <span className="h-4 flex-1 rounded-sm bg-muted" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * My open tickets (AC-004-10 to AC-004-13): the newest 5 open tickets this account filed, whatever its role
+ * (`mine=true`, Q194). Rendered only for a signed-in visitor. A `401` hides it. Retry reloads only this section.
+ */
+function MyOpenTickets() {
+  const headingId = useId()
+  const [reload, setReload] = useState(0)
+  const [state, setState] = useState<MyTickets>({ status: 'loading' })
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    setState({ status: 'loading' })
+    fetchTicketQueue({ tab: 'open', page: 1, mine: true }, ctrl.signal)
+      .then((page) => setState({ status: 'ok', tickets: page.tickets.slice(0, MY_TICKETS_COUNT), open: page.counts.open }))
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return
+        setState({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
+      })
+    return () => ctrl.abort()
+  }, [reload])
+
+  if (state.status === 'signed-out') return null
+
+  let body
+  if (state.status === 'loading') {
+    body = <MyTicketsSkeleton />
+  } else if (state.status === 'error') {
+    body = (
+      <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-danger bg-danger-subtle p-6">
+        <p className="text-label">We couldn’t load your open tickets.</p>
+        <p className="text-small">Check your connection and try again.</p>
+        <Button variant="secondary" onClick={() => setReload((n) => n + 1)}>
+          Retry
+        </Button>
+      </div>
+    )
+  } else if (state.tickets.length === 0) {
+    body = (
+      <div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-6 py-10 text-center">
+        <p className="text-label">No open tickets. Your humans are behaving. This is unusual.</p>
+        <Button asChild>
+          <Link to="/tickets/new">Submit a Ticket</Link>
+        </Button>
+      </div>
+    )
+  } else {
+    body = (
+      <ul className="divide-y rounded-lg border bg-card">
+        {state.tickets.map((t) => (
+          <li key={t.number} className="flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:gap-4">
+            <span className="text-mono text-primary md:w-28 md:shrink-0">{t.number}</span>
+            <span
+              className={cn(
+                'inline-flex w-fit items-center rounded-full px-2 py-0.5 text-caption md:shrink-0',
+                PRIORITY_BADGE[t.priority],
+              )}
+            >
+              <span className="text-mono">{t.priority}</span>
+            </span>
+            <Link to={`/tickets/${t.number}`} className="flex-1 text-body hover:underline">
+              {t.summary}
+            </Link>
+            <span className="text-small md:shrink-0">{stateLabel(t.state)}</span>
+            <span className="text-caption tabular-nums text-muted-foreground md:shrink-0">{isoDateTime(t.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="mt-10">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-baseline gap-3">
+          <h2 id={headingId} className="text-h3">
+            My open tickets
+          </h2>
+          {state.status === 'ok' && <span className="text-caption tabular-nums text-muted-foreground">{state.open} open</span>}
+        </div>
+        <Link to="/tickets" className="text-small text-primary hover:underline">
+          Go to Ticket Queue
+        </Link>
+      </div>
+      <div className="mt-3">{body}</div>
+    </section>
+  )
+}
+
+/** Home portal (SPEC-004, design spec §5). "My open tickets" appears only once the visitor is known to be signed in. */
 export function HomePage() {
   const actionsId = useId()
+  const me = useMe()
   return (
     <>
       <p className="text-overline text-primary">Self-service portal</p>
@@ -191,6 +322,8 @@ export function HomePage() {
           ))}
         </ul>
       </section>
+
+      {me && <MyOpenTickets />}
 
       <HumanStatus />
       <TrendingArticles />

@@ -497,6 +497,7 @@ fn list_query(pairs: &[(&str, &str)]) -> Result<ListQuery, &'static str> {
 fn ac_006_13_list_query_defaults_and_validation() {
     let q = list_query(&[]).unwrap();
     assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Open, None, 1), "tab defaults to open, page to 1");
+    assert!(!q.mine, "mine defaults to off");
     let q = list_query(&[("tab", "resolved"), ("q", "  Coffee  "), ("page", "3")]).unwrap();
     assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Resolved, Some("Coffee"), 3), "q is trimmed");
     assert_eq!(list_query(&[("tab", "all")]).unwrap().tab, Tab::All);
@@ -537,12 +538,12 @@ fn user_with(roles: &[&str]) -> crate::auth::CurrentUser {
 
 #[test]
 fn ac_006_12_scope_is_decided_in_one_place_for_each_role() {
-    assert_eq!(scope_for(&user_with(&["user"])), Some("s1"), "a User sees their own");
-    assert_eq!(scope_for(&user_with(&[])), Some("s1"), "no role: deny by default, own only");
-    assert_eq!(scope_for(&user_with(&["user", "something"])), Some("s1"));
+    assert_eq!(scope_for(&user_with(&["user"]), false), Some("s1"), "a User sees their own");
+    assert_eq!(scope_for(&user_with(&[]), false), Some("s1"), "no role: deny by default, own only");
+    assert_eq!(scope_for(&user_with(&["user", "something"]), false), Some("s1"));
     for staff in ["employee", "moderator", "admin"] {
-        assert_eq!(scope_for(&user_with(&[staff])), None, "{staff} sees every ticket");
-        assert_eq!(scope_for(&user_with(&["user", staff])), None, "user + {staff}");
+        assert_eq!(scope_for(&user_with(&[staff]), false), None, "{staff} sees every ticket");
+        assert_eq!(scope_for(&user_with(&["user", staff]), false), None, "user + {staff}");
     }
 }
 
@@ -765,6 +766,114 @@ async fn ac_006_12_created_at_index_exists_for_the_staff_view() {
         .await
         .unwrap();
         assert_eq!(n, 1);
+    })
+    .await
+}
+
+// ---- Home: My open tickets (CHG-012) ----
+
+#[test]
+fn ac_006_19_mine_accepts_only_true_once() {
+    assert!(list_query(&[("mine", "true")]).unwrap().mine);
+    let q = list_query(&[("tab", "open"), ("mine", "true"), ("page", "1")]).unwrap();
+    assert_eq!((q.tab, q.page, q.mine), (Tab::Open, 1, true));
+    for bad in ["false", "TRUE", "True", "1", "yes", "", " true", "true "] {
+        assert!(list_query(&[("mine", bad)]).is_err(), "mine={bad:?}");
+    }
+    assert!(list_query(&[("mine", "true"), ("mine", "true")]).is_err(), "a repeated mine");
+}
+
+#[test]
+fn ac_006_19_mine_never_widens_a_users_scope() {
+    let role_sets: [&[&str]; 7] =
+        [&["user"], &[], &["user", "something"], &["employee"], &["moderator"], &["admin"], &["user", "admin"]];
+    for roles in role_sets {
+        assert_eq!(scope_for(&user_with(roles), true), Some("s1"), "{roles:?}: mine is always the session's own");
+    }
+}
+
+#[tokio::test]
+async fn ac_006_19_mine_scopes_every_role_to_their_own_tickets() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let a_old = h.file(&ada, "Ada's older ticket", "new", 30).await;
+        let a_done = h.file(&ada, "Ada's resolved ticket", "resolved", 25).await;
+        let a_new = h.file(&ada, "Ada's newer ticket", "in_progress", 10).await;
+
+        let (status, headers, body) = h.list(Some(&ada), "?tab=open&mine=true&page=1").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_private(&headers);
+        assert_eq!(numbers(&body), vec![a_new.clone(), a_old.clone()], "a User's own open tickets");
+        assert_eq!(body["total"], 2);
+        assert_eq!(body["counts"], json!({ "open": 2, "resolved": 1, "all": 3 }));
+
+        for role in ["employee", "moderator", "admin"] {
+            // Moderators and Admins can't file on their own (AC-006-1), so they carry `user` too. Still staff.
+            let roles: &[&str] = if role == "employee" { &[role] } else { &["user", role] };
+            let staff = h.session(&format!("{role}-1"), "Staff", roles).await;
+            let own = h.file(&staff, &format!("{role}'s ticket"), "new", 5).await;
+            let (status, headers, body) = h.list(Some(&staff), "?tab=open&mine=true&page=1").await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_private(&headers);
+            assert_eq!(numbers(&body), vec![own.clone()], "{role}: only what they filed");
+            assert_eq!(body["total"], 1, "{role}");
+            assert_eq!(body["counts"], json!({ "open": 1, "resolved": 0, "all": 1 }), "{role}");
+            let (_, _, all) = h.list(Some(&staff), "?tab=all").await;
+            assert!(numbers(&all).contains(&a_done), "{role}: without mine, the queue is unchanged");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_19_mine_never_widens_a_users_scope_over_http() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        h.file(&bob, "Secret from Bob", "new", 5).await;
+        let mine = h.file(&ada, "Ada's ticket", "new", 10).await;
+        for query in ["?mine=true", "?mine=true&tab=all", "?mine=true&author=u2", "?mine=true&q=Secret"] {
+            let (status, _, body) = h.list(Some(&ada), query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert!(!body.to_string().contains("Secret"), "{query}");
+            assert!(numbers(&body).iter().all(|n| *n == mine), "{query}");
+            assert!(body["counts"]["all"].as_i64().unwrap() <= 1, "{query}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_19_signed_out_is_401_before_parsing() {
+    with_h(|h| async move {
+        for query in ["?mine=true", "?mine=nope", "?mine=true&mine=true"] {
+            for cookie in [None, Some("hhd_session=nope")] {
+                let (status, headers, body) = h.list(cookie, query).await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{query} {cookie:?}");
+                assert_private(&headers);
+                assert_error(&body);
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_19_mine_responses_are_private() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        h.file(&ada, "Ada's ticket", "new", 1).await;
+        for query in ["?mine=true", "?tab=open&mine=true&page=1"] {
+            let (status, headers, _) = h.list(Some(&ada), query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert_private(&headers);
+        }
+        for bad in ["?mine=false", "?mine=1", "?mine=", "?mine=true&mine=true"] {
+            let (status, headers, body) = h.list(Some(&ada), bad).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert_private(&headers);
+            assert_error(&body);
+        }
     })
     .await
 }

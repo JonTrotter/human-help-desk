@@ -4,7 +4,9 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
+import type { Me } from '@/lib/auth-api'
 import type { KbArticle, KbCategory } from '@/lib/kb-api'
+import type { QueueItem } from '@/lib/tickets-api'
 
 const CATEGORIES: KbCategory[] = [
   { slug: 'power-and-caffeine', name: 'Power & Caffeine', articleCount: 2 },
@@ -26,6 +28,36 @@ const ARTICLES: KbArticle[] = [
 
 type Mode = 'ok' | 'fail' | 'hang' | 'empty'
 let mode: Mode
+/** The signed-in account for `/api/me`: `null` is signed out (401), `'hang'` never answers. */
+let me: Me | null | 'hang'
+type TicketsMode = 'ok' | 'fail' | 'hang' | 'empty' | 'signed-out'
+let ticketsMode: TicketsMode
+
+const ADA: Me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: ['user'] }
+
+function item(n: number, overrides: Partial<QueueItem> = {}): QueueItem {
+  return {
+    number: `INC${String(n).padStart(7, '0')}`,
+    type: 'incident',
+    summary: `Human ${n} will not reboot`,
+    priority: 'P2',
+    state: 'new',
+    createdAt: `2026-12-01T09:${String(10 + n).padStart(2, '0')}:00Z`,
+    affectedHuman: 'Dave (Senior Engineer, 14 yrs)',
+    ...overrides,
+  }
+}
+
+/** Newest first, as the API orders them. Seven open tickets, so the section must cap at 5. */
+const MY_TICKETS: QueueItem[] = [
+  item(7, { priority: 'P1', state: 'in_progress', summary: '<b>Human</b> & the <script>coffee</script>' }),
+  item(6, { priority: 'P3' }),
+  item(5, { priority: 'P4', state: 'waiting_on_human' }),
+  item(4),
+  item(3),
+  item(2),
+  item(1),
+]
 let fetchMock: ReturnType<typeof vi.fn>
 
 function json(body: unknown, status = 200) {
@@ -34,7 +66,21 @@ function json(body: unknown, status = 200) {
 
 beforeEach(() => {
   mode = 'ok'
+  me = null
+  ticketsMode = 'ok'
   fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/me') {
+      if (me === 'hang') return new Promise<Response>(() => {})
+      return me ? json(me) : json({ error: 'Not signed in.' }, 401)
+    }
+    if (path === '/api/tickets') {
+      if (ticketsMode === 'hang') return new Promise<Response>(() => {})
+      if (ticketsMode === 'fail') return json({ error: 'boom' }, 500)
+      if (ticketsMode === 'signed-out') return json({ error: 'Not signed in.' }, 401)
+      const tickets = ticketsMode === 'empty' ? [] : MY_TICKETS
+      return json({ tickets, total: tickets.length, page: 1, pageSize: 20, counts: { open: tickets.length, resolved: 0, all: tickets.length } })
+    }
     if (mode === 'hang') return new Promise<Response>(() => {})
     if (mode === 'fail') return json({ error: 'boom' }, 500)
     const url = new URL(String(input), 'http://localhost')
@@ -198,6 +244,131 @@ describe('Home portal (/)', () => {
   it('AC-004-1: has no axe violations once loaded', async () => {
     const { container } = renderAt('/')
     await within(trending()).findAllByRole('listitem')
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
+  })
+})
+
+describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
+  const section = () => screen.getByRole('region', { name: 'My open tickets' })
+  const ticketCalls = () =>
+    fetchMock.mock.calls.map(([u]) => new URL(String(u), 'http://localhost')).filter((u) => u.pathname === '/api/tickets')
+
+  it('AC-004-10: signed in, shows the section between What do you need? and Trending articles, with the open count and a queue link', async () => {
+    me = ADA
+    renderAt('/')
+    const rows = await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    expect(rows).toHaveLength(5)
+    const count = within(section()).getByText('7 open')
+    expect(count).toHaveClass('text-caption', 'tabular-nums')
+    expect(within(section()).getByRole('link', { name: 'Go to Ticket Queue' })).toHaveAttribute('href', '/tickets')
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    // AC-004-15 (CHG-013): Human status sits between My open tickets and Trending articles.
+    expect(headings).toEqual(['What do you need?', 'My open tickets', 'Human status', 'Trending articles'])
+    const calls = ticketCalls()
+    expect(calls).toHaveLength(1)
+    expect(Object.fromEntries(calls[0].searchParams)).toEqual({ tab: 'open', mine: 'true', page: '1' })
+  })
+
+  it('AC-004-11: each row shows a Mono number, a text priority chip, a summary link, the state label and the created time, newest first', async () => {
+    me = ADA
+    renderAt('/')
+    const rows = await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    expect(within(rows[0]).getByText('INC0000007')).toHaveClass('text-mono')
+    expect(rows[0]).toHaveTextContent('P1')
+    expect(rows[0]).toHaveTextContent('In Progress')
+    expect(rows[0]).toHaveTextContent('2026-12-01 09:17 UTC')
+    expect(rows[1]).toHaveTextContent('P3')
+    expect(rows[2]).toHaveTextContent('P4')
+    expect(rows[2]).toHaveTextContent('Awaiting Human Feelings')
+    expect(rows[3]).toHaveTextContent('New')
+    expect(within(rows[1]).getByRole('link', { name: 'Human 6 will not reboot' })).toHaveAttribute('href', '/tickets/INC0000006')
+    expect(rows.map((r) => within(r).getByText(/^INC/).textContent)).toEqual([
+      'INC0000007',
+      'INC0000006',
+      'INC0000005',
+      'INC0000004',
+      'INC0000003',
+    ])
+  })
+
+  it('AC-004-11: a summary with markup renders as text, never as HTML', async () => {
+    me = ADA
+    renderAt('/')
+    const rows = await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    const link = within(rows[0]).getByRole('link', { name: '<b>Human</b> & the <script>coffee</script>' })
+    expect(link).toHaveAttribute('href', '/tickets/INC0000007')
+    expect(link.querySelector('b, script')).toBeNull()
+  })
+
+  it('AC-004-12: shows 3 skeleton rows while loading, with no shimmer under reduced motion', async () => {
+    me = ADA
+    ticketsMode = 'hang'
+    renderAt('/')
+    const rows = await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByTestId('my-tickets-skeleton-row')
+    expect(rows).toHaveLength(3)
+    rows.forEach((r) => expect(r).toHaveClass('motion-reduce:animate-none'))
+    expect(within(section()).getByRole('status')).toHaveTextContent('Loading your open tickets…')
+  })
+
+  it('AC-004-12: shows the empty state with a Submit a Ticket button', async () => {
+    me = ADA
+    ticketsMode = 'empty'
+    renderAt('/')
+    expect(await screen.findByText('No open tickets. Your humans are behaving. This is unusual.')).toBeInTheDocument()
+    expect(within(section()).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
+    expect(within(section()).getByText('0 open')).toBeInTheDocument()
+  })
+
+  it('AC-004-12: shows the error state, and Retry refetches only this section', async () => {
+    const user = userEvent.setup()
+    me = ADA
+    ticketsMode = 'fail'
+    renderAt('/')
+    const alert = await within(await screen.findByRole('region', { name: 'My open tickets' })).findByRole('alert')
+    expect(alert).toHaveTextContent('We couldn’t load your open tickets.')
+    expect(alert).toHaveTextContent('Check your connection and try again.')
+
+    ticketsMode = 'ok'
+    fetchMock.mockClear()
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(await within(section()).findAllByRole('listitem')).toHaveLength(5)
+    const paths = fetchMock.mock.calls.map(([u]) => new URL(String(u), 'http://localhost').pathname)
+    expect(paths).toEqual(['/api/tickets'])
+  })
+
+  it('AC-004-13: signed out, renders no section, heading or placeholder, and never asks for tickets', async () => {
+    renderAt('/')
+    await within(screen.getByRole('region', { name: 'Trending articles' })).findAllByRole('listitem')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/me', expect.anything()))
+    expect(screen.queryByRole('region', { name: 'My open tickets' })).not.toBeInTheDocument()
+    expect(screen.queryByText('My open tickets')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('my-tickets-skeleton-row')).not.toBeInTheDocument()
+    expect(ticketCalls()).toHaveLength(0)
+  })
+
+  it('AC-004-13: while sign-in status is loading, renders nothing for the section', () => {
+    me = 'hang'
+    renderAt('/')
+    expect(screen.queryByText('My open tickets')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('my-tickets-skeleton-row')).not.toBeInTheDocument()
+    expect(ticketCalls()).toHaveLength(0)
+  })
+
+  it('AC-004-13: if the list returns 401, the section disappears with no error', async () => {
+    me = ADA
+    ticketsMode = 'signed-out'
+    renderAt('/')
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1))
+    await within(screen.getByRole('region', { name: 'Trending articles' })).findAllByRole('listitem')
+    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
+    expect(screen.queryByText('We couldn’t load your open tickets.')).not.toBeInTheDocument()
+  })
+
+  it('AC-004-10: has no axe violations signed in', async () => {
+    me = ADA
+    const { container } = renderAt('/')
+    await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    await within(screen.getByRole('region', { name: 'Trending articles' })).findAllByRole('listitem')
     await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
   })
 })

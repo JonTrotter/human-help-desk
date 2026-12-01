@@ -1,7 +1,7 @@
 # CHG-012: Home: My open tickets
 
 - Spec: SPEC-004 (Home) and SPEC-006 (Tickets), `trust-boundary: true`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-010 (Ticket Queue, merged). Independent of CHG-008 (Status page) and CHG-011 (Built by Bots), so it can build in parallel.
 - Decisions: Q186 (Home is built in slices as its data arrives), Q191 (the queue's scope before moderation), Q193 (this slice is next, and Human Status waits for the Status page), Q194 ("My open tickets" means tickets the account filed, whatever its role, through `mine=true`), Q195 (the panel shows up to 5 tickets, and only when signed in)
 
