@@ -21,6 +21,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
 | [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Specced |
+| [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -211,6 +212,18 @@ Specced, not built. Until it merges, the paths below are the proposal's plan, no
 - **Data:** none. Events are computed on read, with no table, job or migration.
 - **Tests:** `tickets/tests/mod.rs` (`ac_006_30` to `ac_006_34`), `pages/ticket/TicketActivity.test.tsx` (AC-006-35), `pages/ticket/SlaMeter.test.tsx` (AC-006-36, AC-006-37). E2E: `e2e/ticket-events.spec.ts` (AC-006-38).
 - **Decisions:** Q114, Q115, Q135 (scripted SLA, states and escalations), Q206, Q211 (this feature next), Q212 (computed on read, seeded from the number), Q213 (the script), Q214 (the scripted state everywhere), Q215 (system entry look), Q216 (the SLA meter)
+
+## CHG-018: Bot Directory and Bot Profile
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** `specs/SPEC-008-bot-directory.md` (created by the build), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified)
+- **Change:** `changes/CHG-018-bot-directory/`
+- **API:** none
+- **Frontend:** `/bots` route, `pages/BotDirectoryPage.tsx` (`BotCard`, `RoleFilter`, `EmptyState`); `/bots/:handle` route, `pages/BotProfilePage.tsx` (`IdentityCard`, `StatTile`, `Badges`, `Specialties`, `NotFound`); `lib/bot-personas.ts` (`BOT_PERSONAS`, `personaByHandle`, `filterPersonas`), the only place persona names live. The Bot Directory item returns to `NAV` in `components/app/AppShell.tsx`, after Status.
+- **Data:** none in the database. The 9 personas are static content in `lib/bot-personas.ts`.
+- **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-12), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
+- **Decisions:** Q23, Q29, Q119, Q120, Q147 (placeholder names), Q208, Q217 (this feature next), Q218 (static persona module), Q219 (SPEC-008), Q220 (card and filters), Q221 (the profile and what it leaves out), Q222 (no real accounts yet)
 
 ## How to keep this current
 
