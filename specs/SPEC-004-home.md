@@ -4,7 +4,7 @@ title: Home portal
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198]
+decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201]
 ---
 
 # SPEC-004: Home portal
@@ -14,7 +14,7 @@ decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198]
 
 ## Scope
 - In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
-- Out: Recent public tickets, the chat banner (each arrives with its own change, with no empty placeholders until then), chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home beyond Human status. On Home, Human status has no uptime bars, uptime percentages, incidents, polling, "Subscribe to updates" or two-column desktop row; those stay on `/status` or wait for a later change.
+- Out: Recent public tickets, the chat banner (each arrives with its own change, with no empty placeholders until then), chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home beyond Human status. On Home, Human status has no uptime bars, uptime percentages, incidents, polling, or "Subscribe to updates"; those stay on `/status` or wait for a later change.
 
 ## Acceptance criteria (EARS)
 - **AC-004-1**: When a visitor opens `/`, the page shall show:
@@ -60,6 +60,19 @@ decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198]
   - open `/` signed out against the running stack, see "Human status" with the name of every configured service (there are 4, so all of them show), and follow "Go to System Status" to `/status`
   - open `/` signed in as `user` and see "Human status" after "My open tickets" (once CHG-012 has merged; until then, just see it before "Trending articles")
   - run axe on `/` with the section loaded, in both themes at both viewports
+- **AC-004-20**: While the viewport is at least 1280px wide and "My open tickets" shows, Home shall lay out "My open tickets" and "Human status" as one row of two columns:
+  - "My open tickets" in the main column, on the left, taking the remaining width
+  - "Human status" in a right column `--layout-rail-width` wide (352px)
+  - a 20px gap between the columns, and both sections aligned to the top of the row, each at its own height
+  - "Trending articles" full width below the row
+- **AC-004-21**: While the viewport is narrower than 1280px, Home shall stack the sections in one column, each full width, in the mobile order Penpot shows: "My open tickets" (when it shows), "Human status", then "Trending articles".
+- **AC-004-22**: While "My open tickets" doesn't show (sign-in status is loading, the visitor is signed out, or a `401` has hidden it, AC-004-13), "Human status" shall span the full content width at every viewport. Home shall render no empty column, placeholder or gap where "My open tickets" would be.
+- **AC-004-23**: At every width, the DOM order of the sections shall be the visual order ("My open tickets", "Human status", "Trending articles"), so reading order and focus order match the layout. The layout shall not move a section out of DOM order with CSS (`order`, `row-reverse`, or grid row or column placement). `/` shall have no horizontal scroll at 390px or 1440px, signed in or signed out.
+- **AC-004-24** (E2E): The Playwright suite shall, in both the mobile (390) and desktop (1440) projects:
+  - sign in as `user`, file a ticket, open `/`, and check the layout against the running stack. At 1440: "Human status" starts at or right of the right edge of "My open tickets", their tops are within 1px, "Human status" is 352px wide (±1), and "Trending articles" starts below both. At 390: "Human status" starts below "My open tickets", with the same left edge and width.
+  - open `/` signed out, and check that "Human status" is as wide as "Trending articles" (±1px) and that no "My open tickets" section shows
+  - check that the page's `scrollWidth` is no wider than the viewport, signed in and signed out
+  - run axe on `/` with both sections loaded, signed in and signed out, in both themes: 2 states × 2 themes × 2 viewports, 8 runs
 
 AC-004-3 was retired before release. Its behavior (the KB search driven by the URL) is AC-001-9's extension in SPEC-001.
 
@@ -68,6 +81,7 @@ AC-004-3 was retired before release. Its behavior (the KB search driven by the U
 - **Copy:** content style guide. Ticket type names are exact and capitalized. Section headings are sentence case ("What do you need?", "Trending articles").
 - **Copy (CHG-012):** "My open tickets" is sentence case. The empty state is the style guide's example (§8). The error state is the fact, then what to do. "Go to Ticket Queue" and "Submit a Ticket" are Title Case, verb first.
 - **Data (CHG-012):** My open tickets is the first 5 of `GET /api/tickets?tab=open&mine=true&page=1` (SPEC-006, AC-006-19), and the count is `counts.open`. `mine=true` applies to every role, so staff see the tickets they filed, not the whole queue (Q194). The trust boundary and its threat model sit in SPEC-006, so this spec stays `trust-boundary: false`.
+- **Layout (CHG-014):** at the desktop breakpoint, 1280px (Tailwind `xl`, Q199), "My open tickets" and "Human status" share a row: a `minmax(0,1fr)` main column and the `--layout-rail-width` (352px) rail, a `space-5` (20px) gap, top-aligned (Q200), as in the Penpot `A · Home Portal` board. Below 1280px, the sections stack, as in `M · Home Portal`; tablet keeps one column, like the other rail pages. When "My open tickets" doesn't show, "Human status" takes the full width (Q201), with no placeholder (Q186). Signed in, Human status first renders full width while `useMe()` resolves, then moves into the rail once: reserving the column would need a placeholder.
 - **Data:** Trending is the first 5 of `GET /api/kb/articles`, which is ordered by views. Category names come from `GET /api/kb/categories`. Both are fetched inside the panel, so its Retry refetches only them. No new endpoint.
 
 **Implementation (CHG-007):** `apps/web/src/pages/HomePage.tsx` (hero, `HeroSearch`, `ActionCard`, `TrendingArticles` with its own loading, empty and error states), `apps/web/src/lib/ticket-types.ts` (the 4 types, their slugs, descriptions and lucide icons, and `ticketTypeFor`, which matches exact lower-case slugs only), `apps/web/src/pages/NewTicketPage.tsx` (the "not open yet" state; "You picked" only when `getAll('type')` has exactly one known value, and the raw value is never rendered), and the `/tickets/new` route in `App.tsx`. Tests: `HomePage.test.tsx`, `NewTicketPage.test.tsx`, `e2e/home.spec.ts`, and 8 more axe tests in `e2e/a11y.spec.ts`.
@@ -75,8 +89,11 @@ AC-004-3 was retired before release. Its behavior (the KB search driven by the U
 **Implementation (CHG-012):** `HomePage.tsx` gains `MyOpenTickets`, rendered only when `useMe()` returns an account, with its own loading (3 skeleton rows, `motion-reduce:animate-none`), empty and error states and Retry. It reuses `PRIORITY_BADGE`, `stateLabel` and `isoDateTime`. A `SignedOutError` hides the section. `fetchTicketQueue` in `src/lib/tickets-api.ts` gains an optional `mine` flag. Tests: `HomePage.test.tsx` (AC-004-10 to AC-004-13), `e2e/home-my-tickets.spec.ts` (AC-004-14).
 **Implementation (CHG-013):** `apps/web/src/pages/home/HumanStatus.tsx` (the section, which fetches `GET /api/status` itself with an abort on unmount, so Retry reloads only it; rows sorted worst first with a stable sort and capped at 5; the caption uses `isoDateTime`), and `apps/web/src/lib/status-display.tsx` (`STATE_LABEL`, `BANNER`, `DOT`, `SURFACE` and `StateLabel`, moved out of `StatusPage.tsx` and shared by both pages). `HomePage.tsx` renders `<HumanStatus />` directly before `<TrendingArticles />`. Tests: `src/pages/home/HumanStatus.test.tsx` (AC-004-15 to AC-004-18), `e2e/home.spec.ts` and `e2e/a11y.spec.ts` (AC-004-19).
 
+**Implementation (CHG-014):** `HomePage.tsx` wraps `{me && <MyOpenTickets />}` and `<HumanStatus />` in one row container (`data-testid="home-row"`): `mt-10 grid grid-cols-1 gap-10`, which becomes `xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)] xl:gap-5 xl:items-start`. Both sections dropped their own `mt-10`, so mobile spacing is unchanged. `HumanStatus` carries `xl:only:col-span-full`, so it spans the row whenever it's the only child, including after a `401` makes `MyOpenTickets` return `null`, with no state passed between sections. Nothing reorders with CSS. Tests: `HomePage.test.tsx` (AC-004-20 to AC-004-23: classes, DOM order, the lone-child cases and axe signed in and out), `e2e/home-row.spec.ts` (AC-004-24: geometry, scroll width and 8 axe runs).
+
 ## Delta
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): added AC-004-1, AC-004-2 and AC-004-4 to AC-004-9.
 - CHG-009 (archived in `changes/archive/CHG-009-submit-ticket/`): MODIFIED AC-004-5 and AC-004-9. `/tickets/new` shows the form, or the sign-in prompt when signed out; the type pre-selection keeps the strict-slug rule. Tests: `NewTicketPage.test.tsx` (AC-004-5, AC-004-9), `HomePage.test.tsx` (AC-004-4), `e2e/home.spec.ts` and `e2e/a11y.spec.ts` (AC-004-8).
 - CHG-012 (archived in `changes/archive/CHG-012-home-my-tickets/`): added AC-004-10 to AC-004-14 (My open tickets). Tests: `HomePage.test.tsx` (AC-004-10 to AC-004-13, including axe signed in), `e2e/home-my-tickets.spec.ts` (AC-004-14: user, employee, signed out, and axe signed in, 2 themes × 2 viewports).
 - CHG-013 (archived in `changes/archive/CHG-013-home-human-status/`): added AC-004-15 to AC-004-19, the Human status section. No API change.
+- CHG-014 (archived in `changes/archive/CHG-014-home-desktop-row/`): added AC-004-20 to AC-004-24, the desktop row for My open tickets and Human status. Layout only: no copy, data or API change. Dropped "two-column desktop row" from the Out list.

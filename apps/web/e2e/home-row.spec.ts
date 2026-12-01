@@ -1,0 +1,115 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { themeColor } from './tokens'
+
+// SPEC-004 (CHG-014): the Home desktop row, against `docker compose up` with Keycloak. Runs in the mobile (390) and
+// desktop (1440) projects. Accounts come from deploy/keycloak/hhd-realm.json.
+const USER = { username: 'user', password: 'user-password-local-only' }
+const THEMES = ['light', 'dark'] as const
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+const RAIL_WIDTH = 352
+
+async function signIn(page: Page) {
+  await page.context().clearCookies()
+  await page.goto('/tickets')
+  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
+  await page.locator('#username').fill(USER.username)
+  await page.locator('#password').fill(USER.password)
+  await page.locator('#kc-login').click()
+  await expect(page).toHaveURL(/\/tickets$/)
+}
+
+async function fileIncident(page: Page, summary: string) {
+  await page.goto('/tickets/new?type=incident')
+  await page.getByLabel('Name').fill('Dave')
+  await page.getByLabel('Role').fill('Senior Engineer')
+  await page.getByLabel('Tenure (years)').fill('14')
+  await page.getByLabel('Summary').fill(summary)
+  await page.getByLabel('Description').fill('Refuses to restart. Says it is "fine". It is not fine.')
+  await page.getByRole('button', { name: 'Submit Ticket' }).click()
+  await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
+}
+
+const myTickets = (page: Page) => page.getByRole('region', { name: 'My open tickets' })
+const humanStatus = (page: Page) => page.getByRole('region', { name: 'Human status' })
+const trending = (page: Page) => page.getByRole('region', { name: 'Trending articles' })
+
+/** Waits for every Home section to finish loading, so the geometry is the final layout. */
+async function loaded(page: Page, signedIn: boolean) {
+  if (signedIn) await expect(myTickets(page).getByRole('listitem').first()).toBeVisible()
+  await expect(humanStatus(page).getByRole('link', { name: 'Go to System Status' })).toBeVisible()
+  await expect(trending(page).getByRole('listitem')).toHaveCount(5)
+}
+
+async function box(locator: Locator) {
+  const b = await locator.boundingBox()
+  expect(b).not.toBeNull()
+  return b!
+}
+
+async function noHorizontalScroll(page: Page) {
+  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }))
+  expect(scrollWidth).toBeLessThanOrEqual(innerWidth)
+}
+
+test('AC-004-24 AC-004-20 AC-004-21 AC-004-23: signed in, My open tickets and Human status lay out as the viewport calls for', async ({
+  page,
+}, testInfo) => {
+  await signIn(page)
+  await fileIncident(page, `Home row ${testInfo.project.name} ${Date.now()}`)
+  await page.goto('/')
+  await loaded(page, true)
+
+  const mine = await box(myTickets(page))
+  const status = await box(humanStatus(page))
+  const trend = await box(trending(page))
+  if (testInfo.project.name === 'desktop') {
+    expect(status.x).toBeGreaterThanOrEqual(mine.x + mine.width - 1)
+    expect(Math.abs(status.y - mine.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(status.width - RAIL_WIDTH)).toBeLessThanOrEqual(1)
+    expect(trend.y).toBeGreaterThanOrEqual(Math.max(mine.y + mine.height, status.y + status.height) - 1)
+  } else {
+    expect(status.y).toBeGreaterThanOrEqual(mine.y + mine.height - 1)
+    expect(Math.abs(status.x - mine.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(status.width - mine.width)).toBeLessThanOrEqual(1)
+    expect(trend.y).toBeGreaterThanOrEqual(status.y + status.height - 1)
+  }
+  await noHorizontalScroll(page)
+})
+
+test('AC-004-24 AC-004-22 AC-004-23: signed out, Human status is as wide as Trending articles and nothing takes the My open tickets slot', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await loaded(page, false)
+  await expect(page.getByText('My open tickets')).toHaveCount(0)
+
+  const status = await box(humanStatus(page))
+  const trend = await box(trending(page))
+  expect(Math.abs(status.width - trend.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(status.x - trend.x)).toBeLessThanOrEqual(1)
+  await noHorizontalScroll(page)
+})
+
+for (const signedIn of [true, false]) {
+  for (const theme of THEMES) {
+    const state = signedIn ? 'signed in' : 'signed out'
+    test(`AC-004-24: / ${state} with the row has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      if (signedIn) {
+        await signIn(page)
+        await fileIncident(page, `Home row axe check, ${theme} theme`)
+      }
+      await page.goto('/')
+      await loaded(page, signedIn)
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}

@@ -372,3 +372,100 @@ describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
     await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
   })
 })
+
+describe('Home: desktop row (SPEC-004, CHG-014)', () => {
+  // Layout can't be measured in jsdom: these check the row's classes and DOM order. e2e/home-row.spec.ts (AC-004-24)
+  // checks the geometry against the running stack.
+  const row = () => screen.getByTestId('home-row')
+  const region = (name: string) => screen.getByRole('region', { name })
+  const ROW_CLASSES = [
+    'mt-10',
+    'grid',
+    'grid-cols-1',
+    'gap-10',
+    'xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]',
+    'xl:gap-5',
+    'xl:items-start',
+  ]
+  /** CSS that would move a section out of DOM order (AC-004-23). `col-span-full` only widens a lone child. */
+  const REORDER = /(^|:)(order-|flex-row-reverse|flex-col-reverse|col-start-|col-end-|row-start-|row-end-|row-span-|grid-flow-)/
+
+  async function signedInLoaded() {
+    me = ADA
+    renderAt('/')
+    await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+  }
+
+  it('AC-004-20: signed in, My open tickets and Human status share one row, main column then the 352px rail, 20px gap, top-aligned', async () => {
+    await signedInLoaded()
+    expect(row()).toHaveClass(...ROW_CLASSES)
+    expect(Array.from(row().children)).toEqual([region('My open tickets'), region('Human status')])
+    // The main column is minmax(0,1fr), so long summaries wrap rather than overflow.
+    expect(row().className).toContain('minmax(0,1fr)')
+  })
+
+  it('AC-004-20: Trending articles sits full width below the row, outside it', async () => {
+    await signedInLoaded()
+    expect(row()).not.toContainElement(region('Trending articles'))
+    expect(row().nextElementSibling).toBe(region('Trending articles'))
+    expect(region('Trending articles')).toHaveClass('mt-10')
+  })
+
+  it('AC-004-21: below 1280px the row is one column with the current 40px spacing, and the sections carry no margin of their own', async () => {
+    await signedInLoaded()
+    const base = row().className.split(/\s+/).filter((c) => !c.includes(':'))
+    expect(base).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', 'gap-10', 'mt-10']))
+    expect(base.some((c) => c.startsWith('grid-cols-') && c !== 'grid-cols-1')).toBe(false)
+    expect(region('My open tickets')).not.toHaveClass('mt-10')
+    expect(region('Human status')).not.toHaveClass('mt-10')
+  })
+
+  it('AC-004-22: signed out, Human status is the row’s only child and spans the full width', async () => {
+    renderAt('/')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/me', expect.anything()))
+    await within(region('Trending articles')).findAllByRole('listitem')
+    expect(Array.from(row().children)).toEqual([region('Human status')])
+    expect(region('Human status')).toHaveClass('xl:only:col-span-full')
+  })
+
+  it('AC-004-22: while sign-in status is loading, Human status is the row’s only child', () => {
+    me = 'hang'
+    renderAt('/')
+    expect(Array.from(row().children)).toEqual([region('Human status')])
+    expect(region('Human status')).toHaveClass('xl:only:col-span-full')
+  })
+
+  it('AC-004-22: when the list returns 401, the row is left with Human status alone and no empty column', async () => {
+    me = ADA
+    ticketsMode = 'signed-out'
+    renderAt('/')
+    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
+    await within(region('Trending articles')).findAllByRole('listitem')
+    expect(Array.from(row().children)).toEqual([region('Human status')])
+  })
+
+  it('AC-004-23: DOM order is the visual order, and no section is moved with order, reverse or grid placement', async () => {
+    await signedInLoaded()
+    const sections = [region('My open tickets'), region('Human status'), region('Trending articles')]
+    for (let i = 1; i < sections.length; i++) {
+      expect(sections[i - 1].compareDocumentPosition(sections[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    for (const el of [row(), ...sections]) {
+      for (const c of el.className.split(/\s+/)) expect(c).not.toMatch(REORDER)
+    }
+  })
+
+  it('AC-004-23: has no axe violations with the row, signed in and signed out', async () => {
+    me = ADA
+    const { container, unmount } = renderAt('/')
+    await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    await within(region('Trending articles')).findAllByRole('listitem')
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
+    unmount()
+
+    me = null
+    const signedOut = renderAt('/')
+    await within(region('Trending articles')).findAllByRole('listitem')
+    await waitFor(async () => expect((await axe(signedOut.container)).violations).toEqual([]))
+  })
+})
