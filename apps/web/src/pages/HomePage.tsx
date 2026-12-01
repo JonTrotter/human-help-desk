@@ -21,6 +21,7 @@ import {
 } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
+import { HumanStatus } from '@/pages/home/HumanStatus'
 
 const TRENDING_COUNT = 5
 /** "My open tickets" shows up to 5 of page 1 (Q195). */
@@ -324,6 +325,7 @@ export function HomePage() {
 
       {me && <MyOpenTickets />}
 
+      <HumanStatus />
       <TrendingArticles />
     </>
   )

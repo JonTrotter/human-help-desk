@@ -572,6 +572,21 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - Two auth tests failed once in a full local run and passed on the rerun. They're unrelated to this change, but they look flaky, so they're worth watching.
 - "My" means different things on two pages, on purpose (Q194). Staff see every ticket in the Ticket Queue, but only their own on Home.
 
+### 2026-12-01: Human status on Home (CHG-013)
+
+**What:** Home now has a status page for humans. A "Human status" card sits before Trending articles for every visitor. It shows the overall banner, when the services were last checked, up to 5 service rows with a dot and a text label, and a link to `/status`. It reads the public `GET /api/status` that CHG-008 built, so there's no API change.
+
+**How:**
+- **One source of truth for the words:** the state labels, banner text, dot colors and surfaces moved out of `StatusPage.tsx` into `src/lib/status-display.tsx`. Both pages import them, so Home and `/status` can't disagree about what "degraded" says. The Status page's tests didn't change and still pass.
+- **Worst first:** rows sort outage, then degraded, then operational, with a stable sort so config order holds within a state. With more than 5 services, the cap drops healthy ones first, so a failing service is never the one hidden.
+- **An honest empty state:** if no service has been checked yet, the card shows "No checks have run yet." and no banner. The API reports `operational` before any check runs, and a green banner then would be a lie.
+- **Isolation:** the section fetches for itself and aborts on unmount, so its Retry refetches only `/api/status`, and a `503` leaves the rest of Home alone. One request per page load, no polling.
+
+**What went wrong:**
+- Adding the section broke nothing visibly, but the existing Home tests' fetch mock answered every unknown URL with the article list. `/api/status` would have got an array. I gave the mock a real status response, so those tests don't depend on how the card handles a malformed body.
+- The checker probes on start, but the API caches a status response for 30 s, so a fresh stack can serve the empty state to the first E2E visit. The signed-out E2E test reloads until the rows show, instead of assuming a check has already landed.
+- Moving `StateLabel` and the maps into one `.tsx` file tripped the fast-refresh lint warning. I disabled that rule for the one file, with a reason, as `button.tsx` already does, because the change's design names that file.
+
 ---
 
 ## Running stats
@@ -586,7 +601,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 11: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue) and CHG-012 (Home: my open tickets), all built by the builder App | 2026-12-01 |
+| Features shipped by the factory | 12: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets) and CHG-013 (Home human status), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 

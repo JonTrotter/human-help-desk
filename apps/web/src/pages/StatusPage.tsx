@@ -1,36 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { fetchStatus, type ServiceState, type StatusResponse, type StatusService } from '@/lib/status-api'
+import { fetchStatus, type StatusResponse, type StatusService } from '@/lib/status-api'
+import { BANNER, DOT, StateLabel, SURFACE } from '@/lib/status-display'
 import { cn } from '@/lib/utils'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: StatusResponse }
 
 const SKELETON_ROWS = 4
-
-/** Text for each state. Color always comes with this text (design-spec §8). */
-const STATE_LABEL: Record<ServiceState, string> = {
-  operational: 'Operational',
-  degraded: 'Degraded',
-  outage: 'Outage',
-}
-
-const BANNER: Record<ServiceState, string> = {
-  operational: 'All systems operational',
-  degraded: 'Some systems degraded',
-  outage: 'Major outage in progress',
-}
-
-const DOT: Record<ServiceState, string> = {
-  operational: 'bg-success',
-  degraded: 'bg-warning',
-  outage: 'bg-danger',
-}
-
-const SURFACE: Record<ServiceState, string> = {
-  operational: 'border-success bg-success-subtle',
-  degraded: 'border-warning bg-warning-subtle',
-  outage: 'border-danger bg-danger-subtle',
-}
 
 const pct = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const when = new Intl.DateTimeFormat('en-US', {
@@ -63,15 +39,6 @@ function dayTone(percent: number | null) {
   if (percent >= 99) return 'bg-success'
   if (percent >= 95) return 'bg-warning'
   return 'bg-danger'
-}
-
-function StateLabel({ state }: { state: ServiceState }) {
-  return (
-    <span className="inline-flex items-center gap-2 text-label">
-      <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', DOT[state])} />
-      {STATE_LABEL[state]}
-    </span>
-  )
 }
 
 /** Status Row (design-spec §11): name, state label, and the 90-day uptime bar with its text alternative. */

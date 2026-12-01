@@ -4,7 +4,7 @@ title: Home portal
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q113, Q186, Q193, Q194, Q195]
+decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198]
 ---
 
 # SPEC-004: Home portal
@@ -13,8 +13,8 @@ decisions: [Q113, Q186, Q193, Q194, Q195]
 `/` was still the walking-skeleton page. Home is the front door: a hero search into the Knowledge Base, the 4 ticket types (Q113) as Action Cards, and the articles people read most. It ships in slices as its data sources arrive (Q186). This slice is the part that works signed out with data that already exists.
 
 ## Scope
-- In: the hero, hero search into `/kb?q=`, 4 Action Cards, Trending articles, and, for a signed-in visitor, My open tickets (CHG-012). `/tickets/new` is now the Submit a Ticket form (SPEC-006).
-- Out: Recent public tickets, Human Status, the chat banner (each arrives with its own change, with no empty placeholders until then), status data, chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home.
+- In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
+- Out: Recent public tickets, the chat banner (each arrives with its own change, with no empty placeholders until then), chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home beyond Human status. On Home, Human status has no uptime bars, uptime percentages, incidents, polling, "Subscribe to updates" or two-column desktop row; those stay on `/status` or wait for a later change.
 
 ## Acceptance criteria (EARS)
 - **AC-004-1**: When a visitor opens `/`, the page shall show:
@@ -45,6 +45,22 @@ decisions: [Q113, Q186, Q193, Q194, Q195]
   - open `/` signed out and see no "My open tickets" section
   - run axe on `/` signed in in both themes at both viewports
 
+- **AC-004-15**: When a visitor opens `/`, signed in or signed out, Home shall show a "Human status" section after "My open tickets" (when that section shows) and before "Trending articles". It contains:
+  - the overall state from `GET /api/status`, as a banner with a status dot and the same text the Status page uses ("All systems operational", "Some systems degraded" or "Major outage in progress")
+  - a caption under the banner, "Last checked 2026-12-01 11:59 UTC", with the most recent `lastCheckedAt` across services
+  - up to 5 service rows (AC-004-16)
+  - a "Go to System Status" link to `/status`
+- **AC-004-16**: Each service row shall show a status dot, the service's display name, and its state label ("Operational", "Degraded" or "Outage"). The dot is decorative, so the state is always in text, never color alone (design-spec §8). The rows are ordered worst state first (outage, then degraded, then operational), and in config order within a state. When there are more than 5 services, only the first 5 in that order show, so a failing service is never the one left off.
+- **AC-004-17**: The section shall have its own states (§7):
+  - **Loading:** a skeleton banner and 4 skeleton rows, with no shimmer under `prefers-reduced-motion`.
+  - **Empty:** if no service has been checked yet (every `lastCheckedAt` is `null`), the section shows "No checks have run yet." and "The checker probes every service once a minute. Check back shortly.", with the "Go to System Status" link. It shows no banner and no rows, so it never claims "All systems operational" before any check has run.
+  - **Error:** if the request fails, including `503` (AC-005-6), the section shows "We couldn't load the system status." and "Check your connection and try again.", with a Retry button that refetches only this section. The rest of Home is unchanged.
+- **AC-004-18**: Service names and the overall text shall render as React text only, never as HTML. Home shall request `GET /api/status` once per page load, with no polling.
+- **AC-004-19** (E2E): The Playwright suite shall:
+  - open `/` signed out against the running stack, see "Human status" with the name of every configured service (there are 4, so all of them show), and follow "Go to System Status" to `/status`
+  - open `/` signed in as `user` and see "Human status" after "My open tickets" (once CHG-012 has merged; until then, just see it before "Trending articles")
+  - run axe on `/` with the section loaded, in both themes at both viewports
+
 AC-004-3 was retired before release. Its behavior (the KB search driven by the URL) is AC-001-9's extension in SPEC-001.
 
 ## Design
@@ -57,8 +73,10 @@ AC-004-3 was retired before release. Its behavior (the KB search driven by the U
 **Implementation (CHG-007):** `apps/web/src/pages/HomePage.tsx` (hero, `HeroSearch`, `ActionCard`, `TrendingArticles` with its own loading, empty and error states), `apps/web/src/lib/ticket-types.ts` (the 4 types, their slugs, descriptions and lucide icons, and `ticketTypeFor`, which matches exact lower-case slugs only), `apps/web/src/pages/NewTicketPage.tsx` (the "not open yet" state; "You picked" only when `getAll('type')` has exactly one known value, and the raw value is never rendered), and the `/tickets/new` route in `App.tsx`. Tests: `HomePage.test.tsx`, `NewTicketPage.test.tsx`, `e2e/home.spec.ts`, and 8 more axe tests in `e2e/a11y.spec.ts`.
 
 **Implementation (CHG-012):** `HomePage.tsx` gains `MyOpenTickets`, rendered only when `useMe()` returns an account, with its own loading (3 skeleton rows, `motion-reduce:animate-none`), empty and error states and Retry. It reuses `PRIORITY_BADGE`, `stateLabel` and `isoDateTime`. A `SignedOutError` hides the section. `fetchTicketQueue` in `src/lib/tickets-api.ts` gains an optional `mine` flag. Tests: `HomePage.test.tsx` (AC-004-10 to AC-004-13), `e2e/home-my-tickets.spec.ts` (AC-004-14).
+**Implementation (CHG-013):** `apps/web/src/pages/home/HumanStatus.tsx` (the section, which fetches `GET /api/status` itself with an abort on unmount, so Retry reloads only it; rows sorted worst first with a stable sort and capped at 5; the caption uses `isoDateTime`), and `apps/web/src/lib/status-display.tsx` (`STATE_LABEL`, `BANNER`, `DOT`, `SURFACE` and `StateLabel`, moved out of `StatusPage.tsx` and shared by both pages). `HomePage.tsx` renders `<HumanStatus />` directly before `<TrendingArticles />`. Tests: `src/pages/home/HumanStatus.test.tsx` (AC-004-15 to AC-004-18), `e2e/home.spec.ts` and `e2e/a11y.spec.ts` (AC-004-19).
 
 ## Delta
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): added AC-004-1, AC-004-2 and AC-004-4 to AC-004-9.
 - CHG-009 (archived in `changes/archive/CHG-009-submit-ticket/`): MODIFIED AC-004-5 and AC-004-9. `/tickets/new` shows the form, or the sign-in prompt when signed out; the type pre-selection keeps the strict-slug rule. Tests: `NewTicketPage.test.tsx` (AC-004-5, AC-004-9), `HomePage.test.tsx` (AC-004-4), `e2e/home.spec.ts` and `e2e/a11y.spec.ts` (AC-004-8).
 - CHG-012 (archived in `changes/archive/CHG-012-home-my-tickets/`): added AC-004-10 to AC-004-14 (My open tickets). Tests: `HomePage.test.tsx` (AC-004-10 to AC-004-13, including axe signed in), `e2e/home-my-tickets.spec.ts` (AC-004-14: user, employee, signed out, and axe signed in, 2 themes × 2 viewports).
+- CHG-013 (archived in `changes/archive/CHG-013-home-human-status/`): added AC-004-15 to AC-004-19, the Human status section. No API change.

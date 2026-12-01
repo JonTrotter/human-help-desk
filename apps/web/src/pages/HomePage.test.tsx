@@ -86,6 +86,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/kb/categories') return json(CATEGORIES)
     if (url.pathname === '/api/health') return json({ status: 'ok' })
+    if (url.pathname === '/api/status') return json({ overall: 'operational', services: [], activeIncidents: [], pastIncidents: [] })
     if (mode === 'empty') return json([])
     const q = url.searchParams.get('q')?.trim().toLowerCase()
     return json(ARTICLES.filter((a) => !q || a.title.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q)))
@@ -261,7 +262,8 @@ describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
     expect(count).toHaveClass('text-caption', 'tabular-nums')
     expect(within(section()).getByRole('link', { name: 'Go to Ticket Queue' })).toHaveAttribute('href', '/tickets')
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(headings).toEqual(['What do you need?', 'My open tickets', 'Trending articles'])
+    // AC-004-15 (CHG-013): Human status sits between My open tickets and Trending articles.
+    expect(headings).toEqual(['What do you need?', 'My open tickets', 'Human status', 'Trending articles'])
     const calls = ticketCalls()
     expect(calls).toHaveLength(1)
     expect(Object.fromEntries(calls[0].searchParams)).toEqual({ tab: 'open', mine: 'true', page: '1' })
