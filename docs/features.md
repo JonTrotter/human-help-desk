@@ -19,6 +19,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-013](#chg-013-home-human-status) | Home: Human status | SPEC-004, AC-004-15 to AC-004-19 | Shipped |
 | [CHG-014](#chg-014-home-desktop-row) | Home: desktop row | SPEC-004, AC-004-20 to AC-004-24 | Shipped |
 | [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
+| [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -139,7 +140,7 @@ Specced, not built. It waits on factory v0.6.0 (the run log on the `factory-tele
 - **Spec:** `specs/SPEC-007-built-by-bots.md` (created by the build), AC-007-1 to AC-007-12
 - **Change:** `changes/CHG-011-built-by-bots/`
 - **API (planned):** `GET /api/factory/stats` (`Cache-Control: public, max-age=300`), from a `runs.jsonl` snapshot at `TELEMETRY_FILE` loaded once at startup. No database.
-- **Frontend (planned):** `/built-by-bots` page. The nav item already links there from `components/app/AppShell.tsx`, but `App.tsx` has no route for it yet.
+- **Frontend (planned):** `/built-by-bots` page. The nav item links there today from `components/app/AppShell.tsx`, but `App.tsx` has no route for it yet. CHG-016 hides the item, and this build adds it back (AC-002-9).
 - **Tests (planned):** a fixture snapshot under `apps/api/tests/fixtures/`, and an E2E spec with axe (AC-007-10)
 - **Decisions:** Q83 (log every agent run), Q84 (the Built by Bots page), Q192 (run records on `factory-telemetry`, baked in at build time)
 
@@ -186,6 +187,18 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 - **Data:** `apps/api/migrations/20261204000001_ticket_replies.sql`: `ticket_reply`
 - **Tests:** `tickets/tests.rs` (`ac_006_20` to `ac_006_24`), `pages/ticket/TicketActivity.test.tsx` (AC-006-25 to AC-006-28). E2E: `e2e/ticket-replies.spec.ts` (AC-006-29).
 - **Decisions:** Q135 (replies are real), Q188, Q202 (this feature next), Q203 (replies are held with the ticket's audience), Q204 (who can reply), Q205 (limits), Q206 (Activity layout and order), Q207 (API shape)
+
+## CHG-016: Not Found page and nav
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-002, AC-002-8 to AC-002-12
+- **Change:** `changes/CHG-016-not-found-and-nav/`
+- **API:** unknown `/api` paths return a JSON `404` with `no-store` instead of `index.html` (`main.rs`)
+- **Frontend:** `pages/NotFoundPage.tsx` on a `path="*"` route in `App.tsx`. `NAV` in `components/app/AppShell.tsx` drops Bot Directory and Built by Bots until their pages ship.
+- **Data:** none
+- **Tests:** `pages/NotFoundPage.test.tsx` (AC-002-8), `components/app/AppShell.test.tsx` (AC-002-9), `main.rs` (AC-002-10). E2E: `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-002-12).
+- **Decisions:** Q132, Q208 (hide nav items for unbuilt pages), Q209 (the Not Found page), Q210 (JSON `404` for unknown `/api` paths)
 
 ## How to keep this current
 
