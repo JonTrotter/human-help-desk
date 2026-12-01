@@ -18,6 +18,10 @@ updates:
     # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
     cooldown:
       default-days: 7
+    # Majors usually need code changes, so they're planned changes with a spec, not routine bumps (Q190).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       cargo:
         update-types: ["minor", "patch"]
@@ -28,6 +32,10 @@ updates:
     # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
     cooldown:
       default-days: 7
+    # Majors usually need code changes, so they're planned changes with a spec, not routine bumps (Q190).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         update-types: ["minor", "patch"]
