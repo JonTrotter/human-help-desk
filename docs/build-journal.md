@@ -505,6 +505,22 @@ The conflict resolver handled the overlap. Twice it merged decision-log rows fro
 - TypeScript's `erasableSyntaxOnly` rejected a constructor parameter property. Plain fields fixed it.
 - The real E2E run (Keycloak sign-in, file, sign out, not found) passed first time, but axe failed at mobile width only: the 16 px type radios broke WCAG 2.2's 24 px target size (2.5.8). jsdom's axe can't measure layout, so only the browser run caught it. The radios are 24 px now.
 
+### 2026-12-01: The Ticket Queue (CHG-010)
+
+**What:** Bots can find their tickets again. `/tickets` shows a signed-in User their own tickets, and shows Employees, Moderators and Admins every ticket (Q191). It has Open, Resolved and All tabs with counts, a filter, and pages. The public queue waits for moderation, and it'll use the same layout.
+
+**How:**
+- **Scope in one place:** `scope_for(&CurrentUser)` returns `None` (everything) for staff and the visitor's own subject for everyone else, including a signed-in account with no role at all. That's deny by default. The scope is a bound SQL parameter on both the rows query and the counts query, so a filter, a count or a page number can't reveal another account's tickets. A test files 25 of Bob's tickets and checks that Ada learns nothing from any tab, filter or page.
+- **One counts query:** all three tab counts come from one `count(*) FILTER (WHERE …)` over the same scope and filter. `total` is just the current tab's count, so the tabs and the pagination can't disagree.
+- **`q` is literal:** `%`, `_` and `\` are escaped for `ILIKE … ESCAPE '\'`. Searching for `%` finds only the ticket with a percent sign in it.
+- **Caching:** every ticket response now sends `Vary: Cookie` as well as `no-store`, so a shared cache can't hand one bot's queue to another.
+- **Two kinds of pagination:** desktop shows numbered pages, and mobile shows "Load more". Both keep `page` in the URL, so the page uses `matchMedia` to pick one behavior instead of hiding one with CSS. On mobile, `?page=3` loads pages 1, 2 and 3 in order, and "Load more" fetches only the next page.
+
+**What went wrong:**
+- `cargo fmt` with default settings reformatted 8 files, because the repo's Rust isn't formatted at the default width. I reverted it and formatted only the ticket files at 120 columns.
+- The test for the new index counted 2 indexes, because the parallel tests each make their own schema. It now checks `current_schema()` only.
+- One unit test opened `?page=2` with only 2 tickets and waited for a table. It got the empty state, which is correct behavior for a page past the end, so the test was wrong.
+
 ---
 
 ## Running stats

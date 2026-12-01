@@ -1,7 +1,7 @@
 # CHG-010: Ticket Queue (my tickets, and the staff queue)
 
 - Spec: SPEC-006 (Tickets), `trust-boundary: true`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-009 (Submit a Ticket, issue #62). Don't open the build issue until it has merged.
 - Decisions: Q112 (Ticket Queue in the main nav), Q188 (new tickets are held until moderation exists), Q191 (until moderation exists, the queue shows a User their own tickets, and staff every ticket)
 

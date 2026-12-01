@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q113, Q114, Q115, Q135, Q188]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q113, Q114, Q115, Q135, Q188]
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), and the Ticket Detail page at `/tickets/:number`.
-- Out: attachments, LLM suggested fixes (Q117), SLA timers, state changes, the activity feed and replies, the Ticket Queue, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, and the Ticket Queue at `/tickets`. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191).
+- Out: attachments, LLM suggested fixes (Q117), SLA timers, state changes, the activity feed and replies, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -49,6 +49,17 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **AC-006-5**: A new ticket shall start in state `new`, with visibility `held` (Q188). It records the author and the creation time.
 - **AC-006-6**: When a client requests `GET /api/tickets/:number`, the API shall return the ticket (number, type, summary, description, affected human, priority, state, created time, and the author's display name) to its author or to an Employee, Moderator or Admin. Anyone else gets `404`, signed in or not, so held tickets aren't revealed. A malformed number also gets `404`.
 
+- **AC-006-12**: When a signed-in visitor requests `GET /api/tickets`, the API shall return a page of tickets, newest first, each with `number`, `type`, `summary`, `priority`, `state`, `createdAt`, and the affected human's display string.
+  - A User (with no staff role) sees only tickets they authored.
+  - An Employee, Moderator or Admin sees all tickets.
+  - Signed out, the API returns `401`.
+  - Every response, list or error, carries `Cache-Control: no-store` and `Vary: Cookie`, so a shared cache or the back button can't show one account's list to another.
+- **AC-006-13**: The list shall accept `tab` (`open` = every state except `resolved`, `resolved_disputed` and `rejected`; `resolved` = those three; `all`), `q` (a case-insensitive substring of the number or summary, trimmed, 1–100 Unicode scalars), and `page` (a positive integer, 20 per page). It shall return `total` and per-tab counts for the visitor's own scope. Invalid values return `400` with the JSON error body.
+  - `tab` defaults to `open`, on the API and on the page.
+  - A `page` past the last page returns `200` with an empty list and the real `total`. It's never `400`.
+  - In `q`, the characters `%`, `_` and `\` are escaped and matched literally, with `ILIKE … ESCAPE '\'`.
+- **AC-006-14**: Every value shall be a bound parameter, and the scope filter (author or all) shall be applied in SQL, not after fetching. A User can never learn the existence, count or content of another account's tickets through filters, counts or page numbers.
+
 **Page**
 - **AC-006-7**: `/tickets/new` shall show the Submit a Ticket form (design-spec §5):
   - type radio cards, pre-selected from a valid `?type=` (CHG-007's rule)
@@ -59,7 +70,21 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   Signed out, the page shall show a plain-language prompt to sign in, with a button that returns here afterwards. This replaces CHG-007's "not open yet" state.
 - **AC-006-8**: Every field shall have a visible label. Errors show inline, tied to the field with `aria-describedby`, with focus moved to the first invalid field. Server `400` errors map to the same inline messages.
 - **AC-006-9**: After submitting, the app shall go to `/tickets/:number`. That page shows the breadcrumb, the number in mono, the H1 summary, type, priority and state badges (state uses the deadpan label from the style guide), the description, and a Details panel (affected human formatted as "Name (Role, N yrs)", priority, type, and created time in ISO UTC). It also shows a notice that the ticket is awaiting review and visible only to the author and staff.
+- **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list:
+  - Desktop (1024px and wider) uses a table: a Table Header plus Ticket Rows with the number in mono, a priority chip (`P1`–`P4` in text, never color alone), type, summary, state label and created time.
+  - Below 1024px, it uses Ticket Cards with the same data in the same order (design-spec §3).
+  - Each item links to `/tickets/:number`.
+- **AC-006-16**: Pagination shall use numbered pages on desktop and "Load more" on mobile (design-spec §5). The tab, `q` and page live in the URL, so a link restores the view.
+  - **Desktop:** `?page=N` shows only page N.
+  - **Mobile:** "Load more" appends the next page and sets `page=N`. Opening `?page=N` on mobile loads pages 1 to N in order.
+- **AC-006-17**: The page shall have loading, empty ("No tickets yet", with a link to Submit a Ticket) and error states with Retry (§7). Signed out, it shows a plain-language sign-in prompt that returns here afterwards.
 - **AC-006-10** (E2E): The Playwright suite shall sign in as the seeded `user` account, file an Incident, land on its detail page and see its number. It then signs out and confirms the ticket's URL shows not-found. axe runs on `/tickets/new` (signed in and out) and on the detail page, in both themes at both viewports.
+
+- **AC-006-18** (E2E): The Playwright suite shall:
+  - sign in as `user` and file 2 tickets
+  - see both on `/tickets` and filter to one
+  - sign in as `employee` (the seeded staff account) and see tickets from other accounts
+  - run axe on `/tickets` (signed in, and signed-out prompt) in both themes at both viewports
 
 ## Design
 - **Layout and components:** design-spec §5 (Submit a Ticket and Ticket Detail rows) and the A · Clarity screens. Tokens only. Priority badges use the `priority-p1`…`priority-p4` tokens.
@@ -67,6 +92,9 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **API (`apps/api/src/tickets.rs`):** `create_ticket` runs the AC-006-11 order by hand (origin, session, role, then `to_bytes` with the 32 KiB limit, then `serde` with `deny_unknown_fields`, then `validate`). Field values are deserialized as untyped JSON so validation can name the first bad field. A field error is `400` with `{ "error": <message>, "field": <name> }`, where the name is `type`, `affectedHuman.name`, `affectedHuman.role`, `affectedHuman.tenureYears`, `summary`, `description`, `impact` or `urgency`. A shape error has no `field`. Every ticket response is `Cache-Control: no-store`. `GET` answers one identical `404` body for a malformed number, a missing ticket, and a ticket the caller can't read.
 - **Data (`apps/api/migrations/20261202000001_tickets.sql`):** a `ticket` table with check constraints on number, type, levels, priority, tenure and visibility, one shared `ticket_number_seq` (1–9,999,999, no cycle) so the 7 digits are unique across prefixes, and an `(author_subject, created_at)` index. The author's display name is stored at filing time. `createdAt` is returned as ISO 8601 UTC (`2026-12-01T09:14:05Z`) and shown as `2026-12-01 09:14 UTC`.
 - **Web:** `src/lib/tickets-api.ts` (client validation with the same rules and messages as the API, the priority matrix for display, labels, `createTicket`, `fetchTicket`), `src/lib/use-me.ts` (shared with `AppShell`), `src/pages/NewTicketPage.tsx`, `src/pages/TicketPage.tsx`, and the `/tickets/:number` route.
+- **Ticket Queue API (CHG-010):** `GET /api/tickets` in `tickets.rs`. Session first (`401`), then `parse_list_query` (`400` for an unknown `tab`, an empty or over-100-scalar `q`, a `page` that isn't a positive `u32`, or a repeated parameter; other parameters are ignored). `scope_for` is the one place that decides scope: Employees, Moderators and Admins get every ticket, and everyone else (including a signed-in account with no role) gets only their own. Counts for all three tabs come from one grouped `count(*) FILTER (…)` query with the same scope and `q`, so `total` is the current tab's count. Rows are `ORDER BY created_at DESC, number DESC LIMIT 20 OFFSET …`. `like_pattern` escapes `%`, `_` and `\` for `ILIKE … ESCAPE '\'`. `affectedHuman` is the "Name (Role, N yrs)" string. Every ticket response now carries `Vary: Cookie` as well as `no-store`.
+- **Data (CHG-010):** `20261203000001_ticket_queue.sql` adds `ticket_created_idx` on `(created_at)` for the staff view.
+- **Ticket Queue page (CHG-010):** `src/pages/TicketQueuePage.tsx` and the `/tickets` route. `matchMedia('(min-width: 1024px)')` picks the table with numbered pages or the cards with "Load more". Tabs are links with `aria-current`. The URL is untrusted: an unknown tab falls back to Open, a bad page to 1, and `q` is cleaned with the KB's `cleanQuery`. A `401` from the list shows the sign-in prompt. `fetchTicketQueue`, `PRIORITY_BADGE` and `isoDateTime` live in `src/lib/tickets-api.ts`.
 - **Copy:** the signed-out prompt and the "awaiting review" notice are plain language (style guide §3).
 
 ## Security
@@ -78,6 +106,9 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | Information disclosure | Held tickets leak to other users or to signed-out visitors, or through probing | One identical `404` for malformed, missing and unreadable tickets. `Cache-Control: no-store`. An unauthenticated caller can't probe validation (AC-006-11). | `ac_006_6_everyone_else_gets_the_same_404`, `ac_006_11_checks_run_in_order_and_the_first_failure_wins` |
 | Denial of service | Oversized or malformed bodies | 32 KiB body limit (`413`), strict shape, and field length limits before any write. | `ac_006_2_multi_byte_maximums_fit_and_bodies_over_32_kib_get_413`, `ac_006_2_api_returns_400_naming_the_field_and_writes_nothing` |
 | Denial of service | **Accepted risk (pending Jon's confirmation).** A signed-in User or Employee scripts valid `POST`s. Each one uses a value of `ticket_number_seq` (at most 9,999,999, no cycle, because AC-006-3 fixes the 7 digits) and adds a row of up to about 16 KB. Once the sequence runs out, every filing returns `500` until the sequence is reset by hand. | Filing needs a signed-in User or Employee. Rate limiting is the platform's edge protection (Q99), as it is for the KB writes (Q182). It's tracked in the decision log's Research Backlog ("Edge protection for the public API"). An in-app per-author limit would be a new criterion, so it needs its own change. | None (no in-app behavior) |
+| Information disclosure | The queue leaks other accounts' tickets through rows, counts, totals or pages, or a shared cache serves one account's list to another (CHG-010) | `scope_for` decides scope in one place, and the scope is a bound SQL parameter on both the rows and the counts query. `Cache-Control: no-store` and `Vary: Cookie` on every response. | `ac_006_12_scope_is_decided_in_one_place_for_each_role`, `ac_006_12_users_see_their_own_and_staff_see_all_newest_first`, `ac_006_14_a_user_never_learns_about_other_accounts_tickets`, `ac_006_12_signed_out_is_401_and_every_response_is_private` |
+| Tampering | SQL or `LIKE` wildcard injection through `q` (CHG-010) | Every value is bound. `%`, `_` and `\` are escaped for `ILIKE … ESCAPE '\'`. `q` is 1–100 scalars. | `ac_006_13_q_escapes_like_wildcards`, `ac_006_13_tabs_counts_q_and_pages`, `ac_006_14_values_are_bound_so_sql_in_q_is_just_text` |
+| Denial of service | Expensive queue queries (CHG-010) | 20 rows per page, `page` fits a `u32`, `(author_subject, created_at)` and `(created_at)` indexes. A substring `q` scans the visitor's scope; that's accepted at this size and revisited with the public queue. | `ac_006_13_list_query_defaults_and_validation`, `ac_006_12_created_at_index_exists_for_the_staff_view` |
 | Elevation of privilege | A role without filing rights files, or a non-author reads a held ticket | Role checks in one place: `CurrentUser::can_file_tickets` and `CurrentUser::is_staff`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_6_author_and_staff_can_read_the_ticket` |
 
 ## Test map
@@ -94,6 +125,14 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | AC-006-9 | `NewTicketPage.test.tsx` (AC-006-9: submit navigates to the detail page; detail page content; axe) |
 | AC-006-10 | `e2e/tickets.spec.ts` (AC-006-10: file an Incident, see its number, not found after sign-out; axe on signed-in `/tickets/new` and Ticket Detail, 2 themes × 2 viewports), `e2e/a11y.spec.ts` (AC-004-8 AC-006-10: signed-out `/tickets/new`, 2 themes × 2 viewports) |
 | AC-006-11 | `ac_006_11_checks_run_in_order_and_the_first_failure_wins` |
+| AC-006-12 | `ac_006_12_scope_is_decided_in_one_place_for_each_role`, `ac_006_12_users_see_their_own_and_staff_see_all_newest_first`, `ac_006_12_signed_out_is_401_and_every_response_is_private`, `ac_006_12_sign_in_off_is_401`, `ac_006_12_created_at_index_exists_for_the_staff_view` |
+| AC-006-13 | `ac_006_13_list_query_defaults_and_validation`, `ac_006_13_q_escapes_like_wildcards`, `ac_006_13_tabs_counts_q_and_pages` |
+| AC-006-14 | `ac_006_14_a_user_never_learns_about_other_accounts_tickets`, `ac_006_14_values_are_bound_so_sql_in_q_is_just_text` |
+| AC-006-15 | `TicketQueuePage.test.tsx` (AC-006-15: H1, tabs with counts, filter and table; Ticket Cards below 1024px; tab and filter in the URL; axe) |
+| AC-006-16 | `TicketQueuePage.test.tsx` (AC-006-16: tab and filter reset the page; desktop numbered pages; mobile "Load more" and `?page=N` loading 1 to N) |
+| AC-006-17 | `TicketQueuePage.test.tsx` (AC-006-17: empty state; loading, error and Retry; signed-out prompt; axe signed out) |
+| AC-006-18 | `e2e/ticket-queue.spec.ts` (AC-006-18: user files 2 and filters to 1, employee sees them; axe on `/tickets` signed out and signed in, 2 themes × 2 viewports) |
 
 ## History
 - CHG-009 (2026-12-01): added AC-006-1 to AC-006-11. Archived in `changes/archive/CHG-009-submit-ticket/`.
+- CHG-010 (2026-12-01): added AC-006-12 to AC-006-18 (the Ticket Queue). Archived in `changes/archive/CHG-010-ticket-queue/`.

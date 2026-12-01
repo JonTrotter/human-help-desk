@@ -49,7 +49,12 @@ impl H {
         format!("hhd_session={id}")
     }
 
-    async fn post_raw(&self, origin: Option<&str>, cookie: Option<&str>, body: Vec<u8>) -> (StatusCode, HeaderMap, Value) {
+    async fn post_raw(
+        &self,
+        origin: Option<&str>,
+        cookie: Option<&str>,
+        body: Vec<u8>,
+    ) -> (StatusCode, HeaderMap, Value) {
         let mut req = Request::post("/api/tickets").header(header::CONTENT_TYPE, "application/json");
         if let Some(o) = origin {
             req = req.header(header::ORIGIN, o);
@@ -119,9 +124,15 @@ fn assert_error(body: &Value) {
 fn ac_006_4_priority_follows_the_itsm_matrix() {
     use Level::*;
     let cases = [
-        (High, High, "P1"), (High, Medium, "P2"), (High, Low, "P3"),
-        (Medium, High, "P2"), (Medium, Medium, "P3"), (Medium, Low, "P4"),
-        (Low, High, "P3"), (Low, Medium, "P4"), (Low, Low, "P4"),
+        (High, High, "P1"),
+        (High, Medium, "P2"),
+        (High, Low, "P3"),
+        (Medium, High, "P2"),
+        (Medium, Medium, "P3"),
+        (Medium, Low, "P4"),
+        (Low, High, "P3"),
+        (Low, Medium, "P4"),
+        (Low, Low, "P4"),
     ];
     for (impact, urgency, p) in cases {
         assert_eq!(priority(impact, urgency), p, "{impact:?} x {urgency:?}");
@@ -133,7 +144,9 @@ fn ac_006_3_ticket_numbers_are_a_prefix_plus_7_digits() {
     for ok in ["INC0000001", "REQ1234567", "PRB0048213", "CHG9999999"] {
         assert!(is_ticket_number(ok), "{ok}");
     }
-    for bad in ["", "INC", "INC000001", "INC00000001", "inc0000001", "KB00000001", "INC00000a1", "INC٠٠٠٠٠٠١", "XYZ0000001"] {
+    for bad in
+        ["", "INC", "INC000001", "INC00000001", "inc0000001", "KB00000001", "INC00000a1", "INC٠٠٠٠٠٠١", "XYZ0000001"]
+    {
         assert!(!is_ticket_number(bad), "{bad}");
     }
 }
@@ -178,16 +191,22 @@ fn ac_006_2_validation_names_the_first_invalid_field() {
 
 #[test]
 fn ac_006_2_text_is_trimmed_and_counted_in_unicode_scalar_values() {
-    let t = parse(with(with(valid(), "/summary", json!("  Human is AFK  ")), "/affectedHuman/name", json!("\tDave\n"))).unwrap();
+    let t = parse(with(with(valid(), "/summary", json!("  Human is AFK  ")), "/affectedHuman/name", json!("\tDave\n")))
+        .unwrap();
     assert_eq!(t.summary, "Human is AFK");
     assert_eq!(t.name, "Dave");
-    for (pointer, max) in [("/summary", 120), ("/description", 4000), ("/affectedHuman/name", 60), ("/affectedHuman/role", 60)] {
+    for (pointer, max) in
+        [("/summary", 120), ("/description", 4000), ("/affectedHuman/name", 60), ("/affectedHuman/role", 60)]
+    {
         // 4-byte characters: exactly the maximum passes, one more fails.
         assert!(parse(with(valid(), pointer, json!("😀".repeat(max)))).is_ok(), "{pointer} at {max}");
         assert!(parse(with(valid(), pointer, json!("😀".repeat(max + 1)))).is_err(), "{pointer} at {max} + 1");
     }
     for years in [0, 80] {
-        assert_eq!(parse(with(valid(), "/affectedHuman/tenureYears", json!(years))).unwrap().tenure_years, years as i16);
+        assert_eq!(
+            parse(with(valid(), "/affectedHuman/tenureYears", json!(years))).unwrap().tenure_years,
+            years as i16
+        );
     }
 }
 
@@ -257,7 +276,8 @@ async fn ac_006_1_cross_origin_or_missing_origin_is_403() {
 #[tokio::test]
 async fn ac_006_1_sign_in_off_refuses_tickets() {
     let app = router(Arc::new(Auth::disabled()));
-    let req = Request::post("/api/tickets").header(header::ORIGIN, ORIGIN).body(Body::from(valid().to_string())).unwrap();
+    let req =
+        Request::post("/api/tickets").header(header::ORIGIN, ORIGIN).body(Body::from(valid().to_string())).unwrap();
     assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
 }
 
@@ -370,7 +390,9 @@ async fn ac_006_3_numbers_use_the_type_prefix_and_are_unique_from_the_sequence()
 async fn ac_006_4_priority_is_calculated_on_the_server() {
     with_h(|h| async move {
         let cookie = h.session("u1", "Bot", &["user"]).await;
-        for (impact, urgency, p) in [("high", "high", "P1"), ("medium", "high", "P2"), ("low", "high", "P3"), ("low", "low", "P4")] {
+        for (impact, urgency, p) in
+            [("high", "high", "P1"), ("medium", "high", "P2"), ("low", "high", "P3"), ("low", "low", "P4")]
+        {
             let body = with(with(valid(), "/impact", json!(impact)), "/urgency", json!(urgency));
             let (_, _, created) = h.post(&cookie, &body).await;
             let stored: String = sqlx::query_scalar("SELECT priority FROM ticket WHERE number = $1")
@@ -397,7 +419,10 @@ async fn ac_006_5_new_tickets_are_new_and_held_with_author_and_time() {
         .fetch_one(&h.pool)
         .await
         .unwrap();
-        assert_eq!((state.as_str(), visibility.as_str(), author.as_str(), name.as_str(), recent), ("new", "held", "u1", "Ada Bot", true));
+        assert_eq!(
+            (state.as_str(), visibility.as_str(), author.as_str(), name.as_str(), recent),
+            ("new", "held", "u1", "Ada Bot", true)
+        );
     })
     .await
 }
@@ -427,7 +452,10 @@ async fn ac_006_6_author_and_staff_can_read_the_ticket() {
             assert_eq!(body["visibility"], "held");
             assert_eq!(body["authorName"], "Ada Bot");
             let created_at = body["createdAt"].as_str().unwrap();
-            assert!(created_at.len() == 20 && created_at.ends_with('Z') && created_at.as_bytes()[10] == b'T', "{created_at}");
+            assert!(
+                created_at.len() == 20 && created_at.ends_with('Z') && created_at.as_bytes()[10] == b'T',
+                "{created_at}"
+            );
             assert!(body.get("authorSubject").is_none());
         }
     })
@@ -455,6 +483,288 @@ async fn ac_006_6_everyone_else_gets_the_same_404() {
             assert_eq!(headers[header::CACHE_CONTROL], "no-store");
             assert_eq!(body, missing, "{who}: one indistinguishable body");
         }
+    })
+    .await
+}
+
+// ---- Ticket Queue (CHG-010) ----
+
+fn list_query(pairs: &[(&str, &str)]) -> Result<ListQuery, &'static str> {
+    parse_list_query(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+}
+
+#[test]
+fn ac_006_13_list_query_defaults_and_validation() {
+    let q = list_query(&[]).unwrap();
+    assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Open, None, 1), "tab defaults to open, page to 1");
+    let q = list_query(&[("tab", "resolved"), ("q", "  Coffee  "), ("page", "3")]).unwrap();
+    assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Resolved, Some("Coffee"), 3), "q is trimmed");
+    assert_eq!(list_query(&[("tab", "all")]).unwrap().tab, Tab::All);
+    let q100 = "é".repeat(100);
+    assert_eq!(list_query(&[("q", &q100)]).unwrap().q.as_deref(), Some(q100.as_str()), "100 scalars fit");
+    for bad in [
+        vec![("tab", "closed")],
+        vec![("tab", "")],
+        vec![("q", "")],
+        vec![("q", "   ")],
+        vec![("q", "é".repeat(101).leak() as &str)],
+        vec![("page", "0")],
+        vec![("page", "-1")],
+        vec![("page", "+2")],
+        vec![("page", "1.5")],
+        vec![("page", "abc")],
+        vec![("page", "99999999999999999999")],
+        vec![("tab", "open"), ("tab", "all")],
+    ] {
+        assert!(list_query(&bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn ac_006_13_q_escapes_like_wildcards() {
+    assert_eq!(like_pattern("50%_off\\now"), "%50\\%\\_off\\\\now%");
+    assert_eq!(like_pattern("INC"), "%INC%");
+}
+
+fn user_with(roles: &[&str]) -> crate::auth::CurrentUser {
+    crate::auth::CurrentUser {
+        subject: "s1".into(),
+        name: "Bot".into(),
+        email: "bot@hhd.local".into(),
+        roles: roles.iter().map(|r| r.to_string()).collect(),
+    }
+}
+
+#[test]
+fn ac_006_12_scope_is_decided_in_one_place_for_each_role() {
+    assert_eq!(scope_for(&user_with(&["user"])), Some("s1"), "a User sees their own");
+    assert_eq!(scope_for(&user_with(&[])), Some("s1"), "no role: deny by default, own only");
+    assert_eq!(scope_for(&user_with(&["user", "something"])), Some("s1"));
+    for staff in ["employee", "moderator", "admin"] {
+        assert_eq!(scope_for(&user_with(&[staff])), None, "{staff} sees every ticket");
+        assert_eq!(scope_for(&user_with(&["user", staff])), None, "user + {staff}");
+    }
+}
+
+impl H {
+    async fn list(&self, cookie: Option<&str>, query: &str) -> (StatusCode, HeaderMap, Value) {
+        let mut req = Request::get(format!("/api/tickets{query}"));
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        self.send(req.body(Body::empty()).unwrap()).await
+    }
+
+    /// Files a ticket with `summary`, then sets its state and age so ordering is deterministic.
+    async fn file(&self, cookie: &str, summary: &str, state: &str, minutes_ago: i32) -> String {
+        let (status, _, body) = self.post(cookie, &with(valid(), "/summary", json!(summary))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let number = body["number"].as_str().unwrap().to_owned();
+        sqlx::query("UPDATE ticket SET state = $2, created_at = now() - make_interval(mins => $3) WHERE number = $1")
+            .bind(&number)
+            .bind(state)
+            .bind(minutes_ago)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        number
+    }
+}
+
+fn numbers(body: &Value) -> Vec<String> {
+    body["tickets"].as_array().unwrap().iter().map(|t| t["number"].as_str().unwrap().to_owned()).collect()
+}
+
+fn assert_private(headers: &HeaderMap) {
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers[header::VARY], "Cookie");
+}
+
+#[tokio::test]
+async fn ac_006_12_users_see_their_own_and_staff_see_all_newest_first() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let a_old = h.file(&ada, "Ada's older ticket", "new", 30).await;
+        let b = h.file(&bob, "Bob's ticket", "new", 20).await;
+        let a_new = h.file(&ada, "Ada's newer ticket", "new", 10).await;
+
+        let (status, headers, body) = h.list(Some(&ada), "").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_private(&headers);
+        assert_eq!(numbers(&body), vec![a_new.clone(), a_old.clone()], "own tickets only, newest first");
+        assert_eq!(body["total"], 2);
+        let first = &body["tickets"][0];
+        assert_eq!(first["type"], "incident");
+        assert_eq!(first["summary"], "Ada's newer ticket");
+        assert_eq!(first["priority"], "P2");
+        assert_eq!(first["state"], "new");
+        assert_eq!(first["affectedHuman"], "Dave (Senior Engineer, 14 yrs)");
+        let created_at = first["createdAt"].as_str().unwrap();
+        assert!(created_at.len() == 20 && created_at.ends_with('Z'), "{created_at}");
+        assert!(first.get("authorSubject").is_none() && first.get("description").is_none());
+
+        for role in ["employee", "moderator", "admin"] {
+            let staff = h.session(&format!("{role}-1"), "Staff", &[role]).await;
+            let (status, headers, body) = h.list(Some(&staff), "").await;
+            assert_eq!(status, StatusCode::OK);
+            assert_private(&headers);
+            assert_eq!(numbers(&body), vec![a_new.clone(), b.clone(), a_old.clone()], "{role} sees every ticket");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_12_signed_out_is_401_and_every_response_is_private() {
+    with_h(|h| async move {
+        for cookie in [None, Some("hhd_session=nope")] {
+            let (status, headers, body) = h.list(cookie, "").await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie:?}");
+            assert_private(&headers);
+            assert_error(&body);
+        }
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let (status, headers, body) = h.list(Some(&ada), "?page=0").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_private(&headers);
+        assert_error(&body);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_12_sign_in_off_is_401() {
+    TestDb::create()
+        .await
+        .run(|url| async move {
+            let pool = db::connect_and_migrate(&url).await.unwrap();
+            let app = router(Arc::new(Auth::new(None, pool)));
+            let res = app.oneshot(Request::get("/api/tickets").body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        })
+        .await
+}
+
+#[tokio::test]
+async fn ac_006_13_tabs_counts_q_and_pages() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let open = h.file(&ada, "Printer is 50% on fire", "in_progress", 50).await;
+        let resolved = h.file(&ada, "Coffee machine resolved", "resolved", 40).await;
+        let disputed = h.file(&ada, "Coffee disputed fix", "resolved_disputed", 30).await;
+        let rejected = h.file(&ada, "Rejected for reasons", "rejected", 20).await;
+        let new = h.file(&ada, "Human_name typo", "new", 10).await;
+
+        let (_, _, body) = h.list(Some(&ada), "").await;
+        assert_eq!(numbers(&body), vec![new.clone(), open.clone()], "open is the default tab");
+        assert_eq!(body["counts"], json!({ "open": 2, "resolved": 3, "all": 5 }));
+        assert_eq!(
+            (body["total"].clone(), body["page"].clone(), body["pageSize"].clone()),
+            (json!(2), json!(1), json!(20))
+        );
+
+        let (_, _, body) = h.list(Some(&ada), "?tab=resolved").await;
+        assert_eq!(numbers(&body), vec![rejected.clone(), disputed.clone(), resolved.clone()]);
+        let (_, _, body) = h.list(Some(&ada), "?tab=all").await;
+        assert_eq!(body["total"], 5);
+
+        // q: case-insensitive substring of summary or number, trimmed.
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&q=%20%20cOFFee%20").await;
+        assert_eq!(numbers(&body), vec![disputed.clone(), resolved.clone()]);
+        assert_eq!(body["counts"], json!({ "open": 0, "resolved": 2, "all": 2 }));
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&q={}", new[3..].to_lowercase())).await;
+        assert_eq!(numbers(&body), vec![new.clone()], "matches the number");
+
+        // %, _ and \ are literal.
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&q=50%25").await;
+        assert_eq!(numbers(&body), vec![open.clone()]);
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&q=%25").await;
+        assert_eq!(numbers(&body), vec![open.clone()], "% matches only a literal %");
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&q=_").await;
+        assert_eq!(numbers(&body), vec![new.clone()], "_ matches only a literal _");
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&q=%5C").await;
+        assert_eq!(body["total"], 0);
+
+        // 20 per page; past the last page is 200, empty, with the real total.
+        for i in 0..20 {
+            h.file(&ada, &format!("Bulk ticket {i:02}"), "new", 100 + i).await;
+        }
+        let (_, _, p1) = h.list(Some(&ada), "?tab=all").await;
+        let (_, _, p2) = h.list(Some(&ada), "?tab=all&page=2").await;
+        assert_eq!((numbers(&p1).len(), numbers(&p2).len()), (20, 5));
+        assert_eq!(p2["tickets"][4]["summary"], "Bulk ticket 19");
+        let (status, _, p9) = h.list(Some(&ada), "?tab=all&page=9").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((numbers(&p9).len(), p9["total"].clone()), (0, json!(25)));
+
+        for bad in ["?tab=closed", "?q=", "?q=%20", "?page=0", "?page=x", "?tab=all&tab=open"] {
+            let (status, headers, body) = h.list(Some(&ada), bad).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert_private(&headers);
+            assert_error(&body);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_14_a_user_never_learns_about_other_accounts_tickets() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let mut bobs = Vec::new();
+        for i in 0..25 {
+            bobs.push(
+                h.file(&bob, &format!("Secret from Bob {i}"), if i % 2 == 0 { "new" } else { "resolved" }, i).await,
+            );
+        }
+        let mine = h.file(&ada, "Ada's only ticket", "new", 99).await;
+        let (_, _, fresh) = h.list(Some(&h.session("u3", "New Bot", &["user"]).await), "?tab=all").await;
+        assert_eq!(fresh["counts"], json!({ "open": 0, "resolved": 0, "all": 0 }));
+        for query in [
+            "?tab=all",
+            "?tab=open",
+            "?tab=resolved",
+            "?tab=all&q=Secret",
+            &format!("?tab=all&q={}", bobs[0]),
+            "?tab=all&page=2",
+        ] {
+            let (status, _, body) = h.list(Some(&ada), query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert!(!body.to_string().contains("Secret"), "{query}: no content");
+            assert!(numbers(&body).iter().all(|n| *n == mine), "{query}: no numbers");
+            assert!(body["total"].as_i64().unwrap() <= 1, "{query}: no counts");
+            assert!(body["counts"]["all"].as_i64().unwrap() <= 1, "{query}: no counts");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_14_values_are_bound_so_sql_in_q_is_just_text() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        h.file(&ada, "Normal ticket here", "new", 1).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        h.file(&bob, "Bob's ticket", "new", 1).await;
+        let (status, _, body) = h.list(Some(&ada), "?tab=all&q=%27%20OR%201%3D1%20--").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["total"], 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_12_created_at_index_exists_for_the_staff_view() {
+    with_h(|h| async move {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'ticket_created_idx'",
+        )
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(n, 1);
     })
     .await
 }

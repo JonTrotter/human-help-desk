@@ -1,0 +1,410 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Search } from 'lucide-react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { loginUrl } from '@/lib/auth-api'
+import { cleanQuery } from '@/lib/kb-api'
+import { ticketTypeFor } from '@/lib/ticket-types'
+import {
+  fetchTicketQueue,
+  isoDateTime,
+  PRIORITY_BADGE,
+  PRIORITY_LABELS,
+  QUEUE_MAX_QUERY,
+  QUEUE_PAGE_SIZE,
+  QUEUE_TABS,
+  SignedOutError,
+  stateLabel,
+  type QueueItem,
+  type QueuePage,
+  type QueueTab,
+} from '@/lib/tickets-api'
+import { cn } from '@/lib/utils'
+
+/** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
+const DESKTOP = '(min-width: 1024px)'
+const MAX_PAGE = 100_000
+
+function useIsDesktop() {
+  const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  const [desktop, setDesktop] = useState(() => (supported ? window.matchMedia(DESKTOP).matches : true))
+  useEffect(() => {
+    if (!supported) return
+    const media = window.matchMedia(DESKTOP)
+    const onChange = () => setDesktop(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [supported])
+  return desktop
+}
+
+type View = { key: string; pages: number; items: QueueItem[]; total: number; counts: QueuePage['counts'] }
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'signed-out' } | { status: 'ok'; view: View }
+
+/** The URL is untrusted: unknown tabs fall back to Open, bad pages to 1, and `q` is cleaned like the KB's. */
+function readParams(params: URLSearchParams) {
+  const rawTab = params.get('tab')
+  const tab: QueueTab = QUEUE_TABS.some((t) => t.value === rawTab) ? (rawTab as QueueTab) : 'open'
+  const q = cleanQuery(params.get('q') ?? '').text
+  const rawPage = params.get('page') ?? ''
+  const page = /^\d{1,6}$/.test(rawPage) && Number(rawPage) >= 1 ? Math.min(Number(rawPage), MAX_PAGE) : 1
+  return { tab, q, page }
+}
+
+/** A link that restores the view (AC-006-16). Defaults stay out of the URL. */
+function queueHref({ tab, q, page }: { tab: QueueTab; q: string; page: number }) {
+  const params = new URLSearchParams()
+  if (tab !== 'open') params.set('tab', tab)
+  if (q) params.set('q', q)
+  if (page > 1) params.set('page', String(page))
+  const search = params.toString()
+  return search ? `/tickets?${search}` : '/tickets'
+}
+
+function PriorityChip({ priority }: { priority: QueueItem['priority'] }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption', PRIORITY_BADGE[priority])}>
+      <span className="text-mono">{priority}</span> {PRIORITY_LABELS[priority]}
+    </span>
+  )
+}
+
+const typeName = (slug: string) => ticketTypeFor(slug)?.name ?? slug
+
+function TicketTable({ items }: { items: QueueItem[] }) {
+  const th = 'px-4 py-2 text-left text-caption text-muted-foreground'
+  return (
+    <table className="w-full rounded-lg border bg-card">
+      <caption className="sr-only">Tickets</caption>
+      <thead className="border-b bg-muted">
+        <tr>
+          {['Number', 'Priority', 'Type', 'Summary', 'State', 'Created'].map((h) => (
+            <th key={h} scope="col" className={th}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y">
+        {items.map((t) => (
+          <tr key={t.number} className="align-top hover:bg-muted">
+            <td className="px-4 py-3">
+              <span className="text-mono text-primary">{t.number}</span>
+            </td>
+            <td className="px-4 py-3">
+              <PriorityChip priority={t.priority} />
+            </td>
+            <td className="px-4 py-3 text-small">{typeName(t.type)}</td>
+            <td className="px-4 py-3">
+              <Link to={`/tickets/${t.number}`} className="text-body hover:underline">
+                {t.summary}
+              </Link>
+              <p className="text-caption text-muted-foreground">{t.affectedHuman}</p>
+            </td>
+            <td className="px-4 py-3 text-small">{stateLabel(t.state)}</td>
+            <td className="px-4 py-3 text-caption whitespace-nowrap text-muted-foreground">{isoDateTime(t.createdAt)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function TicketCards({ items }: { items: QueueItem[] }) {
+  return (
+    <ul aria-label="Tickets" className="flex flex-col gap-3">
+      {items.map((t) => (
+        <li key={t.number} className="flex flex-col gap-2 rounded-lg border bg-card p-4 shadow-[var(--shadow-sm)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-mono text-primary">{t.number}</span>
+            <PriorityChip priority={t.priority} />
+            <span className="text-caption text-muted-foreground">{typeName(t.type)}</span>
+          </div>
+          <Link to={`/tickets/${t.number}`} className="text-label hover:underline">
+            {t.summary}
+          </Link>
+          <p className="text-caption text-muted-foreground">{t.affectedHuman}</p>
+          <div className="flex flex-wrap justify-between gap-2 text-caption">
+            <span>{stateLabel(t.state)}</span>
+            <span className="text-muted-foreground">{isoDateTime(t.createdAt)}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Page numbers to show: the first, the last, and the current page with its neighbours. */
+function pageList(current: number, last: number): (number | 'gap')[] {
+  const wanted = [...new Set([1, current - 1, current, current + 1, last])].filter((p) => p >= 1 && p <= last).sort((a, b) => a - b)
+  const out: (number | 'gap')[] = []
+  wanted.forEach((p, i) => {
+    if (i > 0 && p - wanted[i - 1] > 1) out.push('gap')
+    out.push(p)
+  })
+  return out
+}
+
+function Pagination({ current, last, href }: { current: number; last: number; href: (page: number) => string }) {
+  if (last <= 1) return null
+  const step = 'inline-flex h-[var(--layout-control-height)] min-w-[var(--layout-control-height)] items-center justify-center rounded-md border bg-card px-3 text-small hover:bg-muted'
+  return (
+    <nav aria-label="Pagination" className="mt-4">
+      <ul className="flex flex-wrap items-center gap-2">
+        {current > 1 && (
+          <li>
+            <Link to={href(current - 1)} className={step}>
+              Previous
+            </Link>
+          </li>
+        )}
+        {pageList(current, last).map((p, i) =>
+          p === 'gap' ? (
+            <li key={`gap-${i}`} aria-hidden className="text-small text-muted-foreground">
+              …
+            </li>
+          ) : (
+            <li key={p}>
+              <Link
+                to={href(p)}
+                aria-label={`Page ${p}`}
+                aria-current={p === current ? 'page' : undefined}
+                className={cn(step, p === current && 'border-primary bg-accent text-accent-foreground')}
+              >
+                {p}
+              </Link>
+            </li>
+          ),
+        )}
+        {current < last && (
+          <li>
+            <Link to={href(current + 1)} className={step}>
+              Next
+            </Link>
+          </li>
+        )}
+      </ul>
+    </nav>
+  )
+}
+
+function Panel({ children, alert }: { children: ReactNode; alert?: boolean }) {
+  return (
+    <div
+      role={alert ? 'alert' : undefined}
+      className={cn(
+        'flex flex-col items-start gap-3 rounded-lg border p-6',
+        alert ? 'border-danger bg-danger-subtle' : 'bg-card',
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+function Skeleton() {
+  return (
+    <div aria-busy="true">
+      <p className="sr-only" role="status">
+        Loading tickets…
+      </p>
+      <ul aria-hidden className="divide-y rounded-lg border bg-card">
+        {Array.from({ length: 5 }, (_, i) => (
+          <li key={i} className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none">
+            <span className="h-4 w-24 rounded-sm bg-muted" />
+            <span className="h-4 w-12 rounded-sm bg-muted" />
+            <span className="h-4 flex-1 rounded-sm bg-muted" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Ticket Queue (SPEC-006, CHG-010; design spec §5). A User sees their own tickets, staff see all (Q191). */
+export function TicketQueuePage() {
+  const filterId = useId()
+  const { pathname, search } = useLocation()
+  const [params, setParams] = useSearchParams()
+  const { tab, q, page } = readParams(params)
+  const desktop = useIsDesktop()
+  const [input, setInput] = useState(q)
+  const [shownQuery, setShownQuery] = useState(q)
+  if (q !== shownQuery) {
+    // The URL changed (a link, back or forward): show its filter in the field.
+    setShownQuery(q)
+    setInput(q)
+  }
+  const [reload, setReload] = useState(0)
+  const [load, setLoad] = useState<Load>({ status: 'loading' })
+  const [loadingMore, setLoadingMore] = useState(false)
+  const viewRef = useRef<View | null>(null)
+
+  useEffect(() => {
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${reload}`
+    const prev = viewRef.current
+    // Mobile keeps what it has and appends (AC-006-16). Anything else loads afresh.
+    const appending = !desktop && prev?.key === key && prev.pages < page
+    if (!desktop && prev?.key === key && prev.pages === page) return
+    const from = desktop ? page : appending && prev ? prev.pages + 1 : 1
+    if (appending) setLoadingMore(true)
+    else {
+      viewRef.current = null
+      setLoad({ status: 'loading' })
+    }
+    const ctrl = new AbortController()
+    ;(async () => {
+      let items = appending && prev ? prev.items : []
+      let last: QueuePage | undefined
+      // Mobile opens `?page=N` by loading pages 1 to N, in order.
+      for (let p = from; p <= page; p++) {
+        last = await fetchTicketQueue({ tab, q: q || undefined, page: p }, ctrl.signal)
+        items = [...items, ...last.tickets]
+        if (items.length >= last.total) break
+      }
+      if (!last) return
+      const view: View = { key, pages: page, items, total: last.total, counts: last.counts }
+      viewRef.current = view
+      setLoad({ status: 'ok', view })
+      setLoadingMore(false)
+    })().catch((e: unknown) => {
+      if (ctrl.signal.aborted) return
+      setLoadingMore(false)
+      viewRef.current = null
+      setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
+    })
+    return () => ctrl.abort()
+  }, [desktop, tab, q, page, reload])
+
+  function setFilter(next: string, options?: { replace?: boolean }) {
+    setParams(new URLSearchParams(queueHref({ tab, q: next, page: 1 }).split('?')[1] ?? ''), options)
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const next = cleanQuery(input).text
+    setInput(next)
+    setShownQuery(next)
+    setFilter(next)
+  }
+
+  const view = load.status === 'ok' ? load.view : undefined
+  const lastPage = view ? Math.max(1, Math.ceil(view.total / QUEUE_PAGE_SIZE)) : 1
+
+  if (load.status === 'signed-out') {
+    return (
+      <>
+        <h1 className="text-h1">Ticket Queue</h1>
+        <div className="mt-6">
+          <Panel>
+            <h2 className="text-h3">Sign in to see your tickets</h2>
+            <p className="text-body text-muted-foreground">
+              The Ticket Queue shows the tickets you've filed. After you sign in, you'll come back to this page.
+            </p>
+            <Button asChild>
+              <a href={loginUrl(pathname + search)}>Sign in to continue</a>
+            </Button>
+          </Panel>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <h1 className="text-h1">Ticket Queue</h1>
+      <p className="mt-2 text-small text-muted-foreground">Everything your humans did wrong, newest first.</p>
+
+      <nav aria-label="Ticket tabs" className="mt-6 border-b">
+        <ul className="flex gap-1">
+          {QUEUE_TABS.map((t) => {
+            const current = t.value === tab
+            return (
+              <li key={t.value}>
+                <Link
+                  to={queueHref({ tab: t.value, q, page: 1 })}
+                  aria-current={current ? 'page' : undefined}
+                  className={cn(
+                    '-mb-px inline-flex border-b-2 px-3 py-2 text-label',
+                    current ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {view ? `${t.label} (${view.counts[t.value]})` : t.label}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </nav>
+
+      <form role="search" onSubmit={submit} className="mt-4 flex gap-2">
+        <label htmlFor={filterId} className="sr-only">
+          Filter tickets
+        </label>
+        <div className="flex h-[var(--layout-control-height)] flex-1 items-center gap-2 rounded-md border border-input bg-card px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+          <Search aria-hidden className="size-4 text-placeholder" />
+          <input
+            id={filterId}
+            type="search"
+            value={input}
+            maxLength={QUEUE_MAX_QUERY}
+            onChange={(e) => {
+              setInput(e.target.value)
+              if (e.target.value === '' && q) {
+                setShownQuery('')
+                setFilter('', { replace: true })
+              }
+            }}
+            placeholder="Filter by number or summary…"
+            className="flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
+          />
+        </div>
+        <Button type="submit">Filter</Button>
+      </form>
+
+      <section aria-label="Tickets" className="mt-6">
+        {load.status === 'loading' ? (
+          <Skeleton />
+        ) : load.status === 'error' ? (
+          <Panel alert>
+            <p className="text-label">We couldn’t load the Ticket Queue.</p>
+            <p className="text-small">Check your connection and try again.</p>
+            <Button variant="secondary" onClick={() => setReload((n) => n + 1)}>
+              Retry
+            </Button>
+          </Panel>
+        ) : view && view.items.length === 0 ? (
+          <Panel>
+            <p className="text-label">No tickets yet</p>
+            <p className="text-small text-muted-foreground">
+              {q ? `Nothing in this tab matches “${q}”.` : 'Your humans are behaving. Suspicious, but noted.'}
+            </p>
+            <Button asChild variant="secondary">
+              <Link to="/tickets/new">Submit a Ticket</Link>
+            </Button>
+          </Panel>
+        ) : view && desktop ? (
+          <>
+            <TicketTable items={view.items} />
+            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, page: p })} />
+          </>
+        ) : view ? (
+          <>
+            <TicketCards items={view.items} />
+            {view.items.length < view.total && (
+              <div className="mt-4 flex justify-center">
+                <Button
+                  variant="secondary"
+                  disabled={loadingMore}
+                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, page: view.pages + 1 }).split('?')[1]), { replace: true })}
+                >
+                  {loadingMore ? 'Loading…' : 'Load more'}
+                </Button>
+              </div>
+            )}
+          </>
+        ) : null}
+      </section>
+    </>
+  )
+}
