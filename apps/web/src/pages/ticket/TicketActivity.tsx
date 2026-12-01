@@ -1,0 +1,185 @@
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
+import { CircleAlert } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { loginUrl } from '@/lib/auth-api'
+import {
+  isoDateTime,
+  ReplyFieldError,
+  sendReply,
+  SignedOutError,
+  validateReply,
+  type Reply,
+} from '@/lib/tickets-api'
+import { cn } from '@/lib/utils'
+
+const ROLE_LABELS: Record<Reply['authorRole'], string> = { requester: 'Requester', agent: 'Agent' }
+
+/** Plain text: paragraphs are separated by a blank line, as the description is. No Markdown, no HTML. */
+const paragraphs = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+const CONTROL =
+  'w-full rounded-md border border-input bg-card px-3 py-2 text-body placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
+
+/** One Activity Entry (design-spec §11). Text renders as React text only (AC-006-28). */
+function ActivityEntry({ reply }: { reply: Reply }) {
+  return (
+    <article data-testid="activity-entry" className="rounded-lg bg-muted p-4">
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-label">{reply.authorName}</span>
+        <span className="text-caption text-muted-foreground">
+          <span aria-hidden>·</span> {ROLE_LABELS[reply.authorRole]}
+        </span>
+        <span className="text-caption text-muted-foreground">
+          <span aria-hidden>·</span>{' '}
+          <time dateTime={reply.createdAt} className="text-mono">
+            {isoDateTime(reply.createdAt)}
+          </time>
+        </span>
+      </p>
+      <div className="mt-2 flex flex-col gap-2">
+        {paragraphs(reply.body).map((p, i) => (
+          <p key={i} className="whitespace-pre-line text-body">
+            {p}
+          </p>
+        ))}
+      </div>
+    </article>
+  )
+}
+
+type Failure = 'signed-out' | 'error' | null
+
+function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => void }) {
+  const { pathname, search } = useLocation()
+  const id = useId()
+  const errorId = `${id}-error`
+  const captionId = `${id}-caption`
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string>()
+  const [failure, setFailure] = useState<Failure>(null)
+  const [sending, setSending] = useState(false)
+  const [announce, setAnnounce] = useState('')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (sending) return
+    setFailure(null)
+    setAnnounce('')
+    const invalid = validateReply(text)
+    if (invalid) {
+      setError(invalid)
+      field.current?.focus()
+      return
+    }
+    setError(undefined)
+    setSending(true)
+    try {
+      const reply = await sendReply(number, text)
+      onSent(reply)
+      setText('')
+      setAnnounce('Reply sent.')
+      field.current?.focus()
+    } catch (err) {
+      if (err instanceof ReplyFieldError) {
+        setError(err.message)
+        field.current?.focus()
+      } else {
+        setFailure(err instanceof SignedOutError ? 'signed-out' : 'error')
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-label">
+        Reply
+      </label>
+      <textarea
+        ref={field}
+        id={id}
+        name="body"
+        rows={4}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Write a reply… the human will not read it."
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${captionId} ${errorId}` : captionId}
+        className={CONTROL}
+      />
+      <p id={captionId} className="text-caption text-muted-foreground">
+        Only the requester and help desk staff can see replies for now.
+      </p>
+      {error && (
+        <p id={errorId} className="text-small text-danger">
+          {error}
+        </p>
+      )}
+      {failure === 'signed-out' && (
+        <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-l-4 border-l-destructive bg-card p-4">
+          <p className="text-small">You're signed out. Sign in to send your reply.</p>
+          <a href={loginUrl(pathname + search)} className="text-small text-primary underline">
+            Sign in to continue
+          </a>
+        </div>
+      )}
+      {failure === 'error' && (
+        <div role="alert" className="flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <p className="text-small">We couldn't send your reply. Check your connection and try again.</p>
+        </div>
+      )}
+      <div>
+        <Button type="submit" disabled={sending}>
+          {sending ? 'Sending…' : 'Send'}
+        </Button>
+      </div>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announce}
+      </p>
+    </form>
+  )
+}
+
+/**
+ * The Activity section on Ticket Detail (SPEC-006, AC-006-25 to AC-006-28). Oldest first at every width (Q206).
+ * A sent reply is appended in state, with no refetch and no polling.
+ */
+export function TicketActivity({
+  number,
+  replies: initial,
+  canReply,
+  className,
+}: {
+  number: string
+  replies: Reply[]
+  canReply: boolean
+  className?: string
+}) {
+  const headingId = useId()
+  const [replies, setReplies] = useState(initial)
+  return (
+    <section aria-labelledby={headingId} className={cn('flex min-w-0 flex-col gap-4', className)}>
+      <h2 id={headingId} className="text-h2">
+        Activity
+      </h2>
+      {replies.length === 0 ? (
+        <p className="text-body text-muted-foreground">No replies yet.</p>
+      ) : (
+        <div data-testid="activity-list" className="flex flex-col gap-3">
+          {replies.map((r) => (
+            <ActivityEntry key={r.id} reply={r} />
+          ))}
+        </div>
+      )}
+      {canReply && <ReplyForm number={number} onSent={(r) => setReplies((rs) => [...rs, r])} />}
+    </section>
+  )
+}

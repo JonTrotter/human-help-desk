@@ -4,17 +4,17 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207]
 ---
 
 # SPEC-006: Tickets
 
 ## Why
-Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188).
+Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, and the Ticket Queue at `/tickets`. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191).
-- Out: attachments, LLM suggested fixes (Q117), SLA timers, state changes, the activity feed and replies, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191).
+- Out: attachments, LLM suggested fixes (Q117), SLA timers, state changes, internal notes, LLM agent replies, and scripted activity entries, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -93,6 +93,65 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - sign in as `employee` (the seeded staff account) and see tickets from other accounts
   - run axe on `/tickets` (signed in, and signed-out prompt) in both themes at both viewports
 
+**Replies API (CHG-015)**
+- **AC-006-20** (CHG-015): When the ticket's author, or a signed-in Employee, sends `POST /api/tickets/:number/replies` with a JSON body `{ "body": "…" }`, the API shall store the reply and return `201` with the stored reply (the AC-006-23 reply shape). It also sets `Location: /api/tickets/:number`.
+  - The author may reply only while they still hold `user` or `employee` (`can_file_tickets`).
+  - Moderators and Admins can read every ticket (AC-006-6), but they can't reply unless they also hold `employee` or are the ticket's author (Q204).
+  - The reply check lives with the other role checks, as `CurrentUser::can_reply_to(ticket_author_subject)` in `apps/api/src/auth.rs`.
+- **AC-006-21** (CHG-015): The reply endpoint shall run its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. the number is malformed, the ticket doesn't exist, or the caller can't read it (AC-006-6): `404`, with the same body as `GET /api/tickets/:number`, so a reply can't reveal that a held ticket exists
+  4. the caller can read the ticket but can't reply (AC-006-20): `403`
+  5. body over 32 KiB: `413`
+  6. not a JSON object with exactly one field, `body`, which is a string: `400` (no `field`)
+  7. `body` invalid: `400` with `"field": "body"`. It's trimmed of leading and trailing whitespace, then it must be 1–2,000 Unicode scalar values (Rust `chars()`), and whitespace-only counts as empty.
+  8. the ticket already has 200 replies: `409` (AC-006-24)
+
+  Every response, success or error, carries `Cache-Control: no-store` and `Vary: Cookie`. Add boundary tests at exactly 2,000 four-byte characters (8,000 bytes), at 2,000 astral characters sent as `\uXXXX\uXXXX` escapes (24,000 bytes; both fit the 32 KiB limit, which covers any JSON escaping of a valid body), and at 2,001.
+- **AC-006-22** (CHG-015): The API shall take everything except the text from the server, never from the request:
+  - the author's subject and display name come from the session
+  - the role label is `requester` when the author's subject is the ticket's author, and `agent` otherwise. It's fixed when the reply is written.
+  - the visibility is `held` (Q188, Q203)
+  - the creation time is the database's `now()`, and the id is generated by the database
+
+  Storing a reply doesn't change the ticket's state, priority or any other field.
+- **AC-006-23** (CHG-015): `GET /api/tickets/:number` shall add two fields for the readers AC-006-6 allows:
+  - `replies`: every reply on the ticket, oldest first (by creation time, then id). Each reply has `id`, `body`, `authorName`, `authorRole` (`requester` or `agent`), `createdAt` (ISO 8601 UTC, as AC-006-6), and `visibility`. It never includes the author's subject.
+  - `canReply`: `true` when the caller passes `can_reply_to` (AC-006-20), otherwise `false`.
+
+  Replies are returned only inside this response. They never appear in `GET /api/tickets`, its counts or its `q` search, or on Home. Everyone who can't read the ticket gets the AC-006-6 `404`, so held replies have exactly the held ticket's audience (Q203).
+- **AC-006-24** (CHG-015): A ticket shall hold at most 200 replies. The API shall lock the ticket's row (`SELECT … FOR UPDATE`) in the same transaction that counts the replies and inserts the new one, so concurrent posts can't pass the limit. The 201st reply gets `409` with "This ticket has reached 200 replies. Submit a new ticket to continue." and nothing is written.
+
+**Replies on Ticket Detail (CHG-015)**
+- **AC-006-25** (CHG-015): The Ticket Detail page shall show an "Activity" section (H2) after the description in the main column. Below 1280px it follows the Details panel, as the page already stacks. Entries are oldest first at every width (Q206). Each entry is an `article` showing:
+  - the author's display name
+  - the role label, "Requester" or "Agent", as text after a middle dot
+  - the time in the style guide format (`2026-12-01 09:14 UTC`, Mono), inside `<time dateTime="…">` with the ISO value
+  - the body as paragraphs (split on a blank line, as the description is)
+
+  With no replies, the section shows "No replies yet." The page still loads the ticket with one request, and doesn't poll.
+- **AC-006-26** (CHG-015): While `canReply` is `true`, the Activity section shall end with a reply form:
+  - a `textarea` with the visible label "Reply" and the placeholder "Write a reply… the human will not read it."
+  - the caption "Only the requester and help desk staff can see replies for now."
+  - one primary button, "Send"
+
+  While `canReply` is `false`, there's no form, no caption, and no disabled or placeholder control.
+- **AC-006-27** (CHG-015): When the visitor sends a reply, the form shall:
+  - check it on the client first, with the same rules and messages as the API: empty gives "Required. Replies cannot be left blank.", and over 2,000 characters gives "Keep replies to 2,000 characters or fewer."
+  - show errors inline below the field, tied to it with `aria-describedby` and `aria-invalid`, with focus moved to the field. A server `400` maps to the same message, and a `409` shows the server's message the same way.
+  - disable the button and show "Sending…" on it while the request runs, so a second click can't post twice
+  - on `201`: append the returned reply to the end of the list, clear the field, keep focus in it, and announce "Reply sent." in a polite live region
+  - on `401`: keep the text and show "You're signed out. Sign in to send your reply." with a "Sign in to continue" link that returns to this ticket (`loginUrl`)
+  - on any other failure: keep the text and show "We couldn't send your reply. Check your connection and try again." in an alert
+- **AC-006-28** (CHG-015): Reply bodies and author names shall render as React text only, never as HTML and never auto-linked. Nothing in a reply changes the page's structure.
+- **AC-006-29** (E2E) (CHG-015): The Playwright suite shall:
+  - sign in as `user`, file a ticket, and send a reply on its detail page. It appears at the end of Activity with "Requester" and the text.
+  - sign in as `employee`, open the same ticket, see the user's reply, and send a reply. It shows "Agent".
+  - sign in as `user` again, reload the ticket, and see both replies, oldest first
+  - sign out and confirm the ticket's URL still shows not-found
+  - run axe on the detail page with replies and the reply form showing an inline error, in both themes at both viewports
+
 ## Design
 - **Layout and components:** design-spec §5 (Submit a Ticket and Ticket Detail rows) and the A · Clarity screens. Tokens only. Priority badges use the `priority-p1`…`priority-p4` tokens.
 - **Auth:** `CurrentUser` now carries the session's `subject` (never serialized, so `/api/me` is unchanged). Role checks live in one place, `CurrentUser::can_file_tickets` and `CurrentUser::is_staff` in `apps/api/src/auth.rs`. `Auth::is_same_origin` compares `Origin` with `PUBLIC_URL`; with sign-in off nothing is same-origin.
@@ -103,6 +162,8 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **Data (CHG-010):** `20261203000001_ticket_queue.sql` adds `ticket_created_idx` on `(created_at)` for the staff view.
 - **Ticket Queue page (CHG-010):** `src/pages/TicketQueuePage.tsx` and the `/tickets` route. `matchMedia('(min-width: 1024px)')` picks the table with numbered pages or the cards with "Load more". Tabs are links with `aria-current`. The URL is untrusted: an unknown tab falls back to Open, a bad page to 1, and `q` is cleaned with the KB's `cleanQuery`. A `401` from the list shows the sign-in prompt. `fetchTicketQueue`, `PRIORITY_BADGE` and `isoDateTime` live in `src/lib/tickets-api.ts`.
 - **`mine` (CHG-012):** `parse_list_query` also reads `mine` (only `true`, at most once). `scope_for(user, mine)` returns the session's subject when `mine` is set, for every role, and otherwise keeps the AC-006-12 rule. The rows and counts queries bind that one scope, so there's no SQL change. Home calls `fetchTicketQueue({ tab: 'open', page: 1, mine: true })` (SPEC-004, AC-004-10). The Ticket Queue UI has no `mine` filter.
+- **Replies (CHG-015):** `apps/api/src/tickets/replies.rs`. `create_reply` runs the AC-006-21 order by hand: origin, session, the number pattern and one `SELECT author_subject` for the AC-006-6 read rule (`404`, same body as `GET`), then `CurrentUser::can_reply_to(ticket_author_subject)` (the author while they hold `user` or `employee`, or any Employee), then `to_bytes` with 32 KiB, then `parse_reply_body` (a JSON object only, since serde would accept `["…"]` for a one-field struct, then `deny_unknown_fields` on `{ body: String }`, so a non-string `body` is a step 6 shape error), then `validate_reply`. The insert is one transaction: `SELECT … FOR UPDATE` on the ticket's row, `count(*)` of its replies (`409` at 200), then `INSERT … RETURNING`. `get_ticket` reads replies only after the read check and adds `replies` (oldest first by `created_at, id`) and `canReply`. Replies never touch the queue's queries. Migration `20261204000001_ticket_replies.sql` adds `ticket_reply` with `CHECK`s on length, role and visibility, and an index on `(ticket_number, created_at, id)`.
+- **Activity (CHG-015):** `src/pages/ticket/TicketActivity.tsx` renders the H2 "Activity", Activity Entries (muted surface, name in `text-label`, role and time in `text-caption text-muted-foreground`, `<time>` in mono), "No replies yet.", and the reply form while `canReply`. On Ticket Detail's grid it's the third child: `xl:col-start-1` under the description, while Details spans both rows (`xl:row-span-2`), so below 1280px it follows Details. A sent reply is appended in state. `validateReply`, `sendReply` and `ReplyFieldError` live in `src/lib/tickets-api.ts`; a `401` reuses `SignedOutError`.
 - **Copy:** the signed-out prompt and the "awaiting review" notice are plain language (style guide §3).
 
 ## Security
@@ -122,6 +183,18 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | Information disclosure | One account's tickets show to the next person on a shared device or behind a shared cache (CHG-012) | `Cache-Control: no-store` and `Vary: Cookie` on every list response. Home keeps the section's data only in component state. Sign-out is a full-page navigation (AC-003-8), and a `401` hides the section. | `ac_006_19_mine_responses_are_private`, `HomePage.test.tsx` (AC-004-13) |
 | Tampering | Ticket summaries, which visitors write, inject markup on Home (CHG-012) | Summaries render as React text only, never as HTML. Links are built from the ticket number the API returns, which matches the number pattern (AC-006-3). | `HomePage.test.tsx` (AC-004-11: a summary with markup renders as text) |
 | Denial of service | Every signed-in Home load adds a list query (CHG-012) | The query is the existing indexed, 20-row page (AC-006-13). Rate limiting stays with edge protection (Q99, Research Backlog). | `ac_006_19_mine_scopes_every_role_to_their_own_tickets` |
+| Spoofing | A caller replies as someone else, or replies as an Agent without being one (CHG-015) | The author's subject and name come from the session, and the role label is computed on the server (AC-006-22). The body has exactly one field, so `authorName`, `authorRole` or `visibility` in the body get `400`. | `ac_006_22_author_role_and_visibility_come_from_the_server`, `ac_006_21_extra_fields_are_rejected_by_the_shape` |
+| Spoofing | A signed-out caller posts a reply (CHG-015) | No session gets `401` before any lookup or body read. | `ac_006_21_checks_run_in_order_and_the_first_failure_wins` |
+| Tampering | A cross-site form posts a reply in a signed-in visitor's name (CHG-015) | The same-origin `Origin` check runs first (ADR-0002). | `ac_006_21_cross_origin_or_missing_origin_is_403` |
+| Tampering | A reply body injects markup or script into Ticket Detail (CHG-015) | Bodies and names render as React text only, never as HTML or auto-linked (AC-006-28). | `TicketActivity.test.tsx` (AC-006-28: a reply with markup renders as text) |
+| Tampering | SQL injection through the body or the ticket number (CHG-015) | Every value is a bound parameter. The number must match the ticket pattern before any query. | `ac_006_21_values_are_bound_so_sql_in_a_reply_is_just_text` |
+| Repudiation | An author denies writing a reply (CHG-015) | The subject, display name, role label and server time are stored with each reply, and there's no edit or delete. | `ac_006_22_author_role_and_visibility_come_from_the_server` |
+| Information disclosure | A reply request reveals that a held ticket exists to someone who can't read it (CHG-015) | Malformed, missing and unreadable tickets get the same `404` body as `GET` (AC-006-21 step 3), and the read check runs before the role check and before the body is read. | `ac_006_21_unreadable_tickets_get_the_same_404_as_get` |
+| Information disclosure | Held replies leak to other accounts, to signed-out visitors, through the queue, or through a shared cache (CHG-015) | Replies are returned only inside `GET /api/tickets/:number`, after the AC-006-6 read check. The list, counts and `q` never read `ticket_reply`. `Cache-Control: no-store` and `Vary: Cookie` on every response. Subjects are never serialized. | `ac_006_23_only_the_tickets_readers_see_its_replies`, `ac_006_23_replies_never_appear_in_the_queue_or_its_search`, `ac_006_21_every_reply_response_is_private` |
+| Denial of service | Oversized or malformed bodies (CHG-015) | 32 KiB body limit (`413`), a strict shape, and the 2,000-scalar limit before any write. The database `CHECK` backs up the limit. | `ac_006_21_multi_byte_maximums_fit_and_bodies_over_32_kib_get_413`, `ac_006_21_invalid_bodies_get_400_and_write_nothing` |
+| Denial of service | One ticket collects unbounded replies, so every read of it grows without limit (CHG-015) | At most 200 replies per ticket, enforced under a row lock so concurrent posts can't pass it (AC-006-24). The worst-case ticket response is about 2.4 MB (control characters escape to 6 bytes each in JSON). | `ac_006_24_the_201st_reply_gets_409_and_writes_nothing`, `ac_006_24_concurrent_replies_never_pass_the_limit` |
+| Denial of service | **Accepted risk.** A signed-in requester or Employee scripts valid replies across many tickets (CHG-015) | Replying needs a session and the reply permission. Rate limiting is the platform's edge protection (Q99), as for ticket filing. The Research Backlog's "Edge protection for the public API" row now names replies. | None (no in-app behavior) |
+| Elevation of privilege | A Moderator, Admin, role-less account, or another User replies to a ticket (CHG-015) | `can_reply_to` is the one check: the ticket's author holding `user` or `employee`, or any Employee. The page hides the form when `canReply` is `false`, but the API decides. | `ac_006_20_can_reply_to_covers_every_role`, `ac_006_20_requester_and_employee_reply_and_others_get_403`, `TicketActivity.test.tsx` (AC-006-26: no form when `canReply` is false) |
 | Elevation of privilege | A role without filing rights files, or a non-author reads a held ticket | Role checks in one place: `CurrentUser::can_file_tickets` and `CurrentUser::is_staff`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_6_author_and_staff_can_read_the_ticket` |
 
 ## Test map
@@ -146,8 +219,19 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | AC-006-16 | `TicketQueuePage.test.tsx` (AC-006-16: tab and filter reset the page; desktop numbered pages; mobile "Load more" and `?page=N` loading 1 to N) |
 | AC-006-17 | `TicketQueuePage.test.tsx` (AC-006-17: empty state; loading, error and Retry; signed-out prompt; axe signed out) |
 | AC-006-18 | `e2e/ticket-queue.spec.ts` (AC-006-18: user files 2 and filters to 1, employee sees them; axe on `/tickets` signed out and signed in, 2 themes × 2 viewports) |
+| AC-006-20 | `ac_006_20_can_reply_to_covers_every_role`, `ac_006_20_requester_and_employee_reply_and_others_get_403`, `ac_006_20_reply_returns_201_with_the_stored_reply` |
+| AC-006-21 | `ac_006_21_checks_run_in_order_and_the_first_failure_wins`, `ac_006_21_cross_origin_or_missing_origin_is_403`, `ac_006_21_unreadable_tickets_get_the_same_404_as_get`, `ac_006_21_extra_fields_are_rejected_by_the_shape`, `ac_006_21_extra_fields_are_rejected_by_the_shape_over_http`, `ac_006_21_reply_validation_trims_and_counts_unicode_scalar_values`, `ac_006_21_multi_byte_maximums_fit_and_bodies_over_32_kib_get_413`, `ac_006_21_invalid_bodies_get_400_and_write_nothing`, `ac_006_21_values_are_bound_so_sql_in_a_reply_is_just_text`, `ac_006_21_every_reply_response_is_private` |
+| AC-006-22 | `ac_006_22_author_role_is_computed_from_the_subjects`, `ac_006_22_author_role_and_visibility_come_from_the_server`, `ac_006_22_a_reply_leaves_the_ticket_unchanged` |
+| AC-006-23 | `ac_006_23_replies_come_oldest_first_with_can_reply`, `ac_006_23_only_the_tickets_readers_see_its_replies`, `ac_006_23_replies_never_appear_in_the_queue_or_its_search` |
+| AC-006-24 | `ac_006_24_the_201st_reply_gets_409_and_writes_nothing`, `ac_006_24_concurrent_replies_never_pass_the_limit`, `ac_006_24_replies_index_exists` |
+| AC-006-25 | `TicketActivity.test.tsx` (AC-006-25: entries oldest first with name, role, time and paragraphs; empty state; axe in both themes; Activity follows the description and Details from one request) |
+| AC-006-26 | `TicketActivity.test.tsx` (AC-006-26: form with label, placeholder, caption and Send; no form when `canReply` is false) |
+| AC-006-27 | `TicketActivity.test.tsx` (AC-006-27: client validation and focus; 2,000 astral characters pass; server `400` and `409` inline; Sending… blocks a second post; success appends, clears, keeps focus and announces; `401` sign-in link; other errors keep the text; axe with an error in both themes) |
+| AC-006-28 | `TicketActivity.test.tsx` (AC-006-28: a reply with markup renders as text) |
+| AC-006-29 | `e2e/ticket-replies.spec.ts` (AC-006-29: user and employee reply, both oldest first after reload, not found signed out; axe with replies and an inline error, 2 themes × 2 viewports) |
 
 ## History
 - CHG-009 (2026-12-01): added AC-006-1 to AC-006-11. Archived in `changes/archive/CHG-009-submit-ticket/`.
 - CHG-010 (2026-12-01): added AC-006-12 to AC-006-18 (the Ticket Queue). Archived in `changes/archive/CHG-010-ticket-queue/`.
 - CHG-012 (2026-12-01): added AC-006-19 (`mine=true` on the list, for Home's "My open tickets"). Archived in `changes/archive/CHG-012-home-my-tickets/`.
+- CHG-015 (2026-12-01): added AC-006-20 to AC-006-29 (ticket replies and the Activity section on Ticket Detail). Archived in `changes/archive/CHG-015-ticket-replies/`.

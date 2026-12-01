@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
+import { TicketActivity } from './ticket/TicketActivity'
 import {
   fetchTicket,
   isoDateTime,
@@ -106,7 +107,10 @@ function TicketView({ ticket }: { ticket: Ticket }) {
             ))}
           </div>
         </article>
-        <aside aria-labelledby={detailsId} className="h-fit rounded-lg border bg-card p-4">
+        <aside
+          aria-labelledby={detailsId}
+          className="h-fit rounded-lg border bg-card p-4 xl:col-start-2 xl:row-span-2 xl:row-start-1"
+        >
           <h2 id={detailsId} className="text-overline text-muted-foreground">
             Details
           </h2>
@@ -124,6 +128,13 @@ function TicketView({ ticket }: { ticket: Ticket }) {
             <DetailRow label="Filed by">{ticket.authorName}</DetailRow>
           </dl>
         </aside>
+        {/* After the description at 1280px and up; after Details below it, as the page stacks (AC-006-25). */}
+        <TicketActivity
+          number={ticket.number}
+          replies={ticket.replies ?? []}
+          canReply={ticket.canReply === true}
+          className="xl:col-start-1"
+        />
       </div>
     </>
   )
@@ -189,7 +200,7 @@ function TicketLoader({ number }: { number: string }) {
   }
 }
 
-/** Ticket Detail (SPEC-006, AC-006-9). Only what exists now: no activity feed, no SLA meter. */
+/** Ticket Detail (SPEC-006, AC-006-9, AC-006-25). Description, Details and Activity. No SLA meter yet. */
 export function TicketPage() {
   const { number = '' } = useParams()
   return <TicketLoader key={number} number={number} />
