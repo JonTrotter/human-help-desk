@@ -274,6 +274,8 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 181 | API startup without a database | **Fail fast:** with no `DATABASE_URL`, or an unreachable database, the API exits non-zero. It never quietly falls back to the in-memory seed, which would hide a broken deployment. | 🟡 |
 | 182 | KB "Was this helpful?" before sign-in | **Anonymous yes and no counts** in Postgres. The device remembers its own answer, so the buttons don't come back after a reload. Rate limiting comes with the edge protection. Per-user feedback waits for sign-in. | 🟡 |
 | 183 | KB article body format | **Structured plain-text sections** (Applies to, Symptoms, Cause, Resolution, plus an optional Note), each rendered as paragraphs. No Markdown or HTML from the database yet, so there's nothing to sanitize. The KB Editor change can revisit this. | 🟡 |
+| 184 | Browser sign-in architecture | **Backend-for-frontend:** Axum is the confidential OIDC client (Authorization Code with PKCE). Sessions live in Postgres, and only an HttpOnly cookie reaches the browser, so the SPA never holds tokens. ADR-0002. | 🟡 |
+| 185 | First sign-in change | **A local Keycloak realm with seeded accounts for each role**, in Compose and CI. GitHub and Google brokering wait for OAuth apps that Jon registers. Passkey step-up for Moderators and Admins (Q149) is its own change. | 🟡 |
 
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
