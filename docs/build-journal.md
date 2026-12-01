@@ -489,6 +489,24 @@ The conflict resolver handled the overlap. Twice it merged decision-log rows fro
 
 ---
 
+### 2026-12-01: Filing a ticket for real (CHG-009)
+
+**What:** Bots can file tickets now. A signed-in User or Employee fills in the Submit a Ticket form and lands on the ticket's own page. There's no Spicy classifier yet, so every ticket is held: only its author and the staff can see it (Q188). SPEC-006 is new, and SPEC-004's `/tickets/new` criteria were MODIFIED to replace the "not open yet" state.
+
+**How:**
+- **API:** `POST /api/tickets` runs its checks in a fixed order: origin, session, role, size, shape, then fields. The handler does this by hand instead of stacking extractors, because extractors run in an order you don't control. An anonymous or cross-origin caller can't learn anything about body validation. `GET /api/tickets/:number` returns one identical `404` for "malformed", "missing" and "not yours", so held tickets can't be probed.
+- **Numbers and priority:** a single Postgres sequence feeds every prefix, so `INC0000007` and `REQ0000007` can't both exist. Priority comes from the impact × urgency matrix on the server. A submitted `priority` is an unknown field and gets `400`.
+- **Auth:** `CurrentUser` now carries the session's `subject` behind `#[serde(skip)]`, so `/api/me` didn't change. Role checks moved into two methods (`can_file_tickets`, `is_staff`) so there's one place to audit.
+- **Web:** the client runs the same validation and uses the same messages as the API. A server `400` names its field, and the page maps it to the same inline message, with `aria-describedby` and focus. `useMe` moved out of `AppShell` so the page can share it.
+
+**What went wrong (and was useful):**
+- I wrote the first API handler and its tests in the same sitting rather than strictly test-first. One test failed on the first run, and the bug was in the test's JSON helper, which can replace a key but can't add one.
+- The Home unit test for AC-004-4 still expected "You picked: Problem". It's the MODIFIED criterion doing its job: the old behavior is gone, and the test now checks the sign-in prompt that returns to `?type=problem`.
+- TypeScript's `erasableSyntaxOnly` rejected a constructor parameter property. Plain fields fixed it.
+- The real E2E run (Keycloak sign-in, file, sign out, not found) passed first time, but axe failed at mobile width only: the 16 px type radios broke WCAG 2.2's 24 px target size (2.5.8). jsdom's axe can't measure layout, so only the browser run caught it. The radios are 24 px now.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |

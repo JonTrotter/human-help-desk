@@ -13,7 +13,7 @@ decisions: [Q113, Q186]
 `/` was still the walking-skeleton page. Home is the front door: a hero search into the Knowledge Base, the 4 ticket types (Q113) as Action Cards, and the articles people read most. It ships in slices as its data sources arrive (Q186). This slice is the part that works signed out with data that already exists.
 
 ## Scope
-- In: the hero, hero search into `/kb?q=`, 4 Action Cards, Trending articles, and an honest "not open yet" `/tickets/new` until ticket submission exists.
+- In: the hero, hero search into `/kb?q=`, 4 Action Cards, and Trending articles. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
 - Out: My open tickets, Recent public tickets, Human Status, the chat banner (each arrives with its own change, with no empty placeholders until then), tickets, status data, chat, sign-in-dependent content, and any API change.
 
 ## Acceptance criteria (EARS)
@@ -24,11 +24,11 @@ decisions: [Q113, Q186]
   - a hero search field with a visible label and a submit button
 - **AC-004-2**: When the visitor submits the hero search with text, the app shall navigate to `/kb?q=<text>`, and the Knowledge Base page shall show the matching results for that query. When the visitor submits it empty, the app shall go to `/kb`.
 - **AC-004-4**: The page shall show 4 Action Cards in this order: Incident, Service Request, Problem, Change (Q113). Each card shows its name, a one-line description, and an icon. The whole card is one link to `/tickets/new?type=<incident|request|problem|change>` (design-spec component map).
-- **AC-004-5**: Until ticket submission exists, `/tickets/new` shall show an honest "not open yet" state (§7 empty-state pattern): the fact, a link to the Knowledge Base, and one dry line. When `type` is exactly one of the 4 known slugs, it shall show "You picked: <name>", using the exact capitalized name from the style guide.
+- **AC-004-5** (MODIFIED by CHG-009): `/tickets/new` shall show the Submit a Ticket form (SPEC-006, AC-006-7), or a plain-language sign-in prompt that returns to the page when the visitor is signed out. When `type` is exactly one of the 4 known slugs, that type's card shall be pre-selected.
 - **AC-004-6**: The page shall show "Trending articles": the 5 most-viewed published articles, each with its number in the Mono style, its title and its category, linking to the article. It shall have loading, empty and error states (§7). The error state's Retry refetches only this panel.
 - **AC-004-7**: The walking-skeleton API health line shall be removed from Home.
-- **AC-004-8** (E2E): The Playwright suite shall cover the hero search through to KB results, one Action Card through to the "not open yet" page, and a trending article through to its page. axe runs on `/` and `/tickets/new` in both themes at both viewports.
-- **AC-004-9**: If `type` is missing, unknown, differently cased, or repeated, `/tickets/new` shall show the "not open yet" state without a "You picked" line. The page shall never display the raw `type` value.
+- **AC-004-8** (E2E): The Playwright suite shall cover the hero search through to KB results, one Action Card through to `/tickets/new` (the sign-in prompt, since the suite is signed out there), and a trending article through to its page. axe runs on `/` and `/tickets/new` in both themes at both viewports.
+- **AC-004-9** (MODIFIED by CHG-009): If `type` is missing, unknown, differently cased, or repeated, `/tickets/new` shall pre-select no type. The page shall never display the raw `type` value.
 
 AC-004-3 was retired before release. Its behavior (the KB search driven by the URL) is AC-001-9's extension in SPEC-001.
 
@@ -41,3 +41,4 @@ AC-004-3 was retired before release. Its behavior (the KB search driven by the U
 
 ## Delta
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): added AC-004-1, AC-004-2 and AC-004-4 to AC-004-9.
+- CHG-009 (archived in `changes/archive/CHG-009-submit-ticket/`): MODIFIED AC-004-5 and AC-004-9. `/tickets/new` shows the form, or the sign-in prompt when signed out; the type pre-selection keeps the strict-slug rule. Tests: `NewTicketPage.test.tsx` (AC-004-5, AC-004-9), `HomePage.test.tsx` (AC-004-4), `e2e/home.spec.ts` and `e2e/a11y.spec.ts` (AC-004-8).

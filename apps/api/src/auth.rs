@@ -212,19 +212,19 @@ impl Auth {
         Ok(Provider { client, end_session: logout.end_session_endpoint, fetched: Instant::now() })
     }
 
-    fn pool(&self) -> Result<&PgPool, String> {
+    pub(crate) fn pool(&self) -> Result<&PgPool, String> {
         self.pool.as_ref().ok_or_else(|| "sign-in is not configured".into())
     }
 
     /// The signed-in visitor for a session ID, if the session exists and hasn't expired. Touches `last_seen_at`.
     pub async fn session_user(&self, session_id: &str) -> Option<CurrentUser> {
         let pool = self.pool.as_ref()?;
-        let row: Option<(String, String, Vec<String>)> = sqlx::query_as(
+        let row: Option<(String, String, String, Vec<String>)> = sqlx::query_as(
             "UPDATE auth_session SET last_seen_at = now() \
              WHERE id_hash = $1 \
                AND created_at > now() - make_interval(secs => $2) \
                AND last_seen_at > now() - make_interval(secs => $3) \
-             RETURNING name, email, roles",
+             RETURNING subject, name, email, roles",
         )
         .bind(hash(session_id))
         .bind(SESSION_ABSOLUTE_SECS as f64)
@@ -233,7 +233,19 @@ impl Auth {
         .await
         .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
         .ok()?;
-        row.map(|(name, email, roles)| CurrentUser { name, email, roles })
+        row.map(|(subject, name, email, roles)| CurrentUser { subject, name, email, roles })
+    }
+
+    /// The signed-in visitor for a request's session cookie, if any. The `CurrentUser` extractor uses this.
+    pub async fn user_from_headers(&self, headers: &HeaderMap) -> Option<CurrentUser> {
+        self.session_user(cookie(headers, SESSION_COOKIE)?).await
+    }
+
+    /// True if `Origin` is exactly the app's own public origin (ADR 0002). State-changing requests need it.
+    /// With sign-in off there's no known origin, so nothing is same-origin.
+    pub fn is_same_origin(&self, headers: &HeaderMap) -> bool {
+        let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+        matches!((origin, self.settings.as_ref()), (Some(o), Some(s)) if o == s.public_url)
     }
 }
 
@@ -286,6 +298,9 @@ fn not_signed_in() -> Response {
 /// session, no request (`401` with the JSON error body).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CurrentUser {
+    /// The identity provider's `sub`. Never sent to the browser.
+    #[serde(skip)]
+    pub subject: String,
     pub name: String,
     pub email: String,
     pub roles: Vec<String>,
@@ -300,8 +315,24 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let auth = Arc::<Auth>::from_ref(state);
-        let Some(id) = cookie(&parts.headers, SESSION_COOKIE) else { return Err(not_signed_in()) };
-        auth.session_user(id).await.ok_or_else(not_signed_in)
+        auth.user_from_headers(&parts.headers).await.ok_or_else(not_signed_in)
+    }
+}
+
+/// Every role check lives here (CHG-009).
+impl CurrentUser {
+    fn has(&self, role: &str) -> bool {
+        self.roles.iter().any(|r| r == role)
+    }
+
+    /// Filing tickets is a User or Employee action (Q43, AC-006-1). Moderators and Admins need one of those too.
+    pub fn can_file_tickets(&self) -> bool {
+        self.has("user") || self.has("employee")
+    }
+
+    /// Employees, Moderators and Admins can read any ticket, held or not (AC-006-6).
+    pub fn is_staff(&self) -> bool {
+        self.has("employee") || self.has("moderator") || self.has("admin")
     }
 }
 

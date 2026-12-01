@@ -1,31 +1,295 @@
-import { Link, useSearchParams } from 'react-router'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ticketTypeFor } from '@/lib/ticket-types'
+import { loginUrl } from '@/lib/auth-api'
+import { TICKET_TYPES, ticketTypeFor } from '@/lib/ticket-types'
+import {
+  createTicket,
+  FIELD_ORDER,
+  LEVELS,
+  PRIORITY_LABELS,
+  priorityFor,
+  TicketFieldError,
+  validateTicket,
+  type FieldErrors,
+  type FieldName,
+  type Level,
+  type TicketForm,
+} from '@/lib/tickets-api'
+import { useMe } from '@/lib/use-me'
+import { cn } from '@/lib/utils'
+
+const CONTROL =
+  'w-full rounded-md border border-input bg-card px-3 text-body placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
 
 /**
- * `/tickets/new` until ticket submission exists (SPEC-004, AC-004-5 and AC-004-9): an honest
- * "not open yet" state. "You picked" appears only for exactly one known, lower-case `type`.
- * The raw `type` value is never rendered.
+ * `/tickets/new` (SPEC-006, AC-006-7, AC-006-8). Signed out, a plain prompt to sign in that comes back here.
+ * The type is pre-selected only for exactly one known, lower-case `type` (AC-004-9). The raw value is never shown.
  */
 export function NewTicketPage() {
-  const [params] = useSearchParams()
-  const types = params.getAll('type')
-  const picked = types.length === 1 ? ticketTypeFor(types[0]) : undefined
+  const me = useMe()
+  const { pathname, search } = useLocation()
+  const canFile = me?.roles.some((r) => r === 'user' || r === 'employee')
 
   return (
-    <>
+    <div className="max-w-3xl">
       <h1 className="text-h1">Submit a Ticket</h1>
-      <div className="mt-6 flex flex-col items-center gap-3 rounded-lg border bg-card px-6 py-10 text-center">
-        <span aria-hidden className="size-16 rounded-full border-2 border-primary bg-accent" />
-        {picked && <p className="text-small text-muted-foreground">You picked: {picked.name}</p>}
-        <p className="text-label">Ticket submission isn’t open yet.</p>
-        <Button variant="secondary" asChild>
-          <Link to="/kb">Browse the Knowledge Base</Link>
-        </Button>
-        <p data-testid="tickets-new-dry-line" className="text-small text-muted-foreground">
-          Until then, your human’s issue joins the queue of things nobody has fixed.
+      {me === undefined && (
+        <p role="status" className="mt-2 text-body text-muted-foreground">
+          Checking your sign-in…
         </p>
+      )}
+      {me === null && (
+        <div className="mt-6 flex flex-col items-start gap-3 rounded-lg border bg-card p-6">
+          <h2 className="text-h3">Sign in to submit a ticket</h2>
+          <p className="text-body text-muted-foreground">
+            You need to be signed in to submit a ticket. After you sign in, you'll come back to this page.
+          </p>
+          <Button asChild>
+            <a href={loginUrl(pathname + search)}>Sign in to continue</a>
+          </Button>
+        </div>
+      )}
+      {me && !canFile && (
+        <p className="mt-6 rounded-lg border bg-card p-6 text-body">
+          Your account can't submit tickets. Only User and Employee accounts can.
+        </p>
+      )}
+      {me && canFile && <TicketFormView />}
+    </div>
+  )
+}
+
+function initialType(params: URLSearchParams) {
+  const types = params.getAll('type')
+  return (types.length === 1 && ticketTypeFor(types[0])?.slug) || ''
+}
+
+function TicketFormView() {
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const formRef = useRef<HTMLFormElement>(null)
+  const [form, setForm] = useState<TicketForm>(() => ({
+    type: initialType(params),
+    name: '',
+    role: '',
+    tenureYears: '',
+    summary: '',
+    description: '',
+    impact: 'medium',
+    urgency: 'medium',
+  }))
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [failed, setFailed] = useState(false)
+  const [sending, setSending] = useState(false)
+  const priority = priorityFor(form.impact, form.urgency)
+
+  const set = <K extends keyof TicketForm>(key: K, value: TicketForm[K]) => setForm((f) => ({ ...f, [key]: value }))
+
+  function focusFirst(errs: FieldErrors) {
+    const first = FIELD_ORDER.find((f) => errs[f])
+    if (!first) return
+    const el =
+      first === 'type'
+        ? formRef.current?.querySelector<HTMLElement>('input[name="type"]:checked, input[name="type"]')
+        : formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)
+    el?.focus()
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (sending) return
+    setFailed(false)
+    const errs = validateTicket(form)
+    setErrors(errs)
+    if (Object.keys(errs).length > 0) {
+      focusFirst(errs)
+      return
+    }
+    setSending(true)
+    try {
+      const number = await createTicket(form)
+      navigate(`/tickets/${number}`)
+    } catch (err) {
+      setSending(false)
+      if (err instanceof TicketFieldError && err.field) {
+        const serverErrs = { [err.field]: err.message }
+        setErrors(serverErrs)
+        focusFirst(serverErrs)
+      } else {
+        setFailed(true)
+      }
+    }
+  }
+
+  return (
+    <form ref={formRef} noValidate onSubmit={submit} className="mt-6 flex flex-col gap-6">
+      {failed && (
+        <div role="alert" className="flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="text-label">We couldn't submit your ticket</h2>
+            <p className="mt-1 text-small">Something went wrong on our side. Your answers are still here. Try again.</p>
+          </div>
+        </div>
+      )}
+
+      <fieldset aria-describedby={errors.type ? 'type-error' : undefined} className="flex flex-col gap-3">
+        <legend className="text-label">Ticket type</legend>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {TICKET_TYPES.map((t) => {
+            const Icon = t.icon
+            return (
+              <label
+                key={t.slug}
+                className="flex cursor-pointer gap-3 rounded-lg border bg-card p-4 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-2"
+              >
+                <input
+                  type="radio"
+                  name="type"
+                  value={t.slug}
+                  checked={form.type === t.slug}
+                  onChange={() => set('type', t.slug)}
+                  aria-invalid={errors.type ? true : undefined}
+                  className="size-6 shrink-0 accent-primary"
+                />
+                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+                <span className="flex flex-col gap-1">
+                  <span className="text-label">{t.name}</span>
+                  <span className="text-small text-muted-foreground">{t.description}</span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+        <FieldError id="type-error" message={errors.type} />
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+        <legend className="px-1 text-label">Affected human</legend>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_8rem]">
+          <Field name="name" label="Name" error={errors.name}>
+            {(p) => <input {...p} type="text" autoComplete="off" value={form.name} onChange={(e) => set('name', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+          </Field>
+          <Field name="role" label="Role" error={errors.role}>
+            {(p) => <input {...p} type="text" autoComplete="off" value={form.role} onChange={(e) => set('role', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+          </Field>
+          <Field name="tenureYears" label="Tenure (years)" error={errors.tenureYears}>
+            {(p) => (
+              <input
+                {...p}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={form.tenureYears}
+                onChange={(e) => set('tenureYears', e.target.value)}
+                className={cn(CONTROL, 'h-9')}
+              />
+            )}
+          </Field>
+        </div>
+      </fieldset>
+
+      <Field name="summary" label="Summary" hint="One line, 5 to 120 characters." error={errors.summary}>
+        {(p) => <input {...p} type="text" autoComplete="off" value={form.summary} onChange={(e) => set('summary', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+      </Field>
+
+      <Field name="description" label="Description" hint="What happened, and what you've tried. 10 to 4,000 characters." error={errors.description}>
+        {(p) => <textarea {...p} rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(CONTROL, 'py-2')} />}
+      </Field>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field name="impact" label="Impact" error={errors.impact}>
+          {(p) => <LevelSelect {...p} value={form.impact} onChange={(v) => set('impact', v)} />}
+        </Field>
+        <Field name="urgency" label="Urgency" error={errors.urgency}>
+          {(p) => <LevelSelect {...p} value={form.urgency} onChange={(v) => set('urgency', v)} />}
+        </Field>
+        <div className="flex flex-col gap-2">
+          <span id="priority-label" className="text-label">
+            Priority
+          </span>
+          <output
+            aria-labelledby="priority-label"
+            aria-live="polite"
+            data-testid="calculated-priority"
+            className="flex h-9 items-center gap-2 rounded-md border bg-muted px-3"
+          >
+            <span className="text-mono">{priority}</span>
+            <span className="text-body">{PRIORITY_LABELS[priority]}</span>
+          </output>
+          <p className="text-caption text-muted-foreground">Calculated from impact and urgency.</p>
+        </div>
       </div>
-    </>
+
+      <div>
+        <Button type="submit" disabled={sending}>
+          {sending ? 'Submitting…' : 'Submit Ticket'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+type ControlProps = {
+  id: string
+  name: FieldName
+  'aria-invalid': true | undefined
+  'aria-describedby': string | undefined
+}
+
+/** A labelled control with its hint and inline error, tied together with `aria-describedby` (AC-006-8). */
+function Field({
+  name,
+  label,
+  hint,
+  error,
+  children,
+}: {
+  name: FieldName
+  label: string
+  hint?: string
+  error?: string
+  children: (props: ControlProps) => ReactNode
+}) {
+  const id = useId()
+  const hintId = `${id}-hint`
+  const errorId = `${id}-error`
+  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-label">
+        {label}
+      </label>
+      {children({ id, name, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
+      {hint && (
+        <p id={hintId} className="text-caption text-muted-foreground">
+          {hint}
+        </p>
+      )}
+      <FieldError id={errorId} message={error} />
+    </div>
+  )
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null
+  return (
+    <p id={id} className="text-small text-danger">
+      {message}
+    </p>
+  )
+}
+
+function LevelSelect({ value, onChange, ...props }: ControlProps & { value: Level; onChange: (v: Level) => void }) {
+  return (
+    <select {...props} value={value} onChange={(e) => onChange(e.target.value as Level)} className={cn(CONTROL, 'h-9')}>
+      {LEVELS.map((l) => (
+        <option key={l.value} value={l.value}>
+          {l.label}
+        </option>
+      ))}
+    </select>
   )
 }
