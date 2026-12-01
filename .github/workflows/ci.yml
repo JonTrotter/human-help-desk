@@ -40,9 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" != pull_request ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(git diff --name-only "$BASE...$HEAD")
+          files=$(git diff --name-only --no-renames "$BASE...$HEAD")
           echo "$files" | sed 's/^/changed: /'
-          # Allowlist, never a denylist: anything not clearly documentation counts as code.
+          # Allowlist, never a denylist: anything not clearly documentation counts as code. --no-renames lists
+          # both sides of a rename, so moving code into docs/ still counts as code (#39 security review).
           if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(docs/|changes/|specs/)|\.md$'; then
             echo "Docs-only change: web, api and e2e are skipped."
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -104,11 +105,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       # The test image (toolchain plus build output) is several GB, too big to pass between jobs, so it's built
       # here with a layer cache. Debug profile: tests don't need LTO.
       - name: Build the Rust tests (Dockerfile target api-test, cached)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: api-test
@@ -133,9 +134,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the runtime image (cached)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: runtime
