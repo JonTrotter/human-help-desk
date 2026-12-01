@@ -402,20 +402,23 @@ pub struct ListQuery {
     pub q: Option<String>,
     /// 1-based.
     pub page: u32,
+    /// `mine=true`: only the session's own tickets, whatever the role (AC-006-19).
+    pub mine: bool,
 }
 
-/// Parses `tab`, `q` and `page`. A repeated or invalid value is an error. Other parameters are ignored.
+/// Parses `tab`, `q`, `page` and `mine`. A repeated or invalid value is an error. Other parameters are ignored.
 pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
-    let (mut tab, mut q, mut page) = (None, None, None);
+    let (mut tab, mut q, mut page, mut mine) = (None, None, None, None);
     for (key, value) in pairs {
         let slot = match key.as_str() {
             "tab" => &mut tab,
             "q" => &mut q,
             "page" => &mut page,
+            "mine" => &mut mine,
             _ => continue,
         };
         if slot.replace(value).is_some() {
-            return Err("Send each of tab, q and page at most once.");
+            return Err("Send each of tab, q, page and mine at most once.");
         }
     }
     let tab = match tab.as_deref() {
@@ -444,7 +447,12 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
             .filter(|&n| n >= 1)
             .ok_or("Enter a page number of 1 or more.")?,
     };
-    Ok(ListQuery { tab, q, page })
+    let mine = match mine.as_deref() {
+        None => false,
+        Some("true") => true,
+        Some(_) => return Err("Set mine to true, or leave it out."),
+    };
+    Ok(ListQuery { tab, q, page, mine })
 }
 
 /// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
@@ -463,8 +471,9 @@ pub fn like_pattern(q: &str) -> String {
 
 /// The one place that decides whose tickets a visitor may list (AC-006-12). `None` means every ticket, for
 /// Employees, Moderators and Admins. Everyone else, with or without the `user` role, gets only their own.
-pub fn scope_for(user: &CurrentUser) -> Option<&str> {
-    if user.is_staff() {
+/// `mine` only narrows: it always means the session's own subject, never a value from the request (AC-006-19).
+pub fn scope_for(user: &CurrentUser, mine: bool) -> Option<&str> {
+    if user.is_staff() && !mine {
         None
     } else {
         Some(user.subject.as_str())
@@ -528,7 +537,7 @@ fn affected_display(name: &str, role: &str, years: i16) -> String {
     format!("{name} ({role}, {years} {})", if years == 1 { "yr" } else { "yrs" })
 }
 
-/// `GET /api/tickets` (AC-006-12 to AC-006-14): the visitor's queue page. Session first, then the query.
+/// `GET /api/tickets` (AC-006-12 to AC-006-14, AC-006-19): the visitor's queue page. Session first, then the query.
 async fn list_tickets(
     State(auth): State<Arc<Auth>>,
     headers: HeaderMap,
@@ -548,7 +557,7 @@ async fn list_tickets(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
     };
-    match fetch_queue(pool, scope_for(&user), &query).await {
+    match fetch_queue(pool, scope_for(&user, query.mine), &query).await {
         Ok(page) => no_store(Json(page).into_response()),
         Err(e) => unavailable(e),
     }

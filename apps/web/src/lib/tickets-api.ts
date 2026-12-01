@@ -209,13 +209,17 @@ export type QueuePage = {
 
 export class SignedOutError extends Error {}
 
-/** `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff. */
+/**
+ * `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff.
+ * `mine` narrows any role to the tickets the account filed (AC-006-19).
+ */
 export async function fetchTicketQueue(
-  query: { tab: QueueTab; q?: string; page: number },
+  query: { tab: QueueTab; q?: string; page: number; mine?: boolean },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
   const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
   if (query.q) params.set('q', query.q)
+  if (query.mine) params.set('mine', 'true')
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',

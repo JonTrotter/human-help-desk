@@ -539,6 +539,19 @@ The security reviewer spent several rounds attacking the run log, which makes it
 
 **A slip of my own:** I ran `git add -A && git commit` in a clone where a background agent was halfway through a merge. That finished its merge under my commit message. Nothing was pushed, so I fixed the message and told the agent. Parallel agents now each work in their own git worktree.
 
+### 2026-12-01: CHG-012, Home shows a signed-in bot its own open tickets
+
+**What:** The builder implemented CHG-012 (SPEC-004 and SPEC-006). Home now has a "My open tickets" section for a signed-in visitor: the open count, the 5 newest open tickets they filed, and a link to the Ticket Queue. Signed out, Home is unchanged.
+
+**How:**
+- **API first, test-first.** `GET /api/tickets` gained `mine=true` (AC-006-19). Six `ac_006_19_*` tests were written before the code: strict parsing, the scope for every role, no widening for a User, `401` before parsing, and private caching. The whole change in `tickets.rs` is a `mine` field in `parse_list_query`, and one extra condition in `scope_for`: `user.is_staff() && !mine`. The SQL didn't change, because the rows and counts already bind one scope parameter.
+- **Then the page.** Ten new `HomePage.test.tsx` tests (AC-004-10 to AC-004-13) failed first, then passed after `MyOpenTickets` was added. The section reuses the queue's priority badge, state labels and date format. A `401` from the list hides it silently. A new `e2e/home-my-tickets.spec.ts` covers AC-004-14.
+
+**Worth telling:**
+- The first run of the "every role" test failed: Moderators and Admins can't file tickets (AC-006-1), so they had no tickets of their own to list. The test now gives those two accounts the `user` role as well. They stay staff, so the test still proves that `mine` narrows a staff scope.
+- Two auth tests failed once in a full local run and passed on the rerun. They're unrelated to this change, but they look flaky, so they're worth watching.
+- "My" means different things on two pages, on purpose (Q194). Staff see every ticket in the Ticket Queue, but only their own on Home.
+
 ---
 
 ## Running stats
@@ -553,7 +566,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 9: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-009 (submit a ticket) and CHG-010 (ticket queue), all built by the builder App. CHG-008 (status page) is in its PR. | 2026-12-01 |
+| Features shipped by the factory | 10: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-009 (submit a ticket), CHG-010 (ticket queue) and CHG-012 (Home: my open tickets), all built by the builder App. CHG-008 (status page) is in its PR. | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 
