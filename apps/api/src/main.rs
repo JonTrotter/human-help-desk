@@ -1,5 +1,6 @@
 //! Human Help Desk API: serves the JSON API under `/api` and the built SPA for everything else.
 
+mod auth;
 mod db;
 mod kb;
 
@@ -70,18 +71,24 @@ async fn timeout(State(limit): State<Duration>, req: Request, next: Next) -> Res
 
 /// Builds the router over a Knowledge Base repository (Postgres in production), with the default timeout.
 /// `static_dir` is the built SPA; unknown paths fall back to `index.html`.
-pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>) -> Router {
-    app_with_timeout(static_dir, kb_repo, REQUEST_TIMEOUT)
+pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<auth::Auth>) -> Router {
+    app_with_timeout(static_dir, kb_repo, auth, REQUEST_TIMEOUT)
 }
 
 /// As `app`, with a request timeout of `limit`.
-pub fn app_with_timeout<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, limit: Duration) -> Router {
+pub fn app_with_timeout<R: kb::KbRepository>(
+    static_dir: &str,
+    kb_repo: Arc<R>,
+    auth: Arc<auth::Auth>,
+    limit: Duration,
+) -> Router {
     let spa = ServeDir::new(static_dir)
         .fallback(ServeFile::new(format!("{static_dir}/index.html")));
     Router::new()
         .route("/api/health", get(health))
         .route("/api/version", get(version))
         .merge(kb::router(kb_repo))
+        .merge(auth::router(auth))
         .fallback_service(spa)
         .layer(middleware::from_fn_with_state(limit, timeout))
         .layer(TraceLayer::new_for_http())
@@ -93,6 +100,18 @@ async fn main() -> ExitCode {
         .json()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+
+    // Sign-in settings come first: a half-configured identity provider is a startup error (SPEC-003).
+    let oidc = match auth::OidcSettings::from_env(|name| std::env::var(name).ok()) {
+        Ok(oidc) => oidc,
+        Err(e) => {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    };
+    if oidc.is_none() {
+        tracing::warn!("OIDC_ISSUER is not set, so sign-in is off and every visitor is signed out");
+    }
 
     // Connect and migrate before binding, so no request is accepted without a migrated database
     // (AC-001-16). Any failure logs the reason and exits non-zero (AC-001-17, Q181).
@@ -122,7 +141,9 @@ async fn main() -> ExitCode {
     };
     tracing::info!(addr = %listener.local_addr().unwrap_or(addr), "listening");
     let limit = request_timeout(std::env::var("REQUEST_TIMEOUT_MS").ok());
-    let served = axum::serve(listener, app_with_timeout(&static_dir, Arc::new(kb::PgKbRepository::new(pool)), limit))
+    let auth = Arc::new(auth::Auth::new(oidc, pool.clone()));
+    let app = app_with_timeout(&static_dir, Arc::new(kb::PgKbRepository::new(pool)), auth, limit);
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
         .await;
     match served {
@@ -142,7 +163,7 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_app(static_dir: &str) -> Router {
-        app(static_dir, Arc::new(kb::InMemoryKbRepository::seeded()))
+        app(static_dir, Arc::new(kb::InMemoryKbRepository::seeded()), Arc::new(auth::Auth::disabled()))
     }
 
     #[tokio::test]
@@ -207,7 +228,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = app_with_timeout("./static", Arc::new(kb::InMemoryKbRepository::seeded()), timeout);
+        let app = app_with_timeout("./static", Arc::new(kb::InMemoryKbRepository::seeded()), Arc::new(auth::Auth::disabled()), timeout);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
         let started = std::time::Instant::now();
@@ -287,7 +308,7 @@ Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
                 let embedded: Vec<i64> = db::MIGRATOR.iter().map(|m| m.version).collect();
                 assert!(!embedded.is_empty());
                 assert_eq!(applied, embedded, "every migration in apps/api/migrations is applied");
-                let res = app("./static", Arc::new(kb::PgKbRepository::new(pool)))
+                let res = app("./static", Arc::new(kb::PgKbRepository::new(pool)), Arc::new(auth::Auth::disabled()))
                     .oneshot(Request::get("/api/kb/articles").body(Body::empty()).unwrap())
                     .await
                     .unwrap();
