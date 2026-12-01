@@ -1,0 +1,96 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { themeColor } from './tokens'
+
+// SPEC-006 (CHG-010): the Ticket Queue, against `docker compose up` with Keycloak. Runs in the mobile and
+// desktop projects, so it covers the Ticket Cards and the table. Accounts come from deploy/keycloak/hhd-realm.json.
+const USER = { username: 'user', password: 'user-password-local-only' }
+const EMPLOYEE = { username: 'employee', password: 'employee-password-local-only' }
+const THEMES = ['light', 'dark'] as const
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+/** Signs in from the signed-out /tickets prompt, and comes back to the queue. */
+async function signInToQueue(page: Page, account: { username: string; password: string }) {
+  await page.context().clearCookies()
+  await page.goto('/tickets')
+  await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
+  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
+  await page.locator('#username').fill(account.username)
+  await page.locator('#password').fill(account.password)
+  await page.locator('#kc-login').click()
+  await expect(page).toHaveURL(/\/tickets$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Ticket Queue' })).toBeVisible()
+}
+
+async function fileIncident(page: Page, summary: string) {
+  await page.goto('/tickets/new?type=incident')
+  await page.getByLabel('Name').fill('Dave')
+  await page.getByLabel('Role').fill('Senior Engineer')
+  await page.getByLabel('Tenure (years)').fill('14')
+  await page.getByLabel('Summary').fill(summary)
+  await page.getByLabel('Description').fill('Refuses to restart. Says it is "fine". It is not fine.')
+  await page.getByRole('button', { name: 'Submit Ticket' }).click()
+  await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
+}
+
+async function filter(page: Page, q: string) {
+  await page.getByLabel('Filter tickets').fill(q)
+  await page.getByRole('button', { name: 'Filter' }).click()
+}
+
+async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number]) {
+  const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  expect(background).toBe(themeColor(theme, 'background'))
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+  expect(results.violations).toEqual([])
+}
+
+test('AC-006-18: a user sees and filters their own tickets, and an employee sees tickets from other accounts', async ({
+  page,
+}, testInfo) => {
+  const tag = `q${testInfo.project.name}${Date.now()}`
+  const alpha = `Queue ${tag} alpha`
+  const beta = `Queue ${tag} beta`
+  await signInToQueue(page, USER)
+  await fileIncident(page, alpha)
+  await fileIncident(page, beta)
+
+  await page.goto('/tickets')
+  await expect(page.getByRole('link', { name: alpha })).toBeVisible()
+  await expect(page.getByRole('link', { name: beta })).toBeVisible()
+  await filter(page, `${tag} alpha`)
+  await expect(page).toHaveURL(/[?&]q=/)
+  await expect(page.getByRole('link', { name: alpha })).toBeVisible()
+  await expect(page.getByRole('link', { name: beta })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'All (1)' })).toBeVisible()
+
+  // The link restores the view.
+  await page.reload()
+  await expect(page.getByLabel('Filter tickets')).toHaveValue(`${tag} alpha`)
+  await expect(page.getByRole('link', { name: beta })).toHaveCount(0)
+
+  await signInToQueue(page, EMPLOYEE)
+  await filter(page, tag)
+  await expect(page.getByRole('link', { name: alpha })).toBeVisible()
+  await expect(page.getByRole('link', { name: beta })).toBeVisible()
+  await page.getByRole('link', { name: beta }).click()
+  await expect(page.getByRole('heading', { level: 1, name: beta })).toBeVisible()
+})
+
+for (const theme of THEMES) {
+  test(`AC-006-18: /tickets signed out and signed in has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/tickets')
+    await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+
+    await signInToQueue(page, USER)
+    await fileIncident(page, `Queue axe check, ${theme} theme`)
+    await page.goto('/tickets')
+    await expect(page.getByRole('link', { name: `Queue axe check, ${theme} theme` }).first()).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+  })
+}

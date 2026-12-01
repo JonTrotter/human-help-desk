@@ -3,14 +3,20 @@ import { Link, useParams } from 'react-router'
 import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
-import { fetchTicket, PRIORITY_LABELS, stateLabel, TicketNotFoundError, type Priority, type Ticket } from '@/lib/tickets-api'
+import {
+  fetchTicket,
+  isoDateTime,
+  PRIORITY_BADGE,
+  PRIORITY_LABELS,
+  stateLabel,
+  TicketNotFoundError,
+  type Ticket,
+} from '@/lib/tickets-api'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: Ticket }
 
 const NUMBER = /^(INC|REQ|PRB|CHG)\d{7}$/
 
-/** `createdAt` is always UTC (`2026-11-30T09:14:00Z`), shown as `2026-11-30 09:14 UTC` (style guide). */
-const isoDateTime = (utc: string) => `${utc.slice(0, 10)} ${utc.slice(11, 16)} UTC`
 
 /** Plain-text description: paragraphs are separated by a blank line. No Markdown, no HTML. */
 const paragraphs = (text: string) =>
@@ -18,13 +24,6 @@ const paragraphs = (text: string) =>
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-
-const PRIORITY_BADGE: Record<Priority, string> = {
-  P1: 'bg-priority-p1-subtle text-priority-p1',
-  P2: 'bg-priority-p2-subtle text-priority-p2',
-  P3: 'bg-priority-p3-subtle text-priority-p3',
-  P4: 'bg-priority-p4-subtle text-priority-p4',
-}
 
 function Badge({ testId, className, children }: { testId: string; className: string; children: ReactNode }) {
   return (

@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use axum::{
     body::{to_bytes, Body},
-    extract::{rejection::PathRejection, Path, State},
+    extract::{
+        rejection::{PathRejection, QueryRejection},
+        Path, Query, State,
+    },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -15,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::postgres::PgPool;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, CurrentUser};
 
 /// Ticket bodies over this many bytes get `413` (AC-006-2). A 4000-scalar description of 4-byte characters is
 /// 16,000 bytes, so this leaves room for it and every other field.
@@ -64,9 +67,7 @@ pub fn priority(impact: Level, urgency: Level) -> &'static str {
 
 /// True for a well-formed ticket number: a type prefix plus exactly 7 ASCII digits (AC-006-3).
 pub fn is_ticket_number(s: &str) -> bool {
-    s.len() == 10
-        && TYPES.iter().any(|(_, prefix)| s.starts_with(prefix))
-        && s[3..].bytes().all(|b| b.is_ascii_digit())
+    s.len() == 10 && TYPES.iter().any(|(_, prefix)| s.starts_with(prefix)) && s[3..].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The request body's shape. Unknown fields, including `priority`, are rejected (AC-006-2, AC-006-4).
@@ -141,8 +142,18 @@ pub fn validate(body: &NewTicketBody) -> Result<NewTicket, FieldError> {
         .ok_or(invalid("type", "Choose a ticket type: Incident, Service Request, Problem or Change."))?;
     let empty = AffectedHumanBody::default();
     let human = body.affected_human.as_ref().unwrap_or(&empty);
-    let name = text(human.name.as_ref(), 1, 60, invalid("affectedHuman.name", "Enter the affected human's name, up to 60 characters."))?;
-    let role = text(human.role.as_ref(), 1, 60, invalid("affectedHuman.role", "Enter the affected human's role, up to 60 characters."))?;
+    let name = text(
+        human.name.as_ref(),
+        1,
+        60,
+        invalid("affectedHuman.name", "Enter the affected human's name, up to 60 characters."),
+    )?;
+    let role = text(
+        human.role.as_ref(),
+        1,
+        60,
+        invalid("affectedHuman.role", "Enter the affected human's role, up to 60 characters."),
+    )?;
     let tenure_years = human
         .tenure_years
         .as_ref()
@@ -151,8 +162,12 @@ pub fn validate(body: &NewTicketBody) -> Result<NewTicket, FieldError> {
         .map(|y| y as i16)
         .ok_or(invalid("affectedHuman.tenureYears", "Enter tenure as a whole number of years from 0 to 80."))?;
     let summary = text(body.summary.as_ref(), 5, 120, invalid("summary", "Enter a summary of 5 to 120 characters."))?;
-    let description =
-        text(body.description.as_ref(), 10, 4000, invalid("description", "Enter a description of 10 to 4,000 characters."))?;
+    let description = text(
+        body.description.as_ref(),
+        10,
+        4000,
+        invalid("description", "Enter a description of 10 to 4,000 characters."),
+    )?;
     let impact = level(body.impact.as_ref(), invalid("impact", "Choose an impact: High, Medium or Low."))?;
     let urgency = level(body.urgency.as_ref(), invalid("urgency", "Choose an urgency: High, Medium or Low."))?;
     Ok(NewTicket { ticket_type, prefix, name, role, tenure_years, summary, description, impact, urgency })
@@ -165,9 +180,11 @@ struct ApiError {
     field: Option<&'static str>,
 }
 
-/// Ticket responses are per-visitor, so none of them may be cached.
+/// Ticket responses are per-visitor, so none of them may be cached, and a cache must key them on the session
+/// cookie (AC-006-12).
 fn no_store(mut res: Response) -> Response {
     res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().insert(header::VARY, HeaderValue::from_static("Cookie"));
     res
 }
 
@@ -210,10 +227,14 @@ async fn create_ticket(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: 
     let ticket = match validate(&parsed) {
         Ok(t) => t,
         Err(FieldError { field, message }) => {
-            return no_store((StatusCode::BAD_REQUEST, Json(ApiError { error: message, field: Some(field) })).into_response())
+            return no_store(
+                (StatusCode::BAD_REQUEST, Json(ApiError { error: message, field: Some(field) })).into_response(),
+            )
         }
     };
-    let Ok(pool) = auth.pool() else { return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.") };
+    let Ok(pool) = auth.pool() else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
+    };
     match insert(pool, &ticket, &user.subject, &user.name).await {
         Ok(number) => {
             let mut res = (StatusCode::CREATED, Json(Created { number: number.clone() })).into_response();
@@ -301,10 +322,20 @@ struct TicketDto {
 
 /// `GET /api/tickets/:number` (AC-006-6): for its author and for Employees, Moderators and Admins. Everyone
 /// else, signed in or not, gets the same `404` as a ticket that doesn't exist.
-async fn get_ticket(State(auth): State<Arc<Auth>>, headers: HeaderMap, path: Result<Path<String>, PathRejection>) -> Response {
-    let Some(number) = path.ok().map(|Path(n)| n).filter(|n| is_ticket_number(n)) else { return not_found() };
-    let Some(user) = auth.user_from_headers(&headers).await else { return not_found() };
-    let Ok(pool) = auth.pool() else { return not_found() };
+async fn get_ticket(
+    State(auth): State<Arc<Auth>>,
+    headers: HeaderMap,
+    path: Result<Path<String>, PathRejection>,
+) -> Response {
+    let Some(number) = path.ok().map(|Path(n)| n).filter(|n| is_ticket_number(n)) else {
+        return not_found();
+    };
+    let Some(user) = auth.user_from_headers(&headers).await else {
+        return not_found();
+    };
+    let Ok(pool) = auth.pool() else {
+        return not_found();
+    };
     let row = sqlx::query_as::<_, TicketRow>(
         "SELECT number, type, summary, description, affected_name, affected_role, affected_tenure_years, impact, \
                 urgency, priority, state, visibility, author_subject, author_name, \
@@ -325,7 +356,11 @@ async fn get_ticket(State(auth): State<Arc<Auth>>, headers: HeaderMap, path: Res
             ticket_type: row.ticket_type,
             summary: row.summary,
             description: row.description,
-            affected_human: AffectedHuman { name: row.affected_name, role: row.affected_role, tenure_years: row.affected_tenure_years },
+            affected_human: AffectedHuman {
+                name: row.affected_name,
+                role: row.affected_role,
+                tenure_years: row.affected_tenure_years,
+            },
             impact: row.impact,
             urgency: row.urgency,
             priority: row.priority,
@@ -338,9 +373,237 @@ async fn get_ticket(State(auth): State<Arc<Auth>>, headers: HeaderMap, path: Res
     )
 }
 
+/// Ticket Queue page size (AC-006-13).
+pub const PAGE_SIZE: i64 = 20;
+
+/// Queue tabs (AC-006-13). `resolved` covers `resolved`, `resolved_disputed` and `rejected`; `open` is the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Open,
+    Resolved,
+    All,
+}
+
+impl Tab {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Resolved => "resolved",
+            Self::All => "all",
+        }
+    }
+}
+
+/// A validated `GET /api/tickets` query (AC-006-13).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ListQuery {
+    pub tab: Tab,
+    /// Trimmed, 1–100 Unicode scalar values.
+    pub q: Option<String>,
+    /// 1-based.
+    pub page: u32,
+}
+
+/// Parses `tab`, `q` and `page`. A repeated or invalid value is an error. Other parameters are ignored.
+pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
+    let (mut tab, mut q, mut page) = (None, None, None);
+    for (key, value) in pairs {
+        let slot = match key.as_str() {
+            "tab" => &mut tab,
+            "q" => &mut q,
+            "page" => &mut page,
+            _ => continue,
+        };
+        if slot.replace(value).is_some() {
+            return Err("Send each of tab, q and page at most once.");
+        }
+    }
+    let tab = match tab.as_deref() {
+        None | Some("open") => Tab::Open,
+        Some("resolved") => Tab::Resolved,
+        Some("all") => Tab::All,
+        Some(_) => return Err("Choose a tab: open, resolved or all."),
+    };
+    let q = match q {
+        None => None,
+        Some(q) => {
+            let q = q.trim();
+            if !(1..=100).contains(&q.chars().count()) {
+                return Err("Enter a filter of 1 to 100 characters.");
+            }
+            Some(q.to_owned())
+        }
+    };
+    let page = match page {
+        None => 1,
+        Some(p) => p
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| p.parse::<u32>().ok())
+            .flatten()
+            .filter(|&n| n >= 1)
+            .ok_or("Enter a page number of 1 or more.")?,
+    };
+    Ok(ListQuery { tab, q, page })
+}
+
+/// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
+pub fn like_pattern(q: &str) -> String {
+    let mut out = String::with_capacity(q.len() + 2);
+    out.push('%');
+    for c in q.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('%');
+    out
+}
+
+/// The one place that decides whose tickets a visitor may list (AC-006-12). `None` means every ticket, for
+/// Employees, Moderators and Admins. Everyone else, with or without the `user` role, gets only their own.
+pub fn scope_for(user: &CurrentUser) -> Option<&str> {
+    if user.is_staff() {
+        None
+    } else {
+        Some(user.subject.as_str())
+    }
+}
+
+/// The filter every queue query shares. `$1` is the author scope (`NULL` = all), `$2` the `ILIKE` pattern
+/// (`NULL` = no filter). Every value is bound (AC-006-14).
+const LIST_WHERE: &str = "($1::text IS NULL OR author_subject = $1) \
+     AND ($2::text IS NULL OR number ILIKE $2 ESCAPE '\\' OR summary ILIKE $2 ESCAPE '\\')";
+
+/// `$3` is the tab. `resolved` and `rejected` states are the Resolved tab.
+const TAB_WHERE: &str = "($3 = 'all' OR ($3 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
+
+#[derive(sqlx::FromRow)]
+struct QueueRow {
+    number: String,
+    #[sqlx(rename = "type")]
+    ticket_type: String,
+    summary: String,
+    affected_name: String,
+    affected_role: String,
+    affected_tenure_years: i16,
+    priority: String,
+    state: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueItem {
+    number: String,
+    #[serde(rename = "type")]
+    ticket_type: String,
+    summary: String,
+    priority: String,
+    state: String,
+    created_at: String,
+    /// "Name (Role, N yrs)", as on Ticket Detail (AC-006-9).
+    affected_human: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Counts {
+    open: i64,
+    resolved: i64,
+    all: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuePage {
+    tickets: Vec<QueueItem>,
+    total: i64,
+    page: u32,
+    page_size: i64,
+    counts: Counts,
+}
+
+fn affected_display(name: &str, role: &str, years: i16) -> String {
+    format!("{name} ({role}, {years} {})", if years == 1 { "yr" } else { "yrs" })
+}
+
+/// `GET /api/tickets` (AC-006-12 to AC-006-14): the visitor's queue page. Session first, then the query.
+async fn list_tickets(
+    State(auth): State<Arc<Auth>>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Response {
+    let Some(user) = auth.user_from_headers(&headers).await else {
+        return error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in to see your tickets.");
+    };
+    let parsed = match query {
+        Ok(Query(pairs)) => parse_list_query(pairs),
+        Err(_) => Err("Check the tab, filter and page, and try again."),
+    };
+    let query = match parsed {
+        Ok(q) => q,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    let Ok(pool) = auth.pool() else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
+    };
+    match fetch_queue(pool, scope_for(&user), &query).await {
+        Ok(page) => no_store(Json(page).into_response()),
+        Err(e) => unavailable(e),
+    }
+}
+
+async fn fetch_queue(pool: &PgPool, scope: Option<&str>, query: &ListQuery) -> Result<QueuePage, sqlx::Error> {
+    let pattern = query.q.as_deref().map(like_pattern);
+    // One grouped query for all three tab counts, in the visitor's scope and filter.
+    let counts = sqlx::query_as::<_, Counts>(&format!(
+        "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'resolved_disputed', 'rejected')) AS open, \
+                count(*) FILTER (WHERE state IN ('resolved', 'resolved_disputed', 'rejected')) AS resolved, \
+                count(*) AS all \
+         FROM ticket WHERE {LIST_WHERE}"
+    ))
+    .bind(scope)
+    .bind(&pattern)
+    .fetch_one(pool)
+    .await?;
+    let total = match query.tab {
+        Tab::Open => counts.open,
+        Tab::Resolved => counts.resolved,
+        Tab::All => counts.all,
+    };
+    let offset = i64::from(query.page - 1) * PAGE_SIZE;
+    let rows = sqlx::query_as::<_, QueueRow>(&format!(
+        "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, priority, state, \
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+         FROM ticket WHERE {LIST_WHERE} AND {TAB_WHERE} \
+         ORDER BY created_at DESC, number DESC LIMIT $4 OFFSET $5"
+    ))
+    .bind(scope)
+    .bind(&pattern)
+    .bind(query.tab.as_str())
+    .bind(PAGE_SIZE)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    let tickets = rows
+        .into_iter()
+        .map(|r| QueueItem {
+            affected_human: affected_display(&r.affected_name, &r.affected_role, r.affected_tenure_years),
+            number: r.number,
+            ticket_type: r.ticket_type,
+            summary: r.summary,
+            priority: r.priority,
+            state: r.state,
+            created_at: r.created_at,
+        })
+        .collect();
+    Ok(QueuePage { tickets, total, page: query.page, page_size: PAGE_SIZE, counts })
+}
+
 pub fn router(auth: Arc<Auth>) -> Router {
     Router::new()
-        .route("/api/tickets", post(create_ticket))
+        .route("/api/tickets", post(create_ticket).get(list_tickets))
         .route("/api/tickets/{number}", get(get_ticket))
         .with_state(auth)
 }
