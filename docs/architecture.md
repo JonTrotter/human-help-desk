@@ -54,7 +54,7 @@ flowchart LR
 - **Errors:** JSON `{ "error": "<message>" }`. Ticket field errors add `"field"`. Messages follow the content style guide: what happened, then what to do.
 - **No probing:** malformed, missing and forbidden resources share one `404` body (KB articles, tickets). Path extraction takes `Result<Path<…>, PathRejection>`, so bad encoding is the same JSON `404`.
 - **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
-- **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me` and auth responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
+- **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
 
 ## Tests
