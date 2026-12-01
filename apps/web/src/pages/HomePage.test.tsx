@@ -248,10 +248,11 @@ describe('Home portal (/)', () => {
   })
 })
 
+const ticketCalls = () =>
+  fetchMock.mock.calls.map(([u]) => new URL(String(u), 'http://localhost')).filter((u) => u.pathname === '/api/tickets')
+
 describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
   const section = () => screen.getByRole('region', { name: 'My open tickets' })
-  const ticketCalls = () =>
-    fetchMock.mock.calls.map(([u]) => new URL(String(u), 'http://localhost')).filter((u) => u.pathname === '/api/tickets')
 
   it('AC-004-10: signed in, shows the section between What do you need? and Trending articles, with the open count and a queue link', async () => {
     me = ADA
@@ -439,8 +440,10 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
     me = ADA
     ticketsMode = 'signed-out'
     renderAt('/')
-    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
+    // Wait for the list request first: before /api/me answers, the section is absent for another reason.
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1))
     await within(region('Trending articles')).findAllByRole('listitem')
+    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
     expect(Array.from(row().children)).toEqual([region('Human status')])
   })
 
