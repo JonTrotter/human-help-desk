@@ -1,0 +1,16 @@
+[package]
+name = "hhd-checker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Synthetic checks for the status page (SPEC-005): probes the app from outside and records the results."
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "=0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal", "net", "io-util"] }
+
+[dev-dependencies]
+sqlx = { version = "=0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "migrate"] }

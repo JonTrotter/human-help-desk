@@ -3,6 +3,7 @@
 mod auth;
 mod db;
 mod kb;
+mod status;
 mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
@@ -70,16 +71,18 @@ async fn timeout(State(limit): State<Duration>, req: Request, next: Next) -> Res
     }
 }
 
-/// Builds the router over a Knowledge Base repository (Postgres in production), with the default timeout.
-/// `static_dir` is the built SPA; unknown paths fall back to `index.html`.
+/// Test support: the router over a Knowledge Base repository, an empty status repository and the default timeout.
+#[cfg(test)]
 pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<auth::Auth>) -> Router {
-    app_with_timeout(static_dir, kb_repo, auth, REQUEST_TIMEOUT)
+    app_with_timeout(static_dir, kb_repo, Arc::new(status::InMemoryStatusRepository::default()), auth, REQUEST_TIMEOUT)
 }
 
-/// As `app`, with a request timeout of `limit`.
-pub fn app_with_timeout<R: kb::KbRepository>(
+/// Builds the router over the Knowledge Base and status repositories (Postgres in production) and sign-in, with a
+/// request timeout of `limit`. `static_dir` is the built SPA; unknown paths fall back to `index.html`.
+pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     static_dir: &str,
     kb_repo: Arc<R>,
+    status_repo: Arc<S>,
     auth: Arc<auth::Auth>,
     limit: Duration,
 ) -> Router {
@@ -89,6 +92,7 @@ pub fn app_with_timeout<R: kb::KbRepository>(
         .route("/api/health", get(health))
         .route("/api/version", get(version))
         .merge(kb::router(kb_repo))
+        .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
         .merge(auth::router(auth))
         .fallback_service(spa)
@@ -144,7 +148,9 @@ async fn main() -> ExitCode {
     tracing::info!(addr = %listener.local_addr().unwrap_or(addr), "listening");
     let limit = request_timeout(std::env::var("REQUEST_TIMEOUT_MS").ok());
     let auth = Arc::new(auth::Auth::new(oidc, pool.clone()));
-    let app = app_with_timeout(&static_dir, Arc::new(kb::PgKbRepository::new(pool)), auth, limit);
+    let kb_repo = Arc::new(kb::PgKbRepository::new(pool.clone()));
+    let status_repo = Arc::new(status::PgStatusRepository::new(pool));
+    let app = app_with_timeout(&static_dir, kb_repo, status_repo, auth, limit);
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
         .await;
@@ -206,6 +212,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_005_4_status_route_is_mounted() {
+        let res = test_app("./static")
+            .oneshot(Request::get("/api/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["content-type"], "application/json");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+    }
+
+    #[tokio::test]
     async fn ac_001_1_kb_articles_route_is_mounted() {
         let res = test_app("./static")
             .oneshot(Request::get("/api/kb/articles").body(Body::empty()).unwrap())
@@ -230,7 +247,9 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = app_with_timeout("./static", Arc::new(kb::InMemoryKbRepository::seeded()), Arc::new(auth::Auth::disabled()), timeout);
+        let kb_repo = Arc::new(kb::InMemoryKbRepository::seeded());
+        let status_repo = Arc::new(status::InMemoryStatusRepository::default());
+        let app = app_with_timeout("./static", kb_repo, status_repo, Arc::new(auth::Auth::disabled()), timeout);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
         let started = std::time::Instant::now();

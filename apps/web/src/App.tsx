@@ -5,6 +5,7 @@ import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
 import { SignInPage } from '@/pages/SignInPage'
+import { StatusPage } from '@/pages/StatusPage'
 import { TicketPage } from '@/pages/TicketPage'
 import { TicketQueuePage } from '@/pages/TicketQueuePage'
 
@@ -18,6 +19,7 @@ export function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/kb" element={<KnowledgeBasePage />} />
         <Route path="/kb/:number" element={<KbArticlePage />} />
+        <Route path="/status" element={<StatusPage />} />
         <Route path="/tickets" element={<TicketQueuePage />} />
         <Route path="/tickets/new" element={<NewTicketPage />} />
         <Route path="/tickets/:number" element={<TicketPage />} />

@@ -45,6 +45,22 @@ for (const theme of THEMES) {
   })
 }
 
+// AC-005-8 (CHG-008): /status, 2 themes here x 2 viewports from the projects: 4 tests.
+for (const theme of THEMES) {
+  test(`AC-005-8: /status has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/status')
+    await expect(page.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible()
+    await expect(page.getByTestId('status-banner')).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}
+
 // AC-004-8 (CHG-007): Home with its loaded panels, and AC-006-10 (CHG-009): /tickets/new signed out, showing the
 // sign-in prompt. 2 themes x 2 viewports each. Signed-in /tickets/new and Ticket Detail are in tickets.spec.ts.
 const HOME_ROUTES = [
