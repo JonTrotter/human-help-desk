@@ -1,4 +1,4 @@
-# Keeps SHA-pinned actions and dependencies current. Action updates touch .github/, so they're gated.
+# Keeps actions and dependencies current. Factory references use release tags, which a no-bypass ruleset in SoftwareFactory makes immutable. Action updates touch .github/, so they are gated.
 version: 2
 updates:
   - package-ecosystem: github-actions
