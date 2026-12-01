@@ -1,7 +1,7 @@
 # CHG-005: API hardening (from the CHG-004 security review)
 
 - Spec: SPEC-001 (Knowledge Base)
-- Status: approved
+- Status: implemented
 - Decisions: Q182 (anonymous counts; edge rate limiting later)
 - Source: a retroactive security review of human-help-desk#24, run with the factory's `security-reviewer` instructions. Verdict: "fix before next release". It found three low issues and two informational ones. Nothing critical, high or medium.
 
