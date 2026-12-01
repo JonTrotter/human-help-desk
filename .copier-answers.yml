@@ -1,10 +1,10 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.6.0
+_commit: v0.6.1
 _src_path: https://github.com/JonTrotter/SoftwareFactory.git
 builder_app_slug: jontrotter-factory-builder
 ci_workflow_names: ci
 description: Enterprise IT support for your malfunctioning humans
-factory_version: v0.6.0
+factory_version: v0.6.1
 human_approver: JonTrotter
 intake_form_url: https://claude.ai/artifact/BPCgHLXiQZHLLFVX3zNfF7
 owner: JonTrotter
