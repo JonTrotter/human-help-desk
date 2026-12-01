@@ -276,6 +276,7 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 | 183 | KB article body format | **Structured plain-text sections** (Applies to, Symptoms, Cause, Resolution, plus an optional Note), each rendered as paragraphs. No Markdown or HTML from the database yet, so there's nothing to sanitize. The KB Editor change can revisit this. | 🟡 |
 | 184 | Browser sign-in architecture | **Backend-for-frontend:** Axum is the confidential OIDC client (Authorization Code with PKCE). Sessions live in Postgres, and only an HttpOnly cookie reaches the browser, so the SPA never holds tokens. ADR-0002. | 🟡 |
 | 185 | First sign-in change | **A local Keycloak realm with seeded accounts for each role**, in Compose and CI. GitHub and Google brokering wait for OAuth apps that Jon registers. Passkey step-up for Moderators and Admins (Q149) is its own change. | 🟡 |
+| 186 | Building Home | **In slices, as each data source arrives:** hero search, Action Cards and Trending articles now (CHG-007). My open tickets and Recent public tickets come with tickets, Human Status with the Status page, and the chat banner with chat. Empty slots are never rendered. | 🟡 |
 | 187 | Synthetic checks locally | **A separate `checker` container** probes the app every 60 s from outside it, and writes results to Postgres through an insert-only DB role. In the cloud, a provider uptime monitor can write the same records later (Q104). | 🟡 |
 
 
