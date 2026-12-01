@@ -1,7 +1,7 @@
 {
   "extraKnownMarketplaces": {
     "software-factory": {
-      "source": { "source": "github", "repo": "JonTrotter/SoftwareFactory", "ref": "v0.5.0" }
+      "source": { "source": "github", "repo": "JonTrotter/SoftwareFactory", "ref": "v0.5.2" }
     }
   },
   "enabledPlugins": {
