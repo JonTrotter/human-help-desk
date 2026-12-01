@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194]
 ---
 
 # SPEC-006: Tickets
@@ -70,6 +70,13 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   Signed out, the page shall show a plain-language prompt to sign in, with a button that returns here afterwards. This replaces CHG-007's "not open yet" state.
 - **AC-006-8**: Every field shall have a visible label. Errors show inline, tied to the field with `aria-describedby`, with focus moved to the first invalid field. Server `400` errors map to the same inline messages.
 - **AC-006-9**: After submitting, the app shall go to `/tickets/:number`. That page shows the breadcrumb, the number in mono, the H1 summary, type, priority and state badges (state uses the deadpan label from the style guide), the description, and a Details panel (affected human formatted as "Name (Role, N yrs)", priority, type, and created time in ISO UTC). It also shows a notice that the ticket is awaiting review and visible only to the author and staff.
+- **AC-006-19** (CHG-012): When a signed-in visitor requests `GET /api/tickets` with `mine=true`, the API shall limit the rows, `total` and per-tab counts to tickets that visitor authored, whatever their role.
+  - `mine` can only narrow the scope from AC-006-12. It never widens it, and the author is always the session's subject, never a value from the request.
+  - The scope decision stays in `scope_for`, which now takes `mine`.
+  - `mine` accepts only `true`. Any other value, or a repeated `mine`, returns `400` with the JSON error body.
+  - Without `mine`, the scope is unchanged (AC-006-12).
+  - The check order is unchanged: signed out returns `401` before any parameter is parsed. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
+
 - **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list:
   - Desktop (1024px and wider) uses a table: a Table Header plus Ticket Rows with the number in mono, a priority chip (`P1`–`P4` in text, never color alone), type, summary, state label and created time.
   - Below 1024px, it uses Ticket Cards with the same data in the same order (design-spec §3).
@@ -95,6 +102,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **Ticket Queue API (CHG-010):** `GET /api/tickets` in `tickets.rs`. Session first (`401`), then `parse_list_query` (`400` for an unknown `tab`, an empty or over-100-scalar `q`, a `page` that isn't a positive `u32`, or a repeated parameter; other parameters are ignored). `scope_for` is the one place that decides scope: Employees, Moderators and Admins get every ticket, and everyone else (including a signed-in account with no role) gets only their own. Counts for all three tabs come from one grouped `count(*) FILTER (…)` query with the same scope and `q`, so `total` is the current tab's count. Rows are `ORDER BY created_at DESC, number DESC LIMIT 20 OFFSET …`. `like_pattern` escapes `%`, `_` and `\` for `ILIKE … ESCAPE '\'`. `affectedHuman` is the "Name (Role, N yrs)" string. Every ticket response now carries `Vary: Cookie` as well as `no-store`.
 - **Data (CHG-010):** `20261203000001_ticket_queue.sql` adds `ticket_created_idx` on `(created_at)` for the staff view.
 - **Ticket Queue page (CHG-010):** `src/pages/TicketQueuePage.tsx` and the `/tickets` route. `matchMedia('(min-width: 1024px)')` picks the table with numbered pages or the cards with "Load more". Tabs are links with `aria-current`. The URL is untrusted: an unknown tab falls back to Open, a bad page to 1, and `q` is cleaned with the KB's `cleanQuery`. A `401` from the list shows the sign-in prompt. `fetchTicketQueue`, `PRIORITY_BADGE` and `isoDateTime` live in `src/lib/tickets-api.ts`.
+- **`mine` (CHG-012):** `parse_list_query` also reads `mine` (only `true`, at most once). `scope_for(user, mine)` returns the session's subject when `mine` is set, for every role, and otherwise keeps the AC-006-12 rule. The rows and counts queries bind that one scope, so there's no SQL change. Home calls `fetchTicketQueue({ tab: 'open', page: 1, mine: true })` (SPEC-004, AC-004-10). The Ticket Queue UI has no `mine` filter.
 - **Copy:** the signed-out prompt and the "awaiting review" notice are plain language (style guide §3).
 
 ## Security
@@ -109,6 +117,11 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | Information disclosure | The queue leaks other accounts' tickets through rows, counts, totals or pages, or a shared cache serves one account's list to another (CHG-010) | `scope_for` decides scope in one place, and the scope is a bound SQL parameter on both the rows and the counts query. `Cache-Control: no-store` and `Vary: Cookie` on every response. | `ac_006_12_scope_is_decided_in_one_place_for_each_role`, `ac_006_12_users_see_their_own_and_staff_see_all_newest_first`, `ac_006_14_a_user_never_learns_about_other_accounts_tickets`, `ac_006_12_signed_out_is_401_and_every_response_is_private` |
 | Tampering | SQL or `LIKE` wildcard injection through `q` (CHG-010) | Every value is bound. `%`, `_` and `\` are escaped for `ILIKE … ESCAPE '\'`. `q` is 1–100 scalars. | `ac_006_13_q_escapes_like_wildcards`, `ac_006_13_tabs_counts_q_and_pages`, `ac_006_14_values_are_bound_so_sql_in_q_is_just_text` |
 | Denial of service | Expensive queue queries (CHG-010) | 20 rows per page, `page` fits a `u32`, `(author_subject, created_at)` and `(created_at)` indexes. A substring `q` scans the visitor's scope; that's accepted at this size and revisited with the public queue. | `ac_006_13_list_query_defaults_and_validation`, `ac_006_12_created_at_index_exists_for_the_staff_view` |
+| Information disclosure | `mine` widens a User's scope, or selects another account's tickets (CHG-012) | `mine` only narrows `scope_for`'s result, and the author comes from the session's subject, never from the request. Rows and counts share the one bound scope parameter (AC-006-14). | `ac_006_19_mine_scopes_every_role_to_their_own_tickets`, `ac_006_19_mine_never_widens_a_users_scope`, `ac_006_19_mine_never_widens_a_users_scope_over_http` |
+| Tampering | Unexpected or repeated `mine` values change behavior (CHG-012) | Strict parsing: only `true` is accepted. Any other value, or a repeat, gets `400`. Signed out gets `401` before parsing. | `ac_006_19_mine_accepts_only_true_once`, `ac_006_19_signed_out_is_401_before_parsing` |
+| Information disclosure | One account's tickets show to the next person on a shared device or behind a shared cache (CHG-012) | `Cache-Control: no-store` and `Vary: Cookie` on every list response. Home keeps the section's data only in component state. Sign-out is a full-page navigation (AC-003-8), and a `401` hides the section. | `ac_006_19_mine_responses_are_private`, `HomePage.test.tsx` (AC-004-13) |
+| Tampering | Ticket summaries, which visitors write, inject markup on Home (CHG-012) | Summaries render as React text only, never as HTML. Links are built from the ticket number the API returns, which matches the number pattern (AC-006-3). | `HomePage.test.tsx` (AC-004-11: a summary with markup renders as text) |
+| Denial of service | Every signed-in Home load adds a list query (CHG-012) | The query is the existing indexed, 20-row page (AC-006-13). Rate limiting stays with edge protection (Q99, Research Backlog). | `ac_006_19_mine_scopes_every_role_to_their_own_tickets` |
 | Elevation of privilege | A role without filing rights files, or a non-author reads a held ticket | Role checks in one place: `CurrentUser::can_file_tickets` and `CurrentUser::is_staff`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_6_author_and_staff_can_read_the_ticket` |
 
 ## Test map
@@ -128,6 +141,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | AC-006-12 | `ac_006_12_scope_is_decided_in_one_place_for_each_role`, `ac_006_12_users_see_their_own_and_staff_see_all_newest_first`, `ac_006_12_signed_out_is_401_and_every_response_is_private`, `ac_006_12_sign_in_off_is_401`, `ac_006_12_created_at_index_exists_for_the_staff_view` |
 | AC-006-13 | `ac_006_13_list_query_defaults_and_validation`, `ac_006_13_q_escapes_like_wildcards`, `ac_006_13_tabs_counts_q_and_pages` |
 | AC-006-14 | `ac_006_14_a_user_never_learns_about_other_accounts_tickets`, `ac_006_14_values_are_bound_so_sql_in_q_is_just_text` |
+| AC-006-19 | `ac_006_19_mine_accepts_only_true_once`, `ac_006_19_mine_never_widens_a_users_scope`, `ac_006_19_mine_scopes_every_role_to_their_own_tickets`, `ac_006_19_mine_never_widens_a_users_scope_over_http`, `ac_006_19_signed_out_is_401_before_parsing`, `ac_006_19_mine_responses_are_private` |
 | AC-006-15 | `TicketQueuePage.test.tsx` (AC-006-15: H1, tabs with counts, filter and table; Ticket Cards below 1024px; tab and filter in the URL; axe) |
 | AC-006-16 | `TicketQueuePage.test.tsx` (AC-006-16: tab and filter reset the page; desktop numbered pages; mobile "Load more" and `?page=N` loading 1 to N) |
 | AC-006-17 | `TicketQueuePage.test.tsx` (AC-006-17: empty state; loading, error and Retry; signed-out prompt; axe signed out) |
@@ -136,3 +150,4 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 ## History
 - CHG-009 (2026-12-01): added AC-006-1 to AC-006-11. Archived in `changes/archive/CHG-009-submit-ticket/`.
 - CHG-010 (2026-12-01): added AC-006-12 to AC-006-18 (the Ticket Queue). Archived in `changes/archive/CHG-010-ticket-queue/`.
+- CHG-012 (2026-12-01): added AC-006-19 (`mine=true` on the list, for Home's "My open tickets"). Archived in `changes/archive/CHG-012-home-my-tickets/`.
