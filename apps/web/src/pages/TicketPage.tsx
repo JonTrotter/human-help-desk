@@ -1,0 +1,197 @@
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Link, useParams } from 'react-router'
+import { Info } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { ticketTypeFor } from '@/lib/ticket-types'
+import { fetchTicket, PRIORITY_LABELS, stateLabel, TicketNotFoundError, type Priority, type Ticket } from '@/lib/tickets-api'
+
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: Ticket }
+
+const NUMBER = /^(INC|REQ|PRB|CHG)\d{7}$/
+
+/** `createdAt` is always UTC (`2026-11-30T09:14:00Z`), shown as `2026-11-30 09:14 UTC` (style guide). */
+const isoDateTime = (utc: string) => `${utc.slice(0, 10)} ${utc.slice(11, 16)} UTC`
+
+/** Plain-text description: paragraphs are separated by a blank line. No Markdown, no HTML. */
+const paragraphs = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+const PRIORITY_BADGE: Record<Priority, string> = {
+  P1: 'bg-priority-p1-subtle text-priority-p1',
+  P2: 'bg-priority-p2-subtle text-priority-p2',
+  P3: 'bg-priority-p3-subtle text-priority-p3',
+  P4: 'bg-priority-p4-subtle text-priority-p4',
+}
+
+function Badge({ testId, className, children }: { testId: string; className: string; children: ReactNode }) {
+  return (
+    <span data-testid={testId} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-caption ${className}`}>
+      {children}
+    </span>
+  )
+}
+
+function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 py-1">
+      <dt className="text-small text-muted-foreground">{label}</dt>
+      <dd className="text-right text-small">{children}</dd>
+    </div>
+  )
+}
+
+function TicketView({ ticket }: { ticket: Ticket }) {
+  const titleId = useId()
+  const detailsId = useId()
+  const typeName = ticketTypeFor(ticket.type)?.name ?? ticket.type
+  const human = ticket.affectedHuman
+  return (
+    <>
+      <nav aria-label="Breadcrumb">
+        <ol className="flex flex-wrap items-center gap-2 text-small text-muted-foreground">
+          <li>
+            <Link to="/" className="text-primary hover:underline">
+              Home
+            </Link>
+          </li>
+          <li className="flex items-center gap-2">
+            <span aria-hidden>›</span>
+            <span className="text-mono" aria-current="page">
+              {ticket.number}
+            </span>
+          </li>
+        </ol>
+      </nav>
+
+      <p data-testid="ticket-number" className="mt-3 text-mono text-muted-foreground">
+        {ticket.number}
+      </p>
+      <h1 id={titleId} className="mt-1 text-h1">
+        {ticket.summary}
+      </h1>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Badge testId="ticket-type-badge" className="bg-accent text-accent-foreground">
+          {typeName}
+        </Badge>
+        <Badge testId="ticket-priority-badge" className={PRIORITY_BADGE[ticket.priority] ?? ''}>
+          <span className="text-mono">{ticket.priority}</span> {PRIORITY_LABELS[ticket.priority]}
+        </Badge>
+        <Badge testId="ticket-state-badge" className="bg-muted text-foreground">
+          {stateLabel(ticket.state)}
+        </Badge>
+      </div>
+
+      {ticket.visibility === 'held' && (
+        <div role="note" className="mt-6 flex gap-3 rounded-lg border border-note-border bg-note p-4">
+          <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <p className="text-label">This ticket is awaiting review</p>
+            <p className="mt-1 text-small">
+              Only you and the help desk staff can see it for now. It becomes public once it has been reviewed.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
+        <article aria-labelledby={titleId} className="min-w-0">
+          <h2 className="text-h2">Description</h2>
+          <div data-testid="ticket-description" className="mt-3 flex flex-col gap-3">
+            {paragraphs(ticket.description).map((p, i) => (
+              <p key={i} className="whitespace-pre-line text-body">
+                {p}
+              </p>
+            ))}
+          </div>
+        </article>
+        <aside aria-labelledby={detailsId} className="h-fit rounded-lg border bg-card p-4">
+          <h2 id={detailsId} className="text-overline text-muted-foreground">
+            Details
+          </h2>
+          <dl data-testid="ticket-details" className="mt-3 divide-y">
+            <DetailRow label="Affected human">
+              {human.name} ({human.role}, {human.tenureYears} {human.tenureYears === 1 ? 'yr' : 'yrs'})
+            </DetailRow>
+            <DetailRow label="Priority">
+              <span className="text-mono">{ticket.priority}</span> {PRIORITY_LABELS[ticket.priority]}
+            </DetailRow>
+            <DetailRow label="Type">{typeName}</DetailRow>
+            <DetailRow label="Created">
+              <span className="text-mono">{isoDateTime(ticket.createdAt)}</span>
+            </DetailRow>
+            <DetailRow label="Filed by">{ticket.authorName}</DetailRow>
+          </dl>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+function NotFound() {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <h1 className="text-h1">Ticket not found</h1>
+      <p className="text-body text-muted-foreground">
+        We couldn't find that ticket. Check the number. If it's your ticket, make sure you're signed in.
+      </p>
+      <Button variant="secondary" asChild>
+        <Link to="/">Back to Home</Link>
+      </Button>
+    </div>
+  )
+}
+
+function ErrorState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-danger bg-danger-subtle p-6">
+      <p className="text-label">We couldn't load this ticket.</p>
+      <p className="text-small">Check your connection and try again.</p>
+      <Button variant="secondary" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
+function TicketLoader({ number }: { number: string }) {
+  const valid = NUMBER.test(number)
+  const [reload, setReload] = useState(0)
+  const [load, setLoad] = useState<Load>(valid ? { status: 'loading' } : { status: 'not-found' })
+
+  useEffect(() => {
+    if (!valid) return
+    const ctrl = new AbortController()
+    setLoad({ status: 'loading' })
+    fetchTicket(number, ctrl.signal)
+      .then((data) => setLoad({ status: 'ok', data }))
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return
+        setLoad({ status: e instanceof TicketNotFoundError ? 'not-found' : 'error' })
+      })
+    return () => ctrl.abort()
+  }, [number, valid, reload])
+
+  switch (load.status) {
+    case 'loading':
+      return (
+        <p role="status" className="text-body text-muted-foreground">
+          Loading the ticket…
+        </p>
+      )
+    case 'not-found':
+      return <NotFound />
+    case 'error':
+      return <ErrorState onRetry={() => setReload((n) => n + 1)} />
+    case 'ok':
+      return <TicketView ticket={load.data} />
+  }
+}
+
+/** Ticket Detail (SPEC-006, AC-006-9). Only what exists now: no activity feed, no SLA meter. */
+export function TicketPage() {
+  const { number = '' } = useParams()
+  return <TicketLoader key={number} number={number} />
+}

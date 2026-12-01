@@ -12,14 +12,16 @@ test('AC-004-8: the hero search goes through to Knowledge Base results', async (
   await expect(page.getByText('KB0000001')).toBeVisible()
 })
 
-test('AC-004-8: an Action Card goes through to the not-open-yet page', async ({ page }) => {
+test('AC-004-8 AC-006-7: an Action Card goes through to Submit a Ticket, which asks a signed-out visitor to sign in', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: /^Service Request/ }).click()
 
   await expect(page).toHaveURL(/\/tickets\/new\?type=request$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeVisible()
-  await expect(page.getByText('Ticket submission isn’t open yet.')).toBeVisible()
-  await expect(page.getByText('You picked: Service Request')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sign in to continue' })).toHaveAttribute(
+    'href',
+    `/api/auth/login?returnTo=${encodeURIComponent('/tickets/new?type=request')}`,
+  )
 })
 
 test('AC-004-8: a trending article goes through to its page', async ({ page }) => {

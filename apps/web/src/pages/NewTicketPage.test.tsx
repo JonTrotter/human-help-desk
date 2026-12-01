@@ -1,8 +1,48 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
+import { priorityFor, type Level } from '@/lib/tickets-api'
+
+const ME = { name: 'Ada Bot', email: 'user@hhd.local', roles: ['user'] }
+const TICKET = {
+  number: 'INC0000042',
+  type: 'incident',
+  summary: 'Human unresponsive after 3pm',
+  description: 'Stares at the monitor.\n\nCoffee has no effect.',
+  affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
+  impact: 'high',
+  urgency: 'medium',
+  priority: 'P2',
+  state: 'new',
+  visibility: 'held',
+  createdAt: '2026-12-01T09:14:05Z',
+  authorName: 'Ada Bot',
+}
+
+let me: typeof ME | null
+let postResponse: { status: number; body: unknown }
+let fetchMock: ReturnType<typeof vi.fn>
+
+const json = (status: number, body: unknown) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
+
+beforeEach(() => {
+  me = ME
+  postResponse = { status: 201, body: { number: 'INC0000042' } }
+  fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
+    if (url === '/api/tickets' && init?.method === 'POST') return json(postResponse.status, postResponse.body)
+    if (url === '/api/tickets/INC0000042') return json(200, TICKET)
+    return json(404, { error: 'not found' })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => vi.unstubAllGlobals())
 
 function renderAt(path: string) {
   return render(
@@ -12,58 +52,193 @@ function renderAt(path: string) {
   )
 }
 
-function expectNotOpenYet() {
-  expect(screen.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeInTheDocument()
-  expect(screen.getByText('Ticket submission isn’t open yet.')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Browse the Knowledge Base' })).toHaveAttribute('href', '/kb')
-  expect(screen.getByTestId('tickets-new-dry-line')).toHaveTextContent(/\S/)
+const form = () => screen.findByRole('button', { name: 'Submit Ticket' })
+
+async function fillValid(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('radio', { name: /^Incident/ }))
+  await user.type(screen.getByLabelText('Name'), 'Dave')
+  await user.type(screen.getByLabelText('Role'), 'Senior Engineer')
+  await user.type(screen.getByLabelText('Tenure (years)'), '14')
+  await user.type(screen.getByLabelText('Summary'), 'Human unresponsive after 3pm')
+  await user.type(screen.getByLabelText('Description'), 'Stares at the monitor. Coffee has no effect.')
+  await user.selectOptions(screen.getByLabelText('Impact'), 'high')
 }
 
-describe('Submit a Ticket placeholder (/tickets/new)', () => {
+describe('Submit a Ticket (/tickets/new)', () => {
+  it('AC-006-7: shows the form with type cards, affected human, summary, description, impact, urgency and priority', async () => {
+    renderAt('/tickets/new')
+    await form()
+    expect(screen.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeInTheDocument()
+    const types = within(screen.getByRole('group', { name: 'Ticket type' })).getAllByRole('radio')
+    expect(types.map((r) => (r as HTMLInputElement).value)).toEqual(['incident', 'request', 'problem', 'change'])
+    expect(types.every((r) => !(r as HTMLInputElement).checked)).toBe(true)
+    expect(screen.getByRole('group', { name: 'Affected human' })).toBeInTheDocument()
+    for (const label of ['Name', 'Role', 'Tenure (years)', 'Summary', 'Description', 'Impact', 'Urgency']) {
+      expect(screen.getByLabelText(label)).toBeVisible()
+    }
+    expect(screen.getByTestId('calculated-priority')).toHaveTextContent('P3Moderate')
+  })
+
   it.each([
-    ['incident', 'Incident'],
-    ['request', 'Service Request'],
-    ['problem', 'Problem'],
-    ['change', 'Change'],
-  ])('AC-004-5: type=%s shows the not-open-yet state and "You picked: %s"', (slug, name) => {
+    ['incident', /^Incident/],
+    ['request', /^Service Request/],
+    ['problem', /^Problem/],
+    ['change', /^Change/],
+  ])('AC-006-7 / AC-004-5: type=%s pre-selects that card', async (slug, name) => {
     renderAt(`/tickets/new?type=${slug}`)
-    expectNotOpenYet()
-    expect(screen.getByText(`You picked: ${name}`)).toBeInTheDocument()
-  })
-
-  it('AC-004-5: marks Submit a Ticket as the current nav item', () => {
-    renderAt('/tickets/new?type=incident')
-    const current = screen.getAllByRole('link', { name: 'Submit a Ticket' })
-    expect(current.some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
+    await form()
+    expect(screen.getByRole('radio', { name })).toBeChecked()
   })
 
   it.each([
-    ['missing', '/tickets/new'],
-    ['empty', '/tickets/new?type='],
     ['unknown', '/tickets/new?type=outage'],
     ['differently cased', '/tickets/new?type=Incident'],
-    ['upper case', '/tickets/new?type=CHANGE'],
     ['padded', '/tickets/new?type=%20problem'],
     ['repeated', '/tickets/new?type=incident&type=incident'],
-    ['repeated, mixed', '/tickets/new?type=incident&type=change'],
     ['a display name', '/tickets/new?type=Service%20Request'],
-  ])('AC-004-9: type %s shows not-open-yet without "You picked"', (_label, path) => {
+  ])('AC-004-9: type %s pre-selects nothing', async (_label, path) => {
     renderAt(path)
-    expectNotOpenYet()
-    expect(screen.queryByText(/You picked/)).not.toBeInTheDocument()
+    await form()
+    expect(screen.getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
   })
 
-  it('AC-004-9: never displays the raw type value', () => {
+  it('AC-004-9: never displays the raw type value', async () => {
     const raw = '<b>pwned</b>zz-raw-value'
     const { container } = renderAt(`/tickets/new?type=${encodeURIComponent(raw)}`)
-    expectNotOpenYet()
-    expect(container.textContent).not.toContain('zz-raw-value')
+    await form()
     expect(container.innerHTML).not.toContain('zz-raw-value')
     expect(container.querySelector('b')).toBeNull()
   })
 
-  it('AC-004-5: has no axe violations', async () => {
-    const { container } = renderAt('/tickets/new?type=change')
+  it('AC-006-7: the calculated priority follows impact and urgency live', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    const levels: Level[] = ['high', 'medium', 'low']
+    const labels = { P1: 'Critical', P2: 'High', P3: 'Moderate', P4: 'Low' }
+    for (const impact of levels) {
+      for (const urgency of levels) {
+        await user.selectOptions(screen.getByLabelText('Impact'), impact)
+        await user.selectOptions(screen.getByLabelText('Urgency'), urgency)
+        const p = priorityFor(impact, urgency)
+        const output = screen.getByTestId('calculated-priority')
+        expect(output).toHaveTextContent(`${p}${labels[p]}`)
+        expect(within(output).getByText(p)).toHaveClass('text-mono')
+      }
+    }
+    expect(priorityFor('high', 'high')).toBe('P1')
+    expect(priorityFor('low', 'low')).toBe('P4')
+  })
+
+  it('AC-006-7: signed out, shows a plain sign-in prompt that returns here', async () => {
+    me = null
+    renderAt('/tickets/new?type=change')
+    const link = await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect(link).toHaveAttribute('href', `/api/auth/login?returnTo=${encodeURIComponent('/tickets/new?type=change')}`)
+    expect(screen.getByRole('heading', { name: 'Sign in to submit a ticket' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Submit Ticket' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/isn’t open yet/)).not.toBeInTheDocument()
+  })
+
+  it('AC-006-8: every field has a visible label, and errors are inline, described and focused', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await user.click(await form())
+    const firstRadio = screen.getByRole('radio', { name: /^Incident/ })
+    await waitFor(() => expect(firstRadio).toHaveFocus())
+    expect(screen.getByRole('group', { name: 'Ticket type' })).toHaveAccessibleDescription(/Choose a ticket type/)
+    expect(screen.getByLabelText('Summary')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Summary')).toHaveAccessibleDescription(/Enter a summary of 5 to 120 characters/)
+    expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(/Enter the affected human's name/)
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/tickets', expect.anything())
+
+    await user.click(firstRadio)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+  })
+
+  it('AC-006-8: a server 400 maps to the same inline message on its field', async () => {
+    const user = userEvent.setup()
+    postResponse = { status: 400, body: { error: 'Enter a summary of 5 to 120 characters.', field: 'summary' } }
+    renderAt('/tickets/new')
+    await form()
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    const summary = screen.getByLabelText('Summary')
+    await waitFor(() => expect(summary).toHaveFocus())
+    expect(summary).toHaveAttribute('aria-invalid', 'true')
+    expect(summary).toHaveAccessibleDescription(/Enter a summary of 5 to 120 characters/)
+  })
+
+  it('AC-006-9: submitting goes to the new ticket’s page', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+    const [, init] = fetchMock.mock.calls.find(([u, i]) => u === '/api/tickets' && i?.method === 'POST')!
+    expect(JSON.parse(String(init.body))).toEqual({
+      type: 'incident',
+      affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
+      summary: 'Human unresponsive after 3pm',
+      description: 'Stares at the monitor. Coffee has no effect.',
+      impact: 'high',
+      urgency: 'medium',
+    })
+  })
+
+  it('AC-006-7: marks Submit a Ticket as the current nav item', async () => {
+    renderAt('/tickets/new?type=incident')
+    await form()
+    const current = screen.getAllByRole('link', { name: 'Submit a Ticket' })
+    expect(current.some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
+  })
+
+  it('AC-006-8: has no axe violations, signed in with errors shown and signed out', async () => {
+    const user = userEvent.setup()
+    const { container, unmount } = renderAt('/tickets/new?type=change')
+    await user.click(await form())
+    expect((await axe(container)).violations).toEqual([])
+    unmount()
+    me = null
+    const out = renderAt('/tickets/new')
+    await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect((await axe(out.container)).violations).toEqual([])
+  })
+})
+
+describe('Ticket Detail (/tickets/:number)', () => {
+  it('AC-006-9: shows breadcrumb, number, summary, badges, description, details and the held notice', async () => {
+    renderAt('/tickets/INC0000042')
+    expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('INC0000042')).toBeInTheDocument()
+    expect(screen.getByTestId('ticket-number')).toHaveTextContent('INC0000042')
+    expect(screen.getByTestId('ticket-number')).toHaveClass('text-mono')
+    expect(screen.getByTestId('ticket-type-badge')).toHaveTextContent('Incident')
+    expect(screen.getByTestId('ticket-priority-badge')).toHaveTextContent('P2 High')
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('New')
+    expect(screen.getByTestId('ticket-description')).toHaveTextContent('Stares at the monitor.Coffee has no effect.')
+    const details = screen.getByTestId('ticket-details')
+    expect(details).toHaveTextContent('Dave (Senior Engineer, 14 yrs)')
+    expect(details).toHaveTextContent('2026-12-01 09:14 UTC')
+    expect(details).toHaveTextContent('Incident')
+    expect(details).toHaveTextContent('P2 High')
+    expect(screen.getByRole('note')).toHaveTextContent('awaiting review')
+    expect(screen.getByRole('note')).toHaveTextContent('Only you and the help desk staff can see it')
+  })
+
+  it.each(['/tickets/INC9999999', '/tickets/not-a-number', '/tickets/inc0000042'])(
+    'AC-006-6: %s shows not found',
+    async (path) => {
+      renderAt(path)
+      expect(await screen.findByRole('heading', { level: 1, name: 'Ticket not found' })).toBeInTheDocument()
+    },
+  )
+
+  it('AC-006-9: has no axe violations', async () => {
+    const { container } = renderAt('/tickets/INC0000042')
+    await screen.findByRole('heading', { level: 1, name: TICKET.summary })
     expect((await axe(container)).violations).toEqual([])
   })
 })

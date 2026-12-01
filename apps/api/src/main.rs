@@ -3,6 +3,7 @@
 mod auth;
 mod db;
 mod kb;
+mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
 
@@ -88,6 +89,7 @@ pub fn app_with_timeout<R: kb::KbRepository>(
         .route("/api/health", get(health))
         .route("/api/version", get(version))
         .merge(kb::router(kb_repo))
+        .merge(tickets::router(auth.clone()))
         .merge(auth::router(auth))
         .fallback_service(spa)
         .layer(middleware::from_fn_with_state(limit, timeout))
