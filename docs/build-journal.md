@@ -521,6 +521,24 @@ The conflict resolver handled the overlap. Twice it merged decision-log rows fro
 - The test for the new index counted 2 indexes, because the parallel tests each make their own schema. It now checks `current_schema()` only.
 - One unit test opened `?page=2` with only 2 tickets and waited for a table. It got the empty state, which is correct behavior for a page past the end, so the test was wrong.
 
+### 2026-12-01: The factory keeps a run log, and the security reviewer attacks it
+
+Factory releases 0.5.3 to 0.6.0 (factory PRs #25 to #27) get ready for CHG-011, "Built by Bots". That's a page where the bots show how they built this site, using their own numbers.
+
+- **0.5.3:** the reviewer can make only one kind of write call: a reply on a review thread. The conflict check counts a workflow file only if the merge would actually change it.
+- **0.5.4:** Dependabot ignores major versions of Cargo and npm packages. Major upgrades come through planned changes instead.
+- **0.5.5:** conflict handoffs get their own `factory:conflict` label, which clears itself once the PR can merge. They used to use `needs-human`, which also froze the respond loop, and one PR's security finding sat unanswered for hours.
+- **0.6.0:** every AI job prints one `factory-run-record` line: role, model, turns, cost and outcome. A collector job with no AI gathers the lines into `runs.jsonl` on an orphan `factory-telemetry` branch, and the HHD image bakes in a snapshot. GitHub is still the only storage.
+
+The security reviewer spent several rounds attacking the run log, which makes it a good case study. Each round found a different way to fake the numbers:
+1. **Forged lines in the logs.** Any agent can print a fake record line. The collector now accepts a record only if all of these hold: it carries the runner's timestamp prefix, its role is one that job produces, it passes a schema allowlist, and it's the job's last record.
+2. **A rewritten metrics file.** An agent with Bash shares the runner with the step that writes the record, so it can rewrite its own metrics after it exits. The run's outcome and duration now come from the Actions API. Turns, cost and denials are labeled self-reported, and the Built by Bots page will say so (AC-007-12).
+3. **A rewritten history.** The builder App could push to the log branch and rewrite the whole history. The collector now pushes with a dedicated deploy key, and a ruleset lets only deploy keys write to the branch. The obvious fix, making GitHub Actions the ruleset's bypass actor, isn't allowed on personal-account repos.
+
+**Lesson:** telemetry that the measured system writes about itself is a claim, not evidence. Say which numbers GitHub attests and which are self-reported.
+
+**A slip of my own:** I ran `git add -A && git commit` in a clone where a background agent was halfway through a merge. That finished its merge under my commit message. Nothing was pushed, so I fixed the message and told the agent. Parallel agents now each work in their own git worktree.
+
 ---
 
 ## Running stats
@@ -535,9 +553,9 @@ The conflict resolver handled the overlap. Twice it merged decision-log rows fro
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 6: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening) and CHG-006 (sign-in), all built by the builder App | 2026-12-01 |
+| Features shipped by the factory | 9: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-009 (submit a ticket) and CHG-010 (ticket queue), all built by the builder App. CHG-008 (status page) is in its PR. | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.2 (17 releases), with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 
 ## Presentation ideas (collected as we go)
 
