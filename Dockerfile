@@ -30,13 +30,19 @@ RUN touch src/main.rs && cargo build --release
 # Run them, unit and Postgres alike, with:
 #   docker run --rm --network host -e DATABASE_URL=postgres://... hhd-api-test
 # The Postgres tests fail without DATABASE_URL. They never skip.
-FROM api-deps AS api-test
+# Tests compile in the debug profile: no LTO, much faster to build. e2e tests the release image.
+FROM rust:1.88-bookworm AS api-test-deps
+WORKDIR /app
+COPY apps/api/Cargo.toml apps/api/Cargo.lock* ./
+RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --tests && rm -rf src
+
+FROM api-test-deps AS api-test
 COPY apps/api/build.rs ./
 COPY apps/api/migrations ./migrations
 COPY apps/api/src ./src
 COPY apps/api/tests ./tests
-RUN touch src/main.rs && cargo test --release --no-run
-CMD ["cargo", "test", "--release"]
+RUN touch src/main.rs && cargo test --no-run
+CMD ["cargo", "test"]
 
 # ---- Runtime: distroless, non-root ----
 FROM gcr.io/distroless/cc-debian12:nonroot AS runtime

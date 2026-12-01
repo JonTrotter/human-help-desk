@@ -1,4 +1,15 @@
 # Human Help Desk's own build and tests. The factory adds gates, review and settle (factory.yml).
+#
+# Speed (2026-12-01):
+# - BuildKit layer cache in GitHub Actions: Rust dependencies compile once, not on every run.
+# - The runtime image is built once (job `image`) and handed to e2e, so Rust isn't compiled twice.
+# - The Rust tests compile in debug mode. e2e still tests the release image.
+# - PRs that change only docs, specs or change folders skip web, api and e2e.
+# - A new push to a PR cancels that PR's previous run.
+#
+# Skipped jobs count as passed for required checks, so the skip conditions are strict. A job is
+# skipped only when `changes` succeeded and said "docs only". If `changes` or `image` fails, the
+# dependent jobs still run and fail.
 name: ci
 on:
   pull_request:
@@ -6,15 +17,53 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    name: changes (docs only?)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+          echo "$files" | sed 's/^/changed: /'
+          # Allowlist, never a denylist: anything not clearly documentation counts as code. --no-renames lists
+          # both sides of a rename, so moving code into docs/ still counts as code (#39 security review).
+          if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(docs/|changes/|specs/)|\.md$'; then
+            echo "Docs-only change: web, api and e2e are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   web:
     name: web (lint, build, tokens check)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/web
     steps:
+      - name: Fail if change detection failed
+        if: needs.changes.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -25,13 +74,16 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npm test --if-present   # unit and axe tests (SPEC-001 adds them)
+      - run: npm test --if-present
       - run: npm run build
+
   api:
     name: api (cargo test in Docker)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # Integration tests run against real Postgres (Q82). Same image as compose.yaml.
+    # Integration tests run against real Postgres (Q82).
     services:
       postgres:
         image: postgres:17.6-bookworm
@@ -47,31 +99,82 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
+      - name: Fail if change detection failed
+        if: needs.changes.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Build the Rust tests (Dockerfile target api-test)
-        run: docker build --target api-test -t hhd-api-test .
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      # The test image (toolchain plus build output) is several GB, too big to pass between jobs, so it's built
+      # here with a layer cache. Debug profile: tests don't need LTO.
+      - name: Build the Rust tests (Dockerfile target api-test, cached)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: api-test
+          tags: hhd-api-test
+          load: true
+          cache-from: type=gha,scope=api-test
+          cache-to: type=gha,mode=max,scope=api-test
       # docker build can't reach the service container, so the tests run in a container on the host network.
-      # The image already holds the compiled tests, so this doesn't rebuild.
       - name: Run the Rust tests against Postgres
-        run: docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-ci-only@127.0.0.1:5432/hhd hhd-api-test cargo test --release
+        run: docker run --rm --network host -e DATABASE_URL=postgres://hhd:hhd-ci-only@127.0.0.1:5432/hhd hhd-api-test cargo test
+
+  image:
+    name: image (release runtime)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fail if change detection failed
+        if: needs.changes.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the runtime image (cached)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: runtime
+          tags: hhd-app:local
+          outputs: type=docker,dest=${{ runner.temp }}/hhd-app.tar
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hhd-app-image
+          path: ${{ runner.temp }}/hhd-app.tar
+          retention-days: 1
+
   e2e:
     name: e2e (Playwright and axe)
+    needs: [changes, image]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/web
     steps:
+      - name: Fail if change detection or the image build failed
+        if: needs.changes.result != 'success' || needs.image.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      # Runs against the production container and Postgres, as compose.yaml defines them.
-      - name: Start the app and database
+      - uses: actions/download-artifact@v4
+        with:
+          name: hhd-app-image
+          path: ${{ runner.temp }}
+      # Runs against the production container and its services, as compose.yaml defines them.
+      - name: Start the app and its services
         working-directory: .
         run: |
-          docker build --target runtime -t hhd-app:local .
+          docker load -i "$RUNNER_TEMP/hhd-app.tar"
           docker compose up -d
           curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://localhost:8080/api/health
       - uses: actions/setup-node@v5
@@ -80,10 +183,21 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
-      # Until CHG-003 adds the "e2e" script, these steps do nothing.
+      - id: pw
+        name: Playwright version (for the browser cache key)
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Install the Playwright browser
-        run: if npm run | grep -q '^  e2e$'; then npx playwright install --with-deps chromium; fi
-      - run: npm run e2e --if-present
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install the browser's system libraries (cached browser)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - run: npm run e2e
         env:
           BASE_URL: http://localhost:8080
       - if: failure()
