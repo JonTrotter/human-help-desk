@@ -378,6 +378,20 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 ---
 
+### 2026-12-01: CHG-006, sign-in through a real Keycloak
+
+The builder added sign-in (SPEC-003, ADR 0002). Keycloak 26.8.2 now runs in Compose with a committed `hhd` realm: four roles, one confidential client (`hhd-web`, code flow with PKCE S256 only), and one seeded account per role. The API is the OIDC client. It starts the login, exchanges the code, checks the ID token, and stores a session in Postgres keyed by the SHA-256 of a 256-bit ID. The browser only gets an `HttpOnly` cookie. The SPA gained a `/sign-in` page and an account area in the top bar.
+
+**How the token checks are tested.** Keycloak always signs correctly, so it can't show that the API rejects a bad token. The Rust tests start a fake OIDC provider on a real socket, with its own RSA key, and hand the API ten kinds of bad ID token: `alg: none`, HS256 keyed with the client secret (algorithm confusion), an unknown key, the wrong or trailing-slash issuer, the wrong audience or nonce, expired, `iat` two minutes ahead, and no nonce. Each one has to end at `/sign-in?error=1` with no session row. The fake also advertises its endpoints on a "public" issuer URL, which proves the API makes server-to-server calls on the internal URL. Playwright then signs in through Keycloak's real login form, checks `/api/me`, signs out through Keycloak's end-session endpoint, and confirms `/api/me` is `401`.
+
+**What went wrong.**
+- The new migration broke an existing test, AC-001-18, which replays every migration's SQL. `CREATE TABLE` became `CREATE TABLE IF NOT EXISTS`. Older specs keep paying off.
+- Fetching `/api/me` from the app shell broke 7 Knowledge Base tests. Their fetch mocks answered every URL with an article list. The fix was in the product code, not the tests: `fetchMe` now checks the shape of the body and treats anything odd as signed out.
+- axe failed `/sign-in` on contrast. The `lg` button size adds `text-body-lg`. That utility only sets type, but `tailwind-merge` reads any `text-*` class as a color and drops `text-primary-foreground`, so the label went dark on blue. The page uses the default size now. The `lg` size is a latent bug worth a follow-up (teach `tailwind-merge` the custom type utilities).
+- `pkill -f target/release/hhd-api` killed its own shell, because the command line contained the pattern. Small, but it cost a step.
+
+**Decisions made in the build.** The PKCE verifier, state and nonce live server-side (`auth_login`, single use, 10 minutes), not in a cookie. `localhost.evil.test` gets `Secure` cookies even though it "starts with `http://localhost`". With no `OIDC_ISSUER` the API starts with sign-in off, so the API tests and the startup test still run without Keycloak. AGENTS.md is gated, so the Keycloak notes went into `docs/running-locally-with-sign-in.md`.
+
 ### 2026-12-01: CHG-005, API hardening from the CHG-004 security review
 
 **What happened:** The builder implemented CHG-005 test-first on `factory/CHG-005`. A retroactive security review of CHG-004 found three low issues and two informational ones. All five are now fixed and have tests. Feedback must be sent as `application/json` (`415` otherwise), so a cross-site form can't vote without a CORS preflight. `HEAD` on an article no longer adds a view, and every article response carries `Cache-Control: no-store`. Every request times out after 10 seconds with a JSON `408`, including a body that trickles in. A path that isn't valid UTF-8 gets the usual JSON `404` instead of Axum's plain-text `400`. The not-found page no longer repeats a malformed number, so a crafted link can't put its own words on the page.
@@ -430,6 +444,38 @@ One low item remains. The timeout only starts once the request headers arrive, s
 
 ---
 
+### 2026-12-01: Parallel tracks, a usage-limit outage, and a security reviewer on every PR
+
+**What happened:** Jon pointed out that the work looked idle ("seems like things are pretty idle"). He was right. I'd been running one serial pipeline: spec, then build, then review, then the next spec. Now several tracks run at once:
+- the sign-in build (CHG-006)
+- the Home build (CHG-007)
+- the Status build (CHG-008)
+- the tickets spec (CHG-009)
+- CI speed-ups
+- factory hardening
+
+The conflict resolver handled the overlap. Twice it merged decision-log rows from two specs that had both appended below Q185.
+
+**Then the usage limit hit.** The Claude subscription is shared between Jon's session and the factory, so the CHG-007 build and three reviews all failed with "You've hit your 5-hour limit". The no-silent-build guard from v0.4 reported it on the issue. After the reset, re-running the failed jobs was enough. Factory v0.5.1 now labels such a build `factory:paused` instead of `needs-human`.
+
+**The security reviewer earned its keep.** It ran on every trust-boundary PR and found a real medium-severity issue each time:
+- **Sign-in (#34):** an unauthenticated login endpoint wrote a row per request, so anyone could fill the disk. The builder fixed it.
+- **Home (#38):** the new `/kb?q=` reflected arbitrary text into headings. The builder is fixing it.
+- **Factory v0.5.1 (my own PR):**
+  - The pause check grepped model-written text, so an injected or innocent "rate limit" could skip human review and loop forever.
+  - My auto-resume let any agent holding the builder token start builds.
+
+  I cut both. Only a human dispatches builds.
+- **CI speed-ups (#39, mine too):**
+  - A `git mv` from `apps/` into `docs/` would look docs-only and skip every test.
+  - The new Docker actions were pinned to movable tags.
+
+  It's fixed with `--no-renames` and commit-SHA pins. Factory v0.5.2 then pinned every action and added Dependabot.
+
+**The lesson for the presentation:** the most valuable reviewer was the one that distrusted me as much as the bots. Three of the five medium findings were in code I wrote by hand.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -442,9 +488,9 @@ One low item remains. The timeout only starts once the request headers arrive, s
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 5: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page) and CHG-005 (API hardening), all merged by the builder App | 2026-11-30 |
+| Features shipped by the factory | 6: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening) and CHG-006 (sign-in), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.0 (15 releases), with gates, review, security review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.2 (17 releases), with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 
 ## Presentation ideas (collected as we go)
 
