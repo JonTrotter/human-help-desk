@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -12,6 +15,9 @@ updates:
     directory: /apps/api
     schedule:
       interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
     groups:
       cargo:
         update-types: ["minor", "patch"]
@@ -19,6 +25,9 @@ updates:
     directory: /apps/web
     schedule:
       interval: weekly
+    # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
+    cooldown:
+      default-days: 7
     groups:
       npm:
         update-types: ["minor", "patch"]
