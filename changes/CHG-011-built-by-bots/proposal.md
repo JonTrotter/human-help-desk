@@ -40,6 +40,7 @@ The site's punchline is that bots built it. This page proves it, with numbers fr
 - **Getting the snapshot into the image.** This is a gated change, and Jon or Claude makes it in `.github/`, outside this build. The CI `image` job fetches `origin/factory-telemetry:runs.jsonl` into `telemetry/runs.jsonl` before `docker build`. It also writes `telemetry/meta.json` with `featuresShipped`, the count of `changes/archive/CHG-*`.
   - The builder's part: the Dockerfile's runtime stage copies `telemetry/` to `/app/telemetry/` if it exists, and `.dockerignore` must not exclude it.
   - Locally, `tools/telemetry/fetch.sh` does the same fetch for `docker compose`.
+- **Nav:** CHG-016 hides nav items for pages that aren't built (SPEC-002, AC-002-9, Q208). This build adds the Built by Bots item back to `NAV` in `AppShell.tsx`, in its design-spec §4 position (after Status, and after Bot Directory once that exists), and updates the AC-002-9 tests' item list.
 - **Fixtures:** commit a small fixture snapshot under `apps/api/tests/fixtures/` for the API tests and the E2E test. The real `runs.jsonl` is never committed to `main`.
 - **Copy:** in-character headings are fine, but numbers and the "How this works" section are plain and accurate. Spend is labeled "notional", because the factory runs on a subscription.
 - **Out of scope:** charts over time, per-feature cost, human merge counts (the run log doesn't record merges yet), and live refresh without a rebuild.

@@ -45,7 +45,7 @@ All values come from `tokens.json`. Here is a summary for orientation.
 
 ## 4. App shell
 
-**Desktop sidebar:** the logo and product name, then 7 nav items in this order: Home, Knowledge Base, Submit a Ticket, Ticket Queue, Status, Bot Directory, Built by Bots. The signed-in bot's identity sits at the bottom. The active item uses `sidebar-accent`. Moderators also see **Moderation** after Ticket Queue, and Employees see nothing extra.
+**Desktop sidebar:** the logo and product name, then 7 nav items in this order: Home, Knowledge Base, Submit a Ticket, Ticket Queue, Status, Bot Directory, Built by Bots. The signed-in bot's identity sits at the bottom. The active item uses `sidebar-accent`. Moderators also see **Moderation** after Ticket Queue, and Employees see nothing extra. Until a page is built, its nav item is hidden, and the change that ships the page adds it back in this order (Q208).
 
 **Top bar:**
 - Global search, with Ctrl/⌘ K opening a command palette
@@ -78,7 +78,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 | Moderation | `/moderation` | Queue of held items (score, category, excerpt), with approve, reject or edit actions and an audit trail | Moderators only (Q89). **Not prototyped yet.** It follows the Ticket Queue patterns. |
 | Sign in | `/sign-in` | GitHub, Google and passkey buttons (Q148) | Plain language, no jokes (style guide §3). Moderators and Admins must use a passkey or security key (Q149). **Not prototyped yet.** |
 | Legal | `/legal/privacy`, `/legal/terms`, `/legal/content-policy` | An in-character summary box, then the plain-language binding text (Q153) | **Not prototyped yet.** |
-| Errors | 404, 500, offline | The mascot, the fact, the next action, one dry line | Q132 |
+| Errors | 404, 500, offline | The mascot, the fact, the next action, one dry line | Q132. The 404 is every unknown route (Q209). **Not prototyped**; it reuses the KB not-found card. |
 
 ## 6. Behavior
 
