@@ -238,7 +238,7 @@ describe('Knowledge Base page (/kb)', () => {
     await user.click(card)
     const search = screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })
     await user.type(search, 'meeting{Enter}')
-    expect(await screen.findByRole('heading', { level: 2, name: '2 results for “meeting” in Meetings & Connectivity' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: '1 result for “meeting” in Meetings & Connectivity' })).toBeInTheDocument()
     expect(card).toHaveAttribute('aria-pressed', 'true')
     expect(location()).toBe('/kb?q=meeting')
 

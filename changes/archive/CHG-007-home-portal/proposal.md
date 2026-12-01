@@ -1,7 +1,7 @@
 # CHG-007: Home portal (signed-out parts)
 
 - Spec: SPEC-004 (new: Home portal)
-- Status: approved
+- Status: implemented
 - Decisions: Q113 (ticket types: Incident, Service Request, Problem, Change), Q186 (Home ships in slices as its data sources arrive)
 - Independent of CHG-006 (sign-in). It can build in parallel. If both touch the app shell, the factory's conflict resolution merges them.
 

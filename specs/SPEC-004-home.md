@@ -1,0 +1,43 @@
+---
+id: SPEC-004
+title: Home portal
+status: implemented
+touches: [web]
+trust-boundary: false
+decisions: [Q113, Q186]
+---
+
+# SPEC-004: Home portal
+
+## Why
+`/` was still the walking-skeleton page. Home is the front door: a hero search into the Knowledge Base, the 4 ticket types (Q113) as Action Cards, and the articles people read most. It ships in slices as its data sources arrive (Q186). This slice is the part that works signed out with data that already exists.
+
+## Scope
+- In: the hero, hero search into `/kb?q=`, 4 Action Cards, Trending articles, and an honest "not open yet" `/tickets/new` until ticket submission exists.
+- Out: My open tickets, Recent public tickets, Human Status, the chat banner (each arrives with its own change, with no empty placeholders until then), tickets, status data, chat, sign-in-dependent content, and any API change.
+
+## Acceptance criteria (EARS)
+- **AC-004-1**: When a visitor opens `/`, the page shall show:
+  - the overline "Self-service portal"
+  - the H1 "How can we help your human today?" (Display size at desktop)
+  - one supporting line
+  - a hero search field with a visible label and a submit button
+- **AC-004-2**: When the visitor submits the hero search with text, the app shall navigate to `/kb?q=<text>`, and the Knowledge Base page shall show the matching results for that query. When the visitor submits it empty, the app shall go to `/kb`.
+- **AC-004-4**: The page shall show 4 Action Cards in this order: Incident, Service Request, Problem, Change (Q113). Each card shows its name, a one-line description, and an icon. The whole card is one link to `/tickets/new?type=<incident|request|problem|change>` (design-spec component map).
+- **AC-004-5**: Until ticket submission exists, `/tickets/new` shall show an honest "not open yet" state (§7 empty-state pattern): the fact, a link to the Knowledge Base, and one dry line. When `type` is exactly one of the 4 known slugs, it shall show "You picked: <name>", using the exact capitalized name from the style guide.
+- **AC-004-6**: The page shall show "Trending articles": the 5 most-viewed published articles, each with its number in the Mono style, its title and its category, linking to the article. It shall have loading, empty and error states (§7). The error state's Retry refetches only this panel.
+- **AC-004-7**: The walking-skeleton API health line shall be removed from Home.
+- **AC-004-8** (E2E): The Playwright suite shall cover the hero search through to KB results, one Action Card through to the "not open yet" page, and a trending article through to its page. axe runs on `/` and `/tickets/new` in both themes at both viewports.
+- **AC-004-9**: If `type` is missing, unknown, differently cased, or repeated, `/tickets/new` shall show the "not open yet" state without a "You picked" line. The page shall never display the raw `type` value.
+
+AC-004-3 was retired before release. Its behavior (the KB search driven by the URL) is AC-001-9's extension in SPEC-001.
+
+## Design
+- **Layout and components:** design-spec §5 (Home Portal row) and the A · Clarity Home screens in Penpot. The Action Card is a card whose whole surface is one link, with the global visible focus ring. Tokens only.
+- **Copy:** content style guide. Ticket type names are exact and capitalized. Section headings are sentence case ("What do you need?", "Trending articles").
+- **Data:** Trending is the first 5 of `GET /api/kb/articles`, which is ordered by views. Category names come from `GET /api/kb/categories`. Both are fetched inside the panel, so its Retry refetches only them. No new endpoint.
+
+**Implementation (CHG-007):** `apps/web/src/pages/HomePage.tsx` (hero, `HeroSearch`, `ActionCard`, `TrendingArticles` with its own loading, empty and error states), `apps/web/src/lib/ticket-types.ts` (the 4 types, their slugs, descriptions and lucide icons, and `ticketTypeFor`, which matches exact lower-case slugs only), `apps/web/src/pages/NewTicketPage.tsx` (the "not open yet" state; "You picked" only when `getAll('type')` has exactly one known value, and the raw value is never rendered), and the `/tickets/new` route in `App.tsx`. Tests: `HomePage.test.tsx`, `NewTicketPage.test.tsx`, `e2e/home.spec.ts`, and 8 more axe tests in `e2e/a11y.spec.ts`.
+
+## Delta
+- CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): added AC-004-1, AC-004-2 and AC-004-4 to AC-004-9.
