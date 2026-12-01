@@ -134,6 +134,36 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # Built by Bots (CHG-011, Q192): bake a snapshot of the factory run log into the image. A missing
+      # factory-telemetry branch just means an empty page, never a failed build.
+      - name: Fetch the factory run-log snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The run log is treated as untrusted, even though a ruleset lets only the builder App write that branch:
+        # it is size-capped, reduced to typed, allowlisted fields, and never copied byte for byte.
+        run: |
+          set -euo pipefail
+          mkdir -p telemetry
+          if ! gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=refs/heads/factory-telemetry" \
+               > telemetry/raw.jsonl 2> telemetry/fetch.err; then
+            if grep -q "HTTP 404" telemetry/fetch.err; then echo "No factory-telemetry run log yet."
+            else echo "::warning::Couldn't fetch the factory run log: $(head -c 300 telemetry/fetch.err)"; fi
+            : > telemetry/raw.jsonl
+          fi
+          head -c 2000000 telemetry/raw.jsonl \
+            | jq -R -c 'fromjson? | select(type == "object" and .v == 1)
+                | {ts, runId, jobId, role, model, number, turns, costUsd, durationMs, isError, jobStatus}
+                | select((.ts | type) == "string" and (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
+                    and (.role | IN("build", "respond", "fix-checks", "review", "security-review", "resolve-conflicts"))
+                    and (.model | type) == "string" and (.model | test("^[a-z0-9.-]{1,40}$"))
+                    and ([.runId, .jobId, .number, .turns, .costUsd, .durationMs] | all(. == null or type == "number"))
+                    and (.isError == null or (.isError | type) == "boolean")
+                    and (.jobStatus | type) == "string" and (.jobStatus | test("^[a-z_]{1,20}$")))' \
+            > telemetry/runs.jsonl 2>/dev/null || : > telemetry/runs.jsonl
+          rm -f telemetry/raw.jsonl telemetry/fetch.err
+          features=$(find changes/archive -maxdepth 1 -type d -name 'CHG-*' | wc -l)
+          echo "{\"featuresShipped\": $features}" > telemetry/meta.json
+          echo "runs: $(wc -l < telemetry/runs.jsonl), features shipped: $features"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the runtime image (cached)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
