@@ -1,0 +1,278 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { axe } from 'vitest-axe'
+import { AppRoutes } from '@/App'
+import type { Reply } from '@/lib/tickets-api'
+import { TicketActivity } from './TicketActivity'
+
+const NUMBER = 'INC0000042'
+
+const reply = (id: number, over: Partial<Reply> = {}): Reply => ({
+  id,
+  body: `Reply ${id}`,
+  authorName: 'Ada Bot',
+  authorRole: 'requester',
+  createdAt: '2026-12-01T09:14:05Z',
+  visibility: 'held',
+  ...over,
+})
+
+const json = (status: number, body: unknown) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
+
+let postResponse: () => Promise<Response>
+let fetchMock: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  postResponse = () => json(201, reply(99, { body: 'Have you tried a smaller PR?', authorName: 'Agent Bot', authorRole: 'agent' }))
+  fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === `/api/tickets/${NUMBER}/replies` && init?.method === 'POST') return postResponse()
+    return json(404, { error: 'not found' })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.documentElement.classList.remove('dark')
+})
+
+function renderActivity(replies: Reply[], canReply = true) {
+  return render(
+    <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+      <TicketActivity number={NUMBER} replies={replies} canReply={canReply} />
+    </MemoryRouter>,
+  )
+}
+
+const field = () => screen.getByRole('textbox', { name: 'Reply' })
+const send = () => screen.getByRole('button', { name: /^(Send|Sending…)$/ })
+const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+
+describe('Ticket Activity', () => {
+  it('AC-006-25: shows entries oldest first with name, role, time and paragraphs', () => {
+    renderActivity([
+      reply(1, { body: 'First line.\n\nSecond paragraph.' }),
+      reply(2, { authorName: 'Agent Bot', authorRole: 'agent', createdAt: '2026-12-01T10:30:00Z' }),
+    ])
+    expect(screen.getByRole('heading', { level: 2, name: 'Activity' })).toBeInTheDocument()
+    const entries = screen.getAllByRole('article')
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toHaveTextContent('Ada Bot')
+    expect(entries[0]).toHaveTextContent('· Requester')
+    expect(entries[1]).toHaveTextContent('Agent Bot')
+    expect(entries[1]).toHaveTextContent('· Agent')
+    const time = within(entries[1]).getByText('2026-12-01 10:30 UTC')
+    expect(time.tagName).toBe('TIME')
+    expect(time).toHaveAttribute('datetime', '2026-12-01T10:30:00Z')
+    expect(time).toHaveClass('text-mono')
+    const paras = within(entries[0]).getAllByText(/First line\.|Second paragraph\./)
+    expect(paras.map((p) => p.tagName)).toEqual(['P', 'P'])
+  })
+
+  it('AC-006-25: shows "No replies yet." with no replies', () => {
+    renderActivity([])
+    expect(screen.getByText('No replies yet.')).toBeInTheDocument()
+    expect(screen.queryAllByRole('article')).toHaveLength(0)
+  })
+
+  it('AC-006-25: has no axe violations with replies, in both themes', async () => {
+    const { container } = renderActivity([reply(1), reply(2, { authorRole: 'agent' })])
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('AC-006-26: shows the form with label, placeholder, caption and one Send button', () => {
+    renderActivity([])
+    expect(field()).toHaveAttribute('placeholder', 'Write a reply… the human will not read it.')
+    expect(screen.getByText('Only the requester and help desk staff can see replies for now.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(send()).toHaveTextContent('Send')
+    // The form comes after the entries.
+    const section = screen.getByRole('region', { name: 'Activity' })
+    expect(section.lastElementChild?.tagName).toBe('FORM')
+  })
+
+  it('AC-006-26: no form, caption or disabled control when canReply is false', () => {
+    renderActivity([reply(1)], false)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText(/Only the requester/)).toBeNull()
+  })
+
+  it('AC-006-27: client validation shows inline errors, tied to the field, with focus', async () => {
+    const user = userEvent.setup()
+    renderActivity([])
+    await user.click(send())
+    expect(screen.getByText('Required. Replies cannot be left blank.')).toBeInTheDocument()
+    expect(field()).toHaveAttribute('aria-invalid', 'true')
+    expect(field()).toHaveAccessibleDescription(expect.stringContaining('Required. Replies cannot be left blank.'))
+    expect(field()).toHaveFocus()
+    await user.type(field(), '   ')
+    await user.click(send())
+    expect(screen.getByText('Required. Replies cannot be left blank.')).toBeInTheDocument()
+    await user.clear(field())
+    await user.click(field())
+    await user.paste('😀'.repeat(2001))
+    await user.click(send())
+    expect(screen.getByText('Keep replies to 2,000 characters or fewer.')).toBeInTheDocument()
+    expect(field()).toHaveFocus()
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('AC-006-27: 2,000 astral characters pass the client check', async () => {
+    const user = userEvent.setup()
+    renderActivity([])
+    await user.click(field())
+    await user.paste('😀'.repeat(2000))
+    await user.click(send())
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(JSON.parse(posts()[0][1].body as string)).toEqual({ body: '😀'.repeat(2000) })
+  })
+
+  it('AC-006-27: a server 400 and 409 show inline', async () => {
+    const user = userEvent.setup()
+    renderActivity([])
+    postResponse = () => json(400, { error: 'Required. Replies cannot be left blank.', field: 'body' })
+    await user.type(field(), 'hello')
+    await user.click(send())
+    expect(await screen.findByText('Required. Replies cannot be left blank.')).toBeInTheDocument()
+    expect(field()).toHaveAttribute('aria-invalid', 'true')
+    expect(field()).toHaveFocus()
+    const full = 'This ticket has reached 200 replies. Submit a new ticket to continue.'
+    postResponse = () => json(409, { error: full })
+    await user.click(send())
+    expect(await screen.findByText(full)).toBeInTheDocument()
+    expect(field()).toHaveAccessibleDescription(expect.stringContaining(full))
+    expect(field()).toHaveValue('hello')
+  })
+
+  it('AC-006-27: Sending… blocks a second post', async () => {
+    const user = userEvent.setup()
+    let resolve!: (r: Response) => void
+    postResponse = () => new Promise<Response>((r) => (resolve = r))
+    renderActivity([])
+    await user.type(field(), 'hello')
+    await user.click(send())
+    expect(send()).toHaveTextContent('Sending…')
+    expect(send()).toBeDisabled()
+    await user.click(send())
+    expect(posts()).toHaveLength(1)
+    await act(async () => resolve(new Response(JSON.stringify(reply(7, { body: 'hello' })), { status: 201 })))
+    expect(send()).toHaveTextContent('Send')
+    expect(send()).toBeEnabled()
+  })
+
+  it('AC-006-27: success appends the reply, clears the field, keeps focus and announces it', async () => {
+    const user = userEvent.setup()
+    renderActivity([reply(1)])
+    await user.type(field(), '  Have you tried a smaller PR?  ')
+    await user.click(send())
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+    const last = screen.getAllByRole('article')[1]
+    expect(last).toHaveTextContent('Have you tried a smaller PR?')
+    expect(last).toHaveTextContent('Agent')
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveFocus()
+    expect(screen.getByRole('status')).toHaveTextContent('Reply sent.')
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite')
+    const [url, init] = posts()[0]
+    expect(url).toBe(`/api/tickets/${NUMBER}/replies`)
+    expect(JSON.parse(init.body as string)).toEqual({ body: 'Have you tried a smaller PR?' })
+    // Only the one POST: no refetch.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-006-27: 401 keeps the text and links to sign in, back to this ticket', async () => {
+    const user = userEvent.setup()
+    postResponse = () => json(401, { error: "You're not signed in." })
+    renderActivity([])
+    await user.type(field(), 'keep me')
+    await user.click(send())
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("You're signed out. Sign in to send your reply.")
+    const link = within(alert).getByRole('link', { name: 'Sign in to continue' })
+    expect(link.getAttribute('href')).toContain(encodeURIComponent(`/tickets/${NUMBER}`))
+    expect(field()).toHaveValue('keep me')
+  })
+
+  it('AC-006-27: other failures keep the text and show an alert', async () => {
+    const user = userEvent.setup()
+    postResponse = () => Promise.reject(new TypeError('offline'))
+    renderActivity([])
+    await user.type(field(), 'keep me')
+    await user.click(send())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "We couldn't send your reply. Check your connection and try again.",
+    )
+    expect(field()).toHaveValue('keep me')
+    postResponse = () => json(500, { error: 'x' })
+    await user.click(send())
+    expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't send your reply.")
+  })
+
+  it('AC-006-27: has no axe violations with an inline error, in both themes', async () => {
+    const user = userEvent.setup()
+    const { container } = renderActivity([reply(1)])
+    await user.click(send())
+    expect(screen.getByText('Required. Replies cannot be left blank.')).toBeInTheDocument()
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('AC-006-28: a reply with markup renders as text', () => {
+    const evil = '<img src=x onerror=alert(1)> <script>alert(1)</script> https://evil.test'
+    const { container } = renderActivity([reply(1, { body: evil, authorName: '<b>Bold Bot</b>' })])
+    expect(container.querySelector('img, script, b')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText(evil)).toBeInTheDocument()
+    expect(screen.getByText('<b>Bold Bot</b>')).toBeInTheDocument()
+  })
+})
+
+describe('Ticket Detail with Activity', () => {
+  const TICKET = {
+    number: NUMBER,
+    type: 'incident',
+    summary: 'Human unresponsive after 3pm',
+    description: 'Stares at the monitor.',
+    affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
+    impact: 'high',
+    urgency: 'medium',
+    priority: 'P2',
+    state: 'new',
+    visibility: 'held',
+    createdAt: '2026-12-01T09:14:05Z',
+    authorName: 'Ada Bot',
+    replies: [reply(1)],
+    canReply: true,
+  }
+
+  it('AC-006-25: Activity follows the description and Details, from one request, without polling', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, { name: 'Ada Bot', email: 'u@hhd.local', roles: ['user'] })
+      if (url === `/api/tickets/${NUMBER}`) return json(200, TICKET)
+      return json(404, {})
+    })
+    render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    const activity = await screen.findByRole('region', { name: 'Activity' })
+    const details = screen.getByRole('complementary', { name: 'Details' })
+    const description = screen.getByTestId('ticket-description')
+    expect(description.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(details.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(activity).toHaveClass('xl:col-start-1')
+    expect(within(activity).getByRole('article')).toHaveTextContent('Reply 1')
+    const ticketCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/tickets'))
+    expect(ticketCalls).toHaveLength(1)
+  })
+})

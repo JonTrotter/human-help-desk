@@ -599,6 +599,25 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - The `401` case is why the CSS answer beats a React one. `HomePage` can't know that `MyOpenTickets` has hidden itself without lifting its state, but the browser can see that the grid has one child.
 - The known trade-off is in the spec rather than hidden. Signed in, Human status renders full width for a moment and then moves into the rail once `useMe()` resolves, because holding the column open would need the placeholder that Q186 forbids.
 
+### 2026-12-01: Ticket replies (CHG-015)
+
+**What:** Ticket Detail stops being a dead end. A ticket now has an "Activity" section with replies, oldest first, and a reply form for the ticket's author and for Employees. `POST /api/tickets/:number/replies` stores a reply, and `GET /api/tickets/:number` returns `replies` and `canReply`. Every reply is held, so it has exactly its ticket's audience (Q203). Moderators and Admins can read every ticket but can't reply unless they're also an Employee or the author (Q204).
+
+**How:**
+- **Test-first, against the proposal's test map.** 22 new Rust tests (AC-006-20 to AC-006-24) and 15 new `TicketActivity.test.tsx` tests (AC-006-25 to AC-006-28), plus `e2e/ticket-replies.spec.ts` (AC-006-29). The Rust tests run against a real Postgres schema, as the ticket tests already do.
+- **One more role check, in the one place.** `CurrentUser::can_reply_to(ticket_author_subject)` sits next to `can_file_tickets` and `is_staff`. The API uses it for the `403`, and `GET` uses it for `canReply`, so the page and the API can't disagree about who sees the form.
+- **The check order is the security model.** Origin, session, then the read check (`404`, the same body as `GET`), then the reply permission, then the body. The read check comes before the body is read, so even an oversized body from someone who can't read the ticket gets the indistinguishable `404`.
+- **The 200-reply limit is under a row lock.** One transaction does `SELECT … FOR UPDATE` on the ticket, counts, and inserts. A test fires 20 concurrent replies at a ticket with 195 and expects exactly 5 to land.
+- **Layout without moving DOM order.** Activity is the grid's third child. At 1280px it takes column 1 and Details spans both rows, so Activity sits under the description; below that it simply follows Details. No `order` utilities.
+
+**What went wrong:**
+- The shape test caught a real gap: serde accepts `["hi"]` as a one-field struct, so `deny_unknown_fields` alone let a JSON array through as a reply. `parse_reply_body` now requires a JSON object first. `POST /api/tickets` has the same serde behavior, though its many required fields make a matching array unlikely; that's noted here, not changed.
+- Running a bare `rustfmt` on `tickets.rs` reformatted the whole existing module to the default 100-column width, because the repo has no `rustfmt.toml` and isn't `cargo fmt`-clean. I restored the original formatting and kept only the new code.
+- A ticket helper named `file` already existed in the test module with a different signature, so the reply tests' helper is `file_one`.
+
+**Worth telling:**
+- The two Penpot boards disagree about order (desktop oldest first, mobile newest first with the composer on top). Q206 picked one order at every width, so the conversation reads the same on a phone and the DOM order matches what you see.
+
 ---
 
 ## Running stats

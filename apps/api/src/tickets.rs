@@ -318,6 +318,10 @@ struct TicketDto {
     /// ISO 8601, UTC.
     created_at: String,
     author_name: String,
+    /// Oldest first, only for the ticket's readers (AC-006-23).
+    replies: Vec<replies::ReplyDto>,
+    /// Whether the caller passes `can_reply_to` (AC-006-20).
+    can_reply: bool,
 }
 
 /// `GET /api/tickets/:number` (AC-006-6): for its author and for Employees, Moderators and Admins. Everyone
@@ -350,6 +354,12 @@ async fn get_ticket(
         Ok(_) => return not_found(),
         Err(e) => return unavailable(e),
     };
+    // Replies are read only after the read check passes (AC-006-23).
+    let replies = match replies::fetch_replies(pool, &row.number).await {
+        Ok(r) => r,
+        Err(e) => return unavailable(e),
+    };
+    let can_reply = user.can_reply_to(&row.author_subject);
     no_store(
         Json(TicketDto {
             number: row.number,
@@ -368,6 +378,8 @@ async fn get_ticket(
             visibility: row.visibility,
             created_at: row.created_at,
             author_name: row.author_name,
+            replies,
+            can_reply,
         })
         .into_response(),
     )
@@ -614,8 +626,11 @@ pub fn router(auth: Arc<Auth>) -> Router {
     Router::new()
         .route("/api/tickets", post(create_ticket).get(list_tickets))
         .route("/api/tickets/{number}", get(get_ticket))
+        .route("/api/tickets/{number}/replies", post(replies::create_reply))
         .with_state(auth)
 }
+
+mod replies;
 
 #[cfg(test)]
 mod tests;
