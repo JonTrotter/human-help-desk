@@ -1,0 +1,551 @@
+//! Identity and sign-in (SPEC-003, CHG-006). The API is the OIDC client of Keycloak (ADR 0002): the browser
+//! only ever holds the `hhd_session` cookie, and the tokens stay in Postgres.
+//!
+//! Keycloak has two URLs. `OIDC_ISSUER` is the public one, the browser's view, and it's checked against `iss`.
+//! `OIDC_INTERNAL_URL` is the same realm as the API reaches it, used for discovery, the token call and JWKS.
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use axum::{
+    extract::{FromRef, FromRequestParts, Query, State},
+    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use openidconnect::{
+    core::{
+        CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm, CoreProviderMetadata,
+    },
+    AdditionalClaims, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
+    EndpointSet, IdToken, JsonWebKeySetUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
+    TokenResponse, TokenUrl,
+};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::postgres::PgPool;
+use tokio::sync::RwLock;
+
+pub const SESSION_COOKIE: &str = "hhd_session";
+pub const LOGIN_COOKIE: &str = "hhd_login";
+/// The roles the realm defines (AC-003-2). Anything else in the `roles` claim, like Keycloak's defaults, is dropped.
+pub const ROLES: [&str; 4] = ["user", "employee", "moderator", "admin"];
+/// A sign-in must come back from Keycloak within this long (AC-003-3).
+const LOGIN_TTL_SECS: i64 = 600;
+/// Sessions end 8 hours after sign-in, or after 1 hour without a request, whichever is first (AC-003-6).
+const SESSION_ABSOLUTE_SECS: i64 = 8 * 60 * 60;
+const SESSION_IDLE_SECS: i64 = 60 * 60;
+/// The most clock skew the `iat` check allows (AC-003-4). `exp` gets none.
+const MAX_LEEWAY_SECS: u64 = 60;
+/// How long discovery and JWKS stay cached before they're fetched again.
+const PROVIDER_TTL: Duration = Duration::from_secs(600);
+const SIGN_IN_FAILED: &str = "/sign-in?error=1";
+
+/// Sign-in configuration, from the environment.
+#[derive(Clone, Debug)]
+pub struct OidcSettings {
+    /// The app's own public origin, for example `http://localhost:8080`. No trailing slash.
+    pub public_url: String,
+    /// The realm's public issuer URL, exactly as it appears in `iss`.
+    pub issuer: String,
+    /// The same realm as the API reaches it, for example `http://keycloak:8080/realms/hhd`.
+    pub internal_url: String,
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+impl OidcSettings {
+    /// Reads the settings with `get` (the environment in production). Sign-in is off, `Ok(None)`, when
+    /// `OIDC_ISSUER` isn't set. If it is, every other setting is required and a missing one is a startup error.
+    pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
+        let get = |name: &str| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let Some(issuer) = get("OIDC_ISSUER") else { return Ok(None) };
+        let need = |name: &str| get(name).ok_or_else(|| format!("{name} is not set. Sign-in needs it when OIDC_ISSUER is set."));
+        let public_url = need("PUBLIC_URL")?.trim_end_matches('/').to_owned();
+        if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
+            return Err("PUBLIC_URL must start with http:// or https://.".into());
+        }
+        Ok(Some(Self {
+            public_url,
+            internal_url: get("OIDC_INTERNAL_URL").unwrap_or_else(|| issuer.clone()).trim_end_matches('/').to_owned(),
+            issuer,
+            client_id: need("OIDC_CLIENT_ID")?,
+            client_secret: need("OIDC_CLIENT_SECRET")?,
+        }))
+    }
+
+    pub fn callback_url(&self) -> String {
+        format!("{}/api/auth/callback", self.public_url)
+    }
+
+    /// Home, the one post-logout redirect URI the realm allows (AC-003-2).
+    pub fn home_url(&self) -> String {
+        format!("{}/", self.public_url)
+    }
+}
+
+/// Cookies are `Secure` unless `PUBLIC_URL` is plain-HTTP localhost (AC-003-6). This reads configuration,
+/// never the request scheme, because the API may sit behind a TLS-terminating proxy. `http://localhost.evil.test`
+/// isn't localhost, so it gets `Secure` too.
+pub fn secure_cookies(public_url: &str) -> bool {
+    match public_url.strip_prefix("http://localhost") {
+        Some(rest) => !(rest.is_empty() || rest.starts_with(':') || rest.starts_with('/')),
+        None => true,
+    }
+}
+
+/// A `returnTo` value is kept only if it's a same-site path: one leading `/`, not `//` or `/\`, and no
+/// backslashes or control characters anywhere (AC-003-3).
+pub fn safe_return_to(value: &str) -> Option<&str> {
+    let ok = value.starts_with('/')
+        && !value.starts_with("//")
+        && !value.contains('\\')
+        && !value.chars().any(char::is_control);
+    ok.then_some(value)
+}
+
+/// The `roles` claim Keycloak adds to the ID token (AC-003-2).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct HhdClaims {
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+impl AdditionalClaims for HhdClaims {}
+
+type HhdIdToken = IdToken<HhdClaims, CoreGenderClaim, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm>;
+type HhdClient = CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
+
+/// The provider as discovered: the OIDC client and Keycloak's end-session endpoint.
+struct Provider {
+    client: HhdClient,
+    end_session: Option<String>,
+    fetched: Instant,
+}
+
+#[derive(Deserialize)]
+struct LogoutMetadata {
+    end_session_endpoint: Option<String>,
+}
+
+/// Sign-in state: settings, the session store and the cached provider.
+pub struct Auth {
+    settings: Option<OidcSettings>,
+    pool: Option<PgPool>,
+    http: reqwest::Client,
+    provider: RwLock<Option<Arc<Provider>>>,
+}
+
+impl Auth {
+    pub fn new(settings: Option<OidcSettings>, pool: PgPool) -> Self {
+        Self::build(settings, Some(pool))
+    }
+
+    /// No identity provider and no session store: every visitor is signed out. For tests that don't need sign-in.
+    pub fn disabled() -> Self {
+        Self::build(None, None)
+    }
+
+    fn build(settings: Option<OidcSettings>, pool: Option<PgPool>) -> Self {
+        // No redirects, so the token and JWKS calls can't be bounced somewhere else.
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build()
+            .expect("the HTTP client builds with static settings");
+        Self { settings, pool, http, provider: RwLock::new(None) }
+    }
+
+    fn secure(&self) -> bool {
+        self.settings.as_ref().is_none_or(|s| secure_cookies(&s.public_url))
+    }
+
+    /// Discovery and JWKS, from the internal URL, cached for `PROVIDER_TTL`.
+    async fn provider(&self) -> Result<Arc<Provider>, String> {
+        if let Some(p) = self.provider.read().await.as_ref().filter(|p| p.fetched.elapsed() < PROVIDER_TTL) {
+            return Ok(p.clone());
+        }
+        let p = Arc::new(self.discover().await?);
+        *self.provider.write().await = Some(p.clone());
+        Ok(p)
+    }
+
+    async fn discover(&self) -> Result<Provider, String> {
+        let s = self.settings.as_ref().ok_or("sign-in is not configured")?;
+        let url = format!("{}/.well-known/openid-configuration", s.internal_url);
+        let res = self.http.get(&url).send().await.map_err(|e| format!("discovery request failed: {e}"))?;
+        if !res.status().is_success() {
+            return Err(format!("discovery returned {}", res.status()));
+        }
+        let body = res.bytes().await.map_err(|e| format!("discovery body: {e}"))?;
+        let mut meta: CoreProviderMetadata =
+            serde_json::from_slice(&body).map_err(|e| format!("discovery document is invalid: {e}"))?;
+        let logout: LogoutMetadata = serde_json::from_slice(&body).map_err(|e| format!("discovery document is invalid: {e}"))?;
+        if meta.issuer().as_str() != s.issuer {
+            return Err(format!("discovered issuer {} isn't OIDC_ISSUER", meta.issuer().as_str()));
+        }
+        // Server-to-server calls go to the internal URL, whichever URL Keycloak advertised them on.
+        let internal = |u: &str| match u.strip_prefix(&s.issuer) {
+            Some(rest) => format!("{}{rest}", s.internal_url),
+            None => u.to_owned(),
+        };
+        let token = meta.token_endpoint().ok_or("discovery has no token endpoint")?.as_str().to_owned();
+        let token = TokenUrl::new(internal(&token)).map_err(|e| format!("token endpoint: {e}"))?;
+        let jwks_url = JsonWebKeySetUrl::new(internal(meta.jwks_uri().as_str())).map_err(|e| format!("jwks_uri: {e}"))?;
+        let jwks = CoreJsonWebKeySet::fetch_async(&jwks_url, &self.http).await.map_err(|e| format!("JWKS fetch failed: {e}"))?;
+        meta = meta.set_token_endpoint(Some(token)).set_jwks_uri(jwks_url).set_jwks(jwks);
+        let redirect = RedirectUrl::new(s.callback_url()).map_err(|e| format!("PUBLIC_URL: {e}"))?;
+        let client = CoreClient::from_provider_metadata(
+            meta,
+            ClientId::new(s.client_id.clone()),
+            Some(ClientSecret::new(s.client_secret.clone())),
+        )
+        .set_redirect_uri(redirect);
+        Ok(Provider { client, end_session: logout.end_session_endpoint, fetched: Instant::now() })
+    }
+
+    fn pool(&self) -> Result<&PgPool, String> {
+        self.pool.as_ref().ok_or_else(|| "sign-in is not configured".into())
+    }
+
+    /// The signed-in visitor for a session ID, if the session exists and hasn't expired. Touches `last_seen_at`.
+    pub async fn session_user(&self, session_id: &str) -> Option<CurrentUser> {
+        let pool = self.pool.as_ref()?;
+        let row: Option<(String, String, Vec<String>)> = sqlx::query_as(
+            "UPDATE auth_session SET last_seen_at = now() \
+             WHERE id_hash = $1 \
+               AND created_at > now() - make_interval(secs => $2) \
+               AND last_seen_at > now() - make_interval(secs => $3) \
+             RETURNING name, email, roles",
+        )
+        .bind(hash(session_id))
+        .bind(SESSION_ABSOLUTE_SECS as f64)
+        .bind(SESSION_IDLE_SECS as f64)
+        .fetch_optional(pool)
+        .await
+        .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
+        .ok()?;
+        row.map(|(name, email, roles)| CurrentUser { name, email, roles })
+    }
+}
+
+/// 32 random bytes, base64url: the session and login-attempt IDs (256 bits, AC-003-6).
+fn random_id() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn hash(id: &str) -> Vec<u8> {
+    Sha256::digest(id.as_bytes()).to_vec()
+}
+
+/// The value of cookie `name` from the request's `Cookie` headers.
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+/// A `Set-Cookie` value: `HttpOnly`, `SameSite=Lax`, and `Secure` by configuration (AC-003-3, AC-003-6).
+fn set_cookie(name: &str, value: &str, path: &str, max_age: i64, secure: bool) -> HeaderValue {
+    let secure = if secure { "; Secure" } else { "" };
+    let v = format!("{name}={value}; HttpOnly; SameSite=Lax; Path={path}; Max-Age={max_age}{secure}");
+    HeaderValue::from_str(&v).expect("cookie values are base64url")
+}
+
+#[derive(Serialize)]
+struct ApiError {
+    error: &'static str,
+}
+
+fn json_error(status: StatusCode, error: &'static str) -> Response {
+    let mut res = (status, Json(ApiError { error })).into_response();
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+fn not_signed_in() -> Response {
+    json_error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in and try again.")
+}
+
+/// The signed-in visitor. Every authenticated route takes this extractor, and it denies by default: no valid
+/// session, no request (`401` with the JSON error body).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CurrentUser {
+    pub name: String,
+    pub email: String,
+    pub roles: Vec<String>,
+}
+
+impl<S> FromRequestParts<S> for CurrentUser
+where
+    S: Send + Sync,
+    Arc<Auth>: FromRef<S>,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let auth = Arc::<Auth>::from_ref(state);
+        let Some(id) = cookie(&parts.headers, SESSION_COOKIE) else { return Err(not_signed_in()) };
+        auth.session_user(id).await.ok_or_else(not_signed_in)
+    }
+}
+
+pub fn router(auth: Arc<Auth>) -> Router {
+    Router::new()
+        .route("/api/auth/login", get(login))
+        .route("/api/auth/callback", get(callback))
+        .route("/api/auth/logout", post(logout))
+        .route("/api/me", get(me))
+        .with_state(auth)
+}
+
+fn sign_in_failed(reason: &str, secure: bool) -> Response {
+    // The reason never includes a token or a code (AC-003-5).
+    tracing::warn!(reason, "sign-in failed");
+    let mut res = Redirect::to(SIGN_IN_FAILED).into_response();
+    res.headers_mut().append(header::SET_COOKIE, set_cookie(LOGIN_COOKIE, "", "/api/auth", 0, secure));
+    res
+}
+
+#[derive(Deserialize)]
+struct LoginQuery {
+    #[serde(rename = "returnTo")]
+    return_to: Option<String>,
+}
+
+/// `GET /api/auth/login` (AC-003-3): starts Authorization Code with PKCE S256.
+async fn login(State(auth): State<Arc<Auth>>, Query(q): Query<LoginQuery>) -> Response {
+    let secure = auth.secure();
+    match start_login(&auth, q.return_to.as_deref()).await {
+        Ok((url, login_id)) => {
+            let mut res = Redirect::to(&url).into_response();
+            res.headers_mut()
+                .append(header::SET_COOKIE, set_cookie(LOGIN_COOKIE, &login_id, "/api/auth", LOGIN_TTL_SECS, secure));
+            res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }
+        Err(reason) => sign_in_failed(&reason, secure),
+    }
+}
+
+async fn start_login(auth: &Auth, return_to: Option<&str>) -> Result<(String, String), String> {
+    let pool = auth.pool()?;
+    let provider = auth.provider().await?;
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let (url, state, nonce) = provider
+        .client
+        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
+        .add_scope(Scope::new("profile".into()))
+        .add_scope(Scope::new("email".into()))
+        .set_pkce_challenge(challenge)
+        .url();
+    let login_id = random_id();
+    sqlx::query("INSERT INTO auth_login (id_hash, state, nonce, pkce_verifier, return_to) VALUES ($1, $2, $3, $4, $5)")
+        .bind(hash(&login_id))
+        .bind(state.secret())
+        .bind(nonce.secret())
+        .bind(verifier.secret())
+        .bind(return_to.and_then(safe_return_to))
+        .execute(pool)
+        .await
+        .map_err(|e| format!("couldn't store the login attempt: {e}"))?;
+    Ok((url.to_string(), login_id))
+}
+
+#[derive(Deserialize)]
+pub struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+/// `GET /api/auth/callback` (AC-003-4, AC-003-5).
+async fn callback(State(auth): State<Arc<Auth>>, headers: HeaderMap, Query(q): Query<CallbackQuery>) -> Response {
+    let secure = auth.secure();
+    match complete_sign_in(&auth, cookie(&headers, LOGIN_COOKIE), q).await {
+        Ok((session_id, return_to)) => {
+            let mut res = Redirect::to(&return_to).into_response();
+            let h = res.headers_mut();
+            h.append(header::SET_COOKIE, set_cookie(LOGIN_COOKIE, "", "/api/auth", 0, secure));
+            h.append(header::SET_COOKIE, set_cookie(SESSION_COOKIE, &session_id, "/", SESSION_ABSOLUTE_SECS, secure));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }
+        Err(reason) => sign_in_failed(&reason, secure),
+    }
+}
+
+/// Checks the callback and creates a session. Returns the session ID and where to send the visitor, or the
+/// reason it failed. Reasons name the check that failed and never contain a token or a code (AC-003-5).
+async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery) -> Result<(String, String), String> {
+    let pool = auth.pool()?;
+    let login_id = login_id.ok_or("no login cookie")?;
+    // Single use: the attempt is deleted whatever happens next.
+    type Attempt = (String, String, String, Option<String>, bool);
+    let attempt: Option<Attempt> = sqlx::query_as(
+        "DELETE FROM auth_login WHERE id_hash = $1 RETURNING state, nonce, pkce_verifier, return_to, \
+         created_at > now() - make_interval(secs => $2) AS fresh",
+    )
+    .bind(hash(login_id))
+    .bind(LOGIN_TTL_SECS as f64)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| format!("login attempt lookup failed: {e}"))?;
+    let (state, nonce, verifier, return_to, fresh) = attempt.ok_or("unknown login attempt")?;
+    if !fresh {
+        return Err("expired login attempt".into());
+    }
+    if q.error.is_some() {
+        return Err("the identity provider returned an error".into());
+    }
+    let returned_state = q.state.ok_or("no state")?;
+    // Constant-time comparison (timing-resistant-secret-traits).
+    if CsrfToken::new(returned_state) != CsrfToken::new(state) {
+        return Err("state mismatch".into());
+    }
+    let code = q.code.ok_or("no code")?;
+
+    let provider = auth.provider().await?;
+    let tokens = provider
+        .client
+        .exchange_code(AuthorizationCode::new(code))
+        .map_err(|e| format!("token endpoint: {e}"))?
+        .set_pkce_verifier(PkceCodeVerifier::new(verifier))
+        .request_async(&auth.http)
+        .await
+        .map_err(|e| format!("code exchange failed: {}", exchange_error(&e)))?;
+    let raw = tokens.id_token().ok_or("no ID token in the token response")?.to_string();
+    let id_token: HhdIdToken = raw.parse().map_err(|_| "the ID token isn't a valid JWT")?;
+    let verifier = provider
+        .client
+        .id_token_verifier()
+        .set_allowed_algs([
+            CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
+            CoreJwsSigningAlgorithm::RsaSsaPssSha256,
+            CoreJwsSigningAlgorithm::EcdsaP256Sha256,
+        ])
+        .set_issue_time_verifier_fn(|iat| {
+            let latest = std::time::SystemTime::now() + Duration::from_secs(MAX_LEEWAY_SECS);
+            if std::time::SystemTime::from(iat) <= latest {
+                Ok(())
+            } else {
+                Err("iat is in the future".into())
+            }
+        });
+    let claims = id_token
+        .claims(&verifier, &Nonce::new(nonce))
+        .map_err(|e| format!("ID token rejected: {e}"))?;
+
+    let roles = claims.additional_claims().roles.iter().filter(|r| ROLES.contains(&r.as_str())).cloned().collect::<Vec<_>>();
+    let email = claims.email().map(|e| e.as_str().to_owned()).unwrap_or_default();
+    let name = claims
+        .name()
+        .and_then(|n| n.get(None))
+        .map(|n| n.as_str().to_owned())
+        .or_else(|| claims.preferred_username().map(|u| u.as_str().to_owned()))
+        .unwrap_or_else(|| email.clone());
+    let session_id = random_id();
+    sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token) VALUES ($1, $2, $3, $4, $5, $6)")
+        .bind(hash(&session_id))
+        .bind(claims.subject().as_str())
+        .bind(&name)
+        .bind(&email)
+        .bind(&roles)
+        .bind(&raw)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("couldn't store the session: {e}"))?;
+    tracing::info!("signed in");
+    Ok((session_id, return_to.unwrap_or_else(|| "/".into())))
+}
+
+/// The kind of token-call failure, without the response body, which could echo the code.
+fn exchange_error<RE: std::error::Error + 'static, T: openidconnect::ErrorResponse + 'static>(
+    e: &openidconnect::RequestTokenError<RE, T>,
+) -> String {
+    match e {
+        openidconnect::RequestTokenError::ServerResponse(_) => "the provider refused the code".into(),
+        openidconnect::RequestTokenError::Request(_) => "request failed".into(),
+        openidconnect::RequestTokenError::Parse(_, _) => "unreadable response".into(),
+        openidconnect::RequestTokenError::Other(_) => "unexpected response".into(),
+    }
+}
+
+/// `GET /api/me` (AC-003-7).
+async fn me(user: CurrentUser) -> Response {
+    let mut res = Json(user).into_response();
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogoutResponse {
+    logout_url: String,
+}
+
+/// `POST /api/auth/logout` (AC-003-8). Same-origin only. Deletes the session and returns Keycloak's
+/// end-session URL for the SPA to visit.
+async fn logout(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
+    let Some(s) = auth.settings.as_ref() else { return json_error(StatusCode::FORBIDDEN, "Sign-out isn't available.") };
+    let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    if origin != Some(s.public_url.as_str()) {
+        return json_error(StatusCode::FORBIDDEN, "Sign out from Human Help Desk itself.");
+    }
+    let secure = auth.secure();
+    let clear = set_cookie(SESSION_COOKIE, "", "/", 0, secure);
+    let id_token: Option<String> = match (cookie(&headers, SESSION_COOKIE), auth.pool.as_ref()) {
+        (Some(id), Some(pool)) => sqlx::query_scalar("DELETE FROM auth_session WHERE id_hash = $1 RETURNING id_token")
+            .bind(hash(id))
+            .fetch_optional(pool)
+            .await
+            .inspect_err(|e| tracing::error!(error = %e, "session delete failed"))
+            .ok()
+            .flatten(),
+        _ => None,
+    };
+    let Some(id_token) = id_token else {
+        let mut res = not_signed_in();
+        res.headers_mut().append(header::SET_COOKIE, clear);
+        return res;
+    };
+    let logout_url = match auth.provider().await.map(|p| p.end_session.clone()) {
+        Ok(Some(endpoint)) => end_session_url(&endpoint, &id_token, s),
+        Ok(None) | Err(_) => {
+            tracing::warn!("no end-session endpoint, signing out of the app only");
+            s.home_url()
+        }
+    };
+    let mut res = Json(LogoutResponse { logout_url }).into_response();
+    res.headers_mut().append(header::SET_COOKIE, clear);
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// Keycloak's end-session URL with `id_token_hint`, `client_id` and `post_logout_redirect_uri` (AC-003-8).
+pub fn end_session_url(endpoint: &str, id_token: &str, s: &OidcSettings) -> String {
+    let mut url = match reqwest::Url::parse(endpoint) {
+        Ok(url) => url,
+        Err(_) => return s.home_url(),
+    };
+    url.query_pairs_mut()
+        .append_pair("id_token_hint", id_token)
+        .append_pair("client_id", &s.client_id)
+        .append_pair("post_logout_redirect_uri", &s.home_url());
+    url.to_string()
+}
+
+#[cfg(test)]
+mod tests;

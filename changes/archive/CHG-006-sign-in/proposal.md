@@ -1,7 +1,7 @@
 # CHG-006: Sign-in (local Keycloak, BFF sessions)
 
 - Spec: SPEC-003 (new: Identity and sign-in), `trust-boundary: true`
-- Status: approved
+- Status: implemented
 - ADR: docs/adr/0002-browser-sessions-bff.md
 - Decisions: Q35, Q158 (Keycloak 26.x, self-hosted everywhere), Q148 (GitHub, Google and passkeys, in later changes), Q43 (User and Employee accounts), Q89 (Moderator is invite-only), Q184 (BFF sessions in Postgres), Q185 (a local realm with seeded accounts comes first)
 
