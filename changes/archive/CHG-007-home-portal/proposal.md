@@ -25,6 +25,9 @@
 ## Delta (MODIFIED: SPEC-001)
 - **AC-001-9** (extended): The `/kb` search shall also be driven by the URL. When `/kb` is opened with `q`, the search field shall be pre-filled and the matching results shown, so the URL is shareable. Submitting a search shall set `q`, and clearing it shall remove `q`. A whitespace-only `q` counts as empty and shows Popular articles, matching the API's trimming (AC-001-3). Changing `q` keeps any selected `category`, because the two combine (CHG-001), and clearing the search clears both, as today.
 
+- **AC-001-37** (added in review of PR #38): The `/kb` page shall treat `q` from the URL as untrusted display text. Before it searches for or shows `q`, it shall strip Unicode format and control characters (`\p{Cf}`, `\p{Cc}`, such as U+202E), trim the text, and cut it to 100 characters. When `q` was cut, the page shall show the shortened text with a visible ellipsis wherever it echoes the search. The `/kb` and Home search fields shall accept at most 100 characters.
+- **AC-001-38** (added in review of PR #38): If `q` is longer than 100 characters after trimming, then `GET /api/kb/articles` shall return `400` with a JSON body `{ "error": "<message>" }` that doesn't repeat `q`.
+
 ## Design
 - **Layout and components:** design-spec §5 (Home Portal row) and the A · Clarity Home screens in Penpot (desktop and mobile). The Action Card is a `Card` whose whole surface is a link, with visible focus. Tokens only (AGENTS.md rule 3).
 - **Copy:** follow the content style guide. Ticket type names are exact and capitalized (style guide, "Ticket types"). Supporting lines are dry, one sentence, and PG-13.

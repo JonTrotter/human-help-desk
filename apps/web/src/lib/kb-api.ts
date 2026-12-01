@@ -24,6 +24,19 @@ export function fetchCategories(signal?: AbortSignal) {
   return getJson<KbCategory[]>('/api/kb/categories', signal)
 }
 
+/** The longest search, in characters, that the page searches for or echoes and the API accepts (AC-001-37, AC-001-38). */
+export const MAX_QUERY_LENGTH = 100
+
+/**
+ * A search from the URL is untrusted display text (AC-001-37). Strip format and control characters (bidi
+ * overrides, zero-width characters), trim it like the API does (AC-001-3), and cut it to MAX_QUERY_LENGTH.
+ */
+export function cleanQuery(raw: string): { text: string; cut: boolean } {
+  const chars = Array.from(raw.replace(/[\p{Cf}\p{Cc}]/gu, '').trim())
+  if (chars.length <= MAX_QUERY_LENGTH) return { text: chars.join(''), cut: false }
+  return { text: chars.slice(0, MAX_QUERY_LENGTH).join('').trim(), cut: true }
+}
+
 export function fetchArticles(params: { q?: string; category?: string }, signal?: AbortSignal) {
   const search = new URLSearchParams()
   if (params.q) search.set('q', params.q)

@@ -96,6 +96,11 @@ describe('Home portal (/)', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('q=coffee+%26+tea'), expect.anything())
   })
 
+  it('AC-001-37: the hero search field accepts at most 100 characters', () => {
+    renderAt('/')
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveAttribute('maxLength', '100')
+  })
+
   it('AC-004-2: submitting the hero search empty goes to /kb with Popular articles', async () => {
     const user = userEvent.setup()
     renderAt('/')

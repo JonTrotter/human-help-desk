@@ -2,7 +2,14 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Search } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { fetchArticles, fetchCategories, type KbArticle, type KbCategory } from '@/lib/kb-api'
+import {
+  MAX_QUERY_LENGTH,
+  cleanQuery,
+  fetchArticles,
+  fetchCategories,
+  type KbArticle,
+  type KbCategory,
+} from '@/lib/kb-api'
 import { TICKET_TYPES, type TicketType } from '@/lib/ticket-types'
 
 const TRENDING_COUNT = 5
@@ -16,7 +23,7 @@ function HeroSearch() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    const q = text.trim()
+    const q = cleanQuery(text).text
     navigate(q ? `/kb?${new URLSearchParams({ q })}` : '/kb')
   }
 
@@ -32,6 +39,7 @@ function HeroSearch() {
             id={inputId}
             type="search"
             value={text}
+            maxLength={MAX_QUERY_LENGTH}
             onChange={(e) => setText(e.target.value)}
             placeholder="Describe the symptom…"
             className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"

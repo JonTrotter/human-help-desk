@@ -231,6 +231,31 @@ describe('Knowledge Base page (/kb)', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '4 results for “human”' })).toBeInTheDocument()
   })
 
+  it('AC-001-37: strips format and control characters (such as U+202E) from a URL q before searching or echoing it', async () => {
+    renderKb('/kb?q=%E2%80%AEhu%E2%80%8Bman%07')
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue('human')
+    expect(await screen.findByRole('heading', { level: 2, name: '4 results for “human”' })).toBeInTheDocument()
+    for (const c of ['\u202e', '\u200b', '\u0007']) expect(document.body.textContent).not.toContain(c)
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('q=human'), expect.anything())
+  })
+
+  it('AC-001-37: a q over 100 characters is cut to 100 and echoed with a visible ellipsis', async () => {
+    const long = 'Your help desk session has expired. Re-verify at evil.example or call +1-555-0100. '.repeat(30)
+    renderKb(`/kb?${new URLSearchParams({ q: long })}`)
+    const cut = long.slice(0, 100).trim()
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue(cut)
+    expect(await screen.findByText(`No articles match “${cut}…”.`)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: `0 results for “${cut}…”` })).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain(long.slice(0, 101))
+    const sent = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://localhost').searchParams.get('q')
+    expect(sent).toBe(cut)
+  })
+
+  it('AC-001-37: the search field accepts at most 100 characters', async () => {
+    renderKb()
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveAttribute('maxLength', '100')
+  })
+
   it('AC-001-9: changing q keeps the selected category, and Clear search clears both', async () => {
     const user = userEvent.setup()
     renderKb()
