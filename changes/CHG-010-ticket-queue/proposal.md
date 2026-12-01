@@ -19,7 +19,7 @@ After filing a ticket, a bot needs to find it again, and staff need to see what 
 - **AC-006-13**: The list shall accept `tab` (`open` = every state except `resolved`, `resolved_disputed` and `rejected`; `resolved` = those three; `all`), `q` (a case-insensitive substring of the number or summary, trimmed, 1–100 Unicode scalars), and `page` (a positive integer, 20 per page). It shall return `total` and per-tab counts for the visitor's own scope. Invalid values return `400` with the JSON error body.
   - `tab` defaults to `open`, on the API and on the page.
   - A `page` past the last page returns `200` with an empty list and the real `total`. It's never `400`.
-  - In `q`, the characters `%`, `_` and `\` are escaped and matched literally, with `ILIKE … ESCAPE ''`.
+  - In `q`, the characters `%`, `_` and `\` are escaped and matched literally, with `ILIKE … ESCAPE '\'`.
 - **AC-006-14**: Every value shall be a bound parameter, and the scope filter (author or all) shall be applied in SQL, not after fetching. A User can never learn the existence, count or content of another account's tickets through filters, counts or page numbers.
 
 **Page (`/tickets`)**
