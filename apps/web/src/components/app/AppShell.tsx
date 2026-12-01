@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
+import { Activity, BookOpen, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 
+/**
+ * The nav lists only pages that have a route, in design-spec §4 order (AC-002-9). §4 keeps the full target list:
+ * Bot Directory and Built by Bots come back in their positions when their pages ship.
+ */
 const NAV = [
   { label: 'Home', href: '/', icon: House },
   { label: 'Knowledge Base', href: '/kb', icon: BookOpen },
   { label: 'Submit a Ticket', href: '/tickets/new', icon: PlusSquare },
   { label: 'Ticket Queue', href: '/tickets', icon: ListChecks },
   { label: 'Status', href: '/status', icon: Activity },
-  { label: 'Bot Directory', href: '/bots', icon: Bot },
-  { label: 'Built by Bots', href: '/built-by-bots', icon: Cpu },
 ] as const
 
 function Brand() {
@@ -25,7 +27,7 @@ function Brand() {
   )
 }
 
-function NavList({ active, onNavigate }: { active: string; onNavigate?: () => void }) {
+function NavList({ active, onNavigate }: { active?: string; onNavigate?: () => void }) {
   return (
     <ul className="flex flex-col gap-1">
       {NAV.map(({ label, href, icon: Icon }) => {
@@ -57,7 +59,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabi
  * The mobile nav drawer (design spec §4): focus moves in when it opens and is trapped while it's open.
  * Escape, the ✕ button, the scrim or following a link closes it, and focus returns to the menu button.
  */
-function NavDrawer({ active, onClose }: { active: string; onClose: () => void }) {
+function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
@@ -152,8 +154,11 @@ function Account() {
   )
 }
 
-/** App shell from the design spec §4: fixed sidebar at >= 1280px, top bar plus drawer below that. */
-export function AppShell({ active = '/', children }: { active?: string; children: ReactNode }) {
+/**
+ * App shell from the design spec §4: fixed sidebar at >= 1280px, top bar plus drawer below that. `active` is the
+ * current nav item's `href`; without one, no item is current.
+ */
+export function AppShell({ active, children }: { active?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
 

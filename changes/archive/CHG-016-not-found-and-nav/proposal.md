@@ -1,7 +1,7 @@
 # CHG-016: Not Found page, and no nav links to unbuilt pages
 
 - Spec: SPEC-002 (Accessibility and end-to-end quality, which owns the app shell's nav), `trust-boundary: false`
-- Status: approved
+- Status: implemented
 - Depends on: nothing. No external API keys, no new services and no gated paths.
 - Decisions: Q132 (the mascot on empty and error states), Q208 (hide nav items for unbuilt pages), Q209 (the Not Found page), Q210 (unknown `/api` paths answer a JSON `404`)
 

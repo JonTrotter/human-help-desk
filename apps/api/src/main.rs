@@ -10,10 +10,10 @@ use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
 
 use axum::{
     extract::{Request, State},
-    http::StatusCode,
+    http::{header, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{any, get},
     Json, Router,
 };
 use serde::Serialize;
@@ -71,6 +71,15 @@ async fn timeout(State(limit): State<Duration>, req: Request, next: Next) -> Res
     }
 }
 
+/// Any `/api` path that matches no API route: a JSON `404`, never the SPA's `index.html` (AC-002-10). Known paths
+/// with the wrong method don't get here, so they keep axum's `405`.
+async fn api_not_found() -> Response {
+    let error = "No API route matches this path. Check the path.";
+    let mut res = (StatusCode::NOT_FOUND, Json(ApiError { error })).into_response();
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
 /// Test support: the router over a Knowledge Base repository, an empty status repository and the default timeout.
 #[cfg(test)]
 pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<auth::Auth>) -> Router {
@@ -78,7 +87,8 @@ pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<aut
 }
 
 /// Builds the router over the Knowledge Base and status repositories (Postgres in production) and sign-in, with a
-/// request timeout of `limit`. `static_dir` is the built SPA; unknown paths fall back to `index.html`.
+/// request timeout of `limit`. `static_dir` is the built SPA. Unknown `/api` paths get a JSON `404`, and every
+/// other unknown path falls back to `index.html`.
 pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     static_dir: &str,
     kb_repo: Arc<R>,
@@ -95,6 +105,9 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
         .merge(auth::router(auth))
+        .route("/api", any(api_not_found))
+        .route("/api/", any(api_not_found))
+        .route("/api/{*rest}", any(api_not_found))
         .fallback_service(spa)
         .layer(middleware::from_fn_with_state(limit, timeout))
         .layer(TraceLayer::new_for_http())
@@ -197,6 +210,62 @@ mod tests {
         assert_eq!(res.status(), 200);
         let body = res.into_body().collect().await.unwrap().to_bytes();
         assert!(std::str::from_utf8(&body).unwrap().contains("<title>HHD</title>"));
+    }
+
+    async fn get(app: Router, path: &str) -> Response {
+        app.oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn ac_002_10_unknown_api_paths_are_json_404_with_no_store() {
+        for path in ["/api/no-such-route", "/api", "/api/", "/api/kb/articles/KB0000001/extra", "/api/tickets/new/extra"] {
+            let res = get(test_app("./static"), path).await;
+            assert_eq!(res.status(), 404, "{path}");
+            assert_eq!(res.headers()["content-type"], "application/json", "{path}");
+            assert_eq!(res.headers()["cache-control"], "no-store", "{path}");
+            let body = res.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(&body[..], br#"{"error":"No API route matches this path. Check the path."}"#, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_10_unknown_api_paths_are_404_for_any_method() {
+        let res = test_app("./static")
+            .oneshot(Request::post("/api/no-such-route").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn ac_002_10_method_mismatch_on_a_known_route_keeps_405() {
+        let res = test_app("./static")
+            .oneshot(Request::post("/api/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 405);
+    }
+
+    #[tokio::test]
+    async fn ac_002_10_known_api_routes_are_unchanged() {
+        let res = get(test_app("./static"), "/api/health").await;
+        assert_eq!(res.status(), 200);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"status":"ok"}"#);
+        assert_eq!(get(test_app("./static"), "/api/kb/articles/KB0000001").await.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn ac_002_10_other_unknown_paths_still_get_index_with_200() {
+        let dir = std::env::temp_dir().join("hhd-spa-test-404");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "<!doctype html><title>HHD</title>").unwrap();
+        for path in ["/no-such-page", "/bots", "/apix", "/api-docs"] {
+            let res = get(test_app(dir.to_str().unwrap()), path).await;
+            assert_eq!(res.status(), 200, "{path}");
+            let body = res.into_body().collect().await.unwrap().to_bytes();
+            assert!(std::str::from_utf8(&body).unwrap().contains("<title>HHD</title>"), "{path}");
+        }
     }
 
     #[tokio::test]

@@ -599,6 +599,20 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - The `401` case is why the CSS answer beats a React one. `HomePage` can't know that `MyOpenTickets` has hidden itself without lifting its state, but the browser can see that the grid has one child.
 - The known trade-off is in the spec rather than hidden. Signed in, Human status renders full width for a moment and then moves into the rail once `useMe()` resolves, because holding the column open would need the placeholder that Q186 forbids.
 
+### 2026-12-01: Not Found page and an honest nav (CHG-016)
+
+**What:** Every unknown path now gets a real page. The SPA has a catch-all route that renders "Page not found" inside the app shell, with the mascot, the fact, "Back to Home", "Browse the Knowledge Base" and one dry line ("Links like this are maintained by humans."). The nav stopped advertising pages that don't exist: Bot Directory and Built by Bots are gone until their pages ship. On the API side, unknown `/api` paths answer a JSON `404` with `no-store`, instead of `200` and the SPA's HTML.
+
+**How:**
+- **Test-first on both sides.** Five `ac_002_10_*` tests in `main.rs` went in first. Two failed for the right reason (`/api/no-such-route` came back as HTML, and `POST` to an unknown path got a `405`), and the other three pinned what must not change: `405` on known routes, `/api/health`, and `index.html` for `/bots`, `/apix` and `/api-docs`. On the web, 12 of the new `NotFoundPage.test.tsx` and `AppShell.test.tsx` tests failed before the page existed.
+- **The current nav item comes from the matched route.** `App.tsx` used to mark Knowledge Base for any path starting `/kb/`, which would have lit it on `/kb/KB0000001/extra`, a Not Found page. The routes now live in one `ROUTES` table that also says which nav item each marks, and `matchRoutes` over that same table picks it. The route list and the nav logic can't drift apart.
+- **Three API routes, not one.** axum's catch-all `/api/{*rest}` doesn't match an empty tail, so `/api` and `/api/` are routed explicitly. The tests cover all three, plus nested misses under real prefixes such as `/api/kb/articles/KB0000001/extra`.
+
+**Worth telling:**
+- The bug was found by reading the nav, not by a user. Two of the seven links led to an app shell with an empty main area, which a screen reader announces as nothing at all.
+- The Not Found page never repeats the URL. One test opens a path with encoded `<b>` markup and a phone number in it and checks that none of it reaches the page.
+- In the local E2E run, every CHG-016 test passed in both projects (118 of 120 overall). The 2 failures were AC-004-19's Human status order on Home. That panel sorts worst-first, and the local checker had marked a service down, so the order differed from the test's expectation. CHG-016 doesn't touch that code.
+
 ---
 
 ## Running stats
@@ -613,7 +627,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 13: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status) and CHG-014 (Home desktop row), all built by the builder App | 2026-12-01 |
+| Features shipped by the factory | 14: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row) and CHG-016 (Not Found page and nav), all built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 
