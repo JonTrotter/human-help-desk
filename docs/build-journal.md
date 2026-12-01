@@ -444,6 +444,19 @@ One low item remains. The timeout only starts once the request headers arrive, s
 
 ---
 
+### 2026-12-01: CHG-007, the Home portal (signed-out slice)
+
+**What happened:** The builder implemented CHG-007 test-first on `factory/CHG-007`. `/` is no longer the walking skeleton. It has the hero with a labelled search that lands on `/kb?q=…`, 4 Action Cards (Incident, Service Request, Problem, Change) that link to `/tickets/new?type=…`, and a Trending articles panel with its own loading, empty and error states. The API health line is gone. `/tickets/new` is an honest "not open yet" page until tickets exist. The `/kb` search now lives in the URL, so a search can be shared.
+
+**How:**
+1. **Tests first, in their own commit.** 34 new unit tests were committed before any code. 30 failed, and the other 4 checked things that already held (blank `q`, the nav item and axe on the placeholder). The E2E suite grew to 46 tests (3 Home journeys, a shareable `/kb?q=` deep link, and 8 axe runs on `/` and `/tickets/new`). All passed against the real container on the first run.
+2. **The `type` parameter is matched, never shown.** `/tickets/new` takes `getAll('type')` and shows "You picked" only for exactly one exact, lower-case slug. Anything else, including repeats and casing tricks, gets the plain state. A test feeds it markup and checks that none of it reaches the page.
+3. **No new endpoint.** Trending is the first 5 of the existing views-ordered list. Category names come from the categories endpoint inside the same panel, so Retry refetches only that panel.
+
+**What went wrong (and was useful):** One new test failed after the code was written, and the bug was in the test. It expected 2 articles to match "meeting" in Meetings & Connectivity, but the fixture has only one.
+
+---
+
 ### 2026-12-01: Parallel tracks, a usage-limit outage, and a security reviewer on every PR
 
 **What happened:** Jon pointed out that the work looked idle ("seems like things are pretty idle"). He was right. I'd been running one serial pipeline: spec, then build, then review, then the next spec. Now several tracks run at once:

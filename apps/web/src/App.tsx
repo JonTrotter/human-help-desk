@@ -3,6 +3,7 @@ import { AppShell } from '@/components/app/AppShell'
 import { HomePage } from '@/pages/HomePage'
 import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
+import { NewTicketPage } from '@/pages/NewTicketPage'
 import { SignInPage } from '@/pages/SignInPage'
 
 /** The routed app inside the shell. The shell marks the nav item for the current path as current. */
@@ -15,6 +16,7 @@ export function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/kb" element={<KnowledgeBasePage />} />
         <Route path="/kb/:number" element={<KbArticlePage />} />
+        <Route path="/tickets/new" element={<NewTicketPage />} />
         <Route path="/sign-in" element={<SignInPage />} />
       </Routes>
     </AppShell>

@@ -1,8 +1,15 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Search } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { fetchArticles, fetchCategories, type KbArticle, type KbCategory } from '@/lib/kb-api'
+import {
+  MAX_QUERY_LENGTH,
+  cleanQuery,
+  fetchArticles,
+  fetchCategories,
+  type KbArticle,
+  type KbCategory,
+} from '@/lib/kb-api'
 import { cn } from '@/lib/utils'
 
 const POPULAR_COUNT = 5
@@ -112,8 +119,18 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
 export function KnowledgeBasePage() {
   const searchId = useId()
   const listHeadingId = useId()
-  const [input, setInput] = useState('')
-  const [query, setQuery] = useState('')
+  const [params, setParams] = useSearchParams()
+  // The search lives in the URL (AC-001-9), trimmed like the API does (AC-001-3). The URL is untrusted, so
+  // format and control characters are stripped and the text is cut to 100 characters (AC-001-37).
+  const { text: query, cut } = cleanQuery(params.get('q') ?? '')
+  const echoed = `“${query}${cut ? '…' : ''}”`
+  const [input, setInput] = useState(query)
+  const [shownQuery, setShownQuery] = useState(query)
+  if (query !== shownQuery) {
+    // The URL changed (a link, back or forward): show its query in the field.
+    setShownQuery(query)
+    setInput(query)
+  }
   const [category, setCategory] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [categories, setCategories] = useState<Load<KbCategory[]>>({ status: 'loading' })
@@ -142,13 +159,29 @@ export function KnowledgeBasePage() {
   const filtered = query !== '' || category !== null
   const failed = categories.status === 'error' || articles.status === 'error'
 
+  function setQuery(q: string, options?: { replace?: boolean }) {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (q) next.set('q', q)
+        else next.delete('q')
+        return next
+      },
+      options,
+    )
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault()
-    setQuery(input.trim())
+    const q = cleanQuery(input).text
+    setInput(q)
+    setShownQuery(q)
+    setQuery(q)
   }
 
   function clearAll() {
     setInput('')
+    setShownQuery('')
     setQuery('')
     setCategory(null)
   }
@@ -157,16 +190,16 @@ export function KnowledgeBasePage() {
   if (articles.status === 'ok' && filtered) {
     const count = articles.data.length
     if (query) {
-      heading = `${plural(count, 'result')} for “${query}”`
+      heading = `${plural(count, 'result')} for ${echoed}`
       if (category) heading += ` in ${nameOf(category)}`
     } else if (category) {
       heading = `${nameOf(category)} · ${plural(count, 'article')}`
     }
   } else if (filtered) {
-    heading = query ? `Results for “${query}”` : nameOf(category ?? '')
+    heading = query ? `Results for ${echoed}` : nameOf(category ?? '')
   }
 
-  const emptySubject = query ? `“${query}”` : nameOf(category ?? '')
+  const emptySubject = query ? echoed : nameOf(category ?? '')
   const shown = articles.status === 'ok' ? (filtered ? articles.data : articles.data.slice(0, POPULAR_COUNT)) : []
 
   return (
@@ -186,9 +219,13 @@ export function KnowledgeBasePage() {
             id={searchId}
             type="search"
             value={input}
+            maxLength={MAX_QUERY_LENGTH}
             onChange={(e) => {
               setInput(e.target.value)
-              if (e.target.value === '') setQuery('')
+              if (e.target.value === '') {
+                setShownQuery('')
+                setQuery('', { replace: true })
+              }
             }}
             placeholder="Search articles…"
             className="flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"

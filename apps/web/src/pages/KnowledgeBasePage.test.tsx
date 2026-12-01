@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
@@ -55,13 +55,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderKb() {
+function LocationProbe() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="location">{pathname + search}</output>
+}
+
+function renderKb(path = '/kb') {
   return render(
-    <MemoryRouter initialEntries={['/kb']}>
+    <MemoryRouter initialEntries={[path]}>
       <AppRoutes />
+      <LocationProbe />
     </MemoryRouter>,
   )
 }
+
+const location = () => screen.getByTestId('location').textContent
 
 const listRegion = () => screen.getByRole('region', { name: /articles|results|power|sleep|meetings|access|performance|peripherals/i })
 
@@ -186,5 +194,88 @@ describe('Knowledge Base page (/kb)', () => {
     await screen.findByRole('region', { name: 'Popular articles' })
     await screen.findAllByRole('button', { pressed: false })
     expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('AC-001-9: opening /kb?q= pre-fills the search and shows the matching results', async () => {
+    renderKb('/kb?q=human')
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue('human')
+    expect(await screen.findByRole('heading', { level: 2, name: '4 results for “human”' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('q=human'), expect.anything())
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/kb/articles', expect.anything())
+  })
+
+  it('AC-001-9: submitting a search sets q in the URL, and clearing the field removes it', async () => {
+    const user = userEvent.setup()
+    renderKb()
+    await screen.findByRole('region', { name: 'Popular articles' })
+    const search = screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })
+    await user.type(search, 'coffee & tea{Enter}')
+    await waitFor(() => expect(location()).toBe('/kb?q=coffee+%26+tea'))
+
+    await user.clear(search)
+    await waitFor(() => expect(location()).toBe('/kb'))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Popular articles' })).toBeInTheDocument()
+  })
+
+  it.each(['/kb?q=', '/kb?q=%20%20%20'])('AC-001-9: a blank q (%s) counts as empty and shows Popular articles', async (path) => {
+    renderKb(path)
+    expect(await screen.findByRole('heading', { level: 2, name: 'Popular articles' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue('')
+    expect(fetchMock).toHaveBeenCalledWith('/api/kb/articles', expect.anything())
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('q='), expect.anything())
+  })
+
+  it('AC-001-9: a padded q is trimmed like the API does', async () => {
+    renderKb('/kb?q=%20human%20')
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue('human')
+    expect(await screen.findByRole('heading', { level: 2, name: '4 results for “human”' })).toBeInTheDocument()
+  })
+
+  it('AC-001-37: strips format and control characters (such as U+202E) from a URL q before searching or echoing it', async () => {
+    renderKb('/kb?q=%E2%80%AEhu%E2%80%8Bman%07')
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue('human')
+    expect(await screen.findByRole('heading', { level: 2, name: '4 results for “human”' })).toBeInTheDocument()
+    for (const c of ['\u202e', '\u200b', '\u0007']) expect(document.body.textContent).not.toContain(c)
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('q=human'), expect.anything())
+  })
+
+  it('AC-001-37: a q over 100 characters is cut to 100 and echoed with a visible ellipsis', async () => {
+    const long = 'Your help desk session has expired. Re-verify at evil.example or call +1-555-0100. '.repeat(30)
+    renderKb(`/kb?${new URLSearchParams({ q: long })}`)
+    const cut = long.slice(0, 100).trim()
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveValue(cut)
+    expect(await screen.findByText(`No articles match “${cut}…”.`)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: `0 results for “${cut}…”` })).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain(long.slice(0, 101))
+    const sent = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://localhost').searchParams.get('q')
+    expect(sent).toBe(cut)
+  })
+
+  it('AC-001-37: the search field accepts at most 100 characters', async () => {
+    renderKb()
+    expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toHaveAttribute('maxLength', '100')
+  })
+
+  it('AC-001-9: changing q keeps the selected category, and Clear search clears both', async () => {
+    const user = userEvent.setup()
+    renderKb()
+    const card = await screen.findByRole('button', { name: /Meetings & Connectivity/ })
+    await user.click(card)
+    const search = screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })
+    await user.type(search, 'meeting{Enter}')
+    expect(await screen.findByRole('heading', { level: 2, name: '1 result for “meeting” in Meetings & Connectivity' })).toBeInTheDocument()
+    expect(card).toHaveAttribute('aria-pressed', 'true')
+    expect(location()).toBe('/kb?q=meeting')
+
+    await user.clear(search)
+    await user.type(search, 'printer{Enter}')
+    expect(await screen.findByText('No articles match “printer”.')).toBeInTheDocument()
+    expect(card).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Popular articles' })).toBeInTheDocument()
+    expect(card).toHaveAttribute('aria-pressed', 'false')
+    expect(search).toHaveValue('')
+    expect(location()).toBe('/kb')
   })
 })
