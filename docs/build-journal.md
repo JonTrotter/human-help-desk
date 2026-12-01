@@ -406,7 +406,7 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 **What went wrong (and was useful):** Very little. The API tests passed on the first run. One web test failed, and the bug was in the test: `querySelector` doesn't match the element it's called on. Q183 makes every section plain text, so the 14 bodies have no HTML at all. A test fails the seed if any `<`, `!`, `...` or straight double quote appears in it.
 
-**Open items:** rate limiting on the new writes waits for the platform's edge protection. Q182 and Q183 are cited by the proposal but aren't in the decision log yet. (They are: they arrived with the spec PR.)
+**Open items:** rate limiting on the new writes waits for the platform's edge protection. Q182 and Q183 are cited by the proposal but aren't in the decision log yet. (They are now. Spec PR #22 added Q182 and Q183 to `docs/discovery/decision-log.md`, in the rows numbered 182 and 183.)
 
 ---
 
