@@ -144,7 +144,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p telemetry
-          if ! gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=factory-telemetry" \
+          if ! gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=refs/heads/factory-telemetry" \
                > telemetry/raw.jsonl 2> telemetry/fetch.err; then
             if grep -q "HTTP 404" telemetry/fetch.err; then echo "No factory-telemetry run log yet."
             else echo "::warning::Couldn't fetch the factory run log: $(head -c 300 telemetry/fetch.err)"; fi
