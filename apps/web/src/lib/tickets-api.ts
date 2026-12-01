@@ -57,6 +57,17 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   P4: 'Low',
 }
 
+/** Priority badge colors from the `priority-p1`…`priority-p4` tokens. The text always names the priority too. */
+export const PRIORITY_BADGE: Record<Priority, string> = {
+  P1: 'bg-priority-p1-subtle text-priority-p1',
+  P2: 'bg-priority-p2-subtle text-priority-p2',
+  P3: 'bg-priority-p3-subtle text-priority-p3',
+  P4: 'bg-priority-p4-subtle text-priority-p4',
+}
+
+/** `createdAt` is always UTC (`2026-11-30T09:14:00Z`), shown as `2026-11-30 09:14 UTC` (style guide). */
+export const isoDateTime = (utc: string) => `${utc.slice(0, 10)} ${utc.slice(11, 16)} UTC`
+
 /** Deadpan state labels (content style guide, Q115). Unknown states show as they are. */
 const STATE_LABELS: Record<string, string> = {
   new: 'New',
@@ -165,4 +176,52 @@ export async function fetchTicket(number: string, signal?: AbortSignal): Promise
   if (res.status === 404) throw new TicketNotFoundError()
   if (!res.ok) throw new Error(`GET /api/tickets failed with ${res.status}`)
   return (await res.json()) as Ticket
+}
+
+/** Ticket Queue tabs (AC-006-13). */
+export type QueueTab = 'open' | 'resolved' | 'all'
+export const QUEUE_TABS: readonly { value: QueueTab; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'all', label: 'All' },
+]
+export const QUEUE_PAGE_SIZE = 20
+export const QUEUE_MAX_QUERY = 100
+
+export type QueueItem = {
+  number: string
+  type: string
+  summary: string
+  priority: Priority
+  state: string
+  createdAt: string
+  /** "Name (Role, N yrs)". */
+  affectedHuman: string
+}
+
+export type QueuePage = {
+  tickets: QueueItem[]
+  total: number
+  page: number
+  pageSize: number
+  counts: Record<QueueTab, number>
+}
+
+export class SignedOutError extends Error {}
+
+/** `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff. */
+export async function fetchTicketQueue(
+  query: { tab: QueueTab; q?: string; page: number },
+  signal?: AbortSignal,
+): Promise<QueuePage> {
+  const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
+  if (query.q) params.set('q', query.q)
+  const res = await fetch(`/api/tickets?${params}`, {
+    signal,
+    credentials: 'same-origin',
+    headers: { accept: 'application/json' },
+  })
+  if (res.status === 401) throw new SignedOutError()
+  if (!res.ok) throw new Error(`GET /api/tickets failed with ${res.status}`)
+  return (await res.json()) as QueuePage
 }
