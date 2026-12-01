@@ -1,7 +1,7 @@
 # CHG-015: Ticket replies on Ticket Detail
 
 - Spec: SPEC-006 (Tickets), `trust-boundary: true`
-- Status: approved
+- Status: implemented
 - Depends on: CHG-009 (Submit a Ticket and Ticket Detail, merged) and CHG-010 (Ticket Queue, merged). No external API keys, no new services and no gated paths.
 - Decisions: Q135 (replies are real), Q188 (held content before moderation), Q202 (this feature is next), Q203 (replies are held, with the ticket's audience), Q204 (who can reply), Q205 (limits), Q206 (Activity layout and order), Q207 (API shape)
 

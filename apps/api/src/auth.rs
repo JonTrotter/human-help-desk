@@ -334,6 +334,12 @@ impl CurrentUser {
     pub fn is_staff(&self) -> bool {
         self.has("employee") || self.has("moderator") || self.has("admin")
     }
+
+    /// Replying is for the ticket's author, while they can still file tickets, and for any Employee (AC-006-20,
+    /// Q204). Moderators and Admins can read every ticket but can't reply without one of those.
+    pub fn can_reply_to(&self, ticket_author_subject: &str) -> bool {
+        self.has("employee") || (self.subject == ticket_author_subject && self.can_file_tickets())
+    }
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {

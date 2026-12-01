@@ -30,6 +30,20 @@ export type Ticket = {
   visibility: string
   createdAt: string
   authorName: string
+  /** Oldest first (AC-006-23). */
+  replies: Reply[]
+  /** Whether the visitor may reply (AC-006-20). */
+  canReply: boolean
+}
+
+/** One reply on a ticket (AC-006-23). Every reply is held until moderation exists (Q203). */
+export type Reply = {
+  id: number
+  body: string
+  authorName: string
+  authorRole: 'requester' | 'agent'
+  createdAt: string
+  visibility: string
 }
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -228,4 +242,40 @@ export async function fetchTicketQueue(
   if (res.status === 401) throw new SignedOutError()
   if (!res.ok) throw new Error(`GET /api/tickets failed with ${res.status}`)
   return (await res.json()) as QueuePage
+}
+
+/** The longest reply, in Unicode scalar values (AC-006-21). */
+export const REPLY_MAX = 2000
+
+/** The same messages as the API, so a server `400` maps to the same inline message (AC-006-27). */
+export const REPLY_MESSAGES = {
+  required: 'Required. Replies cannot be left blank.',
+  tooLong: 'Keep replies to 2,000 characters or fewer.',
+} as const
+
+/** The API's reply rules (AC-006-21): trimmed, then 1–2,000 Unicode scalar values. Returns an error or `undefined`. */
+export function validateReply(body: string): string | undefined {
+  const n = scalars(body.trim())
+  if (n === 0) return REPLY_MESSAGES.required
+  if (n > REPLY_MAX) return REPLY_MESSAGES.tooLong
+  return undefined
+}
+
+/** A `400` or `409` from the reply endpoint, shown inline under the field (AC-006-27). */
+export class ReplyFieldError extends Error {}
+
+/** `POST /api/tickets/:number/replies` (AC-006-20). Resolves to the stored reply. */
+export async function sendReply(number: string, body: string): Promise<Reply> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/replies`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ body: body.trim() }),
+  })
+  const json = (await res.json().catch(() => ({}))) as Partial<Reply> & { error?: unknown }
+  if (res.status === 201 && typeof json.id === 'number') return json as Reply
+  if (res.status === 400) throw new ReplyFieldError(validateReply(body) ?? REPLY_MESSAGES.required)
+  if (res.status === 409 && typeof json.error === 'string') throw new ReplyFieldError(json.error)
+  if (res.status === 401) throw new SignedOutError()
+  throw new Error(`POST /api/tickets/${number}/replies failed with ${res.status}`)
 }

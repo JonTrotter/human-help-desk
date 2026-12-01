@@ -877,3 +877,804 @@ async fn ac_006_19_mine_responses_are_private() {
     })
     .await
 }
+
+// ---- Ticket replies (CHG-015) ----
+
+use super::replies::{
+    author_role, parse_reply_body, validate_reply, NewReplyBody, LIMIT_REACHED, MAX_REPLIES,
+    REPLY_MAX_BYTES,
+};
+
+impl H {
+    async fn reply_raw(
+        &self,
+        origin: Option<&str>,
+        cookie: Option<&str>,
+        number: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, HeaderMap, Value) {
+        let mut req = Request::post(format!("/api/tickets/{number}/replies"))
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        self.send(req.body(Body::from(body)).unwrap()).await
+    }
+
+    async fn reply(
+        &self,
+        cookie: &str,
+        number: &str,
+        body: &Value,
+    ) -> (StatusCode, HeaderMap, Value) {
+        self.reply_raw(
+            Some(ORIGIN),
+            Some(cookie),
+            number,
+            serde_json::to_vec(body).unwrap(),
+        )
+        .await
+    }
+
+    async fn reply_count(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM ticket_reply")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// Files a valid ticket as `cookie` and returns its number.
+    async fn file_one(&self, cookie: &str) -> String {
+        let (status, _, created) = self.post(cookie, &valid()).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["number"].as_str().unwrap().to_owned()
+    }
+}
+
+fn user_as(subject: &str, roles: &[&str]) -> crate::auth::CurrentUser {
+    crate::auth::CurrentUser {
+        subject: subject.into(),
+        ..user_with(roles)
+    }
+}
+
+fn reply_body(v: Value) -> Result<String, FieldError> {
+    validate_reply(&serde_json::from_value::<NewReplyBody>(json!({ "body": v })).unwrap())
+}
+
+#[test]
+fn ac_006_20_can_reply_to_covers_every_role() {
+    // (roles, is the ticket's author, can reply)
+    let cases: [(&[&str], bool, bool); 14] = [
+        (&["user"], true, true),
+        (&["user"], false, false),
+        (&["employee"], true, true),
+        (&["employee"], false, true),
+        (&["moderator"], true, false),
+        (&["moderator"], false, false),
+        (&["admin"], true, false),
+        (&["admin"], false, false),
+        (&["moderator", "user"], true, true),
+        (&["moderator", "user"], false, false),
+        (&["admin", "employee"], false, true),
+        (&[], true, false),
+        (&[], false, false),
+        (&["user", "employee"], false, true),
+    ];
+    for (roles, own, can) in cases {
+        let author = if own { "s1" } else { "someone-else" };
+        assert_eq!(
+            user_as("s1", roles).can_reply_to(author),
+            can,
+            "{roles:?}, author: {own}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ac_006_20_reply_returns_201_with_the_stored_reply() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let (status, headers, body) = h
+            .reply(
+                &author,
+                &number,
+                &json!({ "body": "  Have you tried a smaller PR?  " }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(headers[header::LOCATION], format!("/api/tickets/{number}"));
+        assert!(body["id"].is_i64(), "{body}");
+        assert_eq!(body["body"], "Have you tried a smaller PR?");
+        assert_eq!(body["authorName"], "Ada Bot");
+        assert_eq!(body["authorRole"], "requester");
+        assert_eq!(body["visibility"], "held");
+        assert!(
+            body.get("authorSubject").is_none() && !body.to_string().contains("u1"),
+            "{body}"
+        );
+        let (_, _, ticket) = h.get(Some(&author), &number).await;
+        assert_eq!(ticket["replies"], json!([body]));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_20_requester_and_employee_reply_and_others_get_403() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let moderator = h.session("m1", "Mod Bot", &["moderator"]).await;
+        let admin = h.session("a1", "Admin Bot", &["admin"]).await;
+        assert_eq!(
+            h.reply(&author, &number, &json!({ "body": "one" })).await.0,
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            h.reply(&employee, &number, &json!({ "body": "two" }))
+                .await
+                .0,
+            StatusCode::CREATED
+        );
+        for cookie in [&moderator, &admin] {
+            let (status, headers, body) =
+                h.reply(cookie, &number, &json!({ "body": "three" })).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+            assert_eq!(
+                body["error"],
+                "Your account can't reply to this ticket. Only the requester and Agents can."
+            );
+            assert_private(&headers);
+        }
+        // The author loses the filing roles: they can still read the ticket, but can't reply.
+        sqlx::query("UPDATE auth_session SET roles = '{}' WHERE subject = 'u1'")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(h.get(Some(&author), &number).await.0, StatusCode::OK);
+        assert_eq!(
+            h.reply(&author, &number, &json!({ "body": "four" }))
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(h.reply_count().await, 2);
+    })
+    .await
+}
+
+#[test]
+fn ac_006_21_reply_validation_trims_and_counts_unicode_scalar_values() {
+    assert_eq!(reply_body(json!("  hi  ")).unwrap(), "hi");
+    assert_eq!(reply_body(json!("a")).unwrap(), "a");
+    assert_eq!(
+        reply_body(json!("😀".repeat(2000))).unwrap(),
+        "😀".repeat(2000)
+    );
+    assert_eq!(
+        reply_body(json!(format!("  {}  ", "x".repeat(2000))))
+            .unwrap()
+            .len(),
+        2000
+    );
+    let required = FieldError {
+        field: "body",
+        message: "Required. Replies cannot be left blank.",
+    };
+    let too_long = FieldError {
+        field: "body",
+        message: "Keep replies to 2,000 characters or fewer.",
+    };
+    assert_eq!(reply_body(json!("")), Err(required));
+    assert_eq!(reply_body(json!(" \n\t ")), Err(required));
+    assert_eq!(reply_body(json!(null)), Err(required));
+    assert_eq!(reply_body(json!(42)), Err(required));
+    assert_eq!(reply_body(json!("😀".repeat(2001))), Err(too_long));
+}
+
+#[test]
+fn ac_006_21_extra_fields_are_rejected_by_the_shape() {
+    for extra in ["authorName", "authorRole", "visibility", "createdAt", "id"] {
+        let mut v = json!({ "body": "hi" });
+        v[extra] = json!("x");
+        assert!(
+            serde_json::from_value::<NewReplyBody>(v).is_err(),
+            "{extra}"
+        );
+    }
+    assert!(serde_json::from_value::<NewReplyBody>(json!({})).is_err());
+    // Serde would accept `["hi"]` as a one-field struct, so the parser checks for an object first.
+    for bad in [
+        &b"[\"hi\"]"[..],
+        b"\"hi\"",
+        b"null",
+        b"{}",
+        br#"{"body":"hi","x":1}"#,
+    ] {
+        assert!(
+            parse_reply_body(bad).is_none(),
+            "{}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    assert!(parse_reply_body(br#"{"body":"hi"}"#).is_some());
+}
+
+#[tokio::test]
+async fn ac_006_21_extra_fields_are_rejected_by_the_shape_over_http() {
+    with_h(|h| async move {
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&employee).await;
+        for extra in [
+            json!({ "authorRole": "requester" }),
+            json!({ "authorName": "Jon" }),
+            json!({ "visibility": "public" }),
+        ] {
+            let mut v = extra.clone();
+            v["body"] = json!("hi");
+            let (status, headers, body) = h.reply(&employee, &number, &v).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{extra}");
+            assert_eq!(
+                body["error"],
+                "Send the reply as a JSON object with only a body field."
+            );
+            assert!(body.get("field").is_none());
+            assert_private(&headers);
+        }
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_checks_run_in_order_and_the_first_failure_wins() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let other = h.session("u2", "Other Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let number = h.file_one(&author).await;
+        let huge = vec![b'{'; REPLY_MAX_BYTES + 1];
+        let post = |o: Option<&'static str>, c: Option<String>, n: String, b: Vec<u8>| {
+            let h = &h;
+            async move { h.reply_raw(o, c.as_deref(), &n, b).await }
+        };
+        // 1. Origin beats everything.
+        let (s, _, b) = post(Some("http://evil.test"), None, "nope".into(), huge.clone()).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert_eq!(b["error"], "Send replies from Human Help Desk itself.");
+        // 2. Then the session, before any lookup.
+        let (s, _, b) = post(Some(ORIGIN), None, "nope".into(), huge.clone()).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        assert_eq!(b["error"], "You're not signed in. Sign in and try again.");
+        assert_eq!(
+            post(
+                Some(ORIGIN),
+                Some("hhd_session=nope".into()),
+                number.clone(),
+                huge.clone()
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        // 3. Then a readable ticket.
+        assert_eq!(
+            post(
+                Some(ORIGIN),
+                Some(author.clone()),
+                "INC12".into(),
+                huge.clone()
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            post(
+                Some(ORIGIN),
+                Some(other.clone()),
+                number.clone(),
+                huge.clone()
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+        // 4. Then the reply permission.
+        assert_eq!(
+            post(
+                Some(ORIGIN),
+                Some(moderator.clone()),
+                number.clone(),
+                huge.clone()
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        // 5. Then the size.
+        assert_eq!(
+            post(Some(ORIGIN), Some(author.clone()), number.clone(), huge)
+                .await
+                .0,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        // 6. Then the shape, with no field.
+        for bad in [
+            &b"not json"[..],
+            br#"{"nope": 1}"#,
+            br#"[]"#,
+            br#"{"body": "a", "body2": "b"}"#,
+        ] {
+            let (s, _, b) = post(
+                Some(ORIGIN),
+                Some(author.clone()),
+                number.clone(),
+                bad.to_vec(),
+            )
+            .await;
+            assert_eq!(
+                s,
+                StatusCode::BAD_REQUEST,
+                "{}",
+                String::from_utf8_lossy(bad)
+            );
+            assert!(b.get("field").is_none(), "{b}");
+        }
+        // 7. Then the body.
+        let (s, _, b) = h.reply(&author, &number, &json!({ "body": "   " })).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert_eq!(b["field"], "body");
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_cross_origin_or_missing_origin_is_403() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let body = serde_json::to_vec(&json!({ "body": "hi" })).unwrap();
+        for origin in [Some("http://evil.test"), Some("null"), None] {
+            let (status, headers, _) = h
+                .reply_raw(origin, Some(&author), &number, body.clone())
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{origin:?}");
+            assert_private(&headers);
+        }
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_unreadable_tickets_get_the_same_404_as_get() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let other = h.session("u2", "Other Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let (_, _, missing) = h.get(Some(&author), "INC9999999").await;
+        for (who, cookie, n) in [
+            ("another user", &other, number.as_str()),
+            ("malformed", &author, "INC12"),
+            ("lower case", &author, &number.to_lowercase()),
+            ("missing", &author, "INC9999999"),
+        ] {
+            let (status, headers, body) = h.reply(cookie, n, &json!({ "body": "hi" })).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{who}");
+            assert_private(&headers);
+            assert_eq!(body, missing, "{who}");
+        }
+        // The read check comes before the body is read: an oversized body from another user is still 404.
+        let huge = vec![b'{'; REPLY_MAX_BYTES + 1];
+        assert_eq!(
+            h.reply_raw(Some(ORIGIN), Some(&other), &number, huge)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_multi_byte_maximums_fit_and_bodies_over_32_kib_get_413() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        // 2,000 four-byte characters: 8,000 bytes of text.
+        let raw = json!({ "body": "😀".repeat(2000) });
+        assert_eq!("😀".repeat(2000).len(), 8000);
+        let (status, _, body) = h.reply(&author, &number, &raw).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        // The same 2,000 astral characters as \uXXXX\uXXXX escapes: 24,000 bytes of text.
+        let escaped = format!(r#"{{"body":"{}"}}"#, "\\ud83d\\ude00".repeat(2000));
+        assert_eq!(&escaped[9..21], r"\ud83d\ude00");
+        assert!(escaped.len() > 24_000 && escaped.len() <= REPLY_MAX_BYTES);
+        let (status, _, body) = h
+            .reply_raw(Some(ORIGIN), Some(&author), &number, escaped.into_bytes())
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["body"], "😀".repeat(2000));
+        // 2,001 is one too many.
+        let (status, _, body) = h
+            .reply(&author, &number, &json!({ "body": "😀".repeat(2001) }))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["field"], "body");
+        assert_eq!(body["error"], "Keep replies to 2,000 characters or fewer.");
+        // Over 32 KiB.
+        let mut over = br#"{"body":"hi""#.to_vec();
+        over.extend(std::iter::repeat_n(
+            b' ',
+            REPLY_MAX_BYTES + 1 - over.len() - 1,
+        ));
+        over.push(b'}');
+        assert_eq!(over.len(), REPLY_MAX_BYTES + 1);
+        let (status, headers, body) = h
+            .reply_raw(Some(ORIGIN), Some(&author), &number, over)
+            .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            body["error"],
+            "The reply is too large. Shorten it and try again."
+        );
+        assert_private(&headers);
+        assert_eq!(h.reply_count().await, 2);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_invalid_bodies_get_400_and_write_nothing() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        for (v, message) in [
+            (json!(""), "Required. Replies cannot be left blank."),
+            (json!("  \n\n  "), "Required. Replies cannot be left blank."),
+            (json!(null), "Required. Replies cannot be left blank."),
+            (json!(7), "Required. Replies cannot be left blank."),
+            (
+                json!("x".repeat(2001)),
+                "Keep replies to 2,000 characters or fewer.",
+            ),
+        ] {
+            let (status, headers, body) = h.reply(&author, &number, &json!({ "body": v })).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+            assert_eq!(body, json!({ "error": message, "field": "body" }));
+            assert_private(&headers);
+        }
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_values_are_bound_so_sql_in_a_reply_is_just_text() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let sql = "'); DELETE FROM ticket_reply; DROP TABLE ticket; --";
+        let (status, _, body) = h.reply(&author, &number, &json!({ "body": sql })).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["body"], sql);
+        let (_, _, ticket) = h.get(Some(&author), &number).await;
+        assert_eq!(ticket["replies"][0]["body"], sql);
+        assert_eq!(h.count().await, 1);
+        let injected = format!("{number}%27%20OR%20%271%27%3D%271");
+        assert_eq!(
+            h.reply(&author, &injected, &json!({ "body": "x" })).await.0,
+            StatusCode::NOT_FOUND
+        );
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_21_every_reply_response_is_private() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let number = h.file_one(&author).await;
+        let ok = serde_json::to_vec(&json!({ "body": "hi" })).unwrap();
+        for (origin, cookie, n, body) in [
+            (
+                Some("http://evil.test"),
+                Some(author.as_str()),
+                number.as_str(),
+                ok.clone(),
+            ),
+            (Some(ORIGIN), None, number.as_str(), ok.clone()),
+            (
+                Some(ORIGIN),
+                Some(author.as_str()),
+                "INC9999999",
+                ok.clone(),
+            ),
+            (
+                Some(ORIGIN),
+                Some(moderator.as_str()),
+                number.as_str(),
+                ok.clone(),
+            ),
+            (
+                Some(ORIGIN),
+                Some(author.as_str()),
+                number.as_str(),
+                vec![b' '; REPLY_MAX_BYTES + 1],
+            ),
+            (
+                Some(ORIGIN),
+                Some(author.as_str()),
+                number.as_str(),
+                b"nope".to_vec(),
+            ),
+            (
+                Some(ORIGIN),
+                Some(author.as_str()),
+                number.as_str(),
+                br#"{"body": ""}"#.to_vec(),
+            ),
+            (
+                Some(ORIGIN),
+                Some(author.as_str()),
+                number.as_str(),
+                ok.clone(),
+            ),
+        ] {
+            let (status, headers, _) = h.reply_raw(origin, cookie, n, body).await;
+            assert_private(&headers);
+            let _ = status;
+        }
+    })
+    .await
+}
+
+#[test]
+fn ac_006_22_author_role_is_computed_from_the_subjects() {
+    assert_eq!(author_role("u1", "u1"), "requester");
+    assert_eq!(author_role("e1", "u1"), "agent");
+}
+
+#[tokio::test]
+async fn ac_006_22_author_role_and_visibility_come_from_the_server() {
+    with_h(|h| async move {
+        // An Employee who files a ticket is its requester on it.
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let own = h.file_one(&employee).await;
+        let (_, _, a) = h.reply(&author, &number, &json!({ "body": "mine" })).await;
+        let (_, _, b) = h
+            .reply(&employee, &number, &json!({ "body": "theirs" }))
+            .await;
+        let (_, _, c) = h.reply(&employee, &own, &json!({ "body": "my own" })).await;
+        assert_eq!(
+            (a["authorRole"].as_str(), a["authorName"].as_str()),
+            (Some("requester"), Some("Ada Bot"))
+        );
+        assert_eq!(
+            (b["authorRole"].as_str(), b["authorName"].as_str()),
+            (Some("agent"), Some("Agent Bot"))
+        );
+        assert_eq!(c["authorRole"], "requester");
+        for r in [&a, &b, &c] {
+            assert_eq!(r["visibility"], "held");
+            assert!(r["createdAt"].as_str().unwrap().ends_with('Z'));
+        }
+        // Stored with the session's subject and the database's time, for the record.
+        let rows: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT author_subject, author_role, created_at <= now() FROM ticket_reply ORDER BY id",
+        )
+        .fetch_all(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("u1".into(), "requester".into(), true),
+                ("e1".into(), "agent".into(), true),
+                ("e1".into(), "requester".into(), true)
+            ]
+        );
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_22_a_reply_leaves_the_ticket_unchanged() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        let (_, _, mut before) = h.get(Some(&author), &number).await;
+        h.reply(&author, &number, &json!({ "body": "one" })).await;
+        h.reply(&employee, &number, &json!({ "body": "two" })).await;
+        let (_, _, mut after) = h.get(Some(&author), &number).await;
+        before.as_object_mut().unwrap().remove("replies");
+        after.as_object_mut().unwrap().remove("replies");
+        assert_eq!(before, after);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let number = h.file_one(&author).await;
+        let (_, _, empty) = h.get(Some(&author), &number).await;
+        assert_eq!(empty["replies"], json!([]));
+        for (cookie, text) in [(&author, "1"), (&employee, "2"), (&author, "3")] {
+            assert_eq!(
+                h.reply(cookie, &number, &json!({ "body": text })).await.0,
+                StatusCode::CREATED
+            );
+        }
+        // Same creation time: the id breaks the tie.
+        sqlx::query("UPDATE ticket_reply SET created_at = '2026-12-01T09:14:00Z'")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        for (cookie, can) in [(&author, true), (&employee, true), (&moderator, false)] {
+            let (status, _, t) = h.get(Some(cookie), &number).await;
+            assert_eq!(status, StatusCode::OK);
+            let bodies: Vec<&str> = t["replies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["body"].as_str().unwrap())
+                .collect();
+            assert_eq!(bodies, ["1", "2", "3"]);
+            assert_eq!(t["canReply"], can);
+            let r = &t["replies"][0];
+            assert_eq!(r["createdAt"], "2026-12-01T09:14:00Z");
+            let mut keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
+            keys.sort();
+            assert_eq!(
+                keys,
+                [
+                    "authorName",
+                    "authorRole",
+                    "body",
+                    "createdAt",
+                    "id",
+                    "visibility"
+                ]
+            );
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_23_only_the_tickets_readers_see_its_replies() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let other = h.session("u2", "Other Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        h.reply(&author, &number, &json!({ "body": "secret reply" }))
+            .await;
+        for cookie in [Some(other.as_str()), None, Some("hhd_session=nope")] {
+            let (status, headers, body) = h.get(cookie, &number).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_private(&headers);
+            assert!(!body.to_string().contains("secret reply"));
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_23_replies_never_appear_in_the_queue_or_its_search() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let employee = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        h.reply(&author, &number, &json!({ "body": "zebracorn" }))
+            .await;
+        for cookie in [&author, &employee] {
+            for query in ["", "?tab=all", "?q=zebracorn", "?mine=true"] {
+                let req = Request::get(format!("/api/tickets{query}"))
+                    .header(header::COOKIE, cookie.as_str());
+                let (status, _, body) = h.send(req.body(Body::empty()).unwrap()).await;
+                assert_eq!(status, StatusCode::OK);
+                assert!(!body.to_string().contains("zebracorn"), "{query}: {body}");
+                assert!(body["tickets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|t| t.get("replies").is_none()));
+            }
+            let req =
+                Request::get("/api/tickets?q=zebracorn").header(header::COOKIE, cookie.as_str());
+            let (_, _, body) = h.send(req.body(Body::empty()).unwrap()).await;
+            assert_eq!(body["total"], 0);
+            assert_eq!(body["counts"]["all"], 0);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_24_the_201st_reply_gets_409_and_writes_nothing() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role) \
+             SELECT $1, 'r' || g, 'u1', 'Ada Bot', 'requester' FROM generate_series(1, $2 - 1) g",
+        )
+        .bind(&number)
+        .bind(MAX_REPLIES as i32)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(h.reply(&author, &number, &json!({ "body": "the 200th" })).await.0, StatusCode::CREATED);
+        let (status, headers, body) = h.reply(&author, &number, &json!({ "body": "the 201st" })).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body, json!({ "error": LIMIT_REACHED }));
+        assert_eq!(LIMIT_REACHED, "This ticket has reached 200 replies. Submit a new ticket to continue.");
+        assert_private(&headers);
+        assert_eq!(h.reply_count().await, 200);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_24_concurrent_replies_never_pass_the_limit() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role) \
+             SELECT $1, 'r' || g, 'u1', 'Ada Bot', 'requester' FROM generate_series(1, 195) g",
+        )
+        .bind(&number)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        let h = Arc::new(h);
+        let tasks: Vec<_> = (0..20)
+            .map(|i| {
+                let (h, author, number) = (h.clone(), author.clone(), number.clone());
+                tokio::spawn(async move { h.reply(&author, &number, &json!({ "body": format!("c{i}") })).await.0 })
+            })
+            .collect();
+        let mut created = 0;
+        for t in tasks {
+            match t.await.unwrap() {
+                StatusCode::CREATED => created += 1,
+                StatusCode::CONFLICT => {}
+                other => panic!("unexpected {other}"),
+            }
+        }
+        assert_eq!(created, 5);
+        assert_eq!(h.reply_count().await, 200);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_24_replies_index_exists() {
+    with_h(|h| async move {
+        let def: String = sqlx::query_scalar(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'ticket_reply_ticket_created_idx' AND schemaname = current_schema()",
+        )
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert!(def.contains("(ticket_number, created_at, id)"), "{def}");
+    })
+    .await
+}
