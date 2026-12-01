@@ -106,3 +106,20 @@ for (const path of ['/sign-in', '/sign-in?error=1']) {
     })
   }
 }
+
+// AC-002-12 (CHG-016): the Not Found page, 2 themes here x 2 viewports from the projects: 4 tests.
+for (const theme of THEMES) {
+  test(`AC-002-12: /no-such-page/at-all has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/no-such-page/at-all')
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible()
+    // Wait for the account check, so axe sees the top bar's final state.
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}

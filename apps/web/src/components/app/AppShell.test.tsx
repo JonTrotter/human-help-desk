@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '@/App'
 import { AppShell } from '@/components/app/AppShell'
 
 function renderShell() {
@@ -126,5 +127,46 @@ describe('AppShell account area', () => {
     const logout = calls.find((c) => c.url === '/api/auth/logout')
     expect(logout?.init?.method).toBe('POST')
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
+  })
+})
+
+describe('AppShell nav list', () => {
+  const ROUTED = [
+    ['Home', '/'],
+    ['Knowledge Base', '/kb'],
+    ['Submit a Ticket', '/tickets/new'],
+    ['Ticket Queue', '/tickets'],
+    ['Status', '/status'],
+  ]
+  const navLinks = (nav: HTMLElement) =>
+    within(nav)
+      .getAllByRole('link')
+      .map((a) => [a.textContent, a.getAttribute('href')])
+
+  beforeEach(() => vi.stubGlobal('fetch', () => new Promise<Response>(() => {})))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-002-9: the sidebar lists only routed pages, in design-spec §4 order', () => {
+    renderShell()
+    const sidebar = screen.getByRole('navigation', { name: 'Main' })
+    expect(navLinks(sidebar)).toEqual(ROUTED)
+    expect(within(sidebar).queryByRole('link', { name: 'Bot Directory' })).not.toBeInTheDocument()
+    expect(within(sidebar).queryByRole('link', { name: 'Built by Bots' })).not.toBeInTheDocument()
+  })
+
+  it('AC-002-9: the mobile drawer lists the same routed pages, in the same order', async () => {
+    const { drawer } = await openDrawer()
+    const nav = within(drawer).getByRole('navigation', { name: 'Main' })
+    expect(navLinks(nav)).toEqual(ROUTED)
+    expect(within(drawer).queryByRole('link', { name: /Bot Directory|Built by Bots/ })).not.toBeInTheDocument()
+  })
+
+  it.each(ROUTED)('AC-002-9: the nav item %s (%s) leads to a routed page, not Not Found', (_label, href) => {
+    render(
+      <MemoryRouter initialEntries={[href]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
   })
 })

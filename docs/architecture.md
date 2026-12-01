@@ -6,7 +6,7 @@ How Human Help Desk fits together, for builders who need to find code fast. The 
 
 | Component | What it is | Where |
 |---|---|---|
-| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
+| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67). Unknown `/api` paths get a JSON `404` instead (Q210), and the SPA's `path="*"` route shows the Not Found page for every other unknown path (Q209) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
 | `db` | Postgres 17. Holds the `hhd` database (app data, sessions, status checks) and Keycloak's `keycloak` database | `compose.yaml`, `deploy/postgres/init/10-keycloak.sql` |
 | `keycloak` | Local OIDC provider (Keycloak 26.8.2, `start-dev`), realm `hhd` with roles `user`, `employee`, `moderator` and `admin`, and one seeded account per role | `deploy/keycloak/hhd-realm.json` |
 | `checker` | Synthetic monitor for `/status`. Every 60 s it probes each service in `config/status-services.json` from outside the app and inserts one `status_check` row per probe as `hhd_checker` | `apps/checker` (crate `hhd-checker`), `Dockerfile` stage `checker` |
@@ -54,7 +54,8 @@ flowchart LR
 - **Errors:** JSON `{ "error": "<message>" }`. Ticket field errors add `"field"`. Messages follow the content style guide: what happened, then what to do.
 - **No probing:** malformed, missing and forbidden resources share one `404` body (KB articles, tickets). Path extraction takes `Result<Path<…>, PathRejection>`, so bad encoding is the same JSON `404`.
 - **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
-- **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
+- **Unknown API paths:** `api_not_found` in `main.rs` answers any `/api` path that matches no route with a `404` and a fixed error body, so a typo is never `200` HTML. Known routes keep axum's `405` for a wrong method.
+- **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, the unknown-`/api` `404`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
 
 ## Tests

@@ -1,29 +1,42 @@
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
+import type { ReactNode } from 'react'
+import { BrowserRouter, matchRoutes, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from '@/components/app/AppShell'
 import { HomePage } from '@/pages/HomePage'
 import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { StatusPage } from '@/pages/StatusPage'
 import { TicketPage } from '@/pages/TicketPage'
 import { TicketQueuePage } from '@/pages/TicketQueuePage'
 
-/** The routed app inside the shell. The shell marks the nav item for the current path as current. */
+/** Every page, with the nav item (if any) it marks current. */
+const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
+  { path: '/', element: <HomePage />, nav: '/' },
+  { path: '/kb', element: <KnowledgeBasePage />, nav: '/kb' },
+  { path: '/kb/:number', element: <KbArticlePage />, nav: '/kb' },
+  { path: '/status', element: <StatusPage />, nav: '/status' },
+  { path: '/tickets', element: <TicketQueuePage />, nav: '/tickets' },
+  { path: '/tickets/new', element: <NewTicketPage />, nav: '/tickets/new' },
+  { path: '/tickets/:number', element: <TicketPage /> },
+  { path: '/sign-in', element: <SignInPage /> },
+]
+
+/**
+ * The routed app inside the shell. The current nav item comes from the matched route, not a path prefix, so an
+ * unknown path (the Not Found page) marks none (AC-002-8).
+ */
 export function AppRoutes() {
-  const { pathname } = useLocation()
-  const active = pathname === '/kb' || pathname.startsWith('/kb/') ? '/kb' : pathname
+  const location = useLocation()
+  const active = matchRoutes(ROUTES, location)?.[0]?.route.nav
   return (
     <AppShell active={active}>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/kb" element={<KnowledgeBasePage />} />
-        <Route path="/kb/:number" element={<KbArticlePage />} />
-        <Route path="/status" element={<StatusPage />} />
-        <Route path="/tickets" element={<TicketQueuePage />} />
-        <Route path="/tickets/new" element={<NewTicketPage />} />
-        <Route path="/tickets/:number" element={<TicketPage />} />
-        <Route path="/sign-in" element={<SignInPage />} />
+        {ROUTES.map(({ path, element }) => (
+          <Route key={path} path={path} element={element} />
+        ))}
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </AppShell>
   )
