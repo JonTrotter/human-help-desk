@@ -19,7 +19,7 @@ COPY apps/api/Cargo.toml ./apps/api/
 COPY apps/checker/Cargo.toml ./apps/checker/
 RUN mkdir apps/api/src apps/checker/src \
  && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs \
- && cargo build --release --workspace && cargo test --release --workspace --no-run
+ && cargo build --release --workspace
 # The placeholder mains stay, so every workspace member has a target; later stages copy the real sources over them.
 
 FROM api-deps AS api-build
@@ -41,7 +41,15 @@ RUN touch apps/checker/src/main.rs && cargo build --release -p hhd-checker
 # Run them, unit and Postgres alike, with:
 #   docker run --rm --network host -e DATABASE_URL=postgres://... hhd-api-test
 # The Postgres tests fail without DATABASE_URL. They never skip.
-FROM api-deps AS api-test
+# Tests compile in the debug profile: no LTO, much faster to build. e2e tests the release image.
+FROM rust:1.88-bookworm AS api-test-deps
+WORKDIR /repo
+COPY Cargo.toml Cargo.lock ./
+COPY apps/api/Cargo.toml ./apps/api/
+COPY apps/checker/Cargo.toml ./apps/checker/
+RUN mkdir apps/api/src apps/checker/src  && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs  && cargo build --workspace --tests
+
+FROM api-test-deps AS api-test
 COPY config ./config
 COPY compose.yaml ./
 COPY apps/api/build.rs ./apps/api/
@@ -49,8 +57,8 @@ COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/src ./apps/api/src
 COPY apps/api/tests ./apps/api/tests
 COPY apps/checker/src ./apps/checker/src
-RUN touch apps/api/src/main.rs apps/checker/src/main.rs && cargo test --release --workspace --no-run
-CMD ["cargo", "test", "--release", "--workspace"]
+RUN touch apps/api/src/main.rs apps/checker/src/main.rs && cargo test --workspace --no-run
+CMD ["cargo", "test", "--workspace"]
 
 # ---- Checker: distroless, non-root, no inbound port (SPEC-005) ----
 FROM gcr.io/distroless/cc-debian12:nonroot AS checker

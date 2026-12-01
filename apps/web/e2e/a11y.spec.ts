@@ -60,3 +60,46 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-004-8 (CHG-007): Home with its loaded panels and the /tickets/new placeholder, 2 themes x 2 viewports each.
+const HOME_ROUTES = [
+  { path: '/', ready: { role: 'region', name: 'Trending articles' } },
+  { path: '/tickets/new?type=incident', ready: { role: 'heading', name: 'Submit a Ticket' } },
+] as const
+for (const route of HOME_ROUTES) {
+  for (const theme of THEMES) {
+    test(`AC-004-8: ${route.path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(route.path)
+      await expect(page.getByRole(route.ready.role, { name: route.ready.name })).toBeVisible()
+      if (route.path === '/') {
+        await expect(page.getByRole('region', { name: 'Trending articles' }).getByRole('listitem')).toHaveCount(5)
+      }
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}
+
+// AC-003-12 (CHG-006): /sign-in, plain and in its error state, 2 themes x 2 viewports.
+for (const path of ['/sign-in', '/sign-in?error=1']) {
+  for (const theme of THEMES) {
+    test(`AC-003-12: ${path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Human Help Desk' })).toBeVisible()
+      // Wait for the account check, so axe sees the top bar's final state.
+      await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}

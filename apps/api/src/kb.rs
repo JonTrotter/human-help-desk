@@ -531,6 +531,9 @@ fn unavailable(e: RepoError) -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error })).into_response()
 }
 
+/// The longest `q`, in characters after trimming, that the article list accepts (AC-001-38).
+const MAX_QUERY_CHARS: usize = 100;
+
 async fn list_articles<R: KbRepository>(State(repo): State<Arc<R>>, Query(params): Query<ListParams>) -> Response {
     let category = params.category.as_deref().map(str::trim).filter(|c| !c.is_empty());
     if let Some(slug) = category {
@@ -538,8 +541,13 @@ async fn list_articles<R: KbRepository>(State(repo): State<Arc<R>>, Query(params
             return bad_request(format!("Unknown category \"{slug}\". Use one of the 6 category slugs."));
         }
     }
+    let q = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    // Search text is capped like the web search fields (AC-001-38). The error never echoes `q`.
+    if q.is_some_and(|q| q.chars().count() > MAX_QUERY_CHARS) {
+        return bad_request(format!("Search text can be at most {MAX_QUERY_CHARS} characters. Shorten it and try again."));
+    }
     let filter = ArticleFilter {
-        q: params.q.as_deref().map(str::trim).filter(|q| !q.is_empty()).map(str::to_owned),
+        q: q.map(str::to_owned),
         category: category.map(str::to_owned),
     };
     match repo.articles(&filter).await {
@@ -765,6 +773,20 @@ mod tests {
         assert_eq!(numbers(&body), ["KB0000012"]);
         let (_, body) = get_json(seeded_app(), "/api/kb/articles?q=zzzz-nothing").await;
         assert!(body.as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac_001_38_q_over_100_characters_is_400_with_error_body() {
+        let at_cap = "é".repeat(100);
+        let (status, _) = get_json(seeded_app(), &format!("/api/kb/articles?q=%20{}%20", "%C3%A9".repeat(100))).await;
+        assert_eq!(status, 200, "100 characters (200 bytes) after trimming is allowed: {at_cap}");
+        let (status, body) = get_json(seeded_app(), &format!("/api/kb/articles?q={}", "a".repeat(101))).await;
+        assert_eq!(status, 400);
+        let obj = body.as_object().unwrap();
+        assert_eq!(obj.len(), 1);
+        let error = obj["error"].as_str().unwrap();
+        assert!(error.contains("100 characters"), "{error}");
+        assert!(!error.contains("aaaa"), "the error must not echo q: {error}");
     }
 
     #[tokio::test]

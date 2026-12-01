@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Activity, BookOpen, Bot, Cpu, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { fetchMe, roleLabel, signOut, type Me } from '@/lib/auth-api'
 import { cn } from '@/lib/utils'
 
 const NAV = [
@@ -117,6 +118,54 @@ function NavDrawer({ active, onClose }: { active: string; onClose: () => void })
   )
 }
 
+/** The signed-in account, `null` when signed out, `undefined` while it's loading (AC-003-9, AC-003-10). */
+function useMe() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchMe(controller.signal)
+      .then(setMe)
+      .catch(() => {
+        if (!controller.signal.aborted) setMe(null)
+      })
+    return () => controller.abort()
+  }, [])
+  return me
+}
+
+/** The top bar's account area: "Sign in" while signed out, name, role and "Sign out" while signed in. */
+function Account() {
+  const me = useMe()
+  const { pathname, search } = useLocation()
+  const [signingOut, setSigningOut] = useState(false)
+
+  if (me === undefined) return null
+  if (me === null) {
+    const here = pathname === '/sign-in' ? '/' : `${pathname}${search}`
+    return (
+      <Button variant="secondary" asChild>
+        <Link to={`/sign-in?returnTo=${encodeURIComponent(here)}`}>Sign in</Link>
+      </Button>
+    )
+  }
+  async function onSignOut() {
+    setSigningOut(true)
+    // The API deletes the session, then Keycloak ends its own and sends the visitor Home (AC-003-8).
+    window.location.assign(await signOut().catch(() => '/'))
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-col items-end">
+        <span className="max-w-32 truncate text-label xl:max-w-60">{me.name}</span>
+        <span className="text-caption text-muted-foreground">{roleLabel(me.roles)}</span>
+      </div>
+      <Button variant="ghost" onClick={onSignOut} disabled={signingOut}>
+        Sign out
+      </Button>
+    </div>
+  )
+}
+
 /** App shell from the design spec §4: fixed sidebar at >= 1280px, top bar plus drawer below that. */
 export function AppShell({ active = '/', children }: { active?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -173,6 +222,7 @@ export function AppShell({ active = '/', children }: { active?: string; children
           </label>
           <div className="ml-auto flex items-center gap-2">
             <Button className="hidden xl:inline-flex">Ask an Agent</Button>
+            <Account />
           </div>
         </header>
         <main id="main" className="mx-auto max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8">
