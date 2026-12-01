@@ -15,12 +15,15 @@
   - one supporting line
   - a hero search field with a visible label and a submit button
 - **AC-004-2**: When the visitor submits the hero search with text, the app shall navigate to `/kb?q=<text>`, and the Knowledge Base page shall show the matching results for that query. When the visitor submits it empty, the app shall go to `/kb`.
-- **AC-004-3**: When `/kb` is opened with a `q` parameter, the search field shall be pre-filled and the results shown, so the URL is shareable. Clearing the search shall remove `q` from the URL.
 - **AC-004-4**: The page shall show 4 Action Cards in this order: Incident, Service Request, Problem, Change (Q113). Each card shows its name, a one-line description, and an icon. The whole card is one link to `/tickets/new?type=<incident|request|problem|change>` (design-spec component map).
-- **AC-004-5**: Until ticket submission exists, `/tickets/new` shall show an honest "not open yet" state (§7 empty-state pattern): the fact, a link to the Knowledge Base, and one dry line. It shall keep the selected type visible ("You picked: Incident").
+- **AC-004-5**: Until ticket submission exists, `/tickets/new` shall show an honest "not open yet" state (§7 empty-state pattern): the fact, a link to the Knowledge Base, and one dry line. When `type` is exactly one of the 4 known slugs, it shall show "You picked: <name>", using the exact capitalized name from the style guide.
+- **AC-004-9**: If `type` is missing, unknown, differently cased, or repeated, `/tickets/new` shall show the "not open yet" state without a "You picked" line. The page shall never display the raw `type` value.
 - **AC-004-6**: The page shall show "Trending articles": the 5 most-viewed published articles, each with its number in the Mono style, its title and its category, linking to the article. It shall have loading, empty and error states (§7). The error state's Retry refetches only this panel.
 - **AC-004-7**: The walking-skeleton API health line shall be removed from Home.
 - **AC-004-8** (E2E): The Playwright suite shall cover the hero search through to KB results, one Action Card through to the "not open yet" page, and a trending article through to its page. axe runs on `/` and `/tickets/new` in both themes at both viewports.
+
+## Delta (MODIFIED: SPEC-001)
+- **AC-001-9** (extended): The `/kb` search shall also be driven by the URL. When `/kb` is opened with `q`, the search field shall be pre-filled and the matching results shown, so the URL is shareable. Submitting a search shall set `q`, and clearing it shall remove `q`. A whitespace-only `q` counts as empty and shows Popular articles, matching the API's trimming (AC-001-3). Changing `q` keeps any selected `category`, because the two combine (CHG-001), and clearing the search clears both, as today.
 
 ## Design
 - **Layout and components:** design-spec §5 (Home Portal row) and the A · Clarity Home screens in Penpot (desktop and mobile). The Action Card is a `Card` whose whole surface is a link, with visible focus. Tokens only (AGENTS.md rule 3).
@@ -30,4 +33,4 @@
 - **Out of scope:** tickets, status data, chat, sign-in-dependent content, and any API change.
 
 ## Delta notes
-- New `specs/SPEC-004-home.md` with status `implemented` and AC-004-1 to AC-004-8. SPEC-001 is unchanged apart from AC-004-3's `q` parameter behavior, which lives in SPEC-004.
+- New `specs/SPEC-004-home.md` with status `implemented` and AC-004-1, -2, -4 to -9 (AC-004-3 is retired before release; its behavior is AC-001-9's extension). SPEC-001's AC-001-9 is updated as above, and its existing tests keep passing.
