@@ -31,7 +31,7 @@ jobs:
     name: api (cargo test in Docker)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # Integration tests run against real Postgres (Q82). Same image as docker-compose.yml.
+    # Integration tests run against real Postgres (Q82). Same image as compose.yaml.
     services:
       postgres:
         image: postgres:17.6-bookworm
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      # Runs against the production container and Postgres, as docker-compose.yml defines them.
+      # Runs against the production container and Postgres, as compose.yaml defines them.
       - name: Start the app and database
         working-directory: .
         run: |
