@@ -47,4 +47,7 @@ BEGIN
 END
 $$;
 
-GRANT INSERT ON status_check TO hhd_checker;
+-- Column-level INSERT: the checker can't choose checked_at, so the database's now() stamps every row. A stolen
+-- checker credential can't plant future-dated rows that would pin the page to a fake state forever.
+REVOKE ALL ON status_check FROM hhd_checker;
+GRANT INSERT (service_key, ok, latency_ms) ON status_check TO hhd_checker;

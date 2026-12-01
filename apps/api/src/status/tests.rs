@@ -366,6 +366,7 @@ mod pg {
                     "SELECT * FROM status_check",
                     "UPDATE status_check SET ok = false",
                     "DELETE FROM status_check",
+                    "INSERT INTO status_check (service_key, checked_at, ok, latency_ms) VALUES ('web', '2099-01-01', true, 1)",
                     "INSERT INTO status_incident (service_key, started, resolved, title) VALUES ('web', now(), now(), 'x')",
                     "SELECT * FROM status_incident",
                     "SELECT * FROM kb_article",
