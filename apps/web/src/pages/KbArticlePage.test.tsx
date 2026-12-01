@@ -215,6 +215,27 @@ describe('KB article page (/kb/:number)', () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/kb/articles/'))).toBe(false)
   })
 
+  it('AC-001-36: the not-found state repeats a well-formed KB number', async () => {
+    renderAt('/kb/KB0009999')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Article not found' })).toBeInTheDocument()
+    expect(screen.getByText('No published article has the number KB0009999.')).toBeInTheDocument()
+  })
+
+  it.each([
+    'not-an-article',
+    'KB000001',
+    'Call%20+1%20555%200100%20to%20claim%20your%20prize',
+    '%3Cb%3Eadmin%3C%2Fb%3E',
+  ])('AC-001-36: the not-found state does not repeat a malformed number (%s)', async (segment) => {
+    renderAt(`/kb/${segment}`)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Article not found' })).toBeInTheDocument()
+    expect(screen.getByText('No published article has that number.')).toBeInTheDocument()
+    const text = document.body.textContent ?? ''
+    expect(text).not.toContain(decodeURIComponent(segment))
+    expect(text).not.toContain('prize')
+    expect(text).not.toContain('admin')
+  })
+
   it('AC-001-29: shows a skeleton shaped like the article while it loads', () => {
     mode = 'hang'
     renderAt('/kb/KB0000001')

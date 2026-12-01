@@ -5,8 +5,8 @@ use std::{fmt, future::Future, sync::Arc};
 
 use axum::{
     body::{to_bytes, Body},
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{rejection::PathRejection, Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -573,27 +573,63 @@ async fn list_categories<R: KbRepository>(State(repo): State<Arc<R>>) -> Respons
     }
 }
 
-async fn get_article<R: KbRepository>(State(repo): State<Arc<R>>, Path(number): Path<String>) -> Response {
-    let Some(id) = parse_number(&number) else { return not_found() };
-    match repo.view_article(id).await {
+/// The article id from the path. A segment that isn't valid percent-encoded UTF-8 is a `404` with the JSON
+/// error body, like any other bad number, not the framework's plain-text `400` (AC-001-35).
+fn article_id(path: Result<Path<String>, PathRejection>) -> Option<u32> {
+    path.ok().and_then(|Path(number)| parse_number(&number))
+}
+
+/// Article responses must not be cached, or a cache would swallow views (AC-001-33).
+fn no_store(mut res: Response) -> Response {
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// `GET /api/kb/articles/:number`. Only `GET` adds a view (AC-001-23, AC-001-33).
+async fn get_article<R: KbRepository>(State(repo): State<Arc<R>>, path: Result<Path<String>, PathRejection>) -> Response {
+    let Some(id) = article_id(path) else { return no_store(not_found()) };
+    no_store(match repo.view_article(id).await {
         Ok(Some(detail)) => Json(ArticleDetailDto::from(detail)).into_response(),
         Ok(None) => not_found(),
         Err(e) => unavailable(e),
-    }
+    })
 }
 
-/// `POST /api/kb/articles/:number/feedback` (AC-001-24, AC-001-31). The number is checked before the body:
-/// a bad number or a missing article is `404` whatever the body is. The server doesn't deduplicate (Q182).
+/// `HEAD /api/kb/articles/:number`: the status and content type a `GET` would have, without adding a view (AC-001-33).
+async fn head_article<R: KbRepository>(State(repo): State<Arc<R>>, path: Result<Path<String>, PathRejection>) -> Response {
+    let Some(id) = article_id(path) else { return no_store(not_found()) };
+    no_store(match repo.is_published(id).await {
+        Ok(true) => (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")]).into_response(),
+        Ok(false) => not_found(),
+        Err(e) => unavailable(e),
+    })
+}
+
+/// True if `Content-Type` is `application/json`, with any parameters such as `charset` (AC-001-32).
+fn is_json(headers: &HeaderMap) -> bool {
+    let Some(value) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else { return false };
+    let essence = value.split(';').next().unwrap_or_default().trim();
+    essence.eq_ignore_ascii_case("application/json")
+}
+
+/// `POST /api/kb/articles/:number/feedback` (AC-001-24, AC-001-31, AC-001-32). The order of checks is: number and
+/// existence (`404`), then content type (`415`), then size (`413`), then shape (`400`). Requiring
+/// `application/json` forces a CORS preflight, so another site can't make visitors' browsers vote.
+/// The server doesn't deduplicate (Q182).
 async fn post_feedback<R: KbRepository>(
     State(repo): State<Arc<R>>,
-    Path(number): Path<String>,
+    path: Result<Path<String>, PathRejection>,
+    headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let Some(id) = parse_number(&number) else { return not_found() };
+    let Some(id) = article_id(path) else { return not_found() };
     match repo.is_published(id).await {
         Ok(true) => {}
         Ok(false) => return not_found(),
         Err(e) => return unavailable(e),
+    }
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send feedback as JSON, with Content-Type: application/json.");
     }
     let Ok(bytes) = to_bytes(body, FEEDBACK_MAX_BYTES).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Feedback is too large. Send { \"helpful\": true } or { \"helpful\": false }.");
@@ -612,7 +648,7 @@ async fn post_feedback<R: KbRepository>(
 pub fn router<R: KbRepository>(repo: Arc<R>) -> Router {
     Router::new()
         .route("/api/kb/articles", get(list_articles::<R>))
-        .route("/api/kb/articles/{number}", get(get_article::<R>))
+        .route("/api/kb/articles/{number}", get(get_article::<R>).head(head_article::<R>))
         .route("/api/kb/articles/{number}/feedback", post(post_feedback::<R>))
         .route("/api/kb/categories", get(list_categories::<R>))
         .with_state(repo)
@@ -902,6 +938,24 @@ mod tests {
             (status, res.into_body().collect().await.unwrap().to_bytes().to_vec())
         }
 
+        /// Like `send`, but with any `Content-Type` (or none), and it returns the headers too.
+        pub async fn send_with(
+            app: Router,
+            method: Method,
+            uri: &str,
+            content_type: Option<&str>,
+            body: impl Into<Body>,
+        ) -> (u16, axum::http::HeaderMap, Vec<u8>) {
+            let mut req = Request::builder().method(method).uri(uri);
+            if let Some(ct) = content_type {
+                req = req.header("content-type", ct);
+            }
+            let res = app.oneshot(req.body(body.into()).unwrap()).await.unwrap();
+            let status = res.status().as_u16();
+            let headers = res.headers().clone();
+            (status, headers, res.into_body().collect().await.unwrap().to_bytes().to_vec())
+        }
+
         pub async fn get(app: &Router, number: &str) -> (u16, Value) {
             let (status, body) = send(app.clone(), Method::GET, &format!("/api/kb/articles/{number}"), Body::empty()).await;
             (status, serde_json::from_slice(&body).unwrap())
@@ -1057,6 +1111,106 @@ mod tests {
         }
     }
 
+    /// API hardening (CHG-005), checked over HTTP against both repositories.
+    mod hardening {
+        use super::article_api::{get, send_with};
+        use super::*;
+        use axum::http::Method;
+
+        fn assert_error_body(body: &[u8]) {
+            let v: Value = serde_json::from_slice(body).unwrap();
+            let obj = v.as_object().unwrap();
+            assert_eq!(obj.len(), 1, "{v}");
+            assert!(!obj["error"].as_str().unwrap().is_empty());
+        }
+
+        async fn post(app: &Router, number: &str, content_type: Option<&str>, body: impl Into<Body>) -> (u16, Vec<u8>) {
+            let uri = format!("/api/kb/articles/{number}/feedback");
+            let (status, _, body) = send_with(app.clone(), Method::POST, &uri, content_type, body).await;
+            (status, body)
+        }
+
+        async fn helpful(app: &Router, number: &str) -> (u64, u64) {
+            let (_, v) = get(app, number).await;
+            (v["helpful"]["yes"].as_u64().unwrap(), v["helpful"]["no"].as_u64().unwrap())
+        }
+
+        async fn views_in_list(app: &Router, number: &str) -> u64 {
+            let (_, list) = get_json(app.clone(), "/api/kb/articles").await;
+            list.as_array().unwrap().iter().find(|a| a["number"] == number).unwrap()["views"].as_u64().unwrap()
+        }
+
+        pub async fn feedback_needs_a_json_content_type(app: Router) {
+            let valid = r#"{"helpful":true}"#;
+            let oversized = format!("{valid}{}", " ".repeat(2048));
+            for ct in [
+                None, Some(""), Some("text/plain"), Some("text/plain; charset=utf-8"),
+                Some("application/x-www-form-urlencoded"), Some("multipart/form-data; boundary=x"),
+                Some("application/jsonx"), Some("application/json-patch+json"), Some("text/json"),
+                Some("application/json, text/plain"), Some("application /json"),
+            ] {
+                for body in [valid.to_owned(), oversized.clone(), "garbage".to_owned()] {
+                    let (status, res) = post(&app, "KB0000003", ct, body.clone()).await;
+                    assert_eq!(status, 415, "{ct:?} with a {}-byte body", body.len());
+                    assert_error_body(&res);
+                }
+            }
+            assert_eq!(helpful(&app, "KB0000003").await, (0, 0), "nothing was counted");
+            for ct in ["application/json", "application/json; charset=utf-8", "Application/JSON;charset=UTF-8", " application/json "] {
+                assert_eq!(post(&app, "KB0000003", Some(ct), valid).await.0, 204, "{ct}");
+            }
+            assert_eq!(helpful(&app, "KB0000003").await, (4, 0));
+            // The 404 checks still come first, then 415, then size and shape.
+            for number in ["KB0000099", "KB0000015", "nope"] {
+                let (status, res) = post(&app, number, Some("text/plain"), valid).await;
+                assert_eq!(status, 404, "{number}");
+                assert_error_body(&res);
+            }
+            assert_eq!(post(&app, "KB0000003", Some("application/json"), oversized).await.0, 413);
+            assert_eq!(post(&app, "KB0000003", Some("application/json"), "garbage").await.0, 400);
+        }
+
+        pub async fn head_adds_no_view_and_articles_are_not_cached(app: Router) {
+            let before = views_in_list(&app, "KB0000005").await;
+            let uri = "/api/kb/articles/KB0000005";
+            for _ in 0..3 {
+                let (status, headers, body) = send_with(app.clone(), Method::HEAD, uri, None, Body::empty()).await;
+                assert_eq!(status, 200);
+                assert!(body.is_empty());
+                assert_eq!(headers["content-type"], "application/json");
+                assert_eq!(headers["cache-control"], "no-store");
+            }
+            assert_eq!(views_in_list(&app, "KB0000005").await, before, "HEAD adds no view");
+            let (status, headers, _) = send_with(app.clone(), Method::GET, uri, None, Body::empty()).await;
+            assert_eq!(status, 200);
+            assert_eq!(headers["cache-control"], "no-store");
+            assert_eq!(views_in_list(&app, "KB0000005").await, before + 1, "only GET adds a view");
+            for number in ["KB0000099", "KB0000015", "nope", "%FF"] {
+                let uri = format!("/api/kb/articles/{number}");
+                for method in [Method::GET, Method::HEAD] {
+                    let (status, headers, _) = send_with(app.clone(), method.clone(), &uri, None, Body::empty()).await;
+                    assert_eq!(status, 404, "{method} {number}");
+                    assert_eq!(headers["cache-control"], "no-store", "{method} {number}");
+                }
+            }
+        }
+
+        pub async fn invalid_utf8_paths_are_json_404(app: Router) {
+            for segment in ["%FF", "%C3%28", "%E2%82", "KB%FF0000001", "%80"] {
+                let uri = format!("/api/kb/articles/{segment}");
+                let (status, headers, body) = send_with(app.clone(), Method::GET, &uri, None, Body::empty()).await;
+                assert_eq!(status, 404, "GET {segment}");
+                assert_eq!(headers["content-type"], "application/json");
+                assert_error_body(&body);
+                let (status, _, _) = send_with(app.clone(), Method::HEAD, &uri, None, Body::empty()).await;
+                assert_eq!(status, 404, "HEAD {segment}");
+                let (status, body) = post(&app, segment, Some("application/json"), r#"{"helpful":true}"#).await;
+                assert_eq!(status, 404, "POST {segment}/feedback");
+                assert_error_body(&body);
+            }
+        }
+    }
+
     macro_rules! article_tests {
         ($run:path) => {
             #[tokio::test]
@@ -1090,6 +1244,18 @@ mod tests {
             #[tokio::test]
             async fn ac_001_31_feedback_size_limit_unknown_fields_and_no_dedup() {
                 $run(article_api::fixture(), article_api::feedback_input_limits).await
+            }
+            #[tokio::test]
+            async fn ac_001_32_feedback_without_a_json_content_type_is_415() {
+                $run(article_api::fixture(), hardening::feedback_needs_a_json_content_type).await
+            }
+            #[tokio::test]
+            async fn ac_001_33_head_adds_no_view_and_article_responses_are_no_store() {
+                $run(article_api::fixture(), hardening::head_adds_no_view_and_articles_are_not_cached).await
+            }
+            #[tokio::test]
+            async fn ac_001_35_invalid_utf8_article_paths_are_json_404() {
+                $run(article_api::fixture(), hardening::invalid_utf8_paths_are_json_404).await
             }
         };
     }

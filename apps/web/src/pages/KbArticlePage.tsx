@@ -272,7 +272,10 @@ function NotFound({ number }: { number: string }) {
     <div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-6 py-10 text-center">
       <span aria-hidden data-testid="kb-empty-mascot" className="size-16 rounded-full border-2 border-primary bg-accent" />
       <h1 className="text-h2">Article not found</h1>
-      <p className="text-body">No published article has the number {number}.</p>
+      {/* Only a well-formed number is repeated, so a crafted URL can't put its words on the page (AC-001-36). */}
+      <p className="text-body">
+        {NUMBER.test(number) ? `No published article has the number ${number}.` : 'No published article has that number.'}
+      </p>
       <Button asChild variant="secondary">
         <Link to="/kb">Back to Knowledge Base</Link>
       </Button>

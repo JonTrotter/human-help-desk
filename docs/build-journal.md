@@ -378,6 +378,22 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 
 ---
 
+### 2026-12-01: CHG-005, API hardening from the CHG-004 security review
+
+**What happened:** The builder implemented CHG-005 test-first on `factory/CHG-005`. A retroactive security review of CHG-004 found three low issues and two informational ones. All five are now fixed and have tests. Feedback must be sent as `application/json` (`415` otherwise), so a cross-site form can't vote without a CORS preflight. `HEAD` on an article no longer adds a view, and every article response carries `Cache-Control: no-store`. Every request times out after 10 seconds with a JSON `408`, including a body that trickles in. A path that isn't valid UTF-8 gets the usual JSON `404` instead of Axum's plain-text `400`. The not-found page no longer repeats a malformed number, so a crafted link can't put its own words on the page.
+
+**How:**
+1. **Same macro, two stores.** The new content-type, `HEAD` and bad-encoding scenarios go into the existing `article_tests!` macro, so each runs against the in-memory repository and against Postgres with no extra wiring.
+2. **The rejection order is part of the spec.** The order is number, then existence (`404`), then content type (`415`), then size (`413`), then shape (`400`). One test sends every pairing of a bad content type with a valid, oversized or garbage body, and checks the order holds.
+3. **A timeout without a new dependency.** The design suggested `tower_http::TimeoutLayer` with its `timeout` feature. A small `axum::middleware::from_fn` around `tokio::time::timeout` does the same job, writes the JSON body directly, and needs no change to `Cargo.toml`, which is a security path. Handlers read their bodies inside that future, so a slow-body client is cut off too. The test is a real TCP socket: it promises 16 bytes, sends 2, and waits for the `408`.
+4. **An explicit `HEAD`.** Axum answers `HEAD` with the `GET` handler unless a `HEAD` handler is registered. That's how `HEAD` added views. The new handler only checks `is_published`.
+
+**What went wrong (and was useful):** In the test module, a glob import of the test helpers clashed with `axum::routing::get`, and clippy flagged a `Result<_, Response>` as a large error type. Both were quick fixes. The tests passed once the code compiled.
+
+**Open items:** `HEAD` returns the status and content type a `GET` would, but no `Content-Length`, because working that out would mean building the article without counting a view. Rate limiting is still waiting for the platform's edge protection.
+
+---
+
 ### 2026-11-30: CHG-004, the Knowledge Base article page
 
 **What happened:** The builder implemented CHG-004 test-first on `factory/CHG-004`. `/kb/:number` now renders a full article: a breadcrumb, the title with a Mono meta caption, the category badge, Symptoms, Cause and Resolution, a Note callout, "Was this helpful?", and a right rail (On this page, Article details, Related) that stacks below the article under 1280px. The API gained `GET /api/kb/articles/{number}` and `POST …/feedback`. A second migration adds the bodies and feedback counts and writes deadpan copy for all 14 seed articles. KB0000001 is still about coffee. These are the site's first unauthenticated writes, so SPEC-001 is now `trust-boundary: true` and the security reviewer runs on the PR.
@@ -406,7 +422,7 @@ Each fix went back to the reviewer, who verified it. The two spec PRs then merge
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 4: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe) and CHG-004 (KB article page), built by the builder App | 2026-11-30 |
+| Features shipped by the factory | 5: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page) and CHG-005 (API hardening), built by the builder App | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.4.3 (14 releases), with gates, review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
 

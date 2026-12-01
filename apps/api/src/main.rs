@@ -3,9 +3,16 @@
 mod db;
 mod kb;
 
-use std::{net::SocketAddr, process::ExitCode, sync::Arc};
+use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    extract::{Request, State},
+    http::StatusCode,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use serde::Serialize;
 use tower_http::{services::{ServeDir, ServeFile}, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
@@ -34,9 +41,41 @@ async fn version() -> Json<Version> {
     })
 }
 
-/// Builds the router over a Knowledge Base repository (Postgres in production).
+/// Every request gets this long, including reading its body (AC-001-34).
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The request timeout from `REQUEST_TIMEOUT_MS`, if that's a positive whole number, or else the 10-second default.
+fn request_timeout(ms: Option<String>) -> Duration {
+    ms.and_then(|ms| ms.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(REQUEST_TIMEOUT, Duration::from_millis)
+}
+
+#[derive(Serialize)]
+struct ApiError {
+    error: &'static str,
+}
+
+/// Answers `408` with the JSON error body if the request isn't done within `limit` (AC-001-34). Handlers read
+/// their bodies inside this future, so a slow-body client is cut off too.
+async fn timeout(State(limit): State<Duration>, req: Request, next: Next) -> Response {
+    match tokio::time::timeout(limit, next.run(req)).await {
+        Ok(res) => res,
+        Err(_) => {
+            let error = "The request took too long. Send it again, all at once.";
+            (StatusCode::REQUEST_TIMEOUT, Json(ApiError { error })).into_response()
+        }
+    }
+}
+
+/// Builds the router over a Knowledge Base repository (Postgres in production), with the default timeout.
 /// `static_dir` is the built SPA; unknown paths fall back to `index.html`.
 pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>) -> Router {
+    app_with_timeout(static_dir, kb_repo, REQUEST_TIMEOUT)
+}
+
+/// As `app`, with a request timeout of `limit`.
+pub fn app_with_timeout<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, limit: Duration) -> Router {
     let spa = ServeDir::new(static_dir)
         .fallback(ServeFile::new(format!("{static_dir}/index.html")));
     Router::new()
@@ -44,6 +83,7 @@ pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>) -> Router {
         .route("/api/version", get(version))
         .merge(kb::router(kb_repo))
         .fallback_service(spa)
+        .layer(middleware::from_fn_with_state(limit, timeout))
         .layer(TraceLayer::new_for_http())
 }
 
@@ -81,7 +121,8 @@ async fn main() -> ExitCode {
         }
     };
     tracing::info!(addr = %listener.local_addr().unwrap_or(addr), "listening");
-    let served = axum::serve(listener, app(&static_dir, Arc::new(kb::PgKbRepository::new(pool))))
+    let limit = request_timeout(std::env::var("REQUEST_TIMEOUT_MS").ok());
+    let served = axum::serve(listener, app_with_timeout(&static_dir, Arc::new(kb::PgKbRepository::new(pool)), limit))
         .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
         .await;
     match served {
@@ -149,6 +190,71 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), 200);
         assert_eq!(res.headers()["content-type"], "application/json");
+    }
+
+    #[test]
+    fn ac_001_34_default_request_timeout_is_10_seconds() {
+        assert_eq!(REQUEST_TIMEOUT, std::time::Duration::from_secs(10));
+        assert_eq!(request_timeout(None), REQUEST_TIMEOUT);
+        assert_eq!(request_timeout(Some("250".into())), std::time::Duration::from_millis(250));
+        for bad in ["", "0", "-1", "ten", "1.5"] {
+            assert_eq!(request_timeout(Some(bad.into())), REQUEST_TIMEOUT, "{bad:?}");
+        }
+    }
+
+    /// Serves the app on a real socket with a short timeout, sends `request`, then leaves the connection open.
+    async fn raw_exchange(request: &'static [u8], timeout: std::time::Duration) -> (String, std::time::Duration) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = app_with_timeout("./static", Arc::new(kb::InMemoryKbRepository::seeded()), timeout);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let started = std::time::Instant::now();
+        conn.write_all(request).await.unwrap();
+        // Read only the response head and body we expect; the client never sends the rest.
+        let mut buf = vec![0u8; 4096];
+        let mut read = 0;
+        let res = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let n = conn.read(&mut buf[read..]).await.unwrap();
+                read += n;
+                let text = String::from_utf8_lossy(&buf[..read]);
+                if n == 0 || text.ends_with('}') {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(res.is_ok(), "no response within 5 seconds: {}", String::from_utf8_lossy(&buf[..read]));
+        (String::from_utf8_lossy(&buf[..read]).into_owned(), started.elapsed())
+    }
+
+    fn assert_408_json(response: &str) {
+        assert!(response.starts_with("HTTP/1.1 408"), "{response}");
+        assert!(response.to_ascii_lowercase().contains("content-type: application/json"), "{response}");
+        let body = response.split("\r\n\r\n").nth(1).unwrap();
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        let obj = v.as_object().unwrap();
+        assert_eq!(obj.len(), 1, "{v}");
+        assert!(!obj["error"].as_str().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac_001_34_slow_request_body_times_out_with_408_json() {
+        // Promises 16 bytes of feedback, sends 2, then stalls.
+        let request = b"POST /api/kb/articles/KB0000001/feedback HTTP/1.1\r\nHost: x\r\n\
+Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
+        let (response, took) = raw_exchange(request, std::time::Duration::from_millis(300)).await;
+        assert_408_json(&response);
+        assert!(took >= std::time::Duration::from_millis(300), "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn ac_001_34_fast_requests_are_not_timed_out() {
+        let request = b"GET /api/health HTTP/1.1\r\nHost: x\r\n\r\n";
+        let (response, _) = raw_exchange(request, std::time::Duration::from_millis(300)).await;
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     }
 
     #[test]
