@@ -430,6 +430,22 @@ One low item remains. The timeout only starts once the request headers arrive, s
 
 ---
 
+### 2026-12-01: CHG-008, the status page and its outside observer
+
+**What happened:** The builder implemented CHG-008 test-first on `factory/CHG-008`. `/status` now exists, and it's fed by something that isn't the app. A new `checker` container probes four services every 60 seconds over the compose network and writes one row per probe as `hhd_checker`, a role that can only `INSERT` into `status_check`. `GET /api/status` derives everything else on read: each service's state from its last 3 checks, 90 daily uptime percentages, and incidents from runs of failures. The page shows the banner, Status Rows with text labels and an accessible uptime bar, then active and past incidents. Three seeded past incidents ("Elevated latency in Knowledge Retrieval") make a fresh database look like a real status page.
+
+**How:**
+1. **A Cargo workspace.** The design asked for the checker "in the Rust workspace", but there wasn't one. A root `Cargo.toml` now holds `apps/api` and `apps/checker` with one lockfile, so CI's existing `cargo test --release` inside `api-test` runs the checker's tests too, with no change to the gated workflow.
+2. **One config, embedded twice.** `config/status-services.json` is compiled into both binaries with `include_str!`, so the checker and the API can't disagree about keys, names or order.
+3. **Incidents as gaps and islands.** One window-function query turns 30 days of checks into runs of equal results; a small state machine in Rust opens an outage at the first failure of 3 and closes it at the third of 3 successes. Nothing writes incidents at runtime.
+4. **A password that isn't in a migration.** The migration creates `hhd_checker` `NOLOGIN` with its grant. A one-shot compose service sets `LOGIN` and the `*-local-only` password from env. A Postgres test switches to the role with `SET ROLE` and proves `SELECT`, `UPDATE`, `DELETE`, other tables and `CREATE` are all denied.
+
+**What went wrong (and was useful):** The first version of the probe loop "joined" the probes by awaiting them one by one, which is sequential, not concurrent; it now spawns a task per probe. The shutdown future was also recreated each tick, which could miss a `SIGTERM` that arrived mid-round; it's now created once.
+
+**Open items:** The API still connects as the owner role; the design's "SELECT only" API role arrives with the cloud DB roles. Check pruning past 90 days is out of scope. An outage that started more than 30 days ago shows its start as the start of the window.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -442,7 +458,7 @@ One low item remains. The timeout only starts once the request headers arrive, s
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 5: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page) and CHG-005 (API hardening), all merged by the builder App | 2026-11-30 |
+| Features shipped by the factory | 6: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening) and CHG-008 (status page), all built by the builder | 2026-12-01 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.0 (15 releases), with gates, review, security review, respond, settle, auto-merge, check fixing and conflict resolution | 2026-11-30 |
 

@@ -11,37 +11,57 @@ RUN cd apps/web && npm ci --no-audit --no-fund
 COPY apps/web ./apps/web
 RUN cd apps/web && npm run build
 
-# ---- API: dependency cache, then build ----
+# ---- Rust workspace (API and checker): dependency cache, then build ----
 FROM rust:1.88-bookworm AS api-deps
-WORKDIR /app
-COPY apps/api/Cargo.toml apps/api/Cargo.lock* ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+WORKDIR /repo
+COPY Cargo.toml Cargo.lock ./
+COPY apps/api/Cargo.toml ./apps/api/
+COPY apps/checker/Cargo.toml ./apps/checker/
+RUN mkdir apps/api/src apps/checker/src \
+ && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs \
+ && cargo build --release --workspace && cargo test --release --workspace --no-run
+# The placeholder mains stay, so every workspace member has a target; later stages copy the real sources over them.
 
 FROM api-deps AS api-build
-COPY apps/api/build.rs ./
-COPY apps/api/migrations ./migrations
-COPY apps/api/src ./src
+COPY config ./config
+COPY apps/api/build.rs ./apps/api/
+COPY apps/api/migrations ./apps/api/migrations
+COPY apps/api/src ./apps/api/src
 ARG GIT_COMMIT=dev
 ENV GIT_COMMIT=${GIT_COMMIT}
-RUN touch src/main.rs && cargo build --release
+RUN touch apps/api/src/main.rs && cargo build --release -p hhd-api
 
-# ---- API tests ----
+FROM api-deps AS checker-build
+COPY config ./config
+COPY apps/checker/src ./apps/checker/src
+RUN touch apps/checker/src/main.rs && cargo build --release -p hhd-checker
+
+# ---- Rust tests (API and checker) ----
 # docker build can't reach a database, so the build only compiles the tests (CHG-002).
 # Run them, unit and Postgres alike, with:
 #   docker run --rm --network host -e DATABASE_URL=postgres://... hhd-api-test
 # The Postgres tests fail without DATABASE_URL. They never skip.
 FROM api-deps AS api-test
-COPY apps/api/build.rs ./
-COPY apps/api/migrations ./migrations
-COPY apps/api/src ./src
-COPY apps/api/tests ./tests
-RUN touch src/main.rs && cargo test --release --no-run
-CMD ["cargo", "test", "--release"]
+COPY config ./config
+COPY compose.yaml ./
+COPY apps/api/build.rs ./apps/api/
+COPY apps/api/migrations ./apps/api/migrations
+COPY apps/api/src ./apps/api/src
+COPY apps/api/tests ./apps/api/tests
+COPY apps/checker/src ./apps/checker/src
+RUN touch apps/api/src/main.rs apps/checker/src/main.rs && cargo test --release --workspace --no-run
+CMD ["cargo", "test", "--release", "--workspace"]
+
+# ---- Checker: distroless, non-root, no inbound port (SPEC-005) ----
+FROM gcr.io/distroless/cc-debian12:nonroot AS checker
+COPY --from=checker-build /repo/target/release/hhd-checker /app/hhd-checker
+USER nonroot
+ENTRYPOINT ["/app/hhd-checker"]
 
 # ---- Runtime: distroless, non-root ----
 FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
 WORKDIR /app
-COPY --from=api-build /app/target/release/hhd-api /app/hhd-api
+COPY --from=api-build /repo/target/release/hhd-api /app/hhd-api
 COPY --from=web /repo/apps/web/dist /app/static
 ENV PORT=8080 STATIC_DIR=/app/static RUST_LOG=info
 EXPOSE 8080

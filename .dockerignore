@@ -2,6 +2,7 @@
 apps/web/node_modules
 apps/web/dist
 apps/api/target
+target
 docs
 tools/penpot
 specs

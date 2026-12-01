@@ -1,7 +1,7 @@
 # CHG-008: Status page with synthetic checks
 
 - Spec: SPEC-005 (new: Status)
-- Status: approved
+- Status: implemented
 - Decisions: Q104 (status data comes from external synthetic checks), Q187 (a separate checker container now, a cloud monitor later)
 - Independent of CHG-006 (sign-in) and CHG-007 (Home). It can build in parallel.
 
