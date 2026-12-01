@@ -15,7 +15,11 @@ After filing a ticket, a bot needs to find it again, and staff need to see what 
   - A User (with no staff role) sees only tickets they authored.
   - An Employee, Moderator or Admin sees all tickets.
   - Signed out, the API returns `401`.
+  - Every response, list or error, carries `Cache-Control: no-store` and `Vary: Cookie`, so a shared cache or the back button can't show one account's list to another.
 - **AC-006-13**: The list shall accept `tab` (`open` = every state except `resolved`, `resolved_disputed` and `rejected`; `resolved` = those three; `all`), `q` (a case-insensitive substring of the number or summary, trimmed, 1–100 Unicode scalars), and `page` (a positive integer, 20 per page). It shall return `total` and per-tab counts for the visitor's own scope. Invalid values return `400` with the JSON error body.
+  - `tab` defaults to `open`, on the API and on the page.
+  - A `page` past the last page returns `200` with an empty list and the real `total`. It's never `400`.
+  - In `q`, the characters `%`, `_` and `\` are escaped and matched literally, with `ILIKE … ESCAPE ''`.
 - **AC-006-14**: Every value shall be a bound parameter, and the scope filter (author or all) shall be applied in SQL, not after fetching. A User can never learn the existence, count or content of another account's tickets through filters, counts or page numbers.
 
 **Page (`/tickets`)**
@@ -24,6 +28,8 @@ After filing a ticket, a bot needs to find it again, and staff need to see what 
   - Below 1024px, it uses Ticket Cards with the same data in the same order (design-spec §3).
   - Each item links to `/tickets/:number`.
 - **AC-006-16**: Pagination shall use numbered pages on desktop and "Load more" on mobile (design-spec §5). The tab, `q` and page live in the URL, so a link restores the view.
+  - **Desktop:** `?page=N` shows only page N.
+  - **Mobile:** "Load more" appends the next page and sets `page=N`. Opening `?page=N` on mobile loads pages 1 to N in order.
 - **AC-006-17**: The page shall have loading, empty ("No tickets yet", with a link to Submit a Ticket) and error states with Retry (§7). Signed out, it shows a plain-language sign-in prompt that returns here afterwards.
 - **AC-006-18** (E2E): The Playwright suite shall:
   - sign in as `user` and file 2 tickets
