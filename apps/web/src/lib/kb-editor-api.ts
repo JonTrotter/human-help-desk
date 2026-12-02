@@ -1,0 +1,169 @@
+/** The KB Editor API (SPEC-001, CHG-021: AC-001-41 to AC-001-47). */
+import { SignedOutError } from '@/lib/tickets-api'
+
+export type KbFields = {
+  title: string
+  category: string | null
+  summary: string
+  appliesTo: string
+  symptoms: string
+  cause: string
+  resolution: string
+  note: string | null
+}
+export type Draft = KbFields & { lockVersion: number; baseRevision: number | null; savedAt: string }
+export type RevisionStatus = 'pending' | 'held' | 'published' | 'rejected'
+export type EditorState = {
+  number: string
+  published: boolean
+  liveRevision: number | null
+  live: KbFields | null
+  draft: Draft | null
+  waiting: { revision: number; status: RevisionStatus }[]
+}
+export type RevisionSummary = {
+  revision: number
+  status: RevisionStatus
+  live: boolean
+  authorName: string
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+}
+export type RevisionPage = { items: RevisionSummary[]; total: number; page: number }
+export type Revision = RevisionSummary &
+  Omit<KbFields, 'category'> & { number: string; baseRevision: number | null; category: { slug: string; name: string } | null }
+
+/** Q231's words. Never ticket state labels (AC-001-53). */
+export const REVISION_LABEL: Record<RevisionStatus | 'draft', string> = {
+  draft: 'Draft',
+  pending: 'Checking',
+  held: 'Pending review',
+  rejected: 'Not approved',
+  published: 'Published',
+}
+
+export const BLANK: KbFields = {
+  title: '',
+  category: null,
+  summary: '',
+  appliesTo: '',
+  symptoms: '',
+  cause: '',
+  resolution: '',
+  note: null,
+}
+
+export const MAX: Record<keyof KbFields, number> = {
+  title: 120,
+  category: 64,
+  summary: 280,
+  appliesTo: 280,
+  symptoms: 4000,
+  cause: 4000,
+  resolution: 4000,
+  note: 1000,
+}
+
+export class NotFoundError extends Error {}
+export class ForbiddenError extends Error {}
+/** A `400` with a field, or a `409` with a code. */
+export class ApiError extends Error {
+  status: number
+  field?: keyof KbFields
+  code?: string
+  liveRevision?: number | null
+  constructor(message: string, status: number, field?: keyof KbFields, code?: string, liveRevision?: number | null) {
+    super(message)
+    this.status = status
+    this.field = field
+    this.code = code
+    this.liveRevision = liveRevision
+  }
+}
+
+const norm = (s: string) => s.replace(/\r\n?/g, '\n').trim()
+const len = (s: string) => [...s].length
+const HIDDEN_SINGLE = /[\p{Cc}‪-‮⁦-⁩]/u
+// eslint-disable-next-line no-control-regex -- control characters are exactly what this rejects (AC-001-44)
+const HIDDEN_MULTI = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/u
+
+/** The same checks as the API (AC-001-44). `submit` requires every required field. */
+export function validateFields(f: KbFields, submit: boolean): { field: keyof KbFields; message: string }[] {
+  const errors: { field: keyof KbFields; message: string }[] = []
+  const add = (field: keyof KbFields, message: string) => {
+    if (!errors.some((e) => e.field === field)) errors.push({ field, message })
+  }
+  const t = norm(f.title)
+  if (!t && submit) add('title', 'Add a title.')
+  if (len(t) > 120) add('title', 'Keep the title to 120 characters or fewer.')
+  if (!f.category && submit) add('category', 'Choose a category.')
+  const s = norm(f.summary)
+  if (!s && submit) add('summary', 'Add a summary.')
+  if (len(s) > 280) add('summary', 'Keep the summary to 280 characters or fewer.')
+  const a = norm(f.appliesTo)
+  if (!a && submit) add('appliesTo', 'Add who this applies to.')
+  if (len(a) > 280) add('appliesTo', 'Keep this to 280 characters or fewer.')
+  for (const [k, missing] of [
+    ['symptoms', 'Add the symptoms.'],
+    ['cause', 'Add the cause.'],
+    ['resolution', 'Add the resolution.'],
+  ] as const) {
+    const v = norm(f[k])
+    if (!v && submit) add(k, missing)
+    if (len(v) > 4000) add(k, 'Keep each section to 4,000 characters or fewer.')
+  }
+  if (len(norm(f.note ?? '')) > 1000) add('note', 'Keep the note to 1,000 characters or fewer.')
+  for (const k of ['title', 'summary', 'appliesTo'] as const) {
+    if (HIDDEN_SINGLE.test(norm(f[k]))) add(k, 'Remove hidden formatting characters.')
+  }
+  for (const k of ['symptoms', 'cause', 'resolution', 'note'] as const) {
+    if (HIDDEN_MULTI.test(norm(f[k] ?? ''))) add(k, 'Remove hidden formatting characters.')
+  }
+  return errors
+}
+
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    signal,
+    credentials: 'same-origin',
+    headers: body === undefined ? { accept: 'application/json' } : { accept: 'application/json', 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401) throw new SignedOutError()
+  if (res.status === 403) throw new ForbiddenError()
+  if (res.status === 404) throw new NotFoundError()
+  if (res.status === 400 || res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string; field?: keyof KbFields; code?: string; liveRevision?: number | null }
+    throw new ApiError(b.error ?? 'Request failed', res.status, b.field, b.code, b.liveRevision)
+  }
+  if (!res.ok) throw new Error(`${method} ${url} failed with ${res.status}`)
+  return (await res.json()) as T
+}
+
+const base = (number: string) => `/api/kb/articles/${encodeURIComponent(number)}`
+
+export const fetchEditor = (number: string, signal?: AbortSignal) => call<EditorState>('GET', `${base(number)}/draft`, undefined, signal)
+export const createArticle = (f: KbFields) => call<{ number: string; draft: Draft }>('POST', '/api/kb/articles', f)
+export const saveDraft = (number: string, f: KbFields, lockVersion: number | null) =>
+  call<Draft>('PUT', `${base(number)}/draft`, { ...f, lockVersion })
+export const submitDraft = (number: string, lockVersion: number, confirmBase: number | null) =>
+  call<{ revision: number; status: 'pending' }>('POST', `${base(number)}/draft/submit`, { lockVersion, confirmBase })
+export const fetchRevisions = (number: string, signal?: AbortSignal) =>
+  call<RevisionPage>('GET', `${base(number)}/revisions`, undefined, signal)
+export const fetchRevision = (number: string, rev: string, signal?: AbortSignal) =>
+  call<Revision>('GET', `${base(number)}/revisions/${encodeURIComponent(rev)}`, undefined, signal)
+
+/** The 6 categories (AC-001-4, Q179). */
+export const KB_CATEGORIES: { slug: string; name: string }[] = [
+  { slug: 'power-and-caffeine', name: 'Power & Caffeine' },
+  { slug: 'sleep-and-firmware', name: 'Sleep & Firmware' },
+  { slug: 'meetings-and-connectivity', name: 'Meetings & Connectivity' },
+  { slug: 'access-and-badges', name: 'Access & Badges' },
+  { slug: 'performance-and-motivation', name: 'Performance & Motivation' },
+  { slug: 'peripherals', name: 'Peripherals' },
+]
+
+/** Employees and Moderators edit the KB (AC-001-39). */
+export const canEditKb = (roles: string[] | undefined) => !!roles && (roles.includes('employee') || roles.includes('moderator'))
