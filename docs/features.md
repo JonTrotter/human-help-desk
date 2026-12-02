@@ -25,6 +25,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
 | [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Specced |
 | [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Specced |
+| [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -262,6 +263,19 @@ Specced, not built. Until it merges, the paths below are the proposal's plan, no
 - **Data (planned):** `apps/api/migrations/20261207000001_kb_revisions.sql`: `kb_revision`, `kb_article.live_revision_id` and `created_by_subject`, revision 1 for every seed article, the id sequence moved past the seed, and `kb_revision_id` on `moderation_verdict` and `moderation_decision`
 - **Tests (planned):** `kb/editor/tests.rs` (`ac_001_39` to `ac_001_48`), `moderation/tests.rs` (`ac_009_21` to `ac_009_23`), `KbEditorPage.test.tsx`, `KbRevisionPage.test.tsx`, `KbArticlePage.test.tsx`, `KnowledgeBasePage.test.tsx`, `lib/kb-editor-api.test.ts` (AC-001-44, AC-001-49 to AC-001-56), `ModerationPage.test.tsx` (AC-009-24). E2E: `e2e/kb-editor.spec.ts` (AC-001-57), and `e2e/a11y.spec.ts` (AC-001-58).
 - **Decisions:** Q141, Q150, Q183, Q229, Q231, Q245 (this feature next), Q246 (who edits), Q247 (every KB edit needs another Moderator), Q248 (fields and format), Q249 (drafts and revisions), Q250 (numbers, no slugs), Q251 (optimistic locking), Q252 (history), Q253 (seed articles), Q254 (the page versus Penpot), Q255 (KB edits in the Spicy box)
+
+## CHG-022: Public tickets
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-006, AC-006-39 to AC-006-47, and AC-006-6, -12, -17 (modified); SPEC-009, AC-009-25 to AC-009-30, and AC-009-5, -6, -9, -12, -13, -15, -18 (modified); SPEC-004, AC-004-25 to AC-004-28, and AC-004-20 to AC-004-23 (modified)
+- **Change:** `changes/CHG-022-public-tickets/`
+- **API (planned):** `GET /api/tickets` answers signed out with public tickets only; `GET /api/tickets/{number}` answers anyone for a public ticket, with `authorName` `null` for public readers and `isPublic` on the ticket and replies. `POST /api/moderation/items/{kind}/{id}/decision` accepts `make_public` and `take_down` for tickets and replies.
+- **Backend (planned):** `can_read(Option<&CurrentUser>, …)` and `shows_author_name` in `auth.rs`; `Scope::Public` and `Scope::OwnOrPublic` in `tickets.rs`; `fetch_replies` with an optional viewer; `public_on_publish` in `moderation/policy.rs`; the worker and `write_decision` set `is_public`
+- **Frontend (planned):** `pages/home/RecentPublicTickets.tsx`, `pages/ticket/ModerationPanel.tsx`, signed-out captions and empty state in `pages/TicketQueuePage.tsx`, role-only entries and "Not public" badges in `pages/ticket/TicketActivity.tsx`, `ModerationNote` in `pages/TicketPage.tsx`
+- **Data (planned):** `apps/api/migrations/20261208000001_public_tickets.sql`: `is_public` on `ticket` and `ticket_reply` (backfilled from approve decisions), partial indexes, and the wider `moderation_decision.decision` check
+- **Tests (planned):** `tickets/tests` (`ac_006_39` to `ac_006_42`), `moderation/tests.rs` (`ac_009_25` to `ac_009_30`), `TicketQueuePage.test.tsx`, `ModerationPanel.test.tsx`, `TicketActivity.test.tsx`, `RecentPublicTickets.test.tsx`, `HomePage.test.tsx`. E2E: `e2e/public-tickets.spec.ts` (AC-006-47, AC-004-28), and `e2e/a11y.spec.ts`.
+- **Decisions:** Q23, Q186, Q191, Q228, Q229, Q247, Q256 (this feature next), Q257 (the public flag; never from `fake`), Q258 (no author names for public readers), Q259 (Make Public and Take Down), Q260 (queue scopes and caching), Q261 (Recent public tickets), Q262 (what's left out), Q263 (Moderator controls on Ticket Detail)
 
 ## How to keep this current
 
