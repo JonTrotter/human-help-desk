@@ -1,7 +1,7 @@
 # CHG-017: Scripted ticket life events
 
 - Spec: SPEC-006 (Tickets), `trust-boundary: false` for this change (SPEC-006 as a whole stays `true`; see Security)
-- Status: approved
+- Status: implemented
 - Depends on: CHG-015 (ticket replies and the Activity section, merged). No external API keys, no new services, no new crates, no migration and no gated paths.
 - Decisions: Q114 (P1–P4 with live SLA countdowns), Q115 (states with deadpan labels), Q135 (SLA timers, state changes and escalations are scripted for comedy), Q206 (Activity layout and order), Q211 (this feature next), Q212 (computed on read from a seeded script), Q213 (the script), Q214 (the scripted state shows everywhere), Q215 (how system entries look), Q216 (the SLA meter)
 

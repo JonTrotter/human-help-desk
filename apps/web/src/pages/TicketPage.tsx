@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
+import { SlaMeter } from './ticket/SlaMeter'
 import { TicketActivity } from './ticket/TicketActivity'
 import {
   fetchTicket,
@@ -97,7 +98,9 @@ function TicketView({ ticket }: { ticket: Ticket }) {
       )}
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
-        <article aria-labelledby={titleId} className="min-w-0">
+        {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
+        {ticket.sla && <SlaMeter sla={ticket.sla} className="xl:col-start-2 xl:row-start-1" />}
+        <article aria-labelledby={titleId} className="min-w-0 xl:col-start-1 xl:row-start-1">
           <h2 className="text-h2">Description</h2>
           <div data-testid="ticket-description" className="mt-3 flex flex-col gap-3">
             {paragraphs(ticket.description).map((p, i) => (
@@ -109,7 +112,11 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         </article>
         <aside
           aria-labelledby={detailsId}
-          className="h-fit rounded-lg border bg-card p-4 xl:col-start-2 xl:row-span-2 xl:row-start-1"
+          className={
+            ticket.sla
+              ? 'h-fit rounded-lg border bg-card p-4 xl:col-start-2 xl:row-span-2 xl:row-start-2'
+              : 'h-fit rounded-lg border bg-card p-4 xl:col-start-2 xl:row-span-2 xl:row-start-1'
+          }
         >
           <h2 id={detailsId} className="text-overline text-muted-foreground">
             Details
@@ -131,6 +138,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         {/* After the description at 1280px and up; after Details below it, as the page stacks (AC-006-25). */}
         <TicketActivity
           number={ticket.number}
+          events={ticket.events ?? []}
           replies={ticket.replies ?? []}
           canReply={ticket.canReply === true}
           className="xl:col-start-1"
@@ -200,7 +208,7 @@ function TicketLoader({ number }: { number: string }) {
   }
 }
 
-/** Ticket Detail (SPEC-006, AC-006-9, AC-006-25). Description, Details and Activity. No SLA meter yet. */
+/** Ticket Detail (SPEC-006, AC-006-9, AC-006-25, AC-006-36). SLA meter, description, Details and Activity. */
 export function TicketPage() {
   const { number = '' } = useParams()
   return <TicketLoader key={number} number={number} />
