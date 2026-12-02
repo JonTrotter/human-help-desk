@@ -52,13 +52,6 @@ async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number])
   expect(results.violations).toEqual([])
 }
 
-test('AC-006-29: the requester and an Employee reply, both see the conversation oldest first, and it stays hidden signed out', async ({
-  page,
-}) => {
-  const stamp = Date.now()
-  const fromUser = `Requester reply ${stamp}`
-
-}
 
 /** Reloads until `text` shows (the worker classifies within seconds). */
 async function reloadUntil(page: Page, text: string) {
