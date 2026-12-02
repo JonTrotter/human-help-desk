@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Activity, BookOpen, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, X } from 'lucide-react'
+import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * The nav lists only pages that have a route, in design-spec §4 order (AC-002-9). §4 keeps the full target list:
- * Bot Directory and Built by Bots come back in their positions when their pages ship.
+ * Built by Bots comes back after Bot Directory when its page ships (CHG-011).
  */
 const NAV = [
   { label: 'Home', href: '/', icon: House },
@@ -16,6 +16,7 @@ const NAV = [
   { label: 'Submit a Ticket', href: '/tickets/new', icon: PlusSquare },
   { label: 'Ticket Queue', href: '/tickets', icon: ListChecks },
   { label: 'Status', href: '/status', icon: Activity },
+  { label: 'Bot Directory', href: '/bots', icon: Bot },
 ]
 
 /** Moderators also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */

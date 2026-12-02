@@ -57,7 +57,7 @@ describe('Not Found page (any unknown path)', () => {
     expect(document.querySelector('[aria-current]')).toBeNull()
   })
 
-  it.each(['/bots', '/built-by-bots', '/kb/KB0000001/extra', '/tickets/new/extra', '/tickets/INC0000001/extra', '/status/extra'])(
+  it.each(['/built-by-bots', '/bots/x/extra', '/kb/KB0000001/extra', '/tickets/new/extra', '/tickets/INC0000001/extra', '/status/extra'])(
     'AC-002-8: renders for %s, with no nav item current',
     (path) => {
       renderAt(path)

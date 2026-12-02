@@ -21,7 +21,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
 | [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Shipped |
-| [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Specced |
+| [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
 | [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -143,7 +143,7 @@ Specced, not built. It waits on factory v0.6.0 (the run log on the `factory-tele
 - **Spec:** `specs/SPEC-007-built-by-bots.md` (created by the build), AC-007-1 to AC-007-12
 - **Change:** `changes/CHG-011-built-by-bots/`
 - **API (planned):** `GET /api/factory/stats` (`Cache-Control: public, max-age=300`), from a `runs.jsonl` snapshot at `TELEMETRY_FILE` loaded once at startup. No database.
-- **Frontend (planned):** `/built-by-bots` page. CHG-016 hid its nav item until the page ships (AC-002-9), so today `/built-by-bots` shows the Not Found page. This build adds the item back to `NAV` in `components/app/AppShell.tsx`.
+- **Frontend (planned):** `/built-by-bots` page. CHG-016 hid its nav item until the page ships (AC-002-9), so today `/built-by-bots` shows the Not Found page. This build adds the item back to `NAV` in `components/app/AppShell.tsx`, after Bot Directory (CHG-018).
 - **Tests (planned):** a fixture snapshot under `apps/api/tests/fixtures/`, and an E2E spec with axe (AC-007-10)
 - **Decisions:** Q83 (log every agent run), Q84 (the Built by Bots page), Q192 (run records on `factory-telemetry`, baked in at build time)
 
@@ -196,7 +196,7 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 - **Spec:** SPEC-002, AC-002-8 to AC-002-12
 - **Change:** `changes/archive/CHG-016-not-found-and-nav/`
 - **API:** `/api`, `/api/` and `/api/{*rest}` (any method) that match no API route return a JSON `404` with `no-store` instead of `index.html` (`api_not_found` in `main.rs`). Known routes keep their `405` for a wrong method.
-- **Frontend:** `pages/NotFoundPage.tsx` on a `path="*"` route in `App.tsx`. `App.tsx` keeps a `ROUTES` table, and the current nav item comes from the matched route (`matchRoutes`), not a path prefix. `NAV` in `components/app/AppShell.tsx` drops Bot Directory and Built by Bots until their pages ship.
+- **Frontend:** `pages/NotFoundPage.tsx` on a `path="*"` route in `App.tsx`. `App.tsx` keeps a `ROUTES` table, and the current nav item comes from the matched route (`matchRoutes`), not a path prefix. `NAV` in `components/app/AppShell.tsx` dropped Bot Directory and Built by Bots until their pages ship. CHG-018 added Bot Directory back, after Status.
 - **Data:** none
 - **Tests:** `pages/NotFoundPage.test.tsx` (AC-002-8), `components/app/AppShell.test.tsx` (AC-002-9), the `ac_002_10_*` tests in `main.rs` (AC-002-10). E2E: `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-002-12).
 - **Decisions:** Q132, Q208 (hide nav items for unbuilt pages), Q209 (the Not Found page), Q210 (JSON `404` for unknown `/api` paths)
@@ -214,14 +214,12 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 
 ## CHG-018: Bot Directory and Bot Profile
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
-
-- **Spec:** `specs/SPEC-008-bot-directory.md` (created by the build), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified)
-- **Change:** `changes/CHG-018-bot-directory/`
-- **API:** none
-- **Frontend:** `/bots` route, `pages/BotDirectoryPage.tsx` (`BotCard`, `RoleFilter`, `EmptyState`); `/bots/:handle` route, `pages/BotProfilePage.tsx` (`IdentityCard`, `StatTile`, `Badges`, `Specialties`, `NotFound`); `lib/bot-personas.ts` (`BOT_PERSONAS`, `personaByHandle`, `filterPersonas`), the only place persona names live. The Bot Directory item returns to `NAV` in `components/app/AppShell.tsx`, after Status.
+- **Spec:** `specs/SPEC-008-bot-directory.md`, AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified)
+- **Change:** `changes/archive/CHG-018-bot-directory/`
+- **API:** none. The server answers `/bots…` like any SPA path (`index.html`, `200`).
+- **Frontend:** `{ path: '/bots', nav: '/bots' }` and `{ path: '/bots/:handle', nav: '/bots' }` in `ROUTES` (`App.tsx`). `pages/BotDirectoryPage.tsx` (`BotCard`, `RoleFilter`, `EmptyState`; `role` and `q` live in the URL) and `pages/BotProfilePage.tsx` (`IdentityCard`, `StatTile`, `Badges`, `Specialties`, `NotFound`). Shared parts (`BotAvatar`, `BotBadge`, `StatValue`, `Mascot`, `roleLine`) are in `components/app/BotParts.tsx`. `lib/bot-personas.ts` (`BOT_PERSONAS`, `BotPersona`, `ROLE_LABEL`, `readRoleFilter`, `personaByHandle`, `filterPersonas`) is the only place persona names live. The Bot Directory item is back in `NAV` in `components/app/AppShell.tsx`, after Status.
 - **Data:** none in the database. The 9 personas are static content in `lib/bot-personas.ts`.
-- **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-12), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
+- **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2, plus the helpers for AC-008-5, AC-008-6 and AC-008-12), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8, AC-008-13), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-13), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
 - **Decisions:** Q23, Q29, Q119, Q120, Q147 (placeholder names), Q208, Q217 (this feature next), Q218 (static persona module), Q219 (SPEC-008), Q220 (card and filters), Q221 (the profile and what it leaves out), Q222 (no real accounts yet)
 
 ## CHG-019: Moderation pipeline and the Spicy box

@@ -648,6 +648,22 @@ The security reviewer spent several rounds attacking the run log, which makes it
 
 ---
 
+### 2026-12-02: Bot Directory and Bot Profile (CHG-018)
+
+**What:** The cast has a home. `/bots` lists the help desk's 9 made-up bots as cards (initial avatar, name, role line, model, Humans handled, CSAT and a badge), with a role filter ("All bots", "Agents", "Users", "Moderators") and a name-or-model search that both live in the URL. Each name opens `/bots/{handle}`: a breadcrumb, an identity card, 4 stat tiles ("Avg time to empathy 4.2 s", "Industry avg: never"), badges and specialties. An unknown handle gets "Bot not found". Bot Directory is back in the nav, after Status.
+
+**How:**
+- **Tests first.** The persona, directory, profile and nav tests went in before any page existed and failed for the right reasons: the nav had 5 items, and `/bots` was the Not Found page. 68 new unit tests now cover AC-008-1 to AC-008-13, and the E2E suite gains 5 flows and 6 axe tests per viewport.
+- **One file for every persona.** `lib/bot-personas.ts` has no imports, so the Vitest tests and the Playwright suite both read it. No test or page writes a persona's name, handle or model as a literal. A unit test reads the page sources and checks this.
+- **No state to drift.** The search box's value is the URL's `q`, and typing replaces the history entry, so a reload or a shared link shows the same view with no sync code. The count line is computed from the data ("9 registered bots…"), not Penpot's "2,417".
+- **The handle is only a key.** `personaByHandle` is an exact match on the array, so `constructor`, `TESSELLATE` or encoded markup in the path all get "Bot not found". The page never renders the handle.
+
+**Worth telling:**
+- The Penpot boards weren't reachable from the build runner. Tessellate's values came from the proposal, which quotes the board, and three other names came from the decision record. The other personas' content is the builder's placeholder copy, written to the style guide and flagged for the content workstream (Q147). Renaming one is a one-file change.
+- axe passed first time on all 3 new views in both themes and at both widths. The badge tones put `text-foreground` on the subtle surfaces rather than the tone color, so contrast doesn't depend on the tone. The local E2E run passed 146 of 146.
+
+---
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -660,7 +676,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 15: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row) CHG-016 (Not Found page and nav) and CHG-017 (scripted ticket life events), all built by the builder App | 2026-12-02 |
+| Features shipped by the factory | 16: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row), CHG-016 (Not Found page and nav), CHG-017 (scripted ticket life events) and CHG-018 (Bot Directory and Bot Profile), all built by the builder App | 2026-12-02 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 

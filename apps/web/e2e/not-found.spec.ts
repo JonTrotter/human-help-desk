@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 // AC-002-11 (CHG-016). Runs in both the mobile and desktop projects.
 
-const UNKNOWN = ['/bots', '/built-by-bots', '/no-such-page/at-all']
+const UNKNOWN = ['/built-by-bots', '/no-such-page/at-all']
 
 /** The nav that's on screen: the sidebar on desktop, the opened drawer on mobile. */
 async function visibleNav(page: Page) {
@@ -31,11 +31,11 @@ test('AC-002-11: "Back to Home" from the Not Found page lands on Home', async ({
   await expect(page.getByRole('region', { name: 'Trending articles' })).toBeVisible()
 })
 
-test('AC-002-11: the nav has no Bot Directory or Built by Bots link', async ({ page }) => {
+test('AC-002-11: the nav has a Bot Directory link and no Built by Bots link', async ({ page }) => {
   await page.goto('/')
   const nav = await visibleNav(page)
   await expect(nav.getByRole('link', { name: 'Home' })).toBeVisible()
-  await expect(nav.getByRole('link', { name: 'Bot Directory' })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Bot Directory' })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Built by Bots' })).toHaveCount(0)
 })
 
