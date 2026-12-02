@@ -1,7 +1,7 @@
 # CHG-021: KB Editor, with moderated revisions
 
 - Spec: SPEC-001 (Knowledge Base), `trust-boundary: true` (already set). Adds AC-001-39 to AC-001-58. Also modifies SPEC-009 (Moderation): adds AC-009-21 to AC-009-24 and modifies AC-009-1, AC-009-5, AC-009-6, AC-009-8, AC-009-9, AC-009-11, AC-009-12, AC-009-13, AC-009-15, AC-009-16 and AC-009-17.
-- Status: approved
+- Status: implemented
 - Depends on: CHG-019 (moderation pipeline, merged in #100). Independent of CHG-020 (chat, specced): the two touch different files apart from `main.rs` (each merges a router) and `auth.rs` (each adds a role check). Whichever lands second rebases. No external API keys, no new service, no new crate, no new design token and no gated paths.
 - Decisions: Q141 (our own content is PG-13), Q150 (the KB is a CMS in the database; Employees or Moderators edit it in the site; revision history; KB edits are moderated through the Spicy box), Q183 (plain-text sections, no Markdown or HTML), Q89, Q90, Q45, Q204, Q206, Q225 to Q232 (the moderation pipeline), and Q245 to Q255 (this change)
 
