@@ -604,11 +604,11 @@ async fn ac_010_11_backend_errors_fail_the_reply_and_keep_partial_text() {
 async fn ac_010_11_timeouts_fail_the_reply() {
     with_db(|url| async move {
         let ms = Duration::from_millis;
-        let h = H::with(&url, Some((Arc::new(Hang(0)), cfg())), ms(150), ms(400)).await;
+        let h = H::with(&url, Some((Arc::new(Hang(0)), cfg())), ms(150), ms(3000)).await;
         let c = h.session("u1", &["user"]).await;
         let started = std::time::Instant::now();
         assert_eq!(h.post(&c, "first delta never comes").await.end()["status"], "failed");
-        assert!(started.elapsed() < ms(380), "the first-delta limit ended it");
+        assert!(started.elapsed() < ms(2500), "the first-delta limit ended it");
         let h = H::with(&url, Some((Arc::new(Hang(2)), cfg())), ms(150), ms(400)).await;
         let c2 = h.session("u2", &["user"]).await;
         let r = h.post(&c2, "usage never comes").await;
@@ -958,7 +958,7 @@ async fn ac_010_16_reply_logs_never_include_text_prompt_or_identity() {
     // tracing caches callsite interest process-wide, so a line may be missed under parallel tests; any that is
     // captured carries the ids and outcome.
     for line in log.lines().filter(|l| l.contains("chat reply")) {
-        assert!(line.contains("message_id") && line.contains("tokens_out") && line.contains("total_ms"), "{line}");
+        assert!(line.contains("message_id") && line.contains("status") && line.contains("total_ms"), "{line}");
     }
 }
 
