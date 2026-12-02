@@ -32,7 +32,7 @@ It needs no real classifier and no LLM: every path runs against the `fake` backe
 - **AC-009-29**: A `make_public` or `take_down` shall be one transaction, as AC-009-13: the update guarded by the expected status and flag (`WHERE moderation_status = 'published' AND is_public = false` for `make_public`, `WHERE moderation_status = 'published'` for `take_down`), then one `moderation_decision` row with the item, the content hash, the latest verdict's id (or `null`), the Moderator's subject and name from the session, the decision, the trimmed note and the database time. The migration widens the row's `decision` check to `approve`, `reject`, `make_public` and `take_down` (dropped by name if present, then added). Two Moderators acting on the same item at once get one `200` and one `409`, and exactly one row. The log line carries kind, id and decision, never the content.
 
 **Who sees what**
-- **AC-009-30**: The read rule shall be one function in `impl CurrentUser`'s module in `auth.rs`, `can_read(viewer: Option<&CurrentUser>, author_subject, moderation_status, is_public) -> bool`, true when any of these holds:
+- **AC-009-30**: The read rule shall be one free function in `auth.rs`, next to `impl CurrentUser`, `can_read(viewer: Option<&CurrentUser>, author_subject, moderation_status, is_public) -> bool`, true when any of these holds:
   - the item `is_public`, for anyone, signed in or not
   - the viewer is the author
   - the viewer `sees_unpublished()` (Moderators and Admins)
@@ -112,7 +112,7 @@ It needs no real classifier and no LLM: every path runs against the `fake` backe
   - **Error:** "We couldn't load recent public tickets." and "Check your connection and try again.", with a Retry button that refetches only this section
 
   While sign-in status is loading, or the visitor is signed in, Home renders no "Recent public tickets" section, heading or placeholder.
-- **AC-004-28** (E2E): The Playwright suite shall open `/` signed out, see "Recent public tickets" before "Human status", see at most 5 ticket links each to `/tickets/` plus a ticket number, follow "Go to Ticket Queue" to `/tickets`, and, after `e2e/public-tickets.spec.ts`'s Make Public step in the same spec file, see that ticket's number in the section. axe runs on signed-out `/` with the section loaded, in both themes at both viewports (also in `e2e/a11y.spec.ts`).
+- **AC-004-28** (E2E): The Playwright suite shall open `/` signed out, see "Recent public tickets" before "Human status", see at most 5 ticket links each to `/tickets/` plus a ticket number, and follow "Go to Ticket Queue" to `/tickets`. In `e2e/public-tickets.spec.ts`, right after the Make Public step of AC-006-47, it opens `/` signed out and sees that ticket's number in the section (other specs may push it out later, so it checks only there). axe runs on signed-out `/` with the section loaded, in both themes at both viewports (also in `e2e/a11y.spec.ts`).
 
 ## Delta (MODIFIED: SPEC-004 Home)
 - **AC-004-20** (modified): "My open tickets" becomes "the tickets section": "My open tickets" when signed in, "Recent public tickets" when signed out. The row layout is unchanged.
@@ -182,7 +182,7 @@ It needs no real classifier and no LLM: every path runs against the `fake` backe
 | AC-004-25 | `RecentPublicTickets.test.tsx` (AC-004-25: heading, 5 newest, link to the queue, no count), `HomePage.test.tsx` (AC-004-25: only when signed out; before Human status) |
 | AC-004-26 | `RecentPublicTickets.test.tsx` (AC-004-26: row contents, no author) |
 | AC-004-27 | `RecentPublicTickets.test.tsx` (AC-004-27: loading, empty, error and Retry that refetches only the section; nothing while loading sign-in or signed in; axe) |
-| AC-004-28 | `e2e/home-public-tickets.spec.ts` or a step in `e2e/public-tickets.spec.ts` (AC-004-28), `e2e/a11y.spec.ts` (AC-004-28) |
+| AC-004-28 | `e2e/public-tickets.spec.ts` (AC-004-28), `e2e/a11y.spec.ts` (AC-004-28) |
 | AC-004-20 to AC-004-23 (modified) | `HomePage.test.tsx` (AC-004-20 to AC-004-23: the signed-out row with Recent public tickets, DOM order, full-width Human status only while loading or after a `401`), `e2e/home-row.spec.ts` (AC-004-24: add the signed-out geometry and scroll checks) |
 
 ## Delta notes
