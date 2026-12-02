@@ -109,6 +109,7 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
         .merge(moderation::router(auth.clone()))
+        .merge(kb::editor::router(auth.clone()))
         .merge(chat::router(auth.clone(), chat_backend))
         .merge(auth::router(auth))
         .route("/api", any(api_not_found))

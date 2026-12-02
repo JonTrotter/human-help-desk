@@ -11,18 +11,37 @@ export type ReasonCode =
   | 'real_person'
   | 'personal_data'
   | 'classifier_unavailable'
+  | 'kb_review'
 
 export type Reason = { code: ReasonCode; category?: string; score: number | null; threshold: number | null }
 
+export type KbContent = {
+  title: string
+  category: { slug: string; name: string }
+  summary: string
+  appliesTo: string
+  symptoms: string
+  cause: string
+  resolution: string
+  note: string | null
+  isNewArticle: boolean
+  changed: string[]
+  stale: boolean
+}
+
 export type HeldItem = {
-  kind: 'ticket' | 'reply'
+  kind: 'ticket' | 'reply' | 'kb_revision'
   id: string
-  ticketNumber: string
+  ticketNumber: string | null
+  articleNumber?: string
+  revision?: number
+  isOwn?: boolean
   authorName: string
   createdAt: string
   content:
     | { type: string; summary: string; description: string; affectedHuman: string }
     | { body: string; ticketSummary: string }
+    | KbContent
   verdict: {
     backend: string
     spiciness: number | null
@@ -37,6 +56,10 @@ export type ModerationQueue = { items: HeldItem[]; total: number; page: number; 
 
 export class ForbiddenError extends Error {}
 export class AlreadyReviewedError extends Error {}
+/** A KB approval whose base isn't live any more (AC-009-23). The item stays. */
+export class StaleError extends Error {}
+export const STALE_MESSAGE =
+  'A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.'
 
 /** `GET /api/moderation/queue?page=N`. */
 export async function fetchModerationQueue(page: number, signal?: AbortSignal): Promise<ModerationQueue> {
@@ -63,7 +86,11 @@ export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: 
     },
   )
   if (res.status === 401) throw new SignedOutError()
-  if (res.status === 409) throw new AlreadyReviewedError()
+  if (res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string }
+    if (b.error === STALE_MESSAGE) throw new StaleError(b.error)
+    throw new AlreadyReviewedError()
+  }
   if (!res.ok) throw new Error(`decision failed with ${res.status}`)
 }
 
@@ -87,6 +114,8 @@ export function reasonText(r: Reason): string {
       return `Possible harassment of a real person: ${two(r.score)}.`
     case 'personal_data':
       return `Possible personal data: ${two(r.score)}.`
+    case 'kb_review':
+      return 'Knowledge Base changes always need a moderator.'
     default:
       return 'The classifier was unavailable. Review it by hand.'
   }

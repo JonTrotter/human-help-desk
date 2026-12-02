@@ -152,3 +152,22 @@ for (const target of BOT_PAGES) {
     })
   }
 }
+
+// AC-001-58 (CHG-021): the KB editor signed out, showing its sign-in prompt, 2 themes x 2 viewports: 8 tests.
+// The signed-in editor views (field error, draft, preview, revision, permission state, KB edit card) are in kb-editor.spec.ts.
+for (const path of ['/kb/new', '/kb/KB0000001/edit']) {
+  for (const theme of THEMES) {
+    test(`AC-001-58: ${path} signed out has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(path)
+      await expect(page.getByText('Sign in to edit the Knowledge Base.')).toBeVisible()
+      await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}
