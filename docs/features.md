@@ -260,15 +260,15 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 
 ## CHG-022: Public tickets
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+Shipped.
 
 - **Spec:** SPEC-006, AC-006-39 to AC-006-47, and AC-006-6, -12, -17 (modified); SPEC-009, AC-009-25 to AC-009-30, and AC-009-5, -6, -9, -12, -13, -15, -18 (modified); SPEC-004, AC-004-25 to AC-004-28, and AC-004-20 to AC-004-23 (modified)
-- **Change:** `changes/CHG-022-public-tickets/`
-- **API (planned):** `GET /api/tickets` answers signed out with public tickets only; `GET /api/tickets/{number}` answers anyone for a public ticket, with `authorName` `null` for public readers and `isPublic` on the ticket and replies. `POST /api/moderation/items/{kind}/{id}/decision` accepts `make_public` and `take_down` for tickets and replies.
-- **Backend (planned):** `can_read(Option<&CurrentUser>, …)` and `shows_author_name` in `auth.rs`; `Scope::Public` and `Scope::OwnOrPublic` in `tickets.rs`; `fetch_replies` with an optional viewer; `public_on_publish` in `moderation/policy.rs`; the worker and `write_decision` set `is_public`
-- **Frontend (planned):** `pages/home/RecentPublicTickets.tsx`, `pages/ticket/ModerationPanel.tsx`, signed-out captions and empty state in `pages/TicketQueuePage.tsx`, role-only entries and "Not public" badges in `pages/ticket/TicketActivity.tsx`, `ModerationNote` in `pages/TicketPage.tsx`
-- **Data (planned):** `apps/api/migrations/20261208000001_public_tickets.sql`: `is_public` on `ticket` and `ticket_reply` (backfilled from approve decisions), partial indexes, and the wider `moderation_decision.decision` check
-- **Tests (planned):** `tickets/tests` (`ac_006_39` to `ac_006_42`), `moderation/tests.rs` (`ac_009_25` to `ac_009_30`), `TicketQueuePage.test.tsx`, `ModerationPanel.test.tsx`, `TicketActivity.test.tsx`, `RecentPublicTickets.test.tsx`, `HomePage.test.tsx`. E2E: `e2e/public-tickets.spec.ts` (AC-006-47, AC-004-28), and `e2e/a11y.spec.ts`.
+- **Change:** `changes/archive/CHG-022-public-tickets/`
+- **API:** `GET /api/tickets` answers signed out with public tickets only; `GET /api/tickets/{number}` answers anyone for a public ticket, with `authorName` `null` for public readers and `isPublic` on the ticket and replies. `POST /api/moderation/items/{kind}/{id}/decision` accepts `make_public` and `take_down` for tickets and replies.
+- **Backend:** `can_read(Option<&CurrentUser>, …)` and `shows_author_name` in `auth.rs`; `Scope::Public` and `Scope::OwnOrPublic` in `tickets.rs`; `fetch_replies` with an optional viewer; `public_on_publish` in `moderation/policy.rs`; the worker and `write_decision` set `is_public`
+- **Frontend:** `pages/home/RecentPublicTickets.tsx`, `pages/ticket/ModerationPanel.tsx`, signed-out captions and empty state in `pages/TicketQueuePage.tsx`, role-only entries and "Not public" badges in `pages/ticket/TicketActivity.tsx`, `ModerationNote` in `pages/TicketPage.tsx`
+- **Data:** `apps/api/migrations/20261208000001_public_tickets.sql`: `is_public` on `ticket` and `ticket_reply` (backfilled from approve decisions), partial indexes, and the wider `moderation_decision.decision` check
+- **Tests:** `tickets/tests` (`ac_006_39` to `ac_006_42`), `tickets/tests/public.rs`, `moderation/tests/public.rs` (`ac_009_25` to `ac_009_30`), `kb/editor/tests` (`ac_009_27_kb_approval_is_unchanged`, `ac_009_28_kb_revisions_reject_the_new_decisions`), `home/RecentPublicTickets.test.tsx`, `e2e/public-tickets.spec.ts`, `TicketQueuePage.test.tsx`, `ModerationPanel.test.tsx`, `TicketActivity.test.tsx`, `RecentPublicTickets.test.tsx`, `HomePage.test.tsx`. E2E: `e2e/public-tickets.spec.ts` (AC-006-47, AC-004-28), and `e2e/a11y.spec.ts`.
 - **Decisions:** Q23, Q186, Q191, Q228, Q229, Q247, Q256 (this feature next), Q257 (the public flag; never from `fake`), Q258 (no author names for public readers), Q259 (Make Public and Take Down), Q260 (queue scopes and caching), Q261 (Recent public tickets), Q262 (what's left out), Q263 (Moderator controls on Ticket Detail)
 
 ## How to keep this current

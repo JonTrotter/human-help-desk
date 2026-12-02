@@ -1,7 +1,7 @@
 # CHG-022: Public tickets: the public Ticket Queue, signed-out Ticket Detail and Recent public tickets
 
 - Spec: SPEC-006 (Tickets), `trust-boundary: true` (already set). Adds AC-006-39 to AC-006-47 and modifies AC-006-6, AC-006-12 and AC-006-17. Also modifies SPEC-009 (Moderation): adds AC-009-25 to AC-009-30 and modifies AC-009-5, AC-009-6, AC-009-9, AC-009-12, AC-009-13, AC-009-15 and AC-009-18. Also modifies SPEC-004 (Home): adds AC-004-25 to AC-004-28 and modifies AC-004-20, AC-004-21, AC-004-22 and AC-004-23.
-- Status: approved
+- Status: implemented
 - Depends on: CHG-019 (moderation pipeline) and CHG-021 (KB Editor, which numbered AC-009-21 to AC-009-24), both merged. No external API keys, no new service, no new crate, no new design token and no gated paths. It uses only the existing `fake` classifier.
 - Decisions: Q23 (a public ticket queue is one of the five initial features), Q90, Q112, Q186, Q188, Q191, Q203, Q204, Q225 to Q232 (the moderation pipeline), Q229 (public visibility is this follow-up), Q247 (a clean `fake` verdict never publishes public content), and Q256 to Q263 (this change)
 

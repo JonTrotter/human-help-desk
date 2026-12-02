@@ -16,8 +16,8 @@ test.describe.configure({ mode: 'serial' })
 
 async function signIn(page: Page, account: { username: string; password: string }) {
   await page.context().clearCookies()
-  await page.goto('/tickets')
-  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  // Signed out, /tickets is the public queue (AC-006-43), so sign in through the login route back to it.
+  await page.goto('/api/auth/login?returnTo=%2Ftickets')
   await page.locator('#username').fill(account.username)
   await page.locator('#password').fill(account.password)
   await page.locator('#kc-login').click()

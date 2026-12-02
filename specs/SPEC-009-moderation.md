@@ -190,3 +190,42 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 | AC-009-19 | `e2e/moderation.spec.ts` (AC-009-19) |
 | AC-009-20 | `e2e/moderation.spec.ts` and `e2e/a11y.spec.ts` (AC-009-20: 4 views × 2 themes × 2 viewports) |
 
+
+
+## Public tickets (CHG-022)
+
+Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a modified criterion below conflicts with its earlier text, this section wins.
+
+### Delta (ADDED: SPEC-009 Moderation)
+
+**The public flag**
+- **AC-009-25**: A migration shall add `is_public BOOLEAN NOT NULL DEFAULT false` to `ticket` and `ticket_reply`, with a `CHECK (NOT is_public OR moderation_status = 'published')`, safe to replay (AC-001-18). It backfills: a `published` item is public only when a `moderation_decision` with `decision = 'approve'` exists for it. Everything else stays `false`, because every other published item was published by the `fake` backend (Q257). It also adds partial indexes `ticket (created_at) WHERE is_public` and `ticket_reply (ticket_number, created_at, id) WHERE is_public`.
+- **AC-009-26**: The worker (AC-009-6) shall set `is_public` in the same guarded update that moves an item to `published`, from one pure function in `apps/api/src/moderation/policy.rs`, `public_on_publish(&Verdict) -> bool`: `false` when the verdict's `backend` is `fake`, otherwise `true`. A `hold` or `reject` never sets it. So with today's only backend, a clean item is published to the staff audience (AC-009-9) and is not public.
+- **AC-009-27**: When a Moderator approves a held ticket or reply (AC-009-12), the API shall set `is_public = true` in the same guarded update that moves it to `published`. A KB revision's approval is unchanged (AC-009-23).
+
+**Make Public and Take Down**
+- **AC-009-28**: The decision endpoint (AC-009-12) shall accept two more decisions for the kinds `ticket` and `reply` only:
+  - `make_public`: the item must be `published` with `is_public = false`. It sets `is_public = true` and leaves the status `published`.
+  - `take_down`: the item must be `published` (public or not). It moves the item to `rejected` and sets `is_public = false`.
+
+  For `kb_revision`, either value is a step 8 `400` with `"field": "decision"`. Steps 1 to 8 are unchanged, so a Moderator still can't decide their own content (step 5, `403`). Step 9 becomes per decision: if the item isn't in the state its decision needs, the API returns `409` with "This item changed since the page loaded. Reload the page and try again." for `make_public` and `take_down`, and AC-009-12's "This item was already reviewed." for `approve` and `reject`. Nothing is written on a `409`. A `200` returns `{ kind, id, moderation, isPublic }`.
+- **AC-009-29**: A `make_public` or `take_down` shall be one transaction, as AC-009-13: the update guarded by the expected status and flag (`WHERE moderation_status = 'published' AND is_public = false` for `make_public`, `WHERE moderation_status = 'published'` for `take_down`), then one `moderation_decision` row with the item, the content hash, the latest verdict's id (or `null`), the Moderator's subject and name from the session, the decision, the trimmed note and the database time. The migration widens the row's `decision` check to `approve`, `reject`, `make_public` and `take_down` (dropped by name if present, then added). Two Moderators acting on the same item at once get one `200` and one `409`, and exactly one row. The log line carries kind, id and decision, never the content.
+
+**Who sees what**
+- **AC-009-30**: The read rule shall be one free function in `auth.rs`, next to `impl CurrentUser`, `can_read(viewer: Option<&CurrentUser>, author_subject, moderation_status, is_public) -> bool`, true when any of these holds:
+  - the item `is_public`, for anyone, signed in or not
+  - the viewer is the author
+  - the viewer `sees_unpublished()` (Moderators and Admins)
+  - the item is `published` and the viewer `is_staff()` (Employees)
+
+  A second function, `shows_author_name(viewer, author_subject) -> bool`, is true only for the author and for `is_staff()` viewers. Everyone else who reads an item (signed out, or a User who isn't its author) reads it without the author's name (Q258). Both functions have a test for each role, signed out, and each status and flag.
+
+### Delta (MODIFIED: SPEC-009 Moderation)
+- **AC-009-5** (modified): the transitions add `published` → `rejected` by a Moderator's `take_down` (AC-009-28). `published` is no longer final; `rejected` still is. `is_public` changes only with AC-009-26, AC-009-27 and AC-009-28, and is `false` whenever the status isn't `published`.
+- **AC-009-6** (modified): on a `publish` verdict, the worker's update also sets `is_public` from `public_on_publish` (AC-009-26).
+- **AC-009-9** (modified): "Everyone else gets exactly what they would get if the item didn't exist" now applies to everyone the AC-009-30 rule excludes, including signed-out visitors. A public item is readable by anyone. A reply is readable only inside a ticket the viewer can read.
+- **AC-009-12** (modified): step 8 accepts `make_public` and `take_down` for tickets and replies (AC-009-28). Step 9 is per decision (AC-009-28). The response adds `isPublic`.
+- **AC-009-13** (modified): decision rows may record `make_public` and `take_down` (AC-009-29).
+- **AC-009-15** (modified): the caption becomes "Held by the Spicy box, oldest first. Approved items become public. Rejected items stay visible only to their author and moderators."
+- **AC-009-18** (modified): `GET /api/tickets/:number` adds `isPublic` to the ticket and to each reply. For a `published` ticket, Ticket Detail shows the caption "Public. Anyone can see this ticket." when `isPublic`, and keeps "Visible to its author and help desk staff." when it isn't. On a public ticket, a published reply that isn't public shows the neutral text badge "Not public" after its time, like the other reply badges. The `rejected` note is unchanged, and it also covers a taken-down item.
+
