@@ -637,6 +637,10 @@ fn ac_001_44_invisible_and_format_characters_are_rejected() {
         '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200C}', '\u{200E}', '\u{200F}',
         '\u{2028}', '\u{2029}', '\u{2060}', '\u{2064}', '\u{FEFF}', '\u{FFF9}', '\u{E0001}',
         '\u{E0041}', '\u{E007F}', '\u{FE00}', '\u{E0100}', '\u{E01EF}',
+        // The rest of Default_Ignorable_Code_Point: fillers, Mongolian selectors, reserved ranges.
+        '\u{034F}', '\u{115F}', '\u{1160}', '\u{17B4}', '\u{17B5}', '\u{180B}', '\u{180F}', '\u{2065}',
+        '\u{3164}', '\u{FFA0}', '\u{FFF0}', '\u{FFF8}', '\u{E0000}', '\u{E0002}', '\u{E0080}', '\u{E01F0}',
+        '\u{E0FFF}',
     ] {
         let value = format!("a{c}b");
         assert_eq!(validate_fields(&f_with("resolution", &value), Mode::Submit), Err(("resolution", hidden)), "U+{:04X}", c as u32);

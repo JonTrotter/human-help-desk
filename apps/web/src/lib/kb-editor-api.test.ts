@@ -43,6 +43,18 @@ describe('AC-001-44: client validation matches', () => {
     expect(validateFields({ ...full, title: 'Caf\u00E9 😀' }, true)).toEqual([])
   })
 
+  it('AC-001-44 rejects every Default_Ignorable_Code_Point and format character', () => {
+    const hidden = 'Remove hidden formatting characters.'
+    const missed: string[] = []
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue
+      const c = String.fromCodePoint(cp)
+      if (!/[\p{Default_Ignorable_Code_Point}\p{Cf}]/u.test(c)) continue
+      if (validateFields({ ...full, resolution: `a${c}b` }, true)[0]?.message !== hidden) missed.push(cp.toString(16))
+    }
+    expect(missed).toEqual([])
+  })
+
   it('AC-001-44 checks lengths in Unicode scalars and hidden characters', () => {
     expect(validateFields({ ...full, title: 'x'.repeat(121) }, false)[0].message).toBe(
       'Keep the title to 120 characters or fewer.',

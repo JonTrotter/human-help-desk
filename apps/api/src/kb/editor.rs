@@ -108,15 +108,15 @@ pub fn normalize(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n").trim().to_owned()
 }
 
-/// Characters that render as nothing or reorder text (AC-001-44): every format character (`\p{Cf}`,
-/// including zero-width, bidi and tag characters), the line and paragraph separators, and the
-/// variation selectors. `kb-editor-api.ts` keeps the same list.
+/// Characters that render as nothing or reorder text (AC-001-44): every `Default_Ignorable_Code_Point`
+/// (zero-width, bidi, tag and filler characters, and the variation selectors), every other format
+/// character (`\p{Cf}`), and the line and paragraph separators. `kb-editor-api.ts` keeps the same list.
 fn invisible(c: char) -> bool {
     matches!(c as u32,
-        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x180E
-        | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB
-        | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A
-        | 0xE0001 | 0xE0020..=0xE007F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+        0x00AD | 0x034F | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2
+        | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E
+        | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
+        | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
 /// True when `s` has a control character (other than LF in a multi-line field) or an invisible one.
