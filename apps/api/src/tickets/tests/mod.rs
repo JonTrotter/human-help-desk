@@ -1531,8 +1531,13 @@ async fn ac_006_22_a_reply_leaves_the_ticket_unchanged() {
         h.reply(&author, &number, &json!({ "body": "one" })).await;
         h.reply(&employee, &number, &json!({ "body": "two" })).await;
         let (_, _, mut after) = h.get(Some(&author), &number).await;
-        before.as_object_mut().unwrap().remove("replies");
-        after.as_object_mut().unwrap().remove("replies");
+        // `sla` ticks with the clock and `events` come due with it (CHG-017), so they aren't "the ticket".
+        for t in [&mut before, &mut after] {
+            let o = t.as_object_mut().unwrap();
+            for k in ["replies", "sla", "events"] {
+                o.remove(k);
+            }
+        }
         assert_eq!(before, after);
     })
     .await

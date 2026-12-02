@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::classifier::Verdict;
+use super::classifier::{Verdict, CATEGORIES};
 
 /// The user-content thresholds' version, stored with every verdict.
 pub const THRESHOLDS_VERSION: &str = "user-2026-12-01";
@@ -71,15 +71,16 @@ pub fn decide(verdict: &Verdict) -> Decision {
     let s = &verdict.scores;
     let mut reject = Vec::new();
     let mut hold = Vec::new();
-    let invalid = |v: Option<f64>, max: f64| v.is_some() && valid(v, max).is_none();
     let spiciness = valid(s.spiciness, 4.0);
     let confidence = valid(s.confidence, 1.0);
     let real_person = valid(s.real_person_harassment, 1.0);
     let personal_data = valid(s.personal_data, 1.0);
+    // Every signal is required to publish: a backstop that didn't answer must never read as "clean" (#100 review).
     let mut incomplete = spiciness.is_none()
         || confidence.is_none()
-        || invalid(s.real_person_harassment, 1.0)
-        || invalid(s.personal_data, 1.0);
+        || real_person.is_none()
+        || personal_data.is_none()
+        || CATEGORIES.iter().any(|c| !s.categories.contains_key(*c));
     for (name, &score) in &s.categories {
         if valid(Some(score), 1.0).is_none() {
             incomplete = true;

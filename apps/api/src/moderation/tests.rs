@@ -244,8 +244,24 @@ fn ac_009_3_missing_signals_hold() {
         assert_eq!(d.outcome, Outcome::Hold);
         assert_eq!(d.reasons.iter().map(|r| r.code).collect::<Vec<_>>(), ["incomplete_verdict"]);
     }
-    // Missing optional signals alone don't hold.
-    assert_eq!(outcome_with(|s| { s.real_person_harassment = None; s.personal_data = None; }).outcome, Outcome::Publish);
+    // Every signal is required: a backstop that didn't answer holds, it never reads as clean (#100 review).
+    let codes = |d: &Decision| d.reasons.iter().map(|r| r.code).collect::<Vec<_>>();
+    for d in [
+        outcome_with(|s| s.real_person_harassment = None),
+        outcome_with(|s| s.personal_data = None),
+        outcome_with(|s| s.categories.clear()),
+        outcome_with(|s| { s.categories.remove("sexual/minors"); }),
+        outcome_with(|s| { s.categories.remove("harassment/threatening"); }),
+    ] {
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]));
+    }
+    // Each of the six backstop categories is required on its own.
+    for c in crate::moderation::classifier::CATEGORIES {
+        let d = outcome_with(|s| { s.categories.remove(c); });
+        assert_eq!(d.outcome, Outcome::Hold, "missing {c}");
+    }
+    // An extra, unknown category doesn't count as a backstop answer, and doesn't block publishing either.
+    assert_eq!(outcome_with(|s| { s.categories.insert("made-up".into(), 0.01); }).outcome, Outcome::Publish);
 }
 
 #[test]

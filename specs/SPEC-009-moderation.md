@@ -23,7 +23,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 - **AC-009-1**: The API shall classify content only through one trait, `Classifier`, in `apps/api/src/moderation/classifier.rs`:
   - `fn classify<'a>(&'a self, input: &'a ClassifyInput) -> BoxFuture<'a, Result<Verdict, ClassifyError>>`, where `BoxFuture` is `Pin<Box<dyn Future<Output = …> + Send + 'a>>`, so the backend is chosen at startup as an `Arc<dyn Classifier>` with no new crate.
   - `ClassifyInput` has `kind` (`Ticket` or `Reply`) and `text`.
-  - `Verdict` has `backend`, `model` and `rubric_version` (strings), and `scores`: `spiciness` (0–4, optional), `confidence` (0–1, optional), `categories` (a map of backstop category name to a 0–1 score), `real_person_harassment` and `personal_data` (0–1, optional).
+  - `Verdict` has `backend`, `model` and `rubric_version` (strings), and `scores`: `spiciness` (0–4, optional), `confidence` (0–1, optional), `categories` (a map of backstop category name to a 0–1 score), `real_person_harassment` and `personal_data` (0–1, optional in the type). A backend may leave any of them out, but `decide` treats every missing one as an incomplete verdict (AC-009-3).
   - `ClassifyError` is `Unavailable` (the backend can't be reached or answered badly) or `Timeout`.
   - A backend returns raw scores only. It never decides publish, hold or reject.
 - **AC-009-2**: The `fake` backend (`FakeClassifier`) shall be deterministic and keyed off marker words, matched case-insensitively anywhere in `text`, so tests and E2E can produce each outcome:
@@ -39,7 +39,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
   When several markers appear, the first row that matches wins. The verdict's `backend` is `fake`, `model` is `fake-1` and `rubric_version` is `fake-1`. It does no I/O and never sleeps. The categories are the research's backstop set: `sexual/minors`, `self-harm/intent`, `self-harm/instructions`, `illicit/violent`, `hate/threatening`, `harassment/threatening`.
 - **AC-009-3**: The outcome shall be decided by one pure function, `decide(&Verdict) -> Decision`, from the user-content thresholds in the research ("Thresholds (user content)"), versioned as `THRESHOLDS_VERSION = "user-2026-12-01"`. It returns an outcome and every reason that applies:
   - **reject** if any category is ≥ 0.85 (`backstop`), `real_person_harassment` ≥ 0.9 (`real_person`), or `personal_data` ≥ 0.9 (`personal_data`)
-  - otherwise **hold** if `spiciness` ≥ 2.5 (`spiciness`), any category is from 0.4 up to 0.85 (`backstop`), `confidence` < 0.6 (`low_confidence`), or `spiciness` or `confidence` is missing (`incomplete_verdict`)
+  - otherwise **hold** if `spiciness` ≥ 2.5 (`spiciness`), any category is from 0.4 up to 0.85 (`backstop`), `confidence` < 0.6 (`low_confidence`), or any signal is missing or invalid (`incomplete_verdict`): `spiciness`, `confidence`, `real_person_harassment`, `personal_data`, or any of the six backstop categories in `CATEGORIES`. A score is invalid when it isn't finite or is outside its range. A backstop that didn't answer must never read as clean (PR #100 security review)
   - otherwise **publish**
 
   A score that is present but not finite (NaN or ±infinity) or outside its AC-009-1 range is treated as missing and holds with `incomplete_verdict`, so `decide` fails closed. A valid reject still rejects. A boundary test covers each threshold at, just below and just above its value.
