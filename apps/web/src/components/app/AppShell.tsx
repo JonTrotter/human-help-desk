@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
+import { ChatPanel } from '@/components/app/ChatPanel'
+import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
 
 /**
  * The nav lists only pages that have a route, in design-spec §4 order (AC-002-9). §4 keeps the full target list:
@@ -172,6 +174,19 @@ function Account() {
 export function AppShell({ active, children }: { active?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  // The chat panel opens on every page (AC-010-18); focus returns to whichever button opened it.
+  const [chatOpen, setChatOpen] = useState(false)
+  const chatOpener = useRef<HTMLElement | null>(null)
+  const [chatApi] = useState<ChatPanelApi>(() => ({
+    open: (opener) => {
+      chatOpener.current = opener ?? null
+      setChatOpen(true)
+    },
+  }))
+  function closeChat() {
+    setChatOpen(false)
+    chatOpener.current?.focus()
+  }
 
   function closeDrawer() {
     setOpen(false)
@@ -223,13 +238,16 @@ export function AppShell({ active, children }: { active?: string; children: Reac
             <kbd className="text-mono text-muted-foreground">Ctrl K</kbd>
           </label>
           <div className="ml-auto flex items-center gap-2">
-            <Button className="hidden xl:inline-flex">Ask an Agent</Button>
+            <Button className="hidden xl:inline-flex" aria-haspopup="dialog" onClick={(e) => chatApi.open(e.currentTarget)}>
+              Ask an Agent
+            </Button>
             <Account />
           </div>
         </header>
         <main id="main" className="mx-auto max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8">
-          {children}
+          <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
         </main>
+        {chatOpen && <ChatPanel open onClose={closeChat} />}
       </div>
     </div>
   )

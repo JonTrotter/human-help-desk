@@ -264,7 +264,7 @@ describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
     expect(within(section()).getByRole('link', { name: 'Go to Ticket Queue' })).toHaveAttribute('href', '/tickets')
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     // AC-004-15 (CHG-013): Human status sits between My open tickets and Trending articles.
-    expect(headings).toEqual(['What do you need?', 'My open tickets', 'Human status', 'Trending articles'])
+    expect(headings).toEqual(['What do you need?', 'My open tickets', 'Human status', 'Trending articles', 'Chat with a human-support agent'])
     const calls = ticketCalls()
     expect(calls).toHaveLength(1)
     expect(Object.fromEntries(calls[0].searchParams)).toEqual({ tab: 'open', mine: 'true', page: '1' })

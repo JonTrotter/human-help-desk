@@ -24,6 +24,8 @@ services:
       OIDC_CLIENT_SECRET: hhd-web-secret-local-only
       # The Spicy box classifier (SPEC-009, AC-009-4). fake is deterministic and needs no keys.
       MODERATION_BACKEND: fake
+      # The chat LLM backend (SPEC-010, AC-010-3). fake is deterministic and needs no keys.
+      LLM_BACKEND: fake
     depends_on:
       db:
         condition: service_healthy
