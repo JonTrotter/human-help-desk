@@ -145,7 +145,7 @@ function pageList(current: number, last: number): (number | 'gap')[] {
   return out
 }
 
-function Pagination({ current, last, href }: { current: number; last: number; href: (page: number) => string }) {
+export function Pagination({ current, last, href }: { current: number; last: number; href: (page: number) => string }) {
   if (last <= 1) return null
   const step = 'inline-flex h-[var(--layout-control-height)] min-w-[var(--layout-control-height)] items-center justify-center rounded-md border bg-card px-3 text-small hover:bg-muted'
   return (

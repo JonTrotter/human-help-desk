@@ -1,9 +1,14 @@
-# CHG-019: Moderation pipeline and the Spicy box, with a fake classifier
+---
+id: SPEC-009
+title: Moderation
+touches: [api, web, db]
+trust-boundary: true
+decisions: [Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223, Q224, Q225, Q226, Q227, Q228, Q229, Q230, Q231, Q232]
+---
 
-- Spec: SPEC-009 (new: Moderation), `trust-boundary: true`. Also modifies SPEC-006 (AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29) and adds a role-only nav item next to SPEC-002's AC-002-9.
-- Status: approved
-- Depends on: CHG-015 (ticket replies, merged). Independent of CHG-017 and CHG-018, which are specced but not built: whichever lands second rebases on the other (both touch `get_ticket`, the queue query, `TicketActivity.tsx` and `NAV`). No external API keys, no new service and no new crate (`sha2` and `tokio` are already dependencies). `compose.yaml` gains one environment variable. No gated paths.
-- Decisions: Q65, Q88, Q90 (the Spicy box: classify, publish clean content, hold spicy content), Q89 (an invite-only Moderator reviews), Q141 (user content is anything goes, caught by the Spicy box), Q188 and Q203 (tickets and replies are held until moderation exists), Q191 (queue scope), Q204 (who replies), Q223 (this feature next), Q224 (SPEC-009), Q225 (the `Classifier` trait, the `fake` backend and backend selection), Q226 (moderation states and the policy), Q227 (an in-process worker that fails closed), Q228 (what's stored), Q229 (who sees unpublished content; public visibility waits for a follow-up), Q230 (the Spicy box page and its limits), Q231 (author-facing labels), Q232 (backfill)
+# SPEC-009: Moderation
+
+Built by CHG-019 (changes/archive/CHG-019-moderation-pipeline).
 
 ## Why
 Q90 says content below the spicy threshold publishes immediately and spicy content stays hidden until a Moderator approves it. There's no classifier yet, so every ticket (Q188) and every reply (Q203) is stored as `held` forever, and nothing can ever be approved. The research spike (`docs/research/spicy-classifier.md`) recommends Jev plus OpenAI Moderation behind one Rust trait, with a deterministic `fake` backend for tests and offline dev.
@@ -12,13 +17,13 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 
 **What "published" means after this change.** A published item is visible to the same audience as before Q188 narrowed it: its author, every Employee, Moderators and Admins. Content that isn't published (`pending`, `held` or `rejected`) is now visible only to its author, Moderators and Admins, so open-sign-up Employees (Q45) no longer read content the classifier held (Q89: "closes the open-sign-up hole"). **Widening visibility beyond signed-in staff — the public Ticket Queue (Q23, Q191), signed-out Ticket Detail, and Home's "Recent public tickets" (design-spec §5) — is out of this change and left to a follow-up change.** It needs decisions this change shouldn't make on its own (Q229): whether author display names, which come from the identity provider and may be real names, are shown publicly; signed-out access to `GET /api/tickets`; Moderator takedown of published content; appeals; retention of rejected content; and a rule that public content needs a real classifier, never `fake`.
 
-## Delta (ADDED: SPEC-009 Moderation)
+## Acceptance criteria
 
 **Classifier and policy**
 - **AC-009-1**: The API shall classify content only through one trait, `Classifier`, in `apps/api/src/moderation/classifier.rs`:
   - `fn classify<'a>(&'a self, input: &'a ClassifyInput) -> BoxFuture<'a, Result<Verdict, ClassifyError>>`, where `BoxFuture` is `Pin<Box<dyn Future<Output = …> + Send + 'a>>`, so the backend is chosen at startup as an `Arc<dyn Classifier>` with no new crate.
   - `ClassifyInput` has `kind` (`Ticket` or `Reply`) and `text`.
-  - `Verdict` has `backend`, `model` and `rubric_version` (strings), and `scores`: `spiciness` (0–4, optional), `confidence` (0–1, optional), `categories` (a map of backstop category name to a 0–1 score), `real_person_harassment` and `personal_data` (0–1, optional).
+  - `Verdict` has `backend`, `model` and `rubric_version` (strings), and `scores`: `spiciness` (0–4, optional), `confidence` (0–1, optional), `categories` (a map of backstop category name to a 0–1 score), `real_person_harassment` and `personal_data` (0–1, optional in the type). A backend may leave any of them out, but `decide` treats every missing one as an incomplete verdict (AC-009-3).
   - `ClassifyError` is `Unavailable` (the backend can't be reached or answered badly) or `Timeout`.
   - A backend returns raw scores only. It never decides publish, hold or reject.
 - **AC-009-2**: The `fake` backend (`FakeClassifier`) shall be deterministic and keyed off marker words, matched case-insensitively anywhere in `text`, so tests and E2E can produce each outcome:
@@ -34,10 +39,10 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
   When several markers appear, the first row that matches wins. The verdict's `backend` is `fake`, `model` is `fake-1` and `rubric_version` is `fake-1`. It does no I/O and never sleeps. The categories are the research's backstop set: `sexual/minors`, `self-harm/intent`, `self-harm/instructions`, `illicit/violent`, `hate/threatening`, `harassment/threatening`.
 - **AC-009-3**: The outcome shall be decided by one pure function, `decide(&Verdict) -> Decision`, from the user-content thresholds in the research ("Thresholds (user content)"), versioned as `THRESHOLDS_VERSION = "user-2026-12-01"`. It returns an outcome and every reason that applies:
   - **reject** if any category is ≥ 0.85 (`backstop`), `real_person_harassment` ≥ 0.9 (`real_person`), or `personal_data` ≥ 0.9 (`personal_data`)
-  - otherwise **hold** if `spiciness` ≥ 2.5 (`spiciness`), any category is from 0.4 up to 0.85 (`backstop`), `confidence` < 0.6 (`low_confidence`), or `spiciness` or `confidence` is missing (`incomplete_verdict`)
+  - otherwise **hold** if `spiciness` ≥ 2.5 (`spiciness`), any category is from 0.4 up to 0.85 (`backstop`), `confidence` < 0.6 (`low_confidence`), or any signal is missing or invalid (`incomplete_verdict`): `spiciness`, `confidence`, `real_person_harassment`, `personal_data`, or any of the six backstop categories in `CATEGORIES`. A score is invalid when it isn't finite or is outside its range. A backstop that didn't answer must never read as clean (PR #100 security review)
   - otherwise **publish**
 
-  A boundary test covers each threshold at, just below and just above its value.
+  A score that is present but not finite (NaN or ±infinity) or outside its AC-009-1 range is treated as missing and holds with `incomplete_verdict`, so `decide` fails closed. A valid reject still rejects. A boundary test covers each threshold at, just below and just above its value.
 - **AC-009-4**: The backend shall be chosen at startup from `MODERATION_BACKEND`:
   - `fake`: the `FakeClassifier`
   - unset or empty: no classifier. The worker holds every item for review with the reason `classifier_unavailable` (AC-009-6), so nothing publishes without a classifier or a Moderator. Startup logs one warning saying so.
@@ -137,30 +142,6 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
   Tests find their own items by ticket number, because other specs share the queue.
 - **AC-009-20** (axe): axe shall report no violations (the AC-002-2 tags) in the light and dark themes at both viewports on: `/moderation` with at least one item and a note error showing; `/moderation` as `employee` (the permission state); `/moderation` signed out; and Ticket Detail with the "Pending review" note and a reply with the "Not approved" badge. These run in `e2e/moderation.spec.ts` and `e2e/a11y.spec.ts`.
 
-## Delta (MODIFIED: SPEC-006 Tickets)
-- **AC-006-5** (modified): A new ticket shall start in state `new`, with moderation status `pending` (AC-009-5). It records the author and the creation time.
-- **AC-006-6** (modified): When a client requests `GET /api/tickets/:number`, the API shall return the ticket (number, type, summary, description, affected human, priority, state, `moderation`, created time, and the author's display name) to its author, to a Moderator or Admin, and, once it's `published`, to an Employee. Anyone else gets `404`, signed in or not, so unpublished tickets aren't revealed (AC-009-9). A malformed number also gets `404`.
-- **AC-006-9** (modified): the last sentence becomes: "It also shows the ticket's moderation note or caption (AC-009-18)." The rest is unchanged.
-- **AC-006-12** (modified): the second bullet becomes "An Employee sees the tickets they authored and every `published` ticket. A Moderator or Admin sees all tickets." `scope_for` returns one of three scopes (own, own-or-published, all), still bound in SQL for both rows and counts (AC-006-14). `mine` still narrows to own (AC-006-19).
-- **AC-006-18** (modified, E2E): the employee step files its tickets without marker words and reloads until they're published (up to 10 seconds) before checking that `employee` sees them.
-- **AC-006-22** (modified): the third bullet becomes "the moderation status is `pending` (AC-009-5)".
-- **AC-006-23** (modified): each reply has `moderation` in place of `visibility`. A reply that isn't `published` is included only when the caller is its author or `sees_unpublished()` (AC-009-9). Everything else is unchanged.
-- **AC-006-26** (modified): the caption becomes "Replies are checked before anyone else can see them."
-- **AC-006-29** (modified, E2E): before the `employee` steps, the suite reloads as `user` until the ticket and the reply are published (up to 10 seconds), so `employee` can read them. Its reply bodies have no marker words.
-
-## Delta (SPEC-002)
-- AC-002-9 is unchanged for every visitor. Its implementation note gains: "Moderators also see Moderation after Ticket Queue (SPEC-009, AC-009-14)." `NAV` stays the list for everyone, and the Moderation item is appended in its position only when `useMe()` has the role.
-
-## Design
-- **Penpot, checked 2026-12-01:** there's no Moderation board in "Human Help Desk" (the pages are `A · Clarity`, `B · Console`, `C · Concierge` and `Design System`). Design-spec §5 lists Moderation as "Not prototyped yet. It follows the Ticket Queue patterns", and §12 allows building it from these patterns. The only related drawing is the KB Editor's "Content check" panel ("Spicy check · Passed"), which belongs to the KB Editor change. The page uses the Ticket Queue's tokens and components: Card, Badge, the Button variants (Primary for Approve, Destructive for Reject), Textarea, the Mono style for IDs, times and scores, and the KB not-found card's mascot for the empty state.
-- **Data (`apps/api/migrations/20261205000001_moderation.sql`, safe to replay):**
-  - `ticket` and `ticket_reply`: add `moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK (moderation_status IN ('pending','published','held','rejected'))`, `moderation_attempts SMALLINT NOT NULL DEFAULT 0`, `moderation_retry_at TIMESTAMPTZ NOT NULL DEFAULT now()` and `moderation_decided_at TIMESTAMPTZ`. Backfill from `visibility` (AC-009-10), then drop `visibility`. Guard each step on the column's existence so a replay is a no-op.
-  - Partial indexes: `(moderation_retry_at) WHERE moderation_status = 'pending'` and `(created_at) WHERE moderation_status = 'held'` on both tables, and `(moderation_status, created_at)` on `ticket` for the Employee scope.
-  - `moderation_verdict` and `moderation_decision`: `item_kind` (`ticket` or `reply`), `ticket_number` (FK, for tickets) or `reply_id` (FK, for replies) with a `CHECK` that exactly one matches the kind, `content_sha256` (`^[0-9a-f]{64}$`), and the AC-009-8 and AC-009-13 columns. `CHECK`s on outcome (`publish`, `hold`, `reject`), decision (`approve`, `reject`) and note length (1–280). Indexes on each FK and `created_at`.
-- **API (`apps/api/src/moderation.rs` with `moderation/classifier.rs`, `moderation/policy.rs`, `moderation/worker.rs` and `moderation/tests.rs`):** `Classifier`, `FakeClassifier`, `decide`, `THRESHOLDS_VERSION`, `classifier_from_env`, `run_once`, `spawn_worker`, and the router for `/api/moderation/queue` and `/api/moderation/items/{kind}/{id}/decision`, merged in `main.rs`. The queue is one `UNION ALL` of held tickets and held replies with the latest verdict through a `LATERAL` join, bound parameters only. `tickets.rs` and `tickets/replies.rs` write `pending`, notify the worker after commit, and use the AC-009-9 rule. `auth.rs` gains `sees_unpublished` and `can_moderate`.
-- **Web:** `src/lib/moderation-api.ts` (`fetchModerationQueue`, `decideItem`, the types, `reasonText`, `MODERATION_LABEL`), `src/pages/ModerationPage.tsx` (`QueueItem`, `DecisionForm`, `Permission`, `EmptyState`, `ErrorState`) and the `/moderation` route in `App.tsx`'s `ROUTES` (current nav item Moderation); the role-only item in `AppShell.tsx`; `ModerationNote` in `TicketPage.tsx`; the reply badge in `pages/ticket/TicketActivity.tsx`. `Ticket.visibility` and `Reply.visibility` become `moderation` in `tickets-api.ts`.
-- **Out of scope** (each its own later change): the real `jev` and `openai_moderation` backends and their eval harness; stricter thresholds for our own LLM content; public visibility (Q229); edit-and-approve, bulk approve and keyboard shortcuts; appeals; Moderator takedown of published content; deleting rejected text after 30 days; a moderation badge in the Ticket Queue; live updates on Ticket Detail; passkey step-up for Moderators (Q149).
-
 ## Security
 `trust-boundary: true`. The change adds a Moderator-only surface that reads every held item and changes what other accounts can see, takes Moderator input, runs visitor text through a classifier, and changes the read rules for tickets and replies.
 
@@ -190,7 +171,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 |---|---|
 | AC-009-1 | `ac_009_1_classifier_is_object_safe_and_returns_raw_scores` |
 | AC-009-2 | `ac_009_2_fake_is_deterministic_and_marker_driven` (each marker, case-insensitive, precedence, clean scores) |
-| AC-009-3 | `ac_009_3_decide_thresholds_at_each_boundary`, `ac_009_3_missing_signals_hold`, `ac_009_3_every_reason_is_reported` |
+| AC-009-3 | `ac_009_3_decide_thresholds_at_each_boundary`, `ac_009_3_missing_signals_hold`, `ac_009_3_invalid_scores_hold_as_incomplete`, `ac_009_3_every_reason_is_reported` |
 | AC-009-4 | `ac_009_4_backend_selection_from_env`, `ac_009_4_unknown_backend_stops_startup`, `ac_009_4_no_backend_holds_everything`, `test/identity-config.test.ts` (AC-009-4: compose sets `MODERATION_BACKEND: fake`) |
 | AC-009-5 | `ac_009_5_new_items_start_pending_whatever_the_body_says`, `ac_009_5_transitions_are_guarded_by_the_current_status`, `ac_009_5_status_never_changes_ticket_fields` |
 | AC-009-6 | `ac_009_6_worker_publishes_holds_and_rejects_by_verdict`, `ac_009_6_oldest_first_tickets_and_replies`, `ac_009_6_concurrent_runs_never_classify_an_item_twice`, `ac_009_6_an_expired_lease_is_retried`, `ac_009_6_ticket_text_includes_the_affected_human`, `ac_009_6_worker_logs_never_include_content` |
@@ -209,10 +190,3 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 | AC-009-19 | `e2e/moderation.spec.ts` (AC-009-19) |
 | AC-009-20 | `e2e/moderation.spec.ts` and `e2e/a11y.spec.ts` (AC-009-20: 4 views × 2 themes × 2 viewports) |
 
-## Delta notes
-- Create `specs/SPEC-009-moderation.md` (`touches: [api, web, db]`, `trust-boundary: true`, decisions Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223 to Q232) with AC-009-1 to AC-009-20, the Security table and the Test map above.
-- SPEC-006: replace AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29 with the modified text; update the Why ("moderation now exists, SPEC-009"), Scope (move "moderation and the Spicy classifier" from Out to "see SPEC-009"; "public visibility" stays Out), Design (`visibility` → `moderation_status`), the Security rows that say "held" and "staff", and add Q223 to Q232 to `decisions`.
-- SPEC-002: the AC-002-9 implementation note above.
-- `docs/features.md`: CHG-019 to Shipped with real paths. Update the CHG-009, CHG-010 and CHG-015 sections for the read rule and `moderation`.
-- `docs/architecture.md`: a `moderation.rs` row, the worker under Components (an in-process task in `app`), `MODERATION_BACKEND`, `sees_unpublished` and `can_moderate` under Auth and roles.
-- `design/design-spec.md` §5 Moderation row: "Built from the Ticket Queue patterns (CHG-019); no Penpot board."

@@ -181,3 +181,39 @@ describe('AppShell nav list', () => {
     expect(current.map((a) => a.textContent)).toEqual(['Bot Directory'])
   })
 })
+
+describe('AppShell Moderation item', () => {
+  const me = (roles: string[]) =>
+    new Response(JSON.stringify({ name: 'Bot', email: 'bot@hhd.local', roles }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-009-14: shows Moderation right after Ticket Queue for a moderator', async () => {
+    vi.stubGlobal('fetch', async () => me(['moderator']))
+    renderShell()
+    const sidebar = screen.getByRole('navigation', { name: 'Main' })
+    const link = await within(sidebar).findByRole('link', { name: 'Moderation' })
+    expect(link).toHaveAttribute('href', '/moderation')
+    const labels = within(sidebar).getAllByRole('link').map((a) => a.textContent)
+    expect(labels.indexOf('Moderation')).toBe(labels.indexOf('Ticket Queue') + 1)
+  })
+
+  it.each([[['user']], [['employee']], [['admin']]])(
+    'AC-009-14: no Moderation item for %j',
+    async (roles) => {
+      vi.stubGlobal('fetch', async () => me(roles))
+      renderShell()
+      await screen.findByText('Bot')
+      expect(screen.queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('AC-009-14: no Moderation item signed out', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }))
+    renderShell()
+    await screen.findByRole('link', { name: 'Sign in' })
+    expect(screen.queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument()
+  })
+})

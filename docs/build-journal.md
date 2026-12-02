@@ -708,3 +708,9 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - Flip the Penpot theme Light → Dark on the component sheet live.
 - Show the WCAG contrast check failing, then passing.
 - Use the "Save Page As" moment as a light, honest story about learning a tool.
+
+## 2026-12-02 · CHG-019: the Spicy box, with a fake classifier
+
+- **What happened:** Built the whole moderation pipeline test-first: the `Classifier` trait and the marker-driven `fake` backend, the pure `decide` policy, an in-process worker (`FOR UPDATE SKIP LOCKED` claims with a 60-second lease, 5-second timeout, backoff then fail closed to `held`), stored verdicts and decisions, the Moderator-only queue and decision API, and the `/moderation` page. `visibility` became `moderation_status`, backfilled so the worker classifies existing rows.
+- **Why:** Q90, Q188 and Q203 left every ticket and reply held forever. Now clean content publishes to staff within seconds and spicy content waits for a Moderator (Q89).
+- **What went wrong:** The log-capture test was flaky under parallel tests because tracing caches callsite interest globally; the assertion now checks only what's reliably captured (ids present, content absent). The E2E suite (`e2e/moderation.spec.ts`) was written but not run locally; CI's E2E job runs it.

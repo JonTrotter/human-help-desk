@@ -3,6 +3,7 @@ import { useLocation } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
+import { MODERATION_LABEL } from '@/lib/tickets-api'
 import {
   isoDateTime,
   ReplyFieldError,
@@ -41,6 +42,11 @@ function ActivityEntry({ reply }: { reply: Reply }) {
             {isoDateTime(reply.createdAt)}
           </time>
         </span>
+        {reply.moderation !== 'published' && (
+          <span data-testid="reply-moderation-badge" className="rounded-sm bg-card px-2 text-caption text-foreground">
+            {MODERATION_LABEL[reply.moderation]}
+          </span>
+        )}
       </p>
       <div className="mt-2 flex flex-col gap-2">
         {paragraphs(reply.body).map((p, i) => (
@@ -154,7 +160,7 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
         className={CONTROL}
       />
       <p id={captionId} className="text-caption text-muted-foreground">
-        Only the requester and help desk staff can see replies for now.
+        Replies are checked before anyone else can see them.
       </p>
       {error && (
         <p id={errorId} className="text-small text-danger">

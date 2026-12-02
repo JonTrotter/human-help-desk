@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
+import { ModerationNote } from '@/pages/TicketPage'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ const TICKET = {
   urgency: 'medium',
   priority: 'P2',
   state: 'new',
-  visibility: 'held',
+  moderation: 'pending',
   createdAt: '2026-12-01T09:14:05Z',
   authorName: 'Ada Bot',
 }
@@ -209,7 +210,7 @@ describe('Submit a Ticket (/tickets/new)', () => {
 })
 
 describe('Ticket Detail (/tickets/:number)', () => {
-  it('AC-006-9: shows breadcrumb, number, summary, badges, description, details and the held notice', async () => {
+  it('AC-006-9: shows breadcrumb, number, summary, badges, description, details and the moderation note', async () => {
     renderAt('/tickets/INC0000042')
     expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('INC0000042')).toBeInTheDocument()
@@ -224,8 +225,8 @@ describe('Ticket Detail (/tickets/:number)', () => {
     expect(details).toHaveTextContent('2026-12-01 09:14 UTC')
     expect(details).toHaveTextContent('Incident')
     expect(details).toHaveTextContent('P2 High')
-    expect(screen.getByRole('note')).toHaveTextContent('awaiting review')
-    expect(screen.getByRole('note')).toHaveTextContent('Only you and the help desk staff can see it')
+    expect(screen.getByRole('note')).toHaveTextContent('Checking this ticket')
+    expect(screen.getByRole('note')).toHaveTextContent('Only its author and moderators can see it until the check finishes.')
   })
 
   it.each(['/tickets/INC9999999', '/tickets/not-a-number', '/tickets/inc0000042'])(
@@ -240,5 +241,25 @@ describe('Ticket Detail (/tickets/:number)', () => {
     const { container } = renderAt('/tickets/INC0000042')
     await screen.findByRole('heading', { level: 1, name: TICKET.summary })
     expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('ModerationNote', () => {
+  it.each([
+    ['pending', 'Checking this ticket', 'This usually takes a few seconds.'],
+    ['held', 'Pending review', 'A moderator will review this ticket.'],
+    ['rejected', 'Not approved', "This ticket wasn't approved in review."],
+  ] as const)('AC-009-18: %s shows its note', (moderation, title, body) => {
+    render(<ModerationNote moderation={moderation} />)
+    const note = screen.getByRole('note')
+    expect(note).toHaveTextContent(title)
+    expect(note).toHaveTextContent(body)
+    expect(note).not.toHaveTextContent('Denied')
+  })
+
+  it('AC-009-18: published shows the caption and no note', () => {
+    render(<ModerationNote moderation="published" />)
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(screen.getByText('Visible to its author and help desk staff.')).toBeInTheDocument()
   })
 })

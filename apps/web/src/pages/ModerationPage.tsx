@@ -1,0 +1,317 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { CircleAlert } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { loginUrl } from '@/lib/auth-api'
+import {
+  AlreadyReviewedError,
+  decideItem,
+  fetchModerationQueue,
+  NOTE_MAX,
+  reasonText,
+  type HeldItem,
+  type ModerationQueue,
+} from '@/lib/moderation-api'
+import { isoDateTime, SignedOutError } from '@/lib/tickets-api'
+import { useMe } from '@/lib/use-me'
+import { Pagination } from './TicketQueuePage'
+
+const CONTROL =
+  'w-full rounded-md border border-input bg-card px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
+
+const paragraphs = (text: string) => text.split(/\n\s*\n/).filter((p) => p.trim())
+
+const itemLabel = (item: Pick<HeldItem, 'kind' | 'ticketNumber'>) =>
+  item.kind === 'ticket' ? item.ticketNumber : `Reply on ${item.ticketNumber}`
+
+function SignInPrompt() {
+  const { pathname, search } = useLocation()
+  return (
+    <div className="rounded-lg border bg-card p-6">
+      <p className="text-h3">Sign in to review held content</p>
+      <p className="mt-2 text-body">Moderation needs a signed-in account with the Moderator role.</p>
+      <Button className="mt-4" asChild>
+        <a href={loginUrl(`${pathname}${search}`)}>Sign in</a>
+      </Button>
+    </div>
+  )
+}
+
+export function Permission() {
+  return (
+    <div data-testid="moderation-permission" className="rounded-lg border bg-card p-6">
+      <p className="text-h3">You don't have access to this.</p>
+      <p className="mt-2 text-body">Moderation needs the Moderator role.</p>
+    </div>
+  )
+}
+
+export function EmptyState() {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-lg border bg-card p-8 text-center">
+      <span aria-hidden data-testid="moderation-empty-mascot" className="size-16 rounded-full border-2 border-primary bg-accent" />
+      <p className="text-h3">Nothing to review.</p>
+      <p className="text-body">Held tickets and replies appear here, oldest first.</p>
+    </div>
+  )
+}
+
+export function ErrorState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-lg border bg-card p-6">
+      <p className="text-h3">We couldn't load the held items.</p>
+      <p className="mt-2 text-body">Check your connection and try again.</p>
+      <Button variant="secondary" className="mt-4" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
+type Outcome = { kind: 'done'; decision: 'approve' | 'reject' } | { kind: 'already' }
+
+/** The note and the two decisions (AC-009-16). */
+export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcome: Outcome) => void }) {
+  const noteId = useId()
+  const helpId = useId()
+  const errorId = useId()
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const { pathname, search } = useLocation()
+  const [note, setNote] = useState('')
+  const [noteError, setNoteError] = useState<string>()
+  const [busy, setBusy] = useState<'approve' | 'reject'>()
+  const [failure, setFailure] = useState<'signed-out' | 'error'>()
+
+  async function submit(decision: 'approve' | 'reject') {
+    if ([...note.trim()].length > NOTE_MAX) {
+      setNoteError('Keep notes to 280 characters or fewer.')
+      noteRef.current?.focus()
+      return
+    }
+    setNoteError(undefined)
+    setFailure(undefined)
+    setBusy(decision)
+    try {
+      await decideItem(item, decision, note)
+      onDone({ kind: 'done', decision })
+    } catch (e) {
+      if (e instanceof AlreadyReviewedError) onDone({ kind: 'already' })
+      else setFailure(e instanceof SignedOutError ? 'signed-out' : 'error')
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <div className="mt-4 flex flex-col gap-2">
+      <label htmlFor={noteId} className="text-label">
+        Note (optional)
+      </label>
+      <p id={helpId} className="text-small text-muted-foreground">
+        Only moderators see notes.
+      </p>
+      <textarea
+        id={noteId}
+        ref={noteRef}
+        rows={2}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        aria-invalid={noteError ? true : undefined}
+        aria-describedby={noteError ? `${helpId} ${errorId}` : helpId}
+        className={CONTROL}
+      />
+      {noteError && (
+        <p id={errorId} className="flex items-center gap-1 text-small text-destructive">
+          <CircleAlert aria-hidden className="size-4" />
+          {noteError}
+        </p>
+      )}
+      {failure && (
+        <div role="alert" className="rounded-md border border-destructive p-3 text-small">
+          {failure === 'signed-out' ? (
+            <>
+              You're signed out. Sign in to continue.{' '}
+              <a className="text-primary underline" href={loginUrl(`${pathname}${search}`)}>
+                Sign in
+              </a>
+            </>
+          ) : (
+            "We couldn't save the decision. Check your connection and try again."
+          )}
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button disabled={!!busy} onClick={() => submit('approve')}>
+          {busy === 'approve' ? 'Approving…' : 'Approve'}
+        </Button>
+        <Button variant="destructive" disabled={!!busy} onClick={() => submit('reject')}>
+          {busy === 'reject' ? 'Rejecting…' : 'Reject'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** One held item as a card (AC-009-15). Visitor text renders as React text only. */
+export function QueueItem({ item, onDone }: { item: HeldItem; onDone: (outcome: Outcome) => void }) {
+  const titleId = useId()
+  const c = item.content
+  return (
+    <article aria-labelledby={titleId} data-testid="moderation-item" className="rounded-lg border bg-card p-4">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="rounded-sm bg-muted px-2 text-caption text-foreground">
+          {item.kind === 'ticket' ? 'Ticket' : 'Reply'}
+        </span>
+        <Link to={`/tickets/${item.ticketNumber}`} className="text-mono text-primary underline">
+          {item.ticketNumber}
+        </Link>
+      </p>
+      <h2 id={titleId} tabIndex={-1} className="mt-2 text-h3">
+        {'summary' in c ? c.summary : `Reply on ${item.ticketNumber}`}
+      </h2>
+      <p className="mt-1 text-caption text-muted-foreground">
+        {item.authorName} <span aria-hidden>·</span>{' '}
+        <time dateTime={item.createdAt} className="text-mono">
+          {isoDateTime(item.createdAt)}
+        </time>
+      </p>
+      <h3 className="mt-3 text-label">Why it was held</h3>
+      <ul className="mt-1 flex flex-col gap-1">
+        {item.reasons.map((r, i) => (
+          <li key={i} className="text-small">
+            {reasonText(r)}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-col gap-2 border-t pt-3">
+        {'summary' in c ? (
+          <>
+            <p className="text-small">{c.type}</p>
+            <p className="text-small">Affected human: {c.affectedHuman}</p>
+            {paragraphs(c.description).map((p, i) => (
+              <p key={i} className="whitespace-pre-line text-body">
+                {p}
+              </p>
+            ))}
+          </>
+        ) : (
+          <>
+            <p className="text-caption text-muted-foreground">{c.ticketSummary}</p>
+            {paragraphs(c.body).map((p, i) => (
+              <p key={i} className="whitespace-pre-line text-body">
+                {p}
+              </p>
+            ))}
+          </>
+        )}
+      </div>
+      <DecisionForm item={item} onDone={onDone} />
+    </article>
+  )
+}
+
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'signed-out' } | { status: 'ok'; data: ModerationQueue }
+
+function Queue() {
+  const [params] = useSearchParams()
+  const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
+  const [load, setLoad] = useState<Load>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [announcement, setAnnouncement] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoad({ status: 'loading' })
+    fetchModerationQueue(page, controller.signal)
+      .then((data) => setLoad({ status: 'ok', data }))
+      .catch((e) => {
+        if (!controller.signal.aborted) setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
+      })
+    return () => controller.abort()
+  }, [page, attempt])
+
+  function onDone(item: HeldItem, outcome: Outcome) {
+    if (load.status !== 'ok') return
+    const index = load.data.items.indexOf(item)
+    const items = load.data.items.filter((i) => i !== item)
+    setLoad({ status: 'ok', data: { ...load.data, items, total: Math.max(0, load.data.total - 1) } })
+    const label = itemLabel(item)
+    setAnnouncement(
+      outcome.kind === 'already'
+        ? `${label} was already reviewed.`
+        : `${label} ${outcome.decision === 'approve' ? 'approved' : 'rejected'}.`,
+    )
+    requestAnimationFrame(() => {
+      const headings = listRef.current?.querySelectorAll<HTMLElement>('article h2')
+      const next = headings?.[Math.min(index, (headings?.length ?? 1) - 1)]
+      ;(next ?? document.querySelector<HTMLElement>('h1'))?.focus()
+    })
+  }
+
+  const total = load.status === 'ok' ? load.data.total : 0
+  return (
+    <>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {load.status === 'loading' && (
+        <div data-testid="moderation-skeleton" aria-busy="true" className="flex flex-col gap-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-40 animate-pulse rounded-lg bg-muted" />
+          ))}
+        </div>
+      )}
+      {load.status === 'signed-out' && <SignInPrompt />}
+      {load.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
+      {load.status === 'ok' && (
+        <>
+          <p className="text-label">
+            {total === 1 ? '1 item waiting' : `${total.toLocaleString('en-US')} items waiting`}
+          </p>
+          {load.data.items.length === 0 ? (
+            <div className="mt-4">
+              <EmptyState />
+            </div>
+          ) : (
+            <div ref={listRef} className="mt-4 flex flex-col gap-4">
+              {load.data.items.map((item) => (
+                <QueueItem key={`${item.kind}-${item.id}`} item={item} onDone={(o) => onDone(item, o)} />
+              ))}
+            </div>
+          )}
+          <Pagination
+            current={page}
+            last={Math.max(1, Math.ceil(total / load.data.pageSize))}
+            href={(p) => `/moderation?page=${p}`}
+          />
+        </>
+      )}
+    </>
+  )
+}
+
+/** The Spicy box (AC-009-15 to AC-009-17). The nav hides it from non-Moderators; the API still decides. */
+export function ModerationPage() {
+  const me = useMe()
+  return (
+    <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
+      <h1 tabIndex={-1} className="text-h1">
+        Moderation
+      </h1>
+      <p className="text-body text-muted-foreground">
+        Held by the Spicy box, oldest first. Approved items are published. Rejected items stay visible only to their
+        author and moderators.
+      </p>
+      {me === undefined ? (
+        <div data-testid="moderation-skeleton" aria-busy="true" className="h-40 animate-pulse rounded-lg bg-muted" />
+      ) : me === null ? (
+        <SignInPrompt />
+      ) : !me.roles.includes('moderator') ? (
+        <Permission />
+      ) : (
+        <Queue />
+      )}
+    </section>
+  )
+}

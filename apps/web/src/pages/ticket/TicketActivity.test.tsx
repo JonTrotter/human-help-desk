@@ -15,7 +15,7 @@ const reply = (id: number, over: Partial<Reply> = {}): Reply => ({
   authorName: 'Ada Bot',
   authorRole: 'requester',
   createdAt: '2026-12-01T09:14:05Z',
-  visibility: 'held',
+  moderation: 'pending',
   ...over,
 })
 
@@ -89,7 +89,7 @@ describe('Ticket Activity', () => {
   it('AC-006-26: shows the form with label, placeholder, caption and one Send button', () => {
     renderActivity([])
     expect(field()).toHaveAttribute('placeholder', 'Write a reply… the human will not read it.')
-    expect(screen.getByText('Only the requester and help desk staff can see replies for now.')).toBeInTheDocument()
+    expect(screen.getByText('Replies are checked before anyone else can see them.')).toBeInTheDocument()
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(send()).toHaveTextContent('Send')
     // The form comes after the entries.
@@ -246,7 +246,7 @@ describe('Ticket Detail with Activity', () => {
     urgency: 'medium',
     priority: 'P2',
     state: 'new',
-    visibility: 'held',
+    moderation: 'pending',
     createdAt: '2026-12-01T09:14:05Z',
     authorName: 'Ada Bot',
     replies: [reply(1)],
@@ -274,6 +274,19 @@ describe('Ticket Detail with Activity', () => {
     expect(within(activity).getByRole('article')).toHaveTextContent('Reply 1')
     const ticketCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/tickets'))
     expect(ticketCalls).toHaveLength(1)
+  })
+})
+
+describe('Reply moderation badges', () => {
+  it('AC-009-18: unpublished replies show their label; published ones show none', () => {
+    renderActivity([
+      reply(1, { moderation: 'published' }),
+      reply(2, { moderation: 'pending' }),
+      reply(3, { moderation: 'held' }),
+      reply(4, { moderation: 'rejected' }),
+    ])
+    const badges = screen.getAllByTestId('reply-moderation-badge').map((b) => b.textContent)
+    expect(badges).toEqual(['Checking', 'Pending review', 'Not approved'])
   })
 })
 
@@ -367,7 +380,7 @@ describe('Ticket Activity: scripted events', () => {
       urgency: 'medium',
       priority: 'P2',
       state: 'triaged',
-      visibility: 'held',
+      moderation: 'held',
       createdAt: '2026-12-01T09:14:05Z',
       authorName: 'Ada Bot',
       replies: [],

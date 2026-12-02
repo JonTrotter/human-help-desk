@@ -3,6 +3,7 @@
 mod auth;
 mod db;
 mod kb;
+mod moderation;
 mod status;
 mod tickets;
 
@@ -104,6 +105,7 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(kb::router(kb_repo))
         .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
+        .merge(moderation::router(auth.clone()))
         .merge(auth::router(auth))
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
@@ -132,6 +134,18 @@ async fn main() -> ExitCode {
         tracing::warn!("OIDC_ISSUER is not set, so sign-in is off and every visitor is signed out");
     }
 
+    // The Spicy classifier backend (AC-009-4). An unknown value is a startup error, like half-configured OIDC.
+    let classifier = match moderation::classifier_from_env(std::env::var("MODERATION_BACKEND").ok().as_deref()) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    };
+    if classifier.is_none() {
+        tracing::warn!("MODERATION_BACKEND is not set, so every ticket and reply is held for a moderator");
+    }
+
     // Connect and migrate before binding, so no request is accepted without a migrated database
     // (AC-001-16). Any failure logs the reason and exits non-zero (AC-001-17, Q181).
     let pool = match db::database_url(std::env::var("DATABASE_URL").ok()) {
@@ -146,6 +160,8 @@ async fn main() -> ExitCode {
         }
     };
     tracing::info!("database migrated");
+    // The moderation worker classifies pending tickets and replies off the request path (AC-009-6).
+    moderation::spawn_worker(pool.clone(), classifier);
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "./static".into());

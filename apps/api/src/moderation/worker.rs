@@ -1,0 +1,281 @@
+//! The in-process worker (AC-009-6, AC-009-7): classifies pending tickets and replies, oldest first, and fails
+//! closed.
+
+use std::{
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant},
+};
+
+use sha2::{Digest, Sha256};
+use sqlx::postgres::PgPool;
+use tokio::sync::Notify;
+
+use super::{
+    classifier::{Classifier, ClassifyError, ClassifyInput, Kind},
+    policy::{decide, THRESHOLDS_VERSION},
+};
+
+/// Items claimed per run.
+pub const BATCH: i64 = 10;
+/// Each call's limit (AC-009-7).
+pub const CLASSIFY_TIMEOUT: Duration = Duration::from_secs(5);
+/// The worker wakes at least this often (AC-009-6).
+pub const POLL: Duration = Duration::from_secs(5);
+/// The lease a claim takes (AC-009-6).
+pub const LEASE_SECS: i32 = 60;
+/// Backoff after the 1st to 4th failure. The 5th failure holds the item (AC-009-7).
+pub const BACKOFF_SECS: [i32; 4] = [10, 30, 120, 600];
+pub const MAX_ATTEMPTS: i16 = 5;
+
+/// Ticket and reply inserts notify this after commit, so new content is classified within moments.
+pub static WAKE: LazyLock<Notify> = LazyLock::new(Notify::new);
+
+/// Wakes the worker. Call after the insert commits.
+pub fn wake() {
+    WAKE.notify_one();
+}
+
+/// The exact text the classifier sees for a ticket (AC-009-6). Its SHA-256 is stored with verdicts and decisions.
+pub fn ticket_text(summary: &str, description: &str, name: &str, role: &str) -> String {
+    format!("{summary}\n\n{description}\n\nAffected human: {name} ({role})")
+}
+
+/// Lowercase hex SHA-256.
+pub fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A claimed item: its kind, its id (the ticket number, or the reply id) and its text.
+#[derive(Debug)]
+struct Item {
+    kind: Kind,
+    ticket: Option<String>,
+    reply: Option<i64>,
+    text: String,
+    attempts: i16,
+}
+
+impl Item {
+    fn id(&self) -> String {
+        self.ticket.clone().unwrap_or_else(|| self.reply.map(|r| r.to_string()).unwrap_or_default())
+    }
+
+    fn table(&self) -> &'static str {
+        match self.kind {
+            Kind::Ticket => "ticket",
+            Kind::Reply => "ticket_reply",
+        }
+    }
+
+    /// `WHERE` for this item; `$1` is the ticket number or the reply id.
+    fn key(&self) -> &'static str {
+        match self.kind {
+            Kind::Ticket => "number = $1",
+            Kind::Reply => "id = $1::bigint",
+        }
+    }
+
+    fn key_value(&self) -> String {
+        self.id()
+    }
+}
+
+/// Claims up to `BATCH` due items, oldest first, tickets before replies at the same time, and leases them.
+async fn claim(pool: &PgPool) -> Result<Vec<Item>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let tickets: Vec<(String, f64, String, String, String, String, i16)> = sqlx::query_as(
+        "SELECT number, extract(epoch FROM created_at)::float8, summary, description, affected_name, affected_role, \
+                moderation_attempts \
+         FROM ticket WHERE moderation_status = 'pending' AND moderation_retry_at <= now() \
+         ORDER BY created_at, number LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    let replies: Vec<(i64, f64, String, i16)> = sqlx::query_as(
+        "SELECT id, extract(epoch FROM created_at)::float8, body, moderation_attempts \
+         FROM ticket_reply WHERE moderation_status = 'pending' AND moderation_retry_at <= now() \
+         ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut all: Vec<(f64, u8, Item)> = tickets
+        .into_iter()
+        .map(|(number, at, summary, description, name, role, attempts)| {
+            let text = ticket_text(&summary, &description, &name, &role);
+            (at, 0, Item { kind: Kind::Ticket, ticket: Some(number), reply: None, text, attempts })
+        })
+        .chain(replies.into_iter().map(|(id, at, body, attempts)| {
+            (at, 1, Item { kind: Kind::Reply, ticket: None, reply: Some(id), text: body, attempts })
+        }))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.truncate(BATCH as usize);
+    let items: Vec<Item> = all.into_iter().map(|(_, _, item)| item).collect();
+    let numbers: Vec<String> = items.iter().filter_map(|i| i.ticket.clone()).collect();
+    let ids: Vec<i64> = items.iter().filter_map(|i| i.reply).collect();
+    sqlx::query("UPDATE ticket SET moderation_retry_at = now() + make_interval(secs => $2) WHERE number = ANY($1)")
+        .bind(&numbers)
+        .bind(f64::from(LEASE_SECS))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE ticket_reply SET moderation_retry_at = now() + make_interval(secs => $2) WHERE id = ANY($1)")
+        .bind(&ids)
+        .bind(f64::from(LEASE_SECS))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(items)
+}
+
+
+/// Writes the verdict and moves the item in one transaction. The status update is guarded by `pending`, so a
+/// second write is a no-op and writes no verdict.
+async fn record_verdict(
+    pool: &PgPool,
+    item: &Item,
+    verdict: &super::classifier::Verdict,
+    latency_ms: i32,
+) -> Result<Option<(&'static str, Vec<&'static str>)>, sqlx::Error> {
+    let decision = decide(verdict);
+    let codes: Vec<&'static str> = decision.reasons.iter().map(|r| r.code).collect();
+    let mut tx = pool.begin().await?;
+    let moved = sqlx::query(&format!(
+        "UPDATE {} SET moderation_status = $2, moderation_decided_at = now() \
+         WHERE {} AND moderation_status = 'pending'",
+        item.table(),
+        item.key()
+    ))
+    .bind(item.key_value())
+    .bind(decision.outcome.status())
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if moved == 0 {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    sqlx::query(
+        "INSERT INTO moderation_verdict (item_kind, ticket_number, reply_id, content_sha256, backend, model, \
+                                         rubric_version, scores, thresholds_version, outcome, reasons, latency_ms) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(item.kind.as_str())
+    .bind(&item.ticket)
+    .bind(item.reply)
+    .bind(sha256_hex(&item.text))
+    .bind(&verdict.backend)
+    .bind(&verdict.model)
+    .bind(&verdict.rubric_version)
+    .bind(sqlx::types::Json(&verdict.scores))
+    .bind(THRESHOLDS_VERSION)
+    .bind(decision.outcome.as_str())
+    .bind(sqlx::types::Json(&codes))
+    .bind(latency_ms)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((decision.outcome.status(), codes)))
+}
+
+/// Holds the item for a Moderator with no verdict (AC-009-4, AC-009-7). Guarded by `pending`.
+async fn hold(pool: &PgPool, item: &Item, attempts: i16) -> Result<(), sqlx::Error> {
+    sqlx::query(&format!(
+        "UPDATE {} SET moderation_status = 'held', moderation_attempts = $2, moderation_decided_at = now() \
+         WHERE {} AND moderation_status = 'pending'",
+        item.table(),
+        item.key()
+    ))
+    .bind(item.key_value())
+    .bind(attempts)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Counts a failure: back off, or hold after the 5th (AC-009-7).
+async fn fail(pool: &PgPool, item: &Item) -> Result<&'static str, sqlx::Error> {
+    let attempts = item.attempts.saturating_add(1);
+    if attempts >= MAX_ATTEMPTS {
+        hold(pool, item, attempts).await?;
+        return Ok("held");
+    }
+    let backoff = BACKOFF_SECS[(attempts as usize - 1).min(BACKOFF_SECS.len() - 1)];
+    sqlx::query(&format!(
+        "UPDATE {} SET moderation_attempts = $2, moderation_retry_at = now() + make_interval(secs => $3) \
+         WHERE {} AND moderation_status = 'pending'",
+        item.table(),
+        item.key()
+    ))
+    .bind(item.key_value())
+    .bind(attempts)
+    .bind(f64::from(backoff))
+    .execute(pool)
+    .await?;
+    Ok("pending")
+}
+
+/// One worker run: claims up to 10 due items and classifies each. Returns how many it claimed. With no
+/// classifier, every claimed item is held for review (AC-009-4).
+pub async fn run_once(pool: &PgPool, classifier: Option<&dyn Classifier>, timeout: Duration) -> usize {
+    let items = match claim(pool).await {
+        Ok(items) => items,
+        Err(e) => {
+            tracing::error!(error = %e, "moderation claim failed");
+            return 0;
+        }
+    };
+    for item in &items {
+        let kind = item.kind.as_str();
+        let id = item.id();
+        let Some(classifier) = classifier else {
+            match hold(pool, item, item.attempts).await {
+                Ok(()) => tracing::info!(kind, id, outcome = "hold", reasons = "classifier_unavailable", "moderation held"),
+                Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
+            }
+            continue;
+        };
+        let input = ClassifyInput { kind: item.kind, text: item.text.clone() };
+        let started = Instant::now();
+        let result = match tokio::time::timeout(timeout, classifier.classify(&input)).await {
+            Ok(r) => r,
+            Err(_) => Err(ClassifyError::Timeout),
+        };
+        let latency_ms = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
+        match result {
+            Ok(verdict) => match record_verdict(pool, item, &verdict, latency_ms).await {
+                Ok(Some((status, codes))) => {
+                    tracing::info!(kind, id, outcome = status, reasons = ?codes, latency_ms, "moderation verdict")
+                }
+                Ok(None) => tracing::info!(kind, id, "moderation item already moved"),
+                Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
+            },
+            Err(err) => match fail(pool, item).await {
+                Ok(status) => tracing::warn!(
+                    kind,
+                    id,
+                    error = err.as_str(),
+                    outcome = status,
+                    attempts = item.attempts + 1,
+                    latency_ms,
+                    "moderation classify failed"
+                ),
+                Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
+            },
+        }
+    }
+    items.len()
+}
+
+/// Spawns the worker (AC-009-6). It runs again at once after a full batch, otherwise on a wake or every 5 seconds.
+pub fn spawn_worker(pool: PgPool, classifier: Option<Arc<dyn Classifier>>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            let n = run_once(&pool, classifier.as_deref(), CLASSIFY_TIMEOUT).await;
+            if n < BATCH as usize {
+                let _ = tokio::time::timeout(POLL, WAKE.notified()).await;
+            }
+        }
+    })
+}

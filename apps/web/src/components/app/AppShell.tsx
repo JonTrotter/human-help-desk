@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, X } from 'lucide-react'
+import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
@@ -17,7 +17,16 @@ const NAV = [
   { label: 'Ticket Queue', href: '/tickets', icon: ListChecks },
   { label: 'Status', href: '/status', icon: Activity },
   { label: 'Bot Directory', href: '/bots', icon: Bot },
-] as const
+]
+
+/** Moderators also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */
+const MODERATION_ITEM = { label: 'Moderation', href: '/moderation', icon: ShieldCheck }
+
+function navFor(roles: readonly string[] | undefined) {
+  if (!roles?.includes('moderator')) return NAV
+  const at = NAV.findIndex((item) => item.href === '/tickets') + 1
+  return [...NAV.slice(0, at), MODERATION_ITEM, ...NAV.slice(at)]
+}
 
 function Brand() {
   return (
@@ -29,9 +38,10 @@ function Brand() {
 }
 
 function NavList({ active, onNavigate }: { active?: string; onNavigate?: () => void }) {
+  const me = useMe()
   return (
     <ul className="flex flex-col gap-1">
-      {NAV.map(({ label, href, icon: Icon }) => {
+      {navFor(me?.roles).map(({ label, href, icon: Icon }) => {
         const current = href === active
         return (
           <li key={href}>

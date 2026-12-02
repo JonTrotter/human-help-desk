@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import { SlaMeter } from './ticket/SlaMeter'
 import { TicketActivity } from './ticket/TicketActivity'
+import type { Moderation } from '@/lib/tickets-api'
 import {
   fetchTicket,
   isoDateTime,
@@ -85,17 +86,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         </Badge>
       </div>
 
-      {ticket.visibility === 'held' && (
-        <div role="note" className="mt-6 flex gap-3 rounded-lg border border-note-border bg-note p-4">
-          <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <p className="text-label">This ticket is awaiting review</p>
-            <p className="mt-1 text-small">
-              Only you and the help desk staff can see it for now. It becomes public once it has been reviewed.
-            </p>
-          </div>
-        </div>
-      )}
+      <ModerationNote moderation={ticket.moderation} />
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
@@ -206,6 +197,38 @@ function TicketLoader({ number }: { number: string }) {
     case 'ok':
       return <TicketView ticket={load.data} />
   }
+}
+
+const MODERATION_NOTES: Record<Exclude<Moderation, 'published'>, { title: string; body: string }> = {
+  pending: {
+    title: 'Checking this ticket',
+    body: 'Only its author and moderators can see it until the check finishes. This usually takes a few seconds.',
+  },
+  held: {
+    title: 'Pending review',
+    body: 'A moderator will review this ticket. Until then, only its author and moderators can see it.',
+  },
+  rejected: {
+    title: 'Not approved',
+    body: "This ticket wasn't approved in review. Only its author and moderators can see it.",
+  },
+}
+
+/** The ticket's moderation note, or the published caption (AC-009-18). */
+export function ModerationNote({ moderation }: { moderation: Moderation }) {
+  if (moderation === 'published') {
+    return <p className="mt-3 text-caption text-muted-foreground">Visible to its author and help desk staff.</p>
+  }
+  const note = MODERATION_NOTES[moderation]
+  return (
+    <div role="note" className="mt-6 flex gap-3 rounded-lg border border-note-border bg-note p-4">
+      <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
+      <div>
+        <p className="text-label">{note.title}</p>
+        <p className="mt-1 text-small">{note.body}</p>
+      </div>
+    </div>
+  )
 }
 
 /** Ticket Detail (SPEC-006, AC-006-9, AC-006-25, AC-006-36). SLA meter, description, Details and Activity. */

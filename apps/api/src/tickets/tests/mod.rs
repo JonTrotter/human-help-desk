@@ -85,6 +85,15 @@ impl H {
         (status, headers, body)
     }
 
+    /// What the moderation worker does to clean content (AC-009-6), without running it.
+    async fn publish(&self, number: &str) {
+        sqlx::query("UPDATE ticket SET moderation_status = 'published' WHERE number = $1")
+            .bind(number)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
     async fn count(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM ticket").fetch_one(&self.pool).await.unwrap()
     }
@@ -407,12 +416,12 @@ async fn ac_006_4_priority_is_calculated_on_the_server() {
 }
 
 #[tokio::test]
-async fn ac_006_5_new_tickets_are_new_and_held_with_author_and_time() {
+async fn ac_006_5_new_tickets_are_new_and_pending_with_author_and_time() {
     with_h(|h| async move {
         let cookie = h.session("u1", "Ada Bot", &["user"]).await;
         let (_, _, created) = h.post(&cookie, &valid()).await;
-        let (state, visibility, author, name, recent): (String, String, String, String, bool) = sqlx::query_as(
-            "SELECT state, visibility, author_subject, author_name, created_at > now() - interval '1 minute' \
+        let (state, moderation, author, name, recent): (String, String, String, String, bool) = sqlx::query_as(
+            "SELECT state, moderation_status, author_subject, author_name, created_at > now() - interval '1 minute' \
              FROM ticket WHERE number = $1",
         )
         .bind(created["number"].as_str().unwrap())
@@ -420,8 +429,8 @@ async fn ac_006_5_new_tickets_are_new_and_held_with_author_and_time() {
         .await
         .unwrap();
         assert_eq!(
-            (state.as_str(), visibility.as_str(), author.as_str(), name.as_str(), recent),
-            ("new", "held", "u1", "Ada Bot", true)
+            (state.as_str(), moderation.as_str(), author.as_str(), name.as_str(), recent),
+            ("new", "pending", "u1", "Ada Bot", true)
         );
     })
     .await
@@ -438,6 +447,7 @@ async fn ac_006_6_author_and_staff_can_read_the_ticket() {
         let employee = h.session("e1", "Agent", &["employee"]).await;
         let moderator = h.session("m1", "Mod", &["moderator"]).await;
         let admin = h.session("a1", "Admin", &["admin"]).await;
+        h.publish(&number).await;
         for cookie in [&author, &employee, &moderator, &admin] {
             let (status, headers, body) = h.get(Some(cookie), &number).await;
             assert_eq!(status, StatusCode::OK, "{cookie}");
@@ -449,7 +459,8 @@ async fn ac_006_6_author_and_staff_can_read_the_ticket() {
             assert_eq!(body["affectedHuman"], json!({ "name": "Dave", "role": "Senior Engineer", "tenureYears": 14 }));
             assert_eq!(body["priority"], "P2");
             assert_eq!(body["state"], "new");
-            assert_eq!(body["visibility"], "held");
+            assert_eq!(body["moderation"], "published");
+            assert!(body.get("visibility").is_none());
             assert_eq!(body["authorName"], "Ada Bot");
             let created_at = body["createdAt"].as_str().unwrap();
             assert!(
@@ -538,12 +549,15 @@ fn user_with(roles: &[&str]) -> crate::auth::CurrentUser {
 
 #[test]
 fn ac_006_12_scope_is_decided_in_one_place_for_each_role() {
-    assert_eq!(scope_for(&user_with(&["user"]), false), Some("s1"), "a User sees their own");
-    assert_eq!(scope_for(&user_with(&[]), false), Some("s1"), "no role: deny by default, own only");
-    assert_eq!(scope_for(&user_with(&["user", "something"]), false), Some("s1"));
-    for staff in ["employee", "moderator", "admin"] {
-        assert_eq!(scope_for(&user_with(&[staff]), false), None, "{staff} sees every ticket");
-        assert_eq!(scope_for(&user_with(&["user", staff]), false), None, "user + {staff}");
+    assert_eq!(scope_for(&user_with(&["user"]), false), Scope::Own("s1"), "a User sees their own");
+    assert_eq!(scope_for(&user_with(&[]), false), Scope::Own("s1"), "no role: deny by default, own only");
+    assert_eq!(scope_for(&user_with(&["user", "something"]), false), Scope::Own("s1"));
+    for roles in [&["employee"][..], &["user", "employee"]] {
+        assert_eq!(scope_for(&user_with(roles), false), Scope::OwnOrPublished("s1"), "{roles:?}: own and published");
+    }
+    for staff in ["moderator", "admin"] {
+        assert_eq!(scope_for(&user_with(&[staff]), false), Scope::All, "{staff} sees every ticket");
+        assert_eq!(scope_for(&user_with(&["user", "employee", staff]), false), Scope::All, "user + {staff}");
     }
 }
 
@@ -561,7 +575,10 @@ impl H {
         let (status, _, body) = self.post(cookie, &with(valid(), "/summary", json!(summary))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         let number = body["number"].as_str().unwrap().to_owned();
-        sqlx::query("UPDATE ticket SET state = $2, created_at = now() - make_interval(mins => $3) WHERE number = $1")
+        sqlx::query(
+            "UPDATE ticket SET state = $2, created_at = now() - make_interval(mins => $3), \
+                               moderation_status = 'published' WHERE number = $1",
+        )
             .bind(&number)
             .bind(state)
             .bind(minutes_ago)
@@ -788,7 +805,7 @@ fn ac_006_19_mine_never_widens_a_users_scope() {
     let role_sets: [&[&str]; 7] =
         [&["user"], &[], &["user", "something"], &["employee"], &["moderator"], &["admin"], &["user", "admin"]];
     for roles in role_sets {
-        assert_eq!(scope_for(&user_with(roles), true), Some("s1"), "{roles:?}: mine is always the session's own");
+        assert_eq!(scope_for(&user_with(roles), true), Scope::Own("s1"), "{roles:?}: mine is always the session's own");
     }
 }
 
@@ -930,7 +947,10 @@ impl H {
     async fn file_one(&self, cookie: &str) -> String {
         let (status, _, created) = self.post(cookie, &valid()).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        created["number"].as_str().unwrap().to_owned()
+        let number = created["number"].as_str().unwrap().to_owned();
+        // Published, as the worker would publish clean content, so Employees can read it (AC-009-9).
+        self.publish(&number).await;
+        number
     }
 }
 
@@ -992,7 +1012,7 @@ async fn ac_006_20_reply_returns_201_with_the_stored_reply() {
         assert_eq!(body["body"], "Have you tried a smaller PR?");
         assert_eq!(body["authorName"], "Ada Bot");
         assert_eq!(body["authorRole"], "requester");
-        assert_eq!(body["visibility"], "held");
+        assert_eq!(body["moderation"], "pending");
         assert!(
             body.get("authorSubject").is_none() && !body.to_string().contains("u1"),
             "{body}"
@@ -1077,7 +1097,7 @@ fn ac_006_21_reply_validation_trims_and_counts_unicode_scalar_values() {
 
 #[test]
 fn ac_006_21_extra_fields_are_rejected_by_the_shape() {
-    for extra in ["authorName", "authorRole", "visibility", "createdAt", "id"] {
+    for extra in ["authorName", "authorRole", "visibility", "moderation", "createdAt", "id"] {
         let mut v = json!({ "body": "hi" });
         v[extra] = json!("x");
         assert!(
@@ -1117,6 +1137,7 @@ async fn ac_006_21_extra_fields_are_rejected_by_the_shape_over_http() {
             json!({ "authorRole": "requester" }),
             json!({ "authorName": "Jon" }),
             json!({ "visibility": "public" }),
+            json!({ "moderation": "published" }),
         ] {
             let mut v = extra.clone();
             v["body"] = json!("hi");
@@ -1456,7 +1477,7 @@ fn ac_006_22_author_role_is_computed_from_the_subjects() {
 }
 
 #[tokio::test]
-async fn ac_006_22_author_role_and_visibility_come_from_the_server() {
+async fn ac_006_22_author_role_and_moderation_come_from_the_server() {
     with_h(|h| async move {
         // An Employee who files a ticket is its requester on it.
         let employee = h.session("e1", "Agent Bot", &["employee"]).await;
@@ -1478,7 +1499,7 @@ async fn ac_006_22_author_role_and_visibility_come_from_the_server() {
         );
         assert_eq!(c["authorRole"], "requester");
         for r in [&a, &b, &c] {
-            assert_eq!(r["visibility"], "held");
+            assert_eq!(r["moderation"], "pending");
             assert!(r["createdAt"].as_str().unwrap().ends_with('Z'));
         }
         // Stored with the session's subject and the database's time, for the record.
@@ -1510,8 +1531,13 @@ async fn ac_006_22_a_reply_leaves_the_ticket_unchanged() {
         h.reply(&author, &number, &json!({ "body": "one" })).await;
         h.reply(&employee, &number, &json!({ "body": "two" })).await;
         let (_, _, mut after) = h.get(Some(&author), &number).await;
-        before.as_object_mut().unwrap().remove("replies");
-        after.as_object_mut().unwrap().remove("replies");
+        // `sla` ticks with the clock and `events` come due with it (CHG-017), so they aren't "the ticket".
+        for t in [&mut before, &mut after] {
+            let o = t.as_object_mut().unwrap();
+            for k in ["replies", "sla", "events"] {
+                o.remove(k);
+            }
+        }
         assert_eq!(before, after);
     })
     .await
@@ -1533,7 +1559,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
             );
         }
         // Same creation time: the id breaks the tie.
-        sqlx::query("UPDATE ticket_reply SET created_at = '2026-12-01T09:14:00Z'")
+        sqlx::query("UPDATE ticket_reply SET created_at = '2026-12-01T09:14:00Z', moderation_status = 'published'")
             .execute(&h.pool)
             .await
             .unwrap();
@@ -1560,7 +1586,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
                     "body",
                     "createdAt",
                     "id",
-                    "visibility"
+                    "moderation"
                 ]
             );
         }
@@ -1818,6 +1844,8 @@ async fn ac_006_33_only_the_tickets_readers_see_events_and_sla() {
         let bob = h.session("bob", "Bob", &["user"]).await;
         let emp = h.session("emp", "Erin", &["employee"]).await;
         let number = h.filed(&alice).await;
+        // Employees read a ticket only once it's published (AC-009-9).
+        h.publish(&number).await;
         for cookie in [Some(bob.as_str()), None] {
             let (status, headers, body) = h.get(cookie, &number).await;
             assert_eq!(status, StatusCode::NOT_FOUND);

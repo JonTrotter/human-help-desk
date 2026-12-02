@@ -7,6 +7,7 @@ import { HomePage } from '@/pages/HomePage'
 import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
+import { ModerationPage } from '@/pages/ModerationPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { StatusPage } from '@/pages/StatusPage'
@@ -22,6 +23,7 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/tickets', element: <TicketQueuePage />, nav: '/tickets' },
   { path: '/tickets/new', element: <NewTicketPage />, nav: '/tickets/new' },
   { path: '/tickets/:number', element: <TicketPage /> },
+  { path: '/moderation', element: <ModerationPage />, nav: '/moderation' },
   { path: '/bots', element: <BotDirectoryPage />, nav: '/bots' },
   { path: '/bots/:handle', element: <BotProfilePage />, nav: '/bots' },
   { path: '/sign-in', element: <SignInPage /> },
