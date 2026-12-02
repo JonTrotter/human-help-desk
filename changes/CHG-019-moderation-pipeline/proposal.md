@@ -84,7 +84,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
   1. `Origin` isn't same-origin (ADR-0002): `403`
   2. no session: `401`
   3. no `moderator` role: `403`
-  4. `kind` isn't `ticket` or `reply`, `id` is malformed (a ticket number pattern, or a reply id of 1 to 19 digits), or the item doesn't exist: `404`
+  4. `kind` isn't `ticket` or `reply`, `id` is malformed (a ticket number pattern, or a reply id that is all digits and parses as a positive `i64`), or the item doesn't exist: `404`
   5. the Moderator is the item's author: `403` with "You can't review your own content."
   6. body over 4 KiB: `413`
   7. not a JSON object with `decision` and an optional `note`, both strings, and nothing else: `400`
