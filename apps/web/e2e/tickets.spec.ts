@@ -50,7 +50,11 @@ test('AC-006-10: a signed-in user files an Incident, sees its number, and it is 
   await expect(page.getByTestId('ticket-number')).toHaveText(number)
   await expect(page.getByTestId('ticket-priority-badge')).toContainText('P1')
   await expect(page.getByTestId('ticket-state-badge')).toHaveText('New')
-  await expect(page.getByRole('note')).toContainText('awaiting review')
+  // AC-006-9 (modified by CHG-019): the ticket's moderation note or caption (AC-009-18). A plain ticket
+  // is `pending` until the worker classifies it, then `published`, so either may show on this load.
+  await expect(
+    page.getByRole('note').filter({ hasText: 'Checking this ticket' }).or(page.getByText('Visible to its author and help desk staff.')),
+  ).toBeVisible()
 
   await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click()
   await page.waitForURL((url) => url.port === '8080' && url.pathname === '/')

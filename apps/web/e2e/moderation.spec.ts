@@ -43,6 +43,16 @@ async function sendReply(page: Page, text: string) {
   await expect(page.getByRole('status').filter({ hasText: 'Reply sent.' })).toBeAttached()
 }
 
+/** The nav that's on screen: the sidebar on desktop, the opened drawer on mobile. */
+async function visibleNav(page: Page) {
+  const menuButton = page.getByRole('button', { name: 'Open menu' })
+  if (await menuButton.isVisible()) {
+    await menuButton.click()
+    return page.getByRole('dialog', { name: 'Menu' }).getByRole('navigation', { name: 'Main' })
+  }
+  return page.getByRole('complementary').getByRole('navigation', { name: 'Main' })
+}
+
 const entries = (page: Page) => page.getByRole('region', { name: 'Activity' }).getByRole('article')
 
 async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number]) {
@@ -90,18 +100,20 @@ test('AC-009-19: clean content publishes, spicy content waits for a moderator', 
   await expect(page.getByRole('heading', { level: 1, name: 'Human hums during standup' })).toBeVisible()
   await page.goto(held)
   await expect(page.getByRole('heading', { level: 1, name: 'Human yells at the printer' })).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Moderation' })).toHaveCount(0)
+  const employeeNav = await visibleNav(page)
+  await expect(employeeNav.getByRole('link', { name: 'Ticket Queue' })).toBeVisible()
+  await expect(employeeNav.getByRole('link', { name: 'Moderation' })).toHaveCount(0)
   await page.goto('/moderation')
   await expect(page.getByText("You don't have access to this.")).toBeVisible()
 
   await signIn(page, MODERATOR)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Moderation' }).click()
+  await (await visibleNav(page)).getByRole('link', { name: 'Moderation' }).click()
   const heldNumber = held.split('/').pop()!
   const card = page.getByRole('article').filter({ has: page.getByRole('link', { name: heldNumber }) })
   await expect(card.getByText('Spiciness 3.0 of 4. Holds at 2.5.')).toBeVisible()
   await expect(page.getByRole('link', { name: rejected.split('/').pop()! })).toHaveCount(0)
   for (const theme of THEMES) {
-    await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme)
+    await page.emulateMedia({ colorScheme: theme })
     await expectNoAxeViolations(page, theme)
   }
   await card.getByRole('button', { name: 'Approve' }).click()
@@ -132,7 +144,7 @@ test('AC-009-20: Moderation signed out passes axe in both themes', async ({ page
   await page.goto('/moderation')
   await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible()
   for (const theme of THEMES) {
-    await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme)
+    await page.emulateMedia({ colorScheme: theme })
     await expectNoAxeViolations(page, theme)
   }
 })
