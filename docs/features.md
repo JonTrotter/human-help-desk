@@ -23,6 +23,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Shipped |
 | [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
 | [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
+| [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -234,6 +235,19 @@ Specced, not built. Until it merges, the paths below are the proposal's plan, no
 - **Data (planned):** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision`
 - **Tests (planned):** `moderation/tests.rs` (`ac_009_1` to `ac_009_13`, `ac_009_18`), `pages/ModerationPage.test.tsx` (AC-009-15 to AC-009-17), `components/app/AppShell.test.tsx` (AC-009-14). E2E: `e2e/moderation.spec.ts` (AC-009-19), and `e2e/a11y.spec.ts` (AC-009-20).
 - **Decisions:** Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223 (this feature next), Q224 (SPEC-009), Q225 (trait and fake), Q226 (states and policy), Q227 (in-process worker, fail closed), Q228 (what's stored), Q229 (who sees unpublished content; public later), Q230 (the Spicy box page), Q231 (author-facing labels), Q232 (backfill)
+
+## CHG-020: Help desk chat ("Ask an Agent")
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** `specs/SPEC-010-chat.md` (created by the build), AC-010-1 to AC-010-24; SPEC-004 Scope (the chat banner moves out of Out)
+- **Change:** `changes/CHG-020-llm-chat/`
+- **API (planned):** `GET /api/chat` (the caller's own conversation, `available`), `POST /api/chat/messages` (`{ "body" }`, answered with an SSE stream: `start`, `delta`, `end`), `DELETE /api/chat`. Signed-in `user` or `employee` only; no route takes an id.
+- **Backend (planned):** `llm.rs` (`LlmProvider`, `ChatRequest`, `Chunk`, `LlmError`, `provider_from_env`, `LlmConfig`), `llm/fake.rs` (`FakeProvider`, test-only `RecordingProvider`), `chat.rs` with `chat/prompt.rs` (`SYSTEM_PROMPT`, `PROMPT_VERSION`, `build`), `chat/personas.rs`, `chat/ledger.rs` (reserve, settle, four budgets), the hourly pruner spawned in `main.rs`, `CurrentUser::can_chat` in `auth.rs`, `LLM_BACKEND` (`fake` in `compose.yaml`), `config/llm.json` (models, prices, budgets; compiled in)
+- **Frontend (planned):** `components/app/ChatPanel.tsx` and `components/app/chat-panel-context.tsx` (opened from the top bar's "Ask an Agent" in `AppShell.tsx`), `pages/home/ChatBanner.tsx` (last on Home), `lib/chat-api.ts` (`readChatStream`), the `layout.sheet-width` token
+- **Data (planned):** `apps/api/migrations/20261206000001_chat.sql`: `chat_conversation`, `chat_message`, `llm_usage`
+- **Tests (planned):** `chat/tests.rs` and the `llm` tests (`ac_010_1` to `ac_010_17`), `tests/startup.rs` (AC-010-3), `lib/bot-personas.test.ts` (AC-010-6), `test/identity-config.test.ts` (AC-010-3), `ChatPanel.test.tsx`, `ChatBanner.test.tsx`, `HomePage.test.tsx`, `AppShell.test.tsx`, `lib/chat-api.test.ts` (AC-010-18 to AC-010-22). E2E: `e2e/chat.spec.ts` (AC-010-23), and `e2e/a11y.spec.ts` (AC-010-24).
+- **Decisions:** Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233 (this feature next), Q234 (SPEC-010), Q235 (trait, fake, `LLM_BACKEND`), Q236 (SSE streaming), Q237 (who chats, limits), Q238 (spend cap and ledger), Q239 (private, so not moderated), Q240 (storage and retention), Q241 (prompt injection), Q242 (logging), Q243 (panel and entry points), Q244 (personas)
 
 ## How to keep this current
 
