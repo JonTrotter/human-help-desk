@@ -111,3 +111,20 @@ describe('hhd realm', () => {
     expect(service('app')).toContain(`OIDC_CLIENT_SECRET: ${realm.clients[0].secret}`)
   })
 })
+
+describe('SPEC-010 chat backend', () => {
+  it('AC-010-3: compose sets LLM_BACKEND: fake for the app service', () => {
+    expect(read('compose.yaml')).toMatch(/\n {6}LLM_BACKEND: fake\n/)
+  })
+})
+
+describe('SPEC-010 personas', () => {
+  it('AC-010-6: personas.rs matches BOT_PERSONAS, in assignment order', async () => {
+    const { BOT_PERSONAS } = await import('@/lib/bot-personas')
+    const rust = read('apps/api/src/chat/personas.rs')
+    const found = [...rust.matchAll(/handle: "([^"]+)",\s*name: "([^"]+)"/g)].map((m) => [m[1], m[2]])
+    expect(found.map((f) => f[0])).toEqual(['tessellate', 'gpt-ish-7', 'pagerette', 'backlog-bram'])
+    const agents = BOT_PERSONAS.filter((p) => p.role === 'agent').map((p) => [p.handle, p.name])
+    expect([...found].sort()).toEqual([...agents].sort())
+  })
+})
