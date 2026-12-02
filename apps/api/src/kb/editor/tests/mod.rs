@@ -1366,3 +1366,36 @@ async fn ac_009_12_kb_revision_ids_must_be_positive_digits() {
     })
     .await
 }
+
+#[tokio::test]
+async fn ac_009_27_kb_approval_is_unchanged() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let (number, draft) = h.create(&r.emp, "Unchanged approval").await;
+        let (s, _, b) = h.submit(&r.emp, &number, draft["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        h.classify().await;
+        let id = h.revision_id(&number, 1).await;
+        let (s, _, b) = h.decide(&r.modr, id, "approve").await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!((b["moderation"].as_str(), b["isPublic"].as_bool()), (Some("published"), Some(false)));
+        assert_eq!(h.status_of(id).await, "published");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_28_kb_revisions_reject_the_new_decisions() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let number = h.published(&r.emp, &r.modr, "Published article").await;
+        let id = h.revision_id(&number, 1).await;
+        for decision in ["make_public", "take_down"] {
+            let (s, _, b) = h.decide(&r.modr, id, decision).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{decision}");
+            assert_eq!(b["field"], "decision");
+        }
+        assert_eq!(h.status_of(id).await, "published");
+    })
+    .await
+}
