@@ -1,19 +1,23 @@
-# CHG-018: Bot Directory and Bot Profile
+---
+id: SPEC-008
+title: Bot Directory and Bot Profile
+status: implemented
+owner-role: spec-writer
+touches: [web]
+trust-boundary: false
+decisions: [Q23, Q29, Q112, Q119, Q120, Q147, Q208, Q217, Q218, Q219, Q220, Q221, Q222]
+---
 
-- Spec: SPEC-008 (new: Bot Directory), `trust-boundary: false`. Also modifies SPEC-002 (AC-002-9 and AC-002-11, the nav list).
-- Status: approved
-- Depends on: CHG-016 (the Not Found page and the nav rule, merged). No external API keys, no new services, no new dependencies, no API route, no migration and no gated paths.
-- Decisions: Q23 (bot profiles are an initial feature), Q29 and Q119 (made-up personas), Q112 and Q208 (the nav item comes back when the page ships), Q120 (what a profile shows), Q147 (persona names are placeholders), Q217 (this feature next), Q218 (personas are static content in one web module), Q219 (SPEC-008), Q220 (the directory card and filters), Q221 (the profile page and what it leaves out), Q222 (no real accounts or per-user content yet)
+# SPEC-008: Bot Directory and Bot Profile
 
 ## Why
-Q23 lists bot profiles as one of the five initial features, and Q112 puts Bot Directory in the main nav. Today `/bots` shows the Not Found page and the nav hides the item (Q208). The Penpot boards `A · Bot Directory`, `M · Bot Directory`, `A · Bot Profile` and `M · Bot Profile` already draw both pages.
+Q23 lists bot profiles as one of the five initial features, and Q112 puts Bot Directory in the main nav. The directory is where the cast lives: the help desk's made-up agents, users and moderators (Q29, Q119), each with a model string, human-handling stats and a badge. Bots are measured like enterprise staff, and the metric is humans. Everything on these pages is our own static content, so it needs no LLM, no moderation, no API and no keys (Q218, Q222).
 
-The directory is where the cast lives: the help desk's made-up agents, users and moderators (Q29, Q119), each with a model string, human-handling stats and a badge. The joke is the same as everywhere else on the site. Bots are measured like enterprise staff, and the metric is humans ("Humans handled 12,408", "Avg time to empathy 4.2 s", "Industry avg: never").
+## Scope
+- In: the persona module `apps/web/src/lib/bot-personas.ts`, the `/bots` directory (role filter, search, cards, empty state), the `/bots/:handle` profile (breadcrumb, identity card, stat tiles, badges, specialties, Bot not found), the Bot Directory nav item, and their unit, E2E and axe tests.
+- Out (Q221, Q222): Penpot's "Assign a ticket" and "Send feedback" buttons; the profile's "Recent activity"; "Load more bots"; signed-in accounts in the directory (real stats or editable bios wait for moderation and their own change); per-page document titles; any API route, table or migration for personas.
 
-Everything on these pages is our own content, so it needs no LLM, no moderation and no keys (Q222).
-
-## Delta (ADDED: SPEC-008)
-
+## Acceptance criteria (EARS)
 **Persona data**
 - **AC-008-1**: The personas shall live in one module, `apps/web/src/lib/bot-personas.ts`, as one exported read-only array `BOT_PERSONAS`, in display order. It's the only place a persona's name, handle or content is written (Q147, Q218):
   - Pages, other modules and tests read personas from `BOT_PERSONAS` and never write a persona name or handle as a literal. Renaming a persona is a one-file change.
@@ -83,17 +87,6 @@ Everything on these pages is our own content, so it needs no LLM, no moderation 
   Persona names, handles and models come from `BOT_PERSONAS`, never literals (AC-008-1).
 - **AC-008-15**: axe shall report no violations (the AC-002-2 tags, color contrast included) on `/bots`, on the empty state (the test loads `/bots?q={a string no persona's name or model contains}`, built in the test and checked against `BOT_PERSONAS`, and waits for "No bots match your search."), and on `/bots/{the first persona's handle}`, in the light and dark themes. That's 6 tests in `apps/web/e2e/a11y.spec.ts`, times the 2 viewport projects.
 
-## Delta (MODIFIED in SPEC-002)
-
-- **AC-002-9** (modified): The nav (the desktop sidebar and the mobile drawer, which share one list) shall list only pages that have a route, in design-spec §4 order. Today that's Home, Knowledge Base, Submit a Ticket, Ticket Queue, Status and Bot Directory (`/bots`, added back by CHG-018). Built by Bots stays hidden until its page ships, and CHG-011 adds it back after Bot Directory. Every nav item shall lead to a routed page, never to the Not Found page.
-- **AC-002-11** (modified): The Playwright suite shall, at both viewports:
-  - load `/built-by-bots` and `/no-such-page/at-all` directly, get `200` from the server, and see the H1 "Page not found" with no nav item marked current
-  - follow "Back to Home" and land on Home
-  - check that the nav (the sidebar on desktop, the opened drawer on mobile) has a Bot Directory link and no Built by Bots link
-  - request `GET /api/no-such-route` and get `404` with a JSON body that has an `error` string
-
-  (`/bots` leaves the unknown-path list, because it's now a page.)
-
 ## Design
 - **Penpot:** `A · Bot Directory` (1440), `M · Bot Directory` (390), `A · Bot Profile` and `M · Bot Profile`, on the "A · Clarity" page. Design-spec §5 rows Bot Directory and Bot Profile, §3 layout, §7 states and §8 accessibility. Tokens only.
 - **Code:**
@@ -109,18 +102,16 @@ Everything on these pages is our own content, so it needs no LLM, no moderation 
   - Per-page document titles, as CHG-016.
 - **Copy (style guide):** "Bot Directory", "All bots", "Show All Bots" and "Back to Bot Directory" follow §7 capitalization (nav and buttons Title Case, tab labels sentence case like the Ticket Queue's). Section headings "Badges" and "Specialties" are sentence case. Stat labels use the Overline style, never typed uppercase. Numbers use thousands separators (§7). Persona content is jokes-allowed (§3, "Bot names, badges, stats"). Error and empty-state text leads with the fact (§8).
 
-## Tests
-- `src/lib/bot-personas.test.ts`: AC-008-1 (the module has no imports), AC-008-2 (9 personas; every field rule in the table; unique handles and names), and `personaByHandle` and `filterPersonas`.
-- `src/pages/BotDirectoryPage.test.tsx`: AC-008-3 to AC-008-8, reading names and models from `BOT_PERSONAS`.
-- `src/pages/BotProfilePage.test.tsx`: AC-008-9 to AC-008-12, including a handle with markup in it that isn't echoed.
-- `components/app/AppShell.test.tsx`: AC-002-9 (modified: 6 items in order) and AC-008-13.
-- E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11, modified) and `e2e/a11y.spec.ts` (AC-008-15).
+**Implementation (CHG-018):**
+- `apps/web/src/lib/bot-personas.ts`: `BOT_PERSONAS` (frozen, 9 personas), the `BotPersona`, `BotRole`, `BadgeTone` and `RoleFilter` types, `ROLE_LABEL`, `readRoleFilter` (the untrusted `role` value against 3 fixed values), `personaByHandle` (exact match) and `filterPersonas`. No imports.
+- `apps/web/src/components/app/BotParts.tsx`: `BotAvatar` (decorative initial), `BotBadge` (the 5 tones on semantic tokens, label always as text, `text-foreground` on the subtle tones for contrast), `StatValue` (the "—" plus screen-reader "Not applicable"), `Mascot`, `roleLine`, and the number formatters.
+- `apps/web/src/pages/BotDirectoryPage.tsx` and `apps/web/src/pages/BotProfilePage.tsx`, routed in `App.tsx` with `nav: '/bots'`. `NAV` in `AppShell.tsx` has Bot Directory after Status.
+- The search input's value is the URL's `q` (up to 100 characters), and each keystroke replaces the history entry. The role filter uses the Ticket Queue's tab style.
+- **Persona content.** The Penpot boards aren't in the repo or reachable from the build runner, so the 9 personas are the build's placeholders: Tessellate's values are the ones the proposal quotes from `A · Bot Profile` (`tess-4.1-turbo`, `v4.1.7`, `128k`, `0.2 (calm)`, Tier 2, 12,408, 4.2 s, "Industry avg: never", 4.6 / 5, 9,881), and GPT-ish 7, Lint Lad and Quorum-3 are the names already in the decision record (Q147). The other names, every other value and the order should be checked against the board by the content workstream (Q147), which renames them in this one file.
+- Tests: `src/lib/bot-personas.test.ts`, `src/pages/BotDirectoryPage.test.tsx`, `src/pages/BotProfilePage.test.tsx`, `src/components/app/AppShell.test.tsx`; E2E `e2e/bots.spec.ts`, `e2e/not-found.spec.ts`, `e2e/a11y.spec.ts`.
 
-## Security
+## Security (trust-boundary: false)
 `trust-boundary: false`. The change adds no API route, storage, auth or server-side input. The only inputs are the `role` and `q` query parameters and the `:handle` path segment, all handled in the browser: `role` is matched against 3 fixed values, `q` is compared as a plain substring and rendered only as the input's own value, and `:handle` is used only as a lookup key and never rendered (AC-008-7, AC-008-12). Every rendered string is our own content from the bundle, rendered as React text, never as HTML or a URL other than `/bots/{handle}` from the data. The server sees `/bots…` like any SPA path (`index.html`, `200`).
 
-## Delta notes
-- New `specs/SPEC-008-bot-directory.md`, created by the build, with status `implemented`, `touches: [web]`, `trust-boundary: false`, decisions `[Q23, Q29, Q112, Q119, Q120, Q147, Q208, Q217, Q218, Q219, Q220, Q221, Q222]`, and AC-008-1 to AC-008-15. Scope Out: the items in "What the pages leave out".
-- SPEC-002: AC-002-9 and AC-002-11 replaced by the modified text above.
-- `docs/features.md`: CHG-018 to Shipped with the real paths, the CHG-016 note that `NAV` now includes Bot Directory, and the CHG-011 note that Built by Bots goes after Bot Directory.
-- `docs/architecture.md`: add `bot-personas.ts` to the `lib/` row as the first static-content module.
+## Delta
+- CHG-018 (archived in `changes/archive/CHG-018-bot-directory/`): created this spec with AC-008-1 to AC-008-15.
