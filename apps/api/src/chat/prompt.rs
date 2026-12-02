@@ -35,13 +35,21 @@ pub fn system_prompt(persona: &Persona) -> String {
 }
 
 /// The one place a `ChatRequest` is built. `history` is the conversation oldest first; failed and refused agent
-/// messages are left out, then the last `historyTurns` are kept, then the new message.
+/// messages, and agent messages with an empty body (stopped before the first delta), are left out. Then the last
+/// `historyTurns` are kept, any leading agent turns are dropped so the list starts with a user turn, and the new
+/// message goes last. Consecutive user turns are kept as stored; an adapter that needs strict alternation merges them.
 pub fn build(persona: &Persona, history: &[HistoryMessage], new_message: &str, config: &ChatConfig) -> ChatRequest {
     let kept: Vec<&HistoryMessage> = history
         .iter()
-        .filter(|m| !(m.role == Role::Agent && matches!(m.status.as_str(), "failed" | "refused" | "streaming")))
+        .filter(|m| {
+            !(m.role == Role::Agent
+                && (m.body.is_empty() || matches!(m.status.as_str(), "failed" | "refused" | "streaming")))
+        })
         .collect();
-    let skip = kept.len().saturating_sub(config.history_turns as usize);
+    let mut skip = kept.len().saturating_sub(config.history_turns as usize);
+    while skip < kept.len() && kept[skip].role == Role::Agent {
+        skip += 1;
+    }
     let mut turns: Vec<Turn> = kept[skip..].iter().map(|m| Turn { role: m.role, text: m.body.clone() }).collect();
     turns.push(Turn { role: Role::User, text: new_message.to_owned() });
     ChatRequest { model: config.model.clone(), system: system_prompt(persona), turns, max_tokens: config.max_output_tokens }
@@ -122,6 +130,32 @@ mod tests {
         let req = build(&AGENT_PERSONAS[2], &history, "d", &cfg());
         let texts: Vec<_> = req.turns.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(texts, ["a", "b", "c", "half a reply", "  exact\ntext  ", "d"]);
+    }
+
+    #[test]
+    fn ac_010_5_empty_stopped_replies_are_left_out() {
+        let history = [
+            msg(Role::User, "complete", "a"),
+            msg(Role::Agent, "stopped", ""),
+            msg(Role::User, "complete", "b"),
+            msg(Role::Agent, "complete", "ok"),
+        ];
+        let req = build(&AGENT_PERSONAS[0], &history, "c", &cfg());
+        assert!(req.turns.iter().all(|t| !t.text.is_empty()));
+        let texts: Vec<_> = req.turns.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["a", "b", "ok", "c"]);
+    }
+
+    #[test]
+    fn ac_010_5_turns_never_start_with_an_agent_turn() {
+        // 21 alternating messages starting with User: the last 20 start with an Agent turn, which is dropped.
+        let history: Vec<_> = (0..21)
+            .map(|i| msg(if i % 2 == 0 { Role::User } else { Role::Agent }, "complete", &format!("m{i}")))
+            .collect();
+        let req = build(&AGENT_PERSONAS[1], &history, "new", &cfg());
+        assert_eq!(req.turns[0], Turn { role: Role::User, text: "m2".into() });
+        assert_eq!(req.turns.len(), 20);
+        assert_eq!(req.turns.last().unwrap(), &Turn { role: Role::User, text: "new".into() });
     }
 
     #[test]
