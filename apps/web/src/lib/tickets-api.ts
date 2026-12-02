@@ -1,5 +1,15 @@
 /** Client for tickets (SPEC-006). The server validates everything again and calculates priority itself. */
 
+/** A ticket's or reply's moderation status (AC-009-5). */
+export type Moderation = 'pending' | 'published' | 'held' | 'rejected'
+
+/** Author-facing labels (AC-009-18). They never reuse the ticket state labels. */
+export const MODERATION_LABEL: Record<Exclude<Moderation, 'published'>, string> = {
+  pending: 'Checking',
+  held: 'Pending review',
+  rejected: 'Not approved',
+}
+
 export type Level = 'high' | 'medium' | 'low'
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4'
 
@@ -27,7 +37,8 @@ export type Ticket = {
   urgency: Level
   priority: Priority
   state: string
-  visibility: string
+  /** The moderation status (AC-009-18). */
+  moderation: Moderation
   createdAt: string
   authorName: string
   /** Oldest first (AC-006-23). */
@@ -43,7 +54,8 @@ export type Reply = {
   authorName: string
   authorRole: 'requester' | 'agent'
   createdAt: string
-  visibility: string
+  /** The moderation status (AC-009-18). */
+  moderation: Moderation
 }
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
