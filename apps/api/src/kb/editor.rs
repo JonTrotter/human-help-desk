@@ -108,11 +108,35 @@ pub fn normalize(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n").trim().to_owned()
 }
 
+/// Characters that render as nothing or reorder text (AC-001-44): every format character (`\p{Cf}`,
+/// including zero-width, bidi and tag characters), the line and paragraph separators, and the
+/// variation selectors. `kb-editor-api.ts` keeps the same list.
+fn invisible(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x180E
+        | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB
+        | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A
+        | 0xE0001 | 0xE0020..=0xE007F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// True when `s` has a control character (other than LF in a multi-line field) or an invisible one.
+/// Emoji keep the two they need: U+FE0F straight after a visible non-ASCII character, and U+200D
+/// between two (the first may carry its U+FE0F).
 fn hidden(s: &str, multi_line: bool) -> bool {
-    s.chars().any(|c| {
-        (c.is_control() && !(multi_line && c == '\n'))
-            || ('\u{202A}'..='\u{202E}').contains(&c)
-            || ('\u{2066}'..='\u{2069}').contains(&c)
+    let cs: Vec<char> = s.chars().collect();
+    let base = |i: usize| cs.get(i).is_some_and(|&c| c > '\u{7F}' && !c.is_control() && !invisible(c));
+    cs.iter().enumerate().any(|(i, &c)| {
+        if c.is_control() {
+            return !(multi_line && c == '\n');
+        }
+        match c {
+            '\u{FE0F}' => !(i > 0 && base(i - 1)),
+            '\u{200D}' => {
+                let before = i > 0 && (base(i - 1) || (cs[i - 1] == '\u{FE0F}' && i > 1 && base(i - 2)));
+                !(before && base(i + 1))
+            }
+            _ => invisible(c),
+        }
     })
 }
 

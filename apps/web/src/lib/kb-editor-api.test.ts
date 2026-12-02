@@ -27,6 +27,22 @@ describe('AC-001-44: client validation matches', () => {
     expect(validateFields(full, true)).toEqual([])
   })
 
+  it('AC-001-44 rejects invisible and format characters, keeping emoji sequences', () => {
+    const hidden = 'Remove hidden formatting characters.'
+    const chars = [0xad, 0x61c, 0x180e, 0x200b, 0x200c, 0x200e, 0x200f, 0x2028, 0x2029, 0x2060, 0x2064, 0xfeff, 0xfff9, 0xe0001, 0xe0041, 0xe007f, 0xfe00, 0xe0100, 0xe01ef]
+    for (const c of chars) {
+      expect(validateFields({ ...full, resolution: `a${String.fromCodePoint(c)}b` }, true)[0]?.message, c.toString(16)).toBe(hidden)
+    }
+    expect(validateFields({ ...full, title: 'a\uFE0Fb' }, true)[0]?.message).toBe(hidden)
+    expect(validateFields({ ...full, title: '\uFE0Fb' }, true)[0]?.message).toBe(hidden)
+    expect(validateFields({ ...full, title: '\u2615\uFE0F\uFE0F' }, true)[0]?.message).toBe(hidden)
+    expect(validateFields({ ...full, title: 'a\u200Db' }, true)[0]?.message).toBe(hidden)
+    expect(validateFields({ ...full, title: '\u{1F469}\u200D' }, true)[0]?.message).toBe(hidden)
+    expect(validateFields({ ...full, title: 'Coffee \u2615\uFE0F' }, true)).toEqual([])
+    expect(validateFields({ ...full, title: '\u{1F469}\u200D\u{1F4BB} on call' }, true)).toEqual([])
+    expect(validateFields({ ...full, title: 'Caf\u00E9 😀' }, true)).toEqual([])
+  })
+
   it('AC-001-44 checks lengths in Unicode scalars and hidden characters', () => {
     expect(validateFields({ ...full, title: 'x'.repeat(121) }, false)[0].message).toBe(
       'Keep the title to 120 characters or fewer.',

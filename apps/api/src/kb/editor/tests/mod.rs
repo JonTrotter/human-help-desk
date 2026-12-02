@@ -589,6 +589,30 @@ fn ac_001_44_control_and_bidi_characters_are_rejected() {
     assert_eq!(validate_fields(&f_with("cause", "a\n\nb"), Mode::Submit), Ok(()));
 }
 
+#[test]
+fn ac_001_44_invisible_and_format_characters_are_rejected() {
+    let hidden = "Remove hidden formatting characters.";
+    // Zero-width, implicit bidi marks, line and paragraph separators, other format (Cf)
+    // characters, tag characters and variation selectors can all hide text (ASCII smuggling).
+    for c in [
+        '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200C}', '\u{200E}', '\u{200F}',
+        '\u{2028}', '\u{2029}', '\u{2060}', '\u{2064}', '\u{FEFF}', '\u{FFF9}', '\u{E0001}',
+        '\u{E0041}', '\u{E007F}', '\u{FE00}', '\u{E0100}', '\u{E01EF}',
+    ] {
+        let value = format!("a{c}b");
+        assert_eq!(validate_fields(&f_with("resolution", &value), Mode::Submit), Err(("resolution", hidden)), "U+{:04X}", c as u32);
+    }
+    // U+FE0F and U+200D are kept only where an emoji needs them.
+    assert_eq!(validate_fields(&f_with("title", "a\u{FE0F}b"), Mode::Submit), Err(("title", hidden)));
+    assert_eq!(validate_fields(&f_with("title", "\u{FE0F}b"), Mode::Submit), Err(("title", hidden)));
+    assert_eq!(validate_fields(&f_with("title", "\u{2615}\u{FE0F}\u{FE0F}"), Mode::Submit), Err(("title", hidden)));
+    assert_eq!(validate_fields(&f_with("title", "a\u{200D}b"), Mode::Submit), Err(("title", hidden)));
+    assert_eq!(validate_fields(&f_with("title", "\u{1F469}\u{200D}"), Mode::Submit), Err(("title", hidden)));
+    assert_eq!(validate_fields(&f_with("title", "Coffee \u{2615}\u{FE0F}"), Mode::Submit), Ok(()));
+    assert_eq!(validate_fields(&f_with("title", "\u{1F469}\u{200D}\u{1F4BB} on call"), Mode::Submit), Ok(()));
+    assert_eq!(validate_fields(&f_with("title", "Caf\u{00E9} 😀"), Mode::Submit), Ok(()));
+}
+
 #[tokio::test]
 async fn ac_001_44_values_are_bound_so_sql_in_a_field_is_just_text() {
     with_db(|h| async move {

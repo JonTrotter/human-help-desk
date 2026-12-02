@@ -84,9 +84,27 @@ export class ApiError extends Error {
 
 const norm = (s: string) => s.replace(/\r\n?/g, '\n').trim()
 const len = (s: string) => [...s].length
-const HIDDEN_SINGLE = /[\p{Cc}‪-‮⁦-⁩]/u
-// eslint-disable-next-line no-control-regex -- control characters are exactly what this rejects (AC-001-44)
-const HIDDEN_MULTI = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/u
+/** The API's list (`invisible()` in `kb/editor.rs`): format characters, separators and variation selectors (AC-001-44). */
+const INVISIBLE: [number, number][] = [
+  [0xad, 0xad], [0x600, 0x605], [0x61c, 0x61c], [0x6dd, 0x6dd], [0x70f, 0x70f], [0x890, 0x891], [0x8e2, 0x8e2],
+  [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202e], [0x2060, 0x2064], [0x2066, 0x206f], [0xfeff, 0xfeff],
+  [0xfff9, 0xfffb], [0x110bd, 0x110bd], [0x110cd, 0x110cd], [0x13430, 0x1343f], [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a], [0xe0001, 0xe0001], [0xe0020, 0xe007f], [0xfe00, 0xfe0f], [0xe0100, 0xe01ef],
+]
+const invisible = (cp: number) => INVISIBLE.some(([lo, hi]) => cp >= lo && cp <= hi)
+const control = (cp: number) => cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)
+
+/** Same rule as the API's `hidden()`: emoji keep U+FE0F after, and U+200D between, visible non-ASCII characters. */
+function hidden(s: string, multiLine: boolean) {
+  const cps = [...s].map((c) => c.codePointAt(0)!)
+  const base = (i: number) => i >= 0 && i < cps.length && cps[i] > 0x7f && !control(cps[i]) && !invisible(cps[i])
+  return cps.some((cp, i) => {
+    if (control(cp)) return !(multiLine && cp === 0x0a)
+    if (cp === 0xfe0f) return !base(i - 1)
+    if (cp === 0x200d) return !((base(i - 1) || (cps[i - 1] === 0xfe0f && base(i - 2))) && base(i + 1))
+    return invisible(cp)
+  })
+}
 
 /** The same checks as the API (AC-001-44). `submit` requires every required field. */
 export function validateFields(f: KbFields, submit: boolean): { field: keyof KbFields; message: string }[] {
@@ -115,10 +133,10 @@ export function validateFields(f: KbFields, submit: boolean): { field: keyof KbF
   }
   if (len(norm(f.note ?? '')) > 1000) add('note', 'Keep the note to 1,000 characters or fewer.')
   for (const k of ['title', 'summary', 'appliesTo'] as const) {
-    if (HIDDEN_SINGLE.test(norm(f[k]))) add(k, 'Remove hidden formatting characters.')
+    if (hidden(norm(f[k]), false)) add(k, 'Remove hidden formatting characters.')
   }
   for (const k of ['symptoms', 'cause', 'resolution', 'note'] as const) {
-    if (HIDDEN_MULTI.test(norm(f[k] ?? ''))) add(k, 'Remove hidden formatting characters.')
+    if (hidden(norm(f[k] ?? ''), true)) add(k, 'Remove hidden formatting characters.')
   }
   return errors
 }
