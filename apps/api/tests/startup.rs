@@ -41,6 +41,19 @@ fn ac_009_4_unknown_backend_stops_startup() {
 }
 
 #[test]
+fn ac_010_3_unknown_backend_stops_startup() {
+    let out = api()
+        .env("LLM_BACKEND", "openrouter-typo")
+        .env("DATABASE_URL", "postgres://hhd:secret-pw@127.0.0.1:1/hhd")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "exit status {:?}", out.status);
+    let log = String::from_utf8_lossy(&out.stdout);
+    assert!(log.contains("LLM_BACKEND"), "{log}");
+    assert!(!log.contains("Couldn't connect") && !log.contains("listening"), "checked before the database: {log}");
+}
+
+#[test]
 fn ac_001_17_exits_non_zero_and_logs_why_when_database_unreachable() {
     let out = api().env("DATABASE_URL", "postgres://hhd:secret-pw@127.0.0.1:1/hhd").output().unwrap();
     assert!(!out.status.success(), "exit status {:?}", out.status);

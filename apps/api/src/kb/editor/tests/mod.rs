@@ -757,6 +757,40 @@ async fn ac_001_45_review_limit() {
 }
 
 #[tokio::test]
+async fn ac_001_45_auto_rejected_submissions_count_toward_the_review_limit_for_a_day() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let mut spicy = fields("Edit");
+        spicy["cause"] = json!("Because spicy-reject.");
+        // Loop on one published article: each auto-rejected revision must keep its slot, or this never stops.
+        for i in 1..=10 {
+            let (s, _, d) = h.save(&r.emp, "KB0000001", spicy.clone(), Value::Null).await;
+            assert_eq!(s, StatusCode::OK, "save {i}: {d}");
+            let (s, _, b) = h.submit(&r.emp, "KB0000001", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+            assert_eq!(s, StatusCode::OK, "submit {i}: {b}");
+            h.classify().await;
+        }
+        let rejected: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_revision WHERE status = 'rejected'")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(rejected, 10);
+        let (_, _, d) = h.save(&r.emp, "KB0000001", spicy.clone(), Value::Null).await;
+        let lock = d["lockVersion"].as_i64().unwrap();
+        let (s, _, b) = h.submit(&r.emp, "KB0000001", lock, Value::Null).await;
+        assert_eq!((s, b["code"].as_str()), (StatusCode::CONFLICT, Some("review_limit")), "11th submit: {b}");
+        // After 24 hours the automatic rejections stop counting, so nobody is locked out for good.
+        sqlx::query("UPDATE kb_revision SET moderation_decided_at = now() - interval '25 hours' WHERE status = 'rejected'")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        let (s, _, b) = h.submit(&r.emp, "KB0000001", lock, Value::Null).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_001_45_submitted_revisions_never_change() {
     with_db(|h| async move {
         let r = roles(&h).await;

@@ -330,6 +330,12 @@ impl CurrentUser {
         self.has("user") || self.has("employee")
     }
 
+    /// Chat is for Users and Employees (Agents), like filing tickets (AC-010-7). Moderators and Admins need one
+    /// of those too.
+    pub fn can_chat(&self) -> bool {
+        self.has("user") || self.has("employee")
+    }
+
     /// Employees, Moderators and Admins: help desk staff. They read every `published` ticket (AC-006-6).
     pub fn is_staff(&self) -> bool {
         self.has("employee") || self.has("moderator") || self.has("admin")

@@ -684,6 +684,25 @@ The security reviewer spent several rounds attacking the run log, which makes it
 
 **Running it locally.** Docker Desktop on Windows can't build this repo with its built-in builder ("changes out of order"). A separate `buildx` builder works, and the workaround is in `docs/running-locally-with-sign-in.md`.
 
+### 2026-12-02: Out of Actions minutes, so the factory went public
+
+**Every job stopped at once.** CI, reviews and the CHG-021 build all failed with "recent account payments have failed or your spending limit needs to be increased". Nothing was wrong with the code. The account's Actions budget was $0 with "stop usage" on, and December's included minutes were already gone.
+
+**Where the minutes went.** 2,838 billed minutes over 1,257 jobs, 77% of them on December 1, a day that touched about 25 PRs:
+- 36%: CI on PR pushes. Each code push costs about 13 minutes: e2e 6, Rust tests 4, image 2, web 1.
+- 20%: CI re-running on `main` after every merge.
+- 22%: the AI jobs. A build holds a runner for about 18 minutes while Claude works.
+- 21%: tiny factory jobs.
+
+GitHub bills every job rounded up to a whole minute, so 29% of the total was rounding: 10-second gate checks billed as full minutes.
+
+**The fix: public repos.** Standard runners are free on public repos, so we didn't tune CI for cost. Going public needed three things first:
+1. **A secrets scan of all history.** gitleaks and trufflehog ran offline over every commit and branch. They found nothing real. The only hits were the `*-local-only` development credentials, which are meant to be public.
+2. **A security check of every trigger an outsider can reach.** Comments only start the AI when they come from the reviewer bot. A build needs a label that only Jon can add. Fork PRs never get secrets or AI review. Workflow runs from outside contributors now also need approval.
+3. **Removing a personal email from commit history.** GitHub keeps a read-only copy of every PR's commits, and nobody can rewrite those. So the history was rewritten into **fresh repos** under the same names. The old repos became private `*-archive` repos, which keep every closed issue, PR and review thread. Old PR numbers in commit messages became plain text ("PR 100"), so they don't link to unrelated new PRs. Open work was re-created: CHG-020 and CHG-021 are issues #1 and #2, and the open PRs are #3 to #5 (SoftwareFactory #2 for v0.6.4).
+
+**A lesson:** moving repos isn't one setting. It also covers the App installations (a repo renamed to `-archive` still looks "selected"), the secrets (GitHub never shows a value, so they're re-entered), the rulesets, labels and environments, and the local clones, whose old history must never be pushed again.
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -714,6 +733,12 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - **What happened:** Built the whole moderation pipeline test-first: the `Classifier` trait and the marker-driven `fake` backend, the pure `decide` policy, an in-process worker (`FOR UPDATE SKIP LOCKED` claims with a 60-second lease, 5-second timeout, backoff then fail closed to `held`), stored verdicts and decisions, the Moderator-only queue and decision API, and the `/moderation` page. `visibility` became `moderation_status`, backfilled so the worker classifies existing rows.
 - **Why:** Q90, Q188 and Q203 left every ticket and reply held forever. Now clean content publishes to staff within seconds and spicy content waits for a Moderator (Q89).
 - **What went wrong:** The log-capture test was flaky under parallel tests because tracing caches callsite interest globally; the assertion now checks only what's reliably captured (ids present, content absent). The E2E suite (`e2e/moderation.spec.ts`) was written but not run locally; CI's E2E job runs it.
+
+## 2026-12-02 · CHG-020: Ask an Agent, with a fake LLM
+
+- **What happened:** Built chat end to end against a deterministic `fake` backend: the `LlmProvider` trait (a boxed `Stream` of chunks), the server-built prompt and 4 agent personas, `GET/POST/DELETE /api/chat` with an SSE reply stream fed by a spawned task, per-account advisory locks for the 6-a-minute and one-stream limits, the reserve-then-settle `llm_usage` ledger with four fail-closed budgets, 30-day retention, and the panel and Home banner.
+- **Why:** Q22, Q44 and Q117. Everything that decides cost, access, privacy and prompt shape is built and tested now, so the OpenRouter change only adds an HTTP adapter.
+- **What went wrong:** The budget concurrency test first passed requests one after another because fake replies settle in milliseconds; it now uses a backend that hangs, so every reservation is open while the others check. The closed chat panel still called `useMe()`, which consumed a mocked fetch in an unrelated Knowledge Base test; `AppShell` now mounts the panel only while it's open. The E2E suite (`e2e/chat.spec.ts`) was written but not run locally; CI's E2E job runs it.
 
 ## 2026-12-02 · CHG-021: the KB Editor, with moderated revisions
 

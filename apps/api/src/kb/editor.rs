@@ -610,11 +610,17 @@ async fn submit_tx(
         let body = json!({ "error": STALE_BASE, "code": "stale_base", "liveRevision": live_rev });
         return Ok(Err(private((StatusCode::CONFLICT, Json(body)).into_response())));
     }
-    let waiting: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM kb_revision WHERE author_subject = $1 AND status IN ('pending', 'held')")
-            .bind(&user.subject)
-            .fetch_one(&mut *tx)
-            .await?;
+    // Revisions the classifier auto-rejected in the last 24 hours (no Moderator decision) still count, or a
+    // rejected submission would free its slot at once and the submit loop would be unbounded (security review).
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kb_revision r WHERE r.author_subject = $1 \
+         AND (r.status IN ('pending', 'held') \
+              OR (r.status = 'rejected' AND r.moderation_decided_at > now() - interval '24 hours' \
+                  AND NOT EXISTS (SELECT 1 FROM moderation_decision md WHERE md.kb_revision_id = r.id)))",
+    )
+    .bind(&user.subject)
+    .fetch_one(&mut *tx)
+    .await?;
     if waiting >= REVIEW_LIMIT {
         return Ok(Err(conflict("review_limit", REVIEW_LIMIT_MSG)));
     }

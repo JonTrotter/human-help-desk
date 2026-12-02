@@ -21,6 +21,7 @@ import {
 } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
+import { ChatBanner } from '@/pages/home/ChatBanner'
 import { HumanStatus } from '@/pages/home/HumanStatus'
 
 const TRENDING_COUNT = 5
@@ -336,6 +337,7 @@ export function HomePage() {
         <HumanStatus />
       </div>
       <TrendingArticles />
+      <ChatBanner />
     </>
   )
 }
