@@ -412,7 +412,9 @@ async fn create_tx(pool: &PgPool, user: &CurrentUser, f: &Fields) -> Result<Resu
     let open: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM kb_article a WHERE a.created_by_subject = $1 AND a.live_revision_id IS NULL \
          AND EXISTS (SELECT 1 FROM kb_revision r WHERE r.article_id = a.id AND r.author_subject = $1 \
-                     AND r.status IN ('draft', 'pending', 'held'))",
+                     AND (r.status IN ('draft', 'pending', 'held') \
+                          OR (r.status = 'rejected' AND r.moderation_decided_at > now() - interval '24 hours' \
+                              AND NOT EXISTS (SELECT 1 FROM moderation_decision md WHERE md.kb_revision_id = r.id))))",
     )
     .bind(&user.subject)
     .fetch_one(&mut *tx)
@@ -427,12 +429,13 @@ async fn create_tx(pool: &PgPool, user: &CurrentUser, f: &Fields) -> Result<Resu
     )
     .bind(&f.title)
     .bind(&f.category)
-    .bind(&f.summary)
-    .bind(&f.applies_to)
-    .bind(&f.symptoms)
-    .bind(&f.cause)
-    .bind(&f.resolution)
-    .bind(&f.note)
+    // The body lives only in the revision until it's approved, so a rejected new article isn't stored twice.
+    .bind("")
+    .bind("")
+    .bind("")
+    .bind("")
+    .bind("")
+    .bind(None::<String>)
     .bind(&user.subject)
     .fetch_one(&mut *tx)
     .await?;

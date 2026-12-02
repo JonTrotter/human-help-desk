@@ -445,6 +445,45 @@ async fn ac_001_42_rejected_new_articles_free_a_slot() {
     .await
 }
 
+#[tokio::test]
+async fn ac_001_42_auto_rejected_new_articles_keep_their_slot_for_a_day() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let mut numbers = Vec::new();
+        for i in 0..5 {
+            let mut f = fields(&format!("Article {i}"));
+            f["cause"] = json!("Because spicy-reject.");
+            let (s, _, b) = h.write("POST", &r.emp, "/api/kb/articles", &f).await;
+            assert_eq!(s, StatusCode::CREATED, "{b}");
+            let number = b["number"].as_str().unwrap().to_owned();
+            h.submit(&r.emp, &number, b["draft"]["lockVersion"].as_i64().unwrap(), Value::Null).await;
+            h.classify().await;
+            assert_eq!(h.status_of(h.revision_id(&number, 1).await).await, "rejected");
+            numbers.push(number);
+        }
+        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_article").fetch_one(&h.pool).await.unwrap();
+        let (s, _, b) = h.write("POST", &r.emp, "/api/kb/articles", &fields("Sixth")).await;
+        assert_eq!((s, b["code"].as_str()), (StatusCode::CONFLICT, Some("new_article_limit")));
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_article").fetch_one(&h.pool).await.unwrap();
+        assert_eq!(before, after);
+        // The unpublished article row holds no body; the revision does.
+        let cause: String = sqlx::query_scalar("SELECT cause FROM kb_article WHERE id = $1")
+            .bind(parse_number(&numbers[0]).unwrap() as i32)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(cause, "");
+        // An automatic rejection frees its slot after 24 hours, so nobody is locked out for good.
+        sqlx::query("UPDATE kb_revision SET moderation_decided_at = now() - interval '25 hours' WHERE status = 'rejected'")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        let (s, _, _) = h.write("POST", &r.emp, "/api/kb/articles", &fields("Next day")).await;
+        assert_eq!(s, StatusCode::CREATED);
+    })
+    .await
+}
+
 // ---- AC-001-43 ----
 
 #[tokio::test]
