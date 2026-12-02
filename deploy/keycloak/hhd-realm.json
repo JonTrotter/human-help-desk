@@ -126,6 +126,24 @@
       ]
     },
     {
+      "username": "moderator2",
+      "enabled": true,
+      "email": "moderator2@hhd.local",
+      "emailVerified": true,
+      "firstName": "Second",
+      "lastName": "Moderator",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "moderator2-password-local-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "moderator"
+      ]
+    },
+    {
       "username": "admin",
       "enabled": true,
       "email": "admin@hhd.local",

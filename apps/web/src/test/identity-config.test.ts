@@ -99,11 +99,12 @@ describe('hhd realm', () => {
     expect(client.attributes['post.logout.redirect.uris']).toBe('http://localhost:8080/')
   })
 
-  it('AC-003-2: seeds one account per role, and every committed secret is named *-local-only', () => {
+  it('AC-003-2: seeds one account per role plus a second Moderator, and every committed secret is named *-local-only', () => {
     expect(realm.users.map((u) => [u.username, u.realmRoles])).toEqual([
       ['user', ['user']],
       ['employee', ['employee']],
       ['moderator', ['moderator']],
+      ['moderator2', ['moderator']],
       ['admin', ['admin']],
     ])
     const secrets = [realm.clients[0].secret, ...realm.users.flatMap((u) => u.credentials.map((c) => c.value))]
