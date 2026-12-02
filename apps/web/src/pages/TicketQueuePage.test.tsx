@@ -234,4 +234,13 @@ describe('Ticket Queue: public tickets (SPEC-006, CHG-022)', () => {
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
     expect(await axe(container)).toHaveNoViolations()
   })
+
+  it('AC-006-44 AC-006-47: signed out, a filter with no rows shows the same public empty state', async () => {
+    me = null
+    total = 0
+    renderAt('/tickets?tab=all&q=INC0000999')
+    expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
+    expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
+    expect(screen.queryByText('No tickets yet')).not.toBeInTheDocument()
+  })
 })

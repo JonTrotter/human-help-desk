@@ -387,8 +387,8 @@ export function TicketQueuePage() {
               Retry
             </Button>
           </Panel>
-        ) : view && view.items.length === 0 && signedOut && !q ? (
-          // The signed-out empty state (AC-006-44).
+        ) : view && view.items.length === 0 && signedOut ? (
+          // The signed-out empty state (AC-006-44), filtered or not (AC-006-47).
           <Panel>
             <Mascot testId="queue-empty-mascot" />
             <p className="text-label">No public tickets yet.</p>

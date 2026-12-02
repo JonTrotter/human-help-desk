@@ -34,10 +34,16 @@ async function fileIncident(page: Page, summary: string) {
 const myTickets = (page: Page) => page.getByRole('region', { name: 'My open tickets' })
 const humanStatus = (page: Page) => page.getByRole('region', { name: 'Human status' })
 const trending = (page: Page) => page.getByRole('region', { name: 'Trending articles' })
+const recentPublic = (page: Page) => page.getByRole('region', { name: 'Recent public tickets' })
 
 /** Waits for every Home section to finish loading, so the geometry is the final layout. */
 async function loaded(page: Page, signedIn: boolean) {
   if (signedIn) await expect(myTickets(page).getByRole('listitem').first()).toBeVisible()
+  // Signed out, the tickets section is Recent public tickets (AC-004-20, AC-004-25); wait until it leaves loading.
+  else {
+    await expect(recentPublic(page)).toBeVisible()
+    await expect(recentPublic(page).locator('[aria-busy="true"]')).toHaveCount(0)
+  }
   await expect(humanStatus(page).getByRole('link', { name: 'Go to System Status' })).toBeVisible()
   await expect(trending(page).getByRole('listitem')).toHaveCount(5)
 }
@@ -64,10 +70,16 @@ test('AC-004-24 AC-004-20 AC-004-21 AC-004-23: signed in, My open tickets and Hu
   await page.goto('/')
   await loaded(page, true)
 
-  const mine = await box(myTickets(page))
+  await expectRow(page, myTickets(page), testInfo.project.name)
+  await noHorizontalScroll(page)
+})
+
+/** The row geometry for the tickets section beside (1440) or above (390) Human status (AC-004-20, AC-004-21). */
+async function expectRow(page: Page, tickets: Locator, project: string) {
+  const mine = await box(tickets)
   const status = await box(humanStatus(page))
   const trend = await box(trending(page))
-  if (testInfo.project.name === 'desktop') {
+  if (project === 'desktop') {
     expect(status.x).toBeGreaterThanOrEqual(mine.x + mine.width - 1)
     expect(Math.abs(status.y - mine.y)).toBeLessThanOrEqual(1)
     expect(Math.abs(status.width - RAIL_WIDTH)).toBeLessThanOrEqual(1)
@@ -78,20 +90,16 @@ test('AC-004-24 AC-004-20 AC-004-21 AC-004-23: signed in, My open tickets and Hu
     expect(Math.abs(status.width - mine.width)).toBeLessThanOrEqual(1)
     expect(trend.y).toBeGreaterThanOrEqual(status.y + status.height - 1)
   }
-  await noHorizontalScroll(page)
-})
+}
 
-test('AC-004-24 AC-004-22 AC-004-23: signed out, Human status is as wide as Trending articles and nothing takes the My open tickets slot', async ({
+// CHG-022 modified AC-004-20 and AC-004-22: signed out, Recent public tickets takes the tickets slot, so the row holds.
+test('AC-004-24 AC-004-22 AC-004-23: signed out, Recent public tickets takes the tickets slot beside Human status, with no My open tickets', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.goto('/')
   await loaded(page, false)
   await expect(page.getByText('My open tickets')).toHaveCount(0)
-
-  const status = await box(humanStatus(page))
-  const trend = await box(trending(page))
-  expect(Math.abs(status.width - trend.width)).toBeLessThanOrEqual(1)
-  expect(Math.abs(status.x - trend.x)).toBeLessThanOrEqual(1)
+  await expectRow(page, recentPublic(page), testInfo.project.name)
   await noHorizontalScroll(page)
 })
 

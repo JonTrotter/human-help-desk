@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { themeColor } from './tokens'
 
 // SPEC-006 and SPEC-004 (CHG-022): public tickets. Tests find their own tickets by number; other specs share the queue.
 const USER = { username: 'user', password: 'user-password-local-only' }
@@ -44,7 +45,8 @@ async function waitForText(page: Page, path: string, text: string) {
 async function queueRows(page: Page, number: string) {
   await page.goto(`/tickets?tab=all&q=${number}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Ticket Queue' })).toBeVisible()
-  return page.getByRole('link', { name: number })
+  // Queue rows link their summary, not their number, so find the row by where it leads.
+  return page.locator(`main a[href="/tickets/${number}"]`)
 }
 
 async function axe(page: Page) {
@@ -52,6 +54,17 @@ async function axe(page: Page) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({ colorScheme: theme })
+      // Buttons animate their colors, so wait out every running transition (a reload would lose open forms).
+      // A cancelled transition rejects `finished`, so settle each one and check again until none is left.
+      await expect
+        .poll(() => page.evaluate(async () => {
+          const running = document.getAnimations()
+          await Promise.allSettled(running.map((a) => a.finished))
+          return running.length
+        }))
+        .toBe(0)
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background, `${theme} ${width}`).toBe(themeColor(theme, 'background'))
       const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
       expect(results.violations, `${theme} ${width}`).toEqual([])
     }
@@ -118,7 +131,7 @@ test('AC-006-47: a reply shows signed out only once a Moderator makes it public'
   await signIn(page, USER)
   await page.goto(plain)
   await page.getByLabel('Reply').fill('Public e2e reply text')
-  await page.getByRole('button', { name: 'Send Reply' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForText(page, plain, 'Not public')
   await signOut(page)
   await page.goto(plain)
