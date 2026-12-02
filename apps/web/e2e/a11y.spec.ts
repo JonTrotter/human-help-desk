@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
+import { BOT_PERSONAS } from '../src/lib/bot-personas'
 import { themeColor } from './tokens'
 
 const ROUTES = [
@@ -122,4 +123,32 @@ for (const theme of THEMES) {
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
     expect(results.violations).toEqual([])
   })
+}
+
+// AC-008-15 (CHG-018): the Bot Directory, its empty state and a profile, 2 themes here x 2 viewports: 12 tests.
+const NO_MATCH = 'zzz-no-such-bot-zzz'
+const BOT_PAGES = [
+  { name: '/bots', path: '/bots', ready: { level: 1, text: 'Bot Directory' } },
+  { name: 'the /bots empty state', path: `/bots?q=${NO_MATCH}`, ready: { text: 'No bots match your search.' } },
+  { name: `/bots/${BOT_PERSONAS[0].handle}`, path: `/bots/${BOT_PERSONAS[0].handle}`, ready: { level: 1, text: BOT_PERSONAS[0].name } },
+] as const
+for (const target of BOT_PAGES) {
+  for (const theme of THEMES) {
+    test(`AC-008-15: ${target.name} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      expect(BOT_PERSONAS.some((p) => `${p.name} ${p.model}`.toLowerCase().includes(NO_MATCH))).toBe(false)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(target.path)
+      if ('level' in target.ready) {
+        await expect(page.getByRole('heading', { level: target.ready.level, name: target.ready.text })).toBeVisible()
+      } else {
+        await expect(page.getByText(target.ready.text)).toBeVisible()
+      }
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
 }

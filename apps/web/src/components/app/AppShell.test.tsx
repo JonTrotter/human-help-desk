@@ -137,6 +137,7 @@ describe('AppShell nav list', () => {
     ['Submit a Ticket', '/tickets/new'],
     ['Ticket Queue', '/tickets'],
     ['Status', '/status'],
+    ['Bot Directory', '/bots'],
   ]
   const navLinks = (nav: HTMLElement) =>
     within(nav)
@@ -150,7 +151,6 @@ describe('AppShell nav list', () => {
     renderShell()
     const sidebar = screen.getByRole('navigation', { name: 'Main' })
     expect(navLinks(sidebar)).toEqual(ROUTED)
-    expect(within(sidebar).queryByRole('link', { name: 'Bot Directory' })).not.toBeInTheDocument()
     expect(within(sidebar).queryByRole('link', { name: 'Built by Bots' })).not.toBeInTheDocument()
   })
 
@@ -158,7 +158,7 @@ describe('AppShell nav list', () => {
     const { drawer } = await openDrawer()
     const nav = within(drawer).getByRole('navigation', { name: 'Main' })
     expect(navLinks(nav)).toEqual(ROUTED)
-    expect(within(drawer).queryByRole('link', { name: /Bot Directory|Built by Bots/ })).not.toBeInTheDocument()
+    expect(within(drawer).queryByRole('link', { name: 'Built by Bots' })).not.toBeInTheDocument()
   })
 
   it.each(ROUTED)('AC-002-9: the nav item %s (%s) leads to a routed page, not Not Found', (_label, href) => {
@@ -168,5 +168,16 @@ describe('AppShell nav list', () => {
       </MemoryRouter>,
     )
     expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
+  })
+
+  it.each(['/bots', '/bots?role=users', '/bots/no-such-bot'])('AC-008-13: Bot Directory is the current nav item on %s', (path) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    const sidebar = screen.getByRole('navigation', { name: 'Main' })
+    const current = within(sidebar).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page')
+    expect(current.map((a) => a.textContent)).toEqual(['Bot Directory'])
   })
 })
