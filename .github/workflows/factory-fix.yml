@@ -13,8 +13,8 @@ permissions:
 jobs:
   fix-checks:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/fix-checks.yml@v0.6.3
+    uses: JonTrotter/SoftwareFactory/.github/workflows/fix-checks.yml@v0.6.4
     with:
-      factory-ref: v0.6.3
+      factory-ref: v0.6.4
       max-rounds: 3
     secrets: inherit
