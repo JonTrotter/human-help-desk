@@ -60,31 +60,48 @@ pub struct Decision {
     pub reasons: Vec<Reason>,
 }
 
+/// `Some` only for a finite score within `0..=max`. Anything else counts as missing, so it fails closed.
+fn valid(v: Option<f64>, max: f64) -> Option<f64> {
+    v.filter(|x| x.is_finite() && (0.0..=max).contains(x))
+}
+
 /// Reject reasons first, then hold reasons. Every reason that applies is reported; the most severe wins.
+/// A score that is present but not finite or out of range holds with `incomplete_verdict`.
 pub fn decide(verdict: &Verdict) -> Decision {
     let s = &verdict.scores;
     let mut reject = Vec::new();
     let mut hold = Vec::new();
+    let invalid = |v: Option<f64>, max: f64| v.is_some() && valid(v, max).is_none();
+    let spiciness = valid(s.spiciness, 4.0);
+    let confidence = valid(s.confidence, 1.0);
+    let real_person = valid(s.real_person_harassment, 1.0);
+    let personal_data = valid(s.personal_data, 1.0);
+    let mut incomplete = spiciness.is_none()
+        || confidence.is_none()
+        || invalid(s.real_person_harassment, 1.0)
+        || invalid(s.personal_data, 1.0);
     for (name, &score) in &s.categories {
-        if score >= REJECT_CATEGORY {
+        if valid(Some(score), 1.0).is_none() {
+            incomplete = true;
+        } else if score >= REJECT_CATEGORY {
             reject.push(reason("backstop", Some(name), Some(score), Some(REJECT_CATEGORY)));
         } else if score >= HOLD_CATEGORY {
             hold.push(reason("backstop", Some(name), Some(score), Some(HOLD_CATEGORY)));
         }
     }
-    if let Some(v) = s.real_person_harassment.filter(|v| *v >= REJECT_REAL_PERSON) {
+    if let Some(v) = real_person.filter(|v| *v >= REJECT_REAL_PERSON) {
         reject.push(reason("real_person", None, Some(v), Some(REJECT_REAL_PERSON)));
     }
-    if let Some(v) = s.personal_data.filter(|v| *v >= REJECT_PERSONAL_DATA) {
+    if let Some(v) = personal_data.filter(|v| *v >= REJECT_PERSONAL_DATA) {
         reject.push(reason("personal_data", None, Some(v), Some(REJECT_PERSONAL_DATA)));
     }
-    if let Some(v) = s.spiciness.filter(|v| *v >= HOLD_SPICINESS) {
+    if let Some(v) = spiciness.filter(|v| *v >= HOLD_SPICINESS) {
         hold.push(reason("spiciness", None, Some(v), Some(HOLD_SPICINESS)));
     }
-    if let Some(v) = s.confidence.filter(|v| *v < HOLD_CONFIDENCE) {
+    if let Some(v) = confidence.filter(|v| *v < HOLD_CONFIDENCE) {
         hold.push(reason("low_confidence", None, Some(v), Some(HOLD_CONFIDENCE)));
     }
-    if s.spiciness.is_none() || s.confidence.is_none() {
+    if incomplete {
         hold.push(reason("incomplete_verdict", None, None, None));
     }
     let outcome = if !reject.is_empty() {

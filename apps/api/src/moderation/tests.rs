@@ -249,6 +249,34 @@ fn ac_009_3_missing_signals_hold() {
 }
 
 #[test]
+fn ac_009_3_invalid_scores_hold_as_incomplete() {
+    let codes = |d: &Decision| d.reasons.iter().map(|r| r.code).collect::<Vec<_>>();
+    let bad = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1];
+    for v in bad.iter().copied().chain([4.1]) {
+        let d = outcome_with(|s| s.spiciness = Some(v));
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]), "spiciness {v}");
+    }
+    for v in bad.iter().copied().chain([1.1]) {
+        let d = outcome_with(|s| s.confidence = Some(v));
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]), "confidence {v}");
+        let d = outcome_with(|s| s.real_person_harassment = Some(v));
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]), "real_person {v}");
+        let d = outcome_with(|s| s.personal_data = Some(v));
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]), "personal_data {v}");
+        let d = outcome_with(|s| { s.categories.insert("illicit/violent".into(), v); });
+        assert_eq!((d.outcome, codes(&d)), (Outcome::Hold, vec!["incomplete_verdict"]), "category {v}");
+    }
+    // Several invalid scores report incomplete_verdict once.
+    let d = outcome_with(|s| { s.spiciness = Some(f64::NAN); s.confidence = Some(f64::NAN); });
+    assert_eq!(codes(&d), ["incomplete_verdict"]);
+    // Range ends are valid.
+    assert_eq!(outcome_with(|s| { s.spiciness = Some(0.0); s.confidence = Some(1.0); }).outcome, Outcome::Publish);
+    // A valid reject still wins over an invalid score.
+    let d = outcome_with(|s| { s.personal_data = Some(0.95); s.confidence = Some(f64::NAN); });
+    assert_eq!((d.outcome, codes(&d)), (Outcome::Reject, vec!["personal_data", "incomplete_verdict"]));
+}
+
+#[test]
 fn ac_009_3_every_reason_is_reported() {
     let d = outcome_with(|s| {
         s.spiciness = Some(3.0);

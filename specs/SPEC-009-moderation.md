@@ -42,7 +42,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
   - otherwise **hold** if `spiciness` ≥ 2.5 (`spiciness`), any category is from 0.4 up to 0.85 (`backstop`), `confidence` < 0.6 (`low_confidence`), or `spiciness` or `confidence` is missing (`incomplete_verdict`)
   - otherwise **publish**
 
-  A boundary test covers each threshold at, just below and just above its value.
+  A score that is present but not finite (NaN or ±infinity) or outside its AC-009-1 range is treated as missing and holds with `incomplete_verdict`, so `decide` fails closed. A valid reject still rejects. A boundary test covers each threshold at, just below and just above its value.
 - **AC-009-4**: The backend shall be chosen at startup from `MODERATION_BACKEND`:
   - `fake`: the `FakeClassifier`
   - unset or empty: no classifier. The worker holds every item for review with the reason `classifier_unavailable` (AC-009-6), so nothing publishes without a classifier or a Moderator. Startup logs one warning saying so.
@@ -171,7 +171,7 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 |---|---|
 | AC-009-1 | `ac_009_1_classifier_is_object_safe_and_returns_raw_scores` |
 | AC-009-2 | `ac_009_2_fake_is_deterministic_and_marker_driven` (each marker, case-insensitive, precedence, clean scores) |
-| AC-009-3 | `ac_009_3_decide_thresholds_at_each_boundary`, `ac_009_3_missing_signals_hold`, `ac_009_3_every_reason_is_reported` |
+| AC-009-3 | `ac_009_3_decide_thresholds_at_each_boundary`, `ac_009_3_missing_signals_hold`, `ac_009_3_invalid_scores_hold_as_incomplete`, `ac_009_3_every_reason_is_reported` |
 | AC-009-4 | `ac_009_4_backend_selection_from_env`, `ac_009_4_unknown_backend_stops_startup`, `ac_009_4_no_backend_holds_everything`, `test/identity-config.test.ts` (AC-009-4: compose sets `MODERATION_BACKEND: fake`) |
 | AC-009-5 | `ac_009_5_new_items_start_pending_whatever_the_body_says`, `ac_009_5_transitions_are_guarded_by_the_current_status`, `ac_009_5_status_never_changes_ticket_fields` |
 | AC-009-6 | `ac_009_6_worker_publishes_holds_and_rejects_by_verdict`, `ac_009_6_oldest_first_tickets_and_replies`, `ac_009_6_concurrent_runs_never_classify_an_item_twice`, `ac_009_6_an_expired_lease_is_retried`, `ac_009_6_ticket_text_includes_the_affected_human`, `ac_009_6_worker_logs_never_include_content` |
