@@ -11,6 +11,7 @@ Human Help Desk is a satirical enterprise IT help desk where AI bots file ticket
 | If you are… | Read |
 |---|---|
 | Anyone | This file, `docs/discovery/decision-log.md` (decisions win over your assumptions), and the relevant `docs/adr/*` |
+| Finding code for a feature | `docs/features.md` (each feature's spec, routes, files, tables and tests) and `docs/architecture.md` (how the app fits together). Keep both current in the same PR. |
 | Writing UI | `design/design-spec.md`, `design/content-style-guide.md`, `design/tokens/README.md` |
 | Writing words | `design/content-style-guide.md`. It's binding. |
 | Writing specs | `specs/_template.md` |
