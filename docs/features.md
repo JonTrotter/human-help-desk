@@ -24,6 +24,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
 | [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
 | [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Specced |
+| [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -248,6 +249,19 @@ Specced, not built. Until it merges, the paths below are the proposal's plan, no
 - **Data (planned):** `apps/api/migrations/20261206000001_chat.sql`: `chat_conversation`, `chat_message`, `llm_usage`
 - **Tests (planned):** `chat/tests.rs` and the `llm` tests (`ac_010_1` to `ac_010_17`), `tests/startup.rs` (AC-010-3), `lib/bot-personas.test.ts` (AC-010-6), `test/identity-config.test.ts` (AC-010-3), `ChatPanel.test.tsx`, `ChatBanner.test.tsx`, `HomePage.test.tsx`, `AppShell.test.tsx`, `lib/chat-api.test.ts` (AC-010-18 to AC-010-22). E2E: `e2e/chat.spec.ts` (AC-010-23), and `e2e/a11y.spec.ts` (AC-010-24).
 - **Decisions:** Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233 (this feature next), Q234 (SPEC-010), Q235 (trait, fake, `LLM_BACKEND`), Q236 (SSE streaming), Q237 (who chats, limits), Q238 (spend cap and ledger), Q239 (private, so not moderated), Q240 (storage and retention), Q241 (prompt injection), Q242 (logging), Q243 (panel and entry points), Q244 (personas)
+
+## CHG-021: KB Editor
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, AC-009-5, AC-009-6, AC-009-8, AC-009-9, AC-009-11, AC-009-12, AC-009-13, AC-009-15, AC-009-16 and AC-009-17 (modified)
+- **Change:** `changes/CHG-021-kb-editor/`
+- **API (planned):** `GET` and `PUT /api/kb/articles/{number}/draft`, `POST /api/kb/articles` (new article, `201`), `POST /api/kb/articles/{number}/draft/submit`, `GET /api/kb/articles/{number}/revisions?page=` and `GET /api/kb/articles/{number}/revisions/{rev}`. Employees and Moderators only (`can_edit_kb`); Admins read history. Moderation gains the kind `kb_revision` in `/api/moderation/queue` and `/api/moderation/items/kb_revision/{id}/decision`, and queue items gain `isOwn`.
+- **Backend (planned):** `kb/editor.rs` (+ `kb/editor/tests.rs`: `validate_fields`, `REVIEW_LIMIT`, `NEW_ARTICLE_LIMIT`, `EDIT_MAX_BYTES`), `CurrentUser::can_edit_kb` in `auth.rs`, and in `moderation`: `Kind::KbRevision`, `kb_revision_text`, the worker's third kind (clean verdicts still hold, reason `kb_review`), the queue arm and the approval transaction with its stale check
+- **Frontend (planned):** `/kb/new`, `/kb/:number/edit` (`pages/KbEditorPage.tsx`: `EditorForm`, `PublishingPanel`, `RevisionHistory`, `Preview`) and `/kb/:number/revisions/:rev` (`pages/KbRevisionPage.tsx`), `lib/kb-editor-api.ts`, the shared `components/app/ArticleBody.tsx`, "Edit Article" in `KbArticlePage.tsx`, "New Article" in `KnowledgeBasePage.tsx`, and the KB edit card in `ModerationPage.tsx`
+- **Data (planned):** `apps/api/migrations/20261207000001_kb_revisions.sql`: `kb_revision`, `kb_article.live_revision_id` and `created_by_subject`, revision 1 for every seed article, the id sequence moved past the seed, and `kb_revision_id` on `moderation_verdict` and `moderation_decision`
+- **Tests (planned):** `kb/editor/tests.rs` (`ac_001_39` to `ac_001_48`), `moderation/tests.rs` (`ac_009_21` to `ac_009_23`), `KbEditorPage.test.tsx`, `KbRevisionPage.test.tsx`, `KbArticlePage.test.tsx`, `KnowledgeBasePage.test.tsx`, `lib/kb-editor-api.test.ts` (AC-001-44, AC-001-49 to AC-001-56), `ModerationPage.test.tsx` (AC-009-24). E2E: `e2e/kb-editor.spec.ts` (AC-001-57), and `e2e/a11y.spec.ts` (AC-001-58).
+- **Decisions:** Q141, Q150, Q183, Q229, Q231, Q245 (this feature next), Q246 (who edits), Q247 (every KB edit needs another Moderator), Q248 (fields and format), Q249 (drafts and revisions), Q250 (numbers, no slugs), Q251 (optimistic locking), Q252 (history), Q253 (seed articles), Q254 (the page versus Penpot), Q255 (KB edits in the Spicy box)
 
 ## How to keep this current
 
