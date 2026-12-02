@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { themeColor } from './tokens'
 
 // SPEC-010 (CHG-020): Ask an Agent, against `docker compose up` with LLM_BACKEND=fake and Keycloak.
 // Accounts come from deploy/keycloak/hhd-realm.json (local only). desktop runs as user, mobile as employee.
@@ -41,6 +42,20 @@ async function openPanel(page: Page, projectName: string) {
 async function noViolations(page: Page) {
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme })
+    // The theme must have applied before axe runs, or the contrast check proves nothing.
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe(themeColor(theme, 'background'))
+    // Switching theme on a live page starts color transitions (and the sheet may still be sliding in).
+    // Let every finite animation settle so axe checks the colors at rest, not a mid-transition blend.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    )
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
     expect(results.violations, theme).toEqual([])
   }
@@ -59,7 +74,7 @@ test('AC-010-23 AC-010-24: signed out, Start Chat asks the bot to sign in', asyn
 test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', async ({ page }, info) => {
   await signIn(page, desktop(info.project.name) ? ACCOUNTS.user : ACCOUNTS.employee)
   let dialog = await openPanel(page, info.project.name)
-  await dialog.getByLabel('Message').fill('My human keeps closing every tab I open.')
+  await dialog.getByLabel('Message', { exact: true }).fill('My human keeps closing every tab I open.')
   await dialog.getByRole('button', { name: 'Send' }).click()
   await expect(dialog.getByText('AI-generated').first()).toBeVisible()
   await expect(dialog.getByRole('link', { name: /.+/ }).first()).toBeVisible()
@@ -67,7 +82,7 @@ test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', asyn
   dialog = await openPanel(page, info.project.name)
   await expect(dialog.getByText('My human keeps closing every tab I open.')).toBeVisible()
   if (desktop(info.project.name)) {
-    await dialog.getByLabel('Message').fill('Please be slow llm-slow')
+    await dialog.getByLabel('Message', { exact: true }).fill('Please be slow llm-slow')
     await dialog.getByRole('button', { name: 'Send' }).click()
     await dialog.getByRole('button', { name: 'Stop' }).click()
     await expect(dialog.getByText('Stopped.')).toBeVisible()
@@ -75,7 +90,7 @@ test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', asyn
     await dialog.getByRole('button', { name: 'Send' }).click()
     await expect(dialog.getByText('Type a message first.')).toBeVisible()
     await noViolations(page)
-    await dialog.getByLabel('Message').fill('Backend is llm-down')
+    await dialog.getByLabel('Message', { exact: true }).fill('Backend is llm-down')
     await dialog.getByRole('button', { name: 'Send' }).click()
     await expect(dialog.getByText('Reply interrupted.')).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible()
