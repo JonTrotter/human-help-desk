@@ -90,7 +90,7 @@ test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', asyn
 })
 
 test('AC-010-23 AC-010-24: a moderator sees the permission state', async ({ page }, info) => {
-  test.skip(!desktop(info.project.name), 'desktop only')
+  // Runs in both projects: AC-010-24 needs the permission state checked at both viewports.
   await signIn(page, ACCOUNTS.moderator)
   const dialog = await openPanel(page, info.project.name)
   await expect(dialog.getByText("You don't have access to this.")).toBeVisible()
