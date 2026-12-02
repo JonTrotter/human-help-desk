@@ -469,6 +469,28 @@ async fn ac_010_9_rate_limit_is_6_a_minute_with_retry_after() {
 }
 
 #[tokio::test]
+async fn ac_010_9_clearing_the_chat_does_not_reset_the_rate_limit() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        let c = h.session("u1", &["user"]).await;
+        for i in 0..6 {
+            assert_eq!(h.post(&c, &format!("m{i}")).await.status, StatusCode::OK, "{i}");
+            assert_eq!(h.delete(Some(ORIGIN), Some(&c)).await.status, StatusCode::NO_CONTENT, "{i}");
+        }
+        let r = h.post(&c, "m6").await;
+        assert_eq!((r.status, r.json["error"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some(TOO_FAST)));
+        let retry: i64 = r.headers["retry-after"].to_str().unwrap().parse().unwrap();
+        assert!((1..=60).contains(&retry), "{retry}");
+        assert_eq!(h.scalar("SELECT count(*) FROM chat_message").await, 0, "the rejected request stored nothing");
+        h.exec("UPDATE chat_cleared_send SET created_at = now() - interval '61 seconds'").await;
+        assert_eq!(h.post(&c, "m7").await.status, StatusCode::OK, "cleared sends leave the window too");
+        let other = h.session("u2", &["user"]).await;
+        assert_eq!(h.post(&other, "x").await.status, StatusCode::OK, "per account");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_010_9_one_stream_per_account() {
     with_db(|url| async move {
         let h = H::with(&url, Some((Arc::new(Hang(1)), cfg())), Duration::from_secs(30), Duration::from_secs(30)).await;
@@ -872,6 +894,22 @@ async fn ac_010_15_prune_deletes_expired_chats_and_old_ledger_rows() {
         assert_eq!(h.scalar("SELECT count(*) FROM chat_conversation").await, 1);
         assert_eq!(h.scalar("SELECT count(*) FROM llm_usage").await, 1);
         assert_eq!(prune_expired(&h.pool).await.unwrap(), (0, 0));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_15_prune_drops_cleared_send_times_after_a_minute() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "a").await;
+        h.post(&c, "b").await;
+        h.delete(Some(ORIGIN), Some(&c)).await;
+        assert_eq!(h.scalar("SELECT count(*) FROM chat_cleared_send").await, 2, "kept while in the rate window");
+        h.exec("UPDATE chat_cleared_send SET created_at = now() - interval '61 seconds' WHERE id = (SELECT min(id) FROM chat_cleared_send)").await;
+        prune_expired(&h.pool).await.unwrap();
+        assert_eq!(h.scalar("SELECT count(*) FROM chat_cleared_send").await, 1);
     })
     .await
 }

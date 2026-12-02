@@ -325,9 +325,16 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
         tx.commit().await?;
         return Ok(Err(error(StatusCode::TOO_MANY_REQUESTS, WAIT_FOR_REPLY)));
     }
+    sqlx::query("DELETE FROM chat_cleared_send WHERE owner_sub = $1 AND created_at <= now() - interval '60 seconds'")
+        .bind(sub)
+        .execute(&mut *tx)
+        .await?;
+    // Sends still in the chat plus sends the bot has since cleared, so clearing can't reset the limit.
     let (recent, retry_after): (i64, Option<i64>) = sqlx::query_as(
-        "SELECT count(*), GREATEST(1, ceil(extract(epoch FROM min(created_at) + interval '60 seconds' - now())))::bigint \
-         FROM chat_message WHERE owner_sub = $1 AND role = 'user' AND created_at > now() - interval '60 seconds'",
+        "SELECT count(*), GREATEST(1, ceil(extract(epoch FROM min(created_at) + interval '60 seconds' - now())))::bigint FROM ( \
+           SELECT created_at FROM chat_message WHERE owner_sub = $1 AND role = 'user' AND created_at > now() - interval '60 seconds' \
+           UNION ALL \
+           SELECT created_at FROM chat_cleared_send WHERE owner_sub = $1 AND created_at > now() - interval '60 seconds') sends",
     )
     .bind(sub)
     .fetch_one(&mut *tx)
@@ -570,6 +577,14 @@ async fn delete_chat(State(s): State<ChatState>, headers: HeaderMap) -> Response
             return Ok(Some(error(StatusCode::CONFLICT, WAIT_FOR_REPLY)));
         }
         ledger::settle_reserved_for_messages(&mut tx, "owner_sub = $1", &user.subject).await?;
+        // Keep the send times still inside the rate window (AC-010-9), without their text.
+        sqlx::query(
+            "INSERT INTO chat_cleared_send (owner_sub, created_at) SELECT owner_sub, created_at FROM chat_message \
+             WHERE owner_sub = $1 AND role = 'user' AND created_at > now() - interval '60 seconds'",
+        )
+        .bind(&user.subject)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM chat_conversation WHERE owner_sub = $1").bind(&user.subject).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(None)
@@ -602,6 +617,7 @@ pub async fn prune_expired(pool: &PgPool) -> Result<(u64, u64), sqlx::Error> {
         .execute(&mut *tx)
         .await?
         .rows_affected();
+    sqlx::query("DELETE FROM chat_cleared_send WHERE created_at <= now() - interval '60 seconds'").execute(&mut *tx).await?;
     tx.commit().await?;
     Ok((chats, usage))
 }
