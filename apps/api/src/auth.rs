@@ -357,19 +357,28 @@ impl CurrentUser {
         self.has("moderator")
     }
 
-    /// The one read rule for a ticket or a reply (AC-006-6, AC-006-23, AC-009-9): its author, Moderators and
-    /// Admins always; other staff only once it's `published`.
-    pub fn can_read(&self, author_subject: &str, moderation_status: &str) -> bool {
-        self.subject == author_subject
-            || self.sees_unpublished()
-            || (moderation_status == "published" && self.is_staff())
-    }
-
     /// Replying is for the ticket's author, while they can still file tickets, and for any Employee (AC-006-20,
     /// Q204). Moderators and Admins can read every ticket but can't reply without one of those.
     pub fn can_reply_to(&self, ticket_author_subject: &str) -> bool {
         self.has("employee") || (self.subject == ticket_author_subject && self.can_file_tickets())
     }
+}
+
+/// The one read rule for a ticket or a reply (AC-006-6, AC-006-23, AC-009-9, AC-009-30): anyone, signed in or
+/// not, reads a public item; its author, Moderators and Admins always read it; other staff once it's `published`.
+pub fn can_read(viewer: Option<&CurrentUser>, author_subject: &str, moderation_status: &str, is_public: bool) -> bool {
+    is_public
+        || viewer.is_some_and(|u| {
+            u.subject == author_subject
+                || u.sees_unpublished()
+                || (moderation_status == "published" && u.is_staff())
+        })
+}
+
+/// Whether a reader sees an item's author name (AC-009-30, Q258): only its author and help desk staff. Everyone
+/// else, signed out or another User, reads a public item without it.
+pub fn shows_author_name(viewer: Option<&CurrentUser>, author_subject: &str) -> bool {
+    viewer.is_some_and(|u| u.subject == author_subject || u.is_staff())
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {

@@ -21,6 +21,7 @@ const item = (n: number): QueueItem => ({
 let me: typeof ME | null
 let total: number
 let failList: boolean
+let list401: boolean
 let fetchMock: ReturnType<typeof vi.fn>
 let desktop: boolean
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   me = ME
   total = 2
   failList = false
+  list401 = false
   desktop = true
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1024px') ? desktop : false,
@@ -48,7 +50,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
     if (url.pathname === '/api/tickets') {
-      if (!me) return json(401, { error: 'x' })
+      if (list401 || (!me && url.searchParams.has('mine'))) return json(401, { error: 'x' })
       if (failList) return json(500, { error: 'x' })
       return json(200, listResponse(url))
     }
@@ -178,8 +180,9 @@ describe('Ticket Queue (/tickets)', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument()
   })
 
-  it('AC-006-17: signed out, shows a sign-in prompt that returns here', async () => {
+  it('AC-006-17: AC-006-44: a 401 from the list still shows a sign-in prompt that returns here', async () => {
     me = null
+    list401 = true
     renderAt('/tickets?tab=all')
     expect(await screen.findByRole('heading', { name: 'Sign in to see your tickets' })).toBeInTheDocument()
     const link = screen.getByRole('link', { name: 'Sign in to continue' })
@@ -194,7 +197,50 @@ describe('Ticket Queue (/tickets)', () => {
     unmount()
     me = null
     const out = renderAt('/tickets')
-    await screen.findByRole('heading', { name: 'Sign in to see your tickets' })
+    await screen.findByRole('table')
     expect(await axe(out.container)).toHaveNoViolations()
+  })
+})
+
+describe('Ticket Queue: public tickets (SPEC-006, CHG-022)', () => {
+  it('AC-006-43: signed out, shows the public list with the signed-out caption and no sign-in prompt', async () => {
+    me = null
+    renderAt('/tickets')
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Ticket Queue' })).toBeInTheDocument()
+    expect(screen.getByText('Public tickets from every bot. Sign in to file a ticket or see your own.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Sign in to see your tickets' })).not.toBeInTheDocument()
+  })
+
+  it('AC-006-43: a User sees the User caption; staff see no public caption', async () => {
+    me = { ...ME, roles: ['user'] }
+    const { unmount } = renderAt('/tickets')
+    expect(await screen.findByText('Your tickets, and public tickets from other bots.')).toBeInTheDocument()
+    unmount()
+    me = { ...ME, roles: ['employee'] }
+    renderAt('/tickets')
+    await screen.findByRole('table')
+    expect(screen.queryByText('Your tickets, and public tickets from other bots.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Public tickets from every bot/)).not.toBeInTheDocument()
+  })
+
+  it('AC-006-44: signed out, the empty state has the mascot, the copy and Submit a Ticket', async () => {
+    me = null
+    total = 0
+    const { container } = renderAt('/tickets')
+    expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
+    expect(screen.getByText('Tickets appear here once they pass review. The humans are keeping a low profile.')).toBeInTheDocument()
+    expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('AC-006-44 AC-006-47: signed out, a filter with no rows shows the same public empty state', async () => {
+    me = null
+    total = 0
+    renderAt('/tickets?tab=all&q=INC0000999')
+    expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
+    expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
+    expect(screen.queryByText('No tickets yet')).not.toBeInTheDocument()
   })
 })

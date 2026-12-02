@@ -37,6 +37,8 @@ pub const NOTE_MAX_CHARS: usize = 280;
 
 pub const OWN_CONTENT: &str = "You can't review your own content.";
 pub const ALREADY_REVIEWED: &str = "This item was already reviewed.";
+/// The `409` for a `make_public` or `take_down` on an item in the wrong state (AC-009-28).
+pub const CHANGED: &str = "This item changed since the page loaded. Reload the page and try again.";
 pub const STALE_KB: &str =
     "A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.";
 
@@ -422,12 +424,19 @@ pub fn parse_decision_body(bytes: &[u8]) -> Option<DecisionBody> {
     }
 }
 
-/// `approve` or `reject`, and the trimmed note (empty becomes `None`), or the field that's wrong (step 8).
-pub fn validate_decision(body: &DecisionBody) -> Result<(&'static str, Option<String>), (&'static str, &'static str)> {
-    let decision = match body.decision.as_str() {
-        "approve" => "approve",
-        "reject" => "reject",
-        _ => return Err(("decision", "Choose a decision: approve or reject.")),
+/// The decision and the trimmed note (empty becomes `None`), or the field that's wrong (step 8). Tickets and
+/// replies also take `make_public` and `take_down` (AC-009-28); KB revisions only `approve` and `reject`.
+pub fn validate_decision(
+    body: &DecisionBody,
+    kind: Kind,
+) -> Result<(&'static str, Option<String>), (&'static str, &'static str)> {
+    let decision = match (body.decision.as_str(), kind) {
+        ("approve", _) => "approve",
+        ("reject", _) => "reject",
+        ("make_public", Kind::Ticket | Kind::Reply) => "make_public",
+        ("take_down", Kind::Ticket | Kind::Reply) => "take_down",
+        (_, Kind::KbRevision) => return Err(("decision", "Choose a decision: approve or reject.")),
+        _ => return Err(("decision", "Choose a decision: approve, reject, make_public or take_down.")),
     };
     let note = body.note.as_deref().map(str::trim).unwrap_or("");
     if note.chars().count() > NOTE_MAX_CHARS {
@@ -486,10 +495,13 @@ async fn load_item(
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DecisionResult {
     kind: &'static str,
     id: String,
     moderation: &'static str,
+    /// Whether the item is public after the decision (AC-009-12). Always `false` for a KB revision.
+    is_public: bool,
 }
 
 /// `POST /api/moderation/items/{kind}/{id}/decision` (AC-009-12, AC-009-13). The first failure wins.
@@ -528,16 +540,22 @@ async fn decide_item(
     let Some(parsed) = parse_decision_body(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Send the decision as a JSON object with only decision and note.");
     };
-    let (decision, note) = match validate_decision(&parsed) {
+    let (decision, note) = match validate_decision(&parsed, kind) {
         Ok(v) => v,
         Err((field, message)) => return field_error(field, message),
     };
-    let status = if decision == "approve" { "published" } else { "rejected" };
+    // The status each decision moves to, and whether the item ends up public (AC-009-27, AC-009-28).
+    let (status, is_public) = match decision {
+        "approve" => ("published", kind != Kind::KbRevision),
+        "make_public" => ("published", true),
+        _ => ("rejected", false),
+    };
     match write_decision(pool, kind, ticket.as_deref(), reply, &text, &user, decision, note.as_deref(), status).await {
         Ok(Written::Moved) => {
             tracing::info!(kind = kind.as_str(), id, decision, "moderation decision");
-            no_store(Json(DecisionResult { kind: kind.as_str(), id, moderation: status }).into_response())
+            no_store(Json(DecisionResult { kind: kind.as_str(), id, moderation: status, is_public }).into_response())
         }
+        Ok(Written::NotHeld) if matches!(decision, "make_public" | "take_down") => error(StatusCode::CONFLICT, CHANGED),
         Ok(Written::NotHeld) => error(StatusCode::CONFLICT, ALREADY_REVIEWED),
         Ok(Written::Stale) => error(StatusCode::CONFLICT, STALE_KB),
         Err(e) => unavailable(e),
@@ -577,24 +595,29 @@ async fn write_decision(
                 }
             }
         }
-        _ => match kind {
-        Kind::Ticket => sqlx::query(
-            "UPDATE ticket SET moderation_status = $2, moderation_decided_at = now() \
-             WHERE number = $1 AND moderation_status = 'held'",
-        )
-        .bind(ticket)
-        .bind(status),
-        Kind::Reply => sqlx::query(
-            "UPDATE ticket_reply SET moderation_status = $2, moderation_decided_at = now() \
-             WHERE id = $1 AND moderation_status = 'held'",
-        )
-        .bind(reply)
-        .bind(status),
-        Kind::KbRevision => unreachable!("handled above"),
-    }
-    .execute(&mut *tx)
-    .await?
-    .rows_affected(),
+        _ => {
+            // Each decision's guard and target (AC-009-13, AC-009-27, AC-009-29). `is_public` follows the status:
+            // approve and make_public set it, reject and take_down clear it.
+            let table = if kind == Kind::Ticket { "ticket" } else { "ticket_reply" };
+            let guard = match decision {
+                "make_public" => "moderation_status = 'published' AND NOT is_public",
+                "take_down" => "moderation_status = 'published'",
+                _ => "moderation_status = 'held'",
+            };
+            let public = status == "published";
+            let sql = format!(
+                "UPDATE {table} SET moderation_status = $2, is_public = $3, moderation_decided_at = now() \
+                 WHERE {} AND {guard}",
+                if kind == Kind::Ticket { "number = $1" } else { "id = $1" }
+            );
+            let q = sqlx::query(&sql);
+            let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
+            q.bind(status)
+            .bind(public)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+        }
     };
     if moved == 0 {
         tx.rollback().await?;

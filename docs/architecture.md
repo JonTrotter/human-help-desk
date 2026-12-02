@@ -105,3 +105,11 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 | `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018) |
 | `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
 | `test/` | Vitest setup and config tests |
+
+
+## Public tickets (CHG-022)
+
+- **Read rule:** `auth::can_read(viewer: Option<&CurrentUser>, author_subject, moderation_status, is_public)` and `auth::shows_author_name(viewer, author_subject)` are free functions; a signed-out visitor is `None`. Public readers get `authorName: null` and only public replies.
+- **Queue scope:** `tickets::Scope` is `Public` (signed out), `OwnOrPublic` (no staff role), `Own` (`mine=true`), `OwnOrPublished` (Employees) or `All` (Moderators, Admins), bound into `LIST_WHERE` as `$1` all, `$2` author, `$3` published, `$4` public.
+- **Caching:** every ticket response, signed-out ones included, carries `Cache-Control: no-store` and `Vary: Cookie`.
+- **Public flag:** `is_public` is set only by the worker for a non-`fake` backend (`policy::public_on_publish`), a Moderator's approve, or `make_public`; `take_down` moves a published item to `rejected`.

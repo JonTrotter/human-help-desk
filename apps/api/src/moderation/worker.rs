@@ -201,9 +201,14 @@ async fn record_verdict(
         }
         (_, status) => status,
     };
+    // Tickets and replies carry the public flag, set in the same guarded update (AC-009-26).
+    let public = match item.kind {
+        Kind::KbRevision => String::new(),
+        _ => format!(", is_public = {}", status == "published" && super::policy::public_on_publish(verdict)),
+    };
     let mut tx = pool.begin().await?;
     let moved = sqlx::query(&format!(
-        "UPDATE {} SET {col} = $2, moderation_decided_at = now() \
+        "UPDATE {} SET {col} = $2, moderation_decided_at = now(){public} \
          WHERE {} AND {col} = 'pending'",
         item.table(),
         item.key(),

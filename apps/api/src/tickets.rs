@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::postgres::PgPool;
 
-use crate::auth::{Auth, CurrentUser};
+use crate::auth::{can_read, shows_author_name, Auth, CurrentUser};
 
 /// Ticket bodies over this many bytes get `413` (AC-006-2). A 4000-scalar description of 4-byte characters is
 /// 16,000 bytes, so this leaves room for it and every other field.
@@ -292,6 +292,7 @@ struct TicketRow {
     moderation_status: String,
     author_subject: String,
     author_name: String,
+    is_public: bool,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -299,7 +300,7 @@ struct TicketRow {
 
 /// The ticket read, with the creation time and the database clock in the same query (AC-006-33).
 const TICKET_SQL: &str = "SELECT number, type, summary, description, affected_name, affected_role, \
-        affected_tenure_years, impact, urgency, priority, state, moderation_status, author_subject, author_name, \
+        affected_tenure_years, impact, urgency, priority, state, moderation_status, author_subject, author_name, is_public, \
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch \
@@ -347,9 +348,12 @@ struct TicketDto {
     state: String,
     /// The moderation status (AC-009-18).
     moderation: String,
+    /// Whether anyone, signed in or not, may read it (AC-009-18).
+    is_public: bool,
     /// ISO 8601, UTC.
     created_at: String,
-    author_name: String,
+    /// `null` for readers `shows_author_name` rejects (AC-006-41, Q258).
+    author_name: Option<String>,
     /// Oldest first, only for the ticket's readers (AC-006-23).
     replies: Vec<replies::ReplyDto>,
     /// Whether the caller passes `can_reply_to` (AC-006-20).
@@ -359,8 +363,9 @@ struct TicketDto {
     sla: SlaDto,
 }
 
-/// `GET /api/tickets/:number` (AC-006-6): for its author, Moderators and Admins, and for Employees once it's
-/// `published` (AC-009-9). Everyone else, signed in or not, gets the same `404` as a ticket that doesn't exist.
+/// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
+/// Admins, and for Employees once it's `published` (AC-009-30). Everyone else, signed in or not, gets the same `404`
+/// as a ticket that doesn't exist.
 async fn get_ticket(
     State(auth): State<Arc<Auth>>,
     headers: HeaderMap,
@@ -369,24 +374,24 @@ async fn get_ticket(
     let Some(number) = path.ok().map(|Path(n)| n).filter(|n| is_ticket_number(n)) else {
         return not_found();
     };
-    let Some(user) = auth.user_from_headers(&headers).await else {
-        return not_found();
-    };
+    let user = auth.user_from_headers(&headers).await;
+    let viewer = user.as_ref();
     let Ok(pool) = auth.pool() else {
         return not_found();
     };
     let row = sqlx::query_as::<_, TicketRow>(TICKET_SQL).bind(&number).fetch_optional(pool).await;
     let row = match row {
-        Ok(Some(row)) if user.can_read(&row.author_subject, &row.moderation_status) => row,
+        Ok(Some(row)) if can_read(viewer, &row.author_subject, &row.moderation_status, row.is_public) => row,
         Ok(_) => return not_found(),
         Err(e) => return unavailable(e),
     };
     // Replies are read only after the read check passes (AC-006-23).
-    let replies = match replies::fetch_replies(pool, &row.number, &user).await {
+    let full_reader = shows_author_name(viewer, &row.author_subject);
+    let replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
         Ok(r) => r,
         Err(e) => return unavailable(e),
     };
-    let can_reply = user.can_reply_to(&row.author_subject);
+    let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
     // The script is computed only after the read check passes (AC-006-33).
     let s = script::script(&row.number, &row.priority, row.created_epoch);
     let events = script::due_events(&s, row.now_epoch)
@@ -410,8 +415,9 @@ async fn get_ticket(
             priority: row.priority,
             state,
             moderation: row.moderation_status,
+            is_public: row.is_public,
             created_at: row.created_at,
-            author_name: row.author_name,
+            author_name: full_reader.then_some(row.author_name),
             replies,
             can_reply,
             events,
@@ -521,10 +527,14 @@ pub fn like_pattern(q: &str) -> String {
     out
 }
 
-/// Whose tickets a visitor may list (AC-006-12, AC-009-9).
+/// Whose tickets a visitor may list (AC-006-12, AC-006-40, AC-009-9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope<'a> {
-    /// Only the visitor's own tickets.
+    /// Only public tickets: signed out.
+    Public,
+    /// The visitor's own tickets and every public one: a signed-in account without a staff role.
+    OwnOrPublic(&'a str),
+    /// Only the visitor's own tickets: `mine=true`.
     Own(&'a str),
     /// The visitor's own tickets and every `published` one: Employees.
     OwnOrPublished(&'a str),
@@ -533,20 +543,25 @@ pub enum Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    /// `(author, published_too)` for the SQL: `author = NULL` means every ticket.
-    fn binds(self) -> (Option<&'a str>, bool) {
+    /// `(all, author, published_too, public_too)` for the SQL. Each widens the scope; with all false and no
+    /// author, nothing matches.
+    fn binds(self) -> (bool, Option<&'a str>, bool, bool) {
         match self {
-            Self::Own(s) => (Some(s), false),
-            Self::OwnOrPublished(s) => (Some(s), true),
-            Self::All => (None, false),
+            Self::Public => (false, None, false, true),
+            Self::OwnOrPublic(s) => (false, Some(s), false, true),
+            Self::Own(s) => (false, Some(s), false, false),
+            Self::OwnOrPublished(s) => (false, Some(s), true, false),
+            Self::All => (true, None, false, false),
         }
     }
 }
 
-/// The one place that decides whose tickets a visitor may list (AC-006-12). Moderators and Admins see all,
-/// Employees their own and every published one, everyone else only their own. `mine` only narrows: it always
-/// means the session's own subject, never a value from the request (AC-006-19).
-pub fn scope_for(user: &CurrentUser, mine: bool) -> Scope<'_> {
+/// The one place that decides whose tickets a visitor may list (AC-006-12, AC-006-40). Signed out sees public
+/// tickets, Moderators and Admins all, Employees their own and every published one, everyone else their own and
+/// every public one. `mine` only narrows: it always means the session's own subject, never a value from the
+/// request (AC-006-19). Signed-out `mine` is refused before this is called.
+pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
+    let Some(user) = user else { return Scope::Public };
     let own = user.subject.as_str();
     if mine {
         Scope::Own(own)
@@ -555,17 +570,19 @@ pub fn scope_for(user: &CurrentUser, mine: bool) -> Scope<'_> {
     } else if user.is_staff() {
         Scope::OwnOrPublished(own)
     } else {
-        Scope::Own(own)
+        Scope::OwnOrPublic(own)
     }
 }
 
-/// The filter every queue query shares. `$1` is the author scope (`NULL` = all), `$2` the `ILIKE` pattern
-/// (`NULL` = no filter), `$3` whether published tickets are in scope too. Every value is bound (AC-006-14).
-const LIST_WHERE: &str = "($1::text IS NULL OR author_subject = $1 OR ($3::bool AND moderation_status = 'published')) \
-     AND ($2::text IS NULL OR number ILIKE $2 ESCAPE '\\' OR summary ILIKE $2 ESCAPE '\\')";
+/// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope, `$3` whether published
+/// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter). Every
+/// value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+const LIST_WHERE: &str = "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
+        OR ($4::bool AND is_public)) \
+     AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' OR summary ILIKE $5 ESCAPE '\\')";
 
-/// `$4` is the tab. `resolved` and `rejected` states are the Resolved tab.
-const TAB_WHERE: &str = "($4 = 'all' OR ($4 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
+/// `$6` is the tab. `resolved` and `rejected` states are the Resolved tab.
+const TAB_WHERE: &str = "($6 = 'all' OR ($6 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
 
 #[derive(sqlx::FromRow)]
 struct QueueRow {
@@ -625,15 +642,18 @@ fn affected_display(name: &str, role: &str, years: i16) -> String {
     format!("{name} ({role}, {years} {})", if years == 1 { "yr" } else { "yrs" })
 }
 
-/// `GET /api/tickets` (AC-006-12 to AC-006-14, AC-006-19): the visitor's queue page. Session first, then the query.
+/// `GET /api/tickets` (AC-006-12 to AC-006-14, AC-006-19, AC-006-39): the visitor's queue page. Signed out, it's
+/// the public queue, but `mine` is `401` before any other parameter is read.
 async fn list_tickets(
     State(auth): State<Arc<Auth>>,
     headers: HeaderMap,
     query: Result<Query<Vec<(String, String)>>, QueryRejection>,
 ) -> Response {
-    let Some(user) = auth.user_from_headers(&headers).await else {
+    let user = auth.user_from_headers(&headers).await;
+    let asks_mine = query.as_ref().is_ok_and(|Query(pairs)| pairs.iter().any(|(k, _)| k == "mine"));
+    if user.is_none() && asks_mine {
         return error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in to see your tickets.");
-    };
+    }
     let parsed = match query {
         Ok(Query(pairs)) => parse_list_query(pairs),
         Err(_) => Err("Check the tab, filter and page, and try again."),
@@ -645,7 +665,7 @@ async fn list_tickets(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
     };
-    match fetch_queue(pool, scope_for(&user, query.mine), &query).await {
+    match fetch_queue(pool, scope_for(user.as_ref(), query.mine), &query).await {
         Ok(page) => no_store(Json(page).into_response()),
         Err(e) => unavailable(e),
     }
@@ -653,7 +673,7 @@ async fn list_tickets(
 
 async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Result<QueuePage, sqlx::Error> {
     let pattern = query.q.as_deref().map(like_pattern);
-    let (author, published_too) = scope.binds();
+    let (all, author, published_too, public_too) = scope.binds();
     // One grouped query for all three tab counts, in the visitor's scope and filter.
     let counts = sqlx::query_as::<_, Counts>(&format!(
         "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'resolved_disputed', 'rejected')) AS open, \
@@ -661,9 +681,11 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
                 count(*) AS all \
          FROM ticket WHERE {LIST_WHERE}"
     ))
+    .bind(all)
     .bind(author)
-    .bind(&pattern)
     .bind(published_too)
+    .bind(public_too)
+    .bind(&pattern)
     .fetch_one(pool)
     .await?;
     let total = match query.tab {
@@ -675,11 +697,13 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "{QUEUE_COLUMNS} \
          FROM ticket WHERE {LIST_WHERE} AND {TAB_WHERE} \
-         ORDER BY created_at DESC, number DESC LIMIT $5 OFFSET $6"
+         ORDER BY created_at DESC, number DESC LIMIT $7 OFFSET $8"
     ))
+    .bind(all)
     .bind(author)
-    .bind(&pattern)
     .bind(published_too)
+    .bind(public_too)
+    .bind(&pattern)
     .bind(query.tab.as_str())
     .bind(PAGE_SIZE)
     .bind(offset)
