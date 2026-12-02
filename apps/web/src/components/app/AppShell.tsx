@@ -247,7 +247,7 @@ export function AppShell({ active, children }: { active?: string; children: Reac
         <main id="main" className="mx-auto max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8">
           <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
         </main>
-        <ChatPanel open={chatOpen} onClose={closeChat} />
+        {chatOpen && <ChatPanel open onClose={closeChat} />}
       </div>
     </div>
   )
