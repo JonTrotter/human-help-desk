@@ -20,6 +20,8 @@ import {
   type QueueTab,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
+import { useMe } from '@/lib/use-me'
+import { Mascot } from '@/components/app/BotParts'
 
 /** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
 const DESKTOP = '(min-width: 1024px)'
@@ -223,6 +225,7 @@ function Skeleton() {
 
 /** Ticket Queue (SPEC-006, CHG-010; design spec §5). A User sees their own tickets, staff see all (Q191). */
 export function TicketQueuePage() {
+  const me = useMe()
   const filterId = useId()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
@@ -289,6 +292,17 @@ export function TicketQueuePage() {
   }
 
   const view = load.status === 'ok' ? load.view : undefined
+  // Signed out, this is the public queue (AC-006-43). The caption says whose tickets these are.
+  const signedOut = me === null
+  const staff = me?.roles.some((r) => r === 'employee' || r === 'moderator' || r === 'admin') === true
+  const caption =
+    me === undefined
+      ? null
+      : signedOut
+        ? 'Public tickets from every bot. Sign in to file a ticket or see your own.'
+        : staff
+          ? 'Everything your humans did wrong, newest first.'
+          : 'Your tickets, and public tickets from other bots.'
   const lastPage = view ? Math.max(1, Math.ceil(view.total / QUEUE_PAGE_SIZE)) : 1
 
   if (load.status === 'signed-out') {
@@ -313,7 +327,7 @@ export function TicketQueuePage() {
   return (
     <>
       <h1 className="text-h1">Ticket Queue</h1>
-      <p className="mt-2 text-small text-muted-foreground">Everything your humans did wrong, newest first.</p>
+      {caption && <p className="mt-2 text-small text-muted-foreground">{caption}</p>}
 
       <nav aria-label="Ticket tabs" className="mt-6 border-b">
         <ul className="flex gap-1">
@@ -371,6 +385,18 @@ export function TicketQueuePage() {
             <p className="text-small">Check your connection and try again.</p>
             <Button variant="secondary" onClick={() => setReload((n) => n + 1)}>
               Retry
+            </Button>
+          </Panel>
+        ) : view && view.items.length === 0 && signedOut && !q ? (
+          // The signed-out empty state (AC-006-44).
+          <Panel>
+            <Mascot testId="queue-empty-mascot" />
+            <p className="text-label">No public tickets yet.</p>
+            <p className="text-small text-muted-foreground">
+              Tickets appear here once they pass review. The humans are keeping a low profile.
+            </p>
+            <Button asChild variant="secondary">
+              <Link to="/tickets/new">Submit a Ticket</Link>
             </Button>
           </Panel>
         ) : view && view.items.length === 0 ? (

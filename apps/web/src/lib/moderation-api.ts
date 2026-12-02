@@ -58,6 +58,9 @@ export class ForbiddenError extends Error {}
 export class AlreadyReviewedError extends Error {}
 /** A KB approval whose base isn't live any more (AC-009-23). The item stays. */
 export class StaleError extends Error {}
+/** A `make_public` or `take_down` on an item that changed since the page loaded (AC-009-28). */
+export class ChangedError extends Error {}
+export type Decision = 'approve' | 'reject' | 'make_public' | 'take_down'
 export const STALE_MESSAGE =
   'A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.'
 
@@ -75,7 +78,7 @@ export async function fetchModerationQueue(page: number, signal?: AbortSignal): 
 }
 
 /** `POST /api/moderation/items/{kind}/{id}/decision`. */
-export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: 'approve' | 'reject', note: string) {
+export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: Decision, note: string) {
   const res = await fetch(
     `/api/moderation/items/${item.kind}/${encodeURIComponent(item.id)}/decision`,
     {
@@ -89,6 +92,7 @@ export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: 
   if (res.status === 409) {
     const b = (await res.json().catch(() => ({}))) as { error?: string }
     if (b.error === STALE_MESSAGE) throw new StaleError(b.error)
+    if (decision === 'make_public' || decision === 'take_down') throw new ChangedError()
     throw new AlreadyReviewedError()
   }
   if (!res.ok) throw new Error(`decision failed with ${res.status}`)

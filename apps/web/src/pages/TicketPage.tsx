@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import { SlaMeter } from './ticket/SlaMeter'
 import { TicketActivity } from './ticket/TicketActivity'
+import { ModerationPanel } from './ticket/ModerationPanel'
+import { useMe } from '@/lib/use-me'
 import type { Moderation } from '@/lib/tickets-api'
 import {
   fetchTicket,
@@ -50,6 +52,10 @@ function TicketView({ ticket }: { ticket: Ticket }) {
   const detailsId = useId()
   const typeName = ticketTypeFor(ticket.type)?.name ?? ticket.type
   const human = ticket.affectedHuman
+  const me = useMe()
+  // Moderators get Make Public and Take Down, never on their own items (AC-006-46). The API still decides.
+  const moderator = me?.roles.includes('moderator') === true
+  const ownTicket = ticket.authorName !== null && ticket.authorName === me?.name
   return (
     <>
       <nav aria-label="Breadcrumb">
@@ -86,7 +92,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         </Badge>
       </div>
 
-      <ModerationNote moderation={ticket.moderation} />
+      <ModerationNote moderation={ticket.moderation} isPublic={ticket.isPublic === true} />
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
@@ -123,8 +129,12 @@ function TicketView({ ticket }: { ticket: Ticket }) {
             <DetailRow label="Created">
               <span className="text-mono">{isoDateTime(ticket.createdAt)}</span>
             </DetailRow>
-            <DetailRow label="Filed by">{ticket.authorName}</DetailRow>
+            {/* Left out entirely when the reader may not see the name (AC-006-45). */}
+            {ticket.authorName !== null && <DetailRow label="Filed by">{ticket.authorName}</DetailRow>}
           </dl>
+          {moderator && !ownTicket && (
+            <ModerationPanel number={ticket.number} moderation={ticket.moderation} isPublic={ticket.isPublic === true} />
+          )}
         </aside>
         {/* After the description at 1280px and up; after Details below it, as the page stacks (AC-006-25). */}
         <TicketActivity
@@ -132,6 +142,8 @@ function TicketView({ ticket }: { ticket: Ticket }) {
           events={ticket.events ?? []}
           replies={ticket.replies ?? []}
           canReply={ticket.canReply === true}
+          ticketPublic={ticket.isPublic === true}
+          moderatorName={moderator ? (me?.name ?? null) : null}
           className="xl:col-start-1"
         />
       </div>
@@ -214,10 +226,14 @@ const MODERATION_NOTES: Record<Exclude<Moderation, 'published'>, { title: string
   },
 }
 
-/** The ticket's moderation note, or the published caption (AC-009-18). */
-export function ModerationNote({ moderation }: { moderation: Moderation }) {
+/** The ticket's moderation note, or the published caption: public or staff only (AC-009-18). */
+export function ModerationNote({ moderation, isPublic = false }: { moderation: Moderation; isPublic?: boolean }) {
   if (moderation === 'published') {
-    return <p className="mt-3 text-caption text-muted-foreground">Visible to its author and help desk staff.</p>
+    return (
+      <p className="mt-3 text-caption text-muted-foreground">
+        {isPublic ? 'Public. Anyone can see this ticket.' : 'Visible to its author and help desk staff.'}
+      </p>
+    )
   }
   const note = MODERATION_NOTES[moderation]
   return (
