@@ -330,9 +330,27 @@ impl CurrentUser {
         self.has("user") || self.has("employee")
     }
 
-    /// Employees, Moderators and Admins can read any ticket, held or not (AC-006-6).
+    /// Employees, Moderators and Admins: help desk staff. They read every `published` ticket (AC-006-6).
     pub fn is_staff(&self) -> bool {
         self.has("employee") || self.has("moderator") || self.has("admin")
+    }
+
+    /// Moderators and Admins also see content that isn't published: pending, held or rejected (AC-009-9).
+    pub fn sees_unpublished(&self) -> bool {
+        self.has("moderator") || self.has("admin")
+    }
+
+    /// Only the `moderator` role reviews the Spicy box. An Admin moderates only if they also hold it (AC-009-9).
+    pub fn can_moderate(&self) -> bool {
+        self.has("moderator")
+    }
+
+    /// The one read rule for a ticket or a reply (AC-006-6, AC-006-23, AC-009-9): its author, Moderators and
+    /// Admins always; other staff only once it's `published`.
+    pub fn can_read(&self, author_subject: &str, moderation_status: &str) -> bool {
+        self.subject == author_subject
+            || self.sees_unpublished()
+            || (moderation_status == "published" && self.is_staff())
     }
 
     /// Replying is for the ticket's author, while they can still file tickets, and for any Employee (AC-006-20,

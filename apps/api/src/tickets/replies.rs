@@ -1,5 +1,5 @@
-//! Ticket replies (SPEC-006, CHG-015). The ticket's author and Employees reply on Ticket Detail. There's no
-//! moderation yet, so every reply is held and has exactly the held ticket's audience (Q188, Q203).
+//! Ticket replies (SPEC-006, CHG-015). The ticket's author and Employees reply on Ticket Detail. Every reply
+//! starts `pending` until the Spicy box classifies it (SPEC-009, AC-009-9).
 
 use std::sync::Arc;
 
@@ -36,7 +36,7 @@ pub const LIMIT_REACHED: &str =
     "This ticket has reached 200 replies. Submit a new ticket to continue.";
 
 /// The request body's shape: exactly one field, `body`, which is a string (AC-006-21 step 6). Everything else comes from the server
-/// (AC-006-22), so `authorName`, `authorRole` or `visibility` in the body are rejected here.
+/// (AC-006-22), so `authorName`, `authorRole` or `moderation` in the body are rejected here.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewReplyBody {
@@ -85,18 +85,25 @@ pub struct ReplyDto {
     pub author_role: String,
     /// ISO 8601, UTC.
     pub created_at: String,
-    pub visibility: String,
+    /// The moderation status (AC-009-18).
+    #[sqlx(rename = "moderation_status")]
+    pub moderation: String,
 }
 
-const REPLY_COLUMNS: &str = "id, body, author_name, author_role, visibility, \
+const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, \
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at";
 
-/// Every reply on a ticket, oldest first (AC-006-23). Call only after the AC-006-6 read check.
-pub async fn fetch_replies(pool: &PgPool, number: &str) -> Result<Vec<ReplyDto>, sqlx::Error> {
+/// The ticket's replies the caller may see, oldest first (AC-006-23): published ones, plus their own and, for
+/// Moderators and Admins, every one (AC-009-9). Call only after the AC-006-6 read check.
+pub async fn fetch_replies(pool: &PgPool, number: &str, user: &CurrentUser) -> Result<Vec<ReplyDto>, sqlx::Error> {
     sqlx::query_as::<_, ReplyDto>(&format!(
-        "SELECT {REPLY_COLUMNS} FROM ticket_reply WHERE ticket_number = $1 ORDER BY created_at, id"
+        "SELECT {REPLY_COLUMNS} FROM ticket_reply WHERE ticket_number = $1 \
+           AND (moderation_status = 'published' OR author_subject = $2 OR $3::bool) \
+         ORDER BY created_at, id"
     ))
     .bind(number)
+    .bind(&user.subject)
+    .bind(user.sees_unpublished())
     .fetch_all(pool)
     .await
 }
@@ -140,8 +147,8 @@ async fn insert_reply(
         return Err(InsertError::Full);
     }
     let reply = sqlx::query_as::<_, ReplyDto>(&format!(
-        "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, visibility) \
-         VALUES ($1, $2, $3, $4, $5, 'held') RETURNING {REPLY_COLUMNS}"
+        "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status) \
+         VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING {REPLY_COLUMNS}"
     ))
     .bind(number)
     .bind(body)
@@ -180,8 +187,8 @@ pub async fn create_reply(
     let Ok(pool) = auth.pool() else {
         return not_found();
     };
-    let author: Option<String> =
-        match sqlx::query_scalar("SELECT author_subject FROM ticket WHERE number = $1")
+    let author: Option<(String, String)> =
+        match sqlx::query_as("SELECT author_subject, moderation_status FROM ticket WHERE number = $1")
             .bind(&number)
             .fetch_optional(pool)
             .await
@@ -189,8 +196,8 @@ pub async fn create_reply(
             Ok(a) => a,
             Err(e) => return unavailable(e),
         };
-    // The AC-006-6 read rule: the author or staff. Everyone else gets the same 404 as GET.
-    let Some(author) = author.filter(|a| *a == user.subject || user.is_staff()) else {
+    // The AC-006-6 read rule (AC-009-9). Everyone else gets the same 404 as GET.
+    let Some((author, _)) = author.filter(|(a, status)| user.can_read(a, status)) else {
         return not_found();
     };
     if !user.can_reply_to(&author) {
@@ -236,6 +243,7 @@ pub async fn create_reply(
     .await
     {
         Ok(reply) => {
+            crate::moderation::wake();
             let mut res = (StatusCode::CREATED, Json(reply)).into_response();
             if let Ok(location) = HeaderValue::from_str(&format!("/api/tickets/{number}")) {
                 res.headers_mut().insert(header::LOCATION, location);

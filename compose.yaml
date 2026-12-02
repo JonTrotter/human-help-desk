@@ -22,6 +22,8 @@ services:
       OIDC_INTERNAL_URL: http://keycloak:8080/realms/hhd
       OIDC_CLIENT_ID: hhd-web
       OIDC_CLIENT_SECRET: hhd-web-secret-local-only
+      # The Spicy box classifier (SPEC-009, AC-009-4). fake is deterministic and needs no keys.
+      MODERATION_BACKEND: fake
     depends_on:
       db:
         condition: service_healthy
