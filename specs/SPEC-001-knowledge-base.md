@@ -182,7 +182,7 @@ Living criteria are added here by change folders in `changes/`.
   Tests create their own article and find their own cards by number, because other specs share the database and the queue. They never edit seed articles, which other specs read.
 - **AC-001-58** (axe): axe shall report no violations (the AC-002-2 tags) in the light and dark themes at both viewports on: `/kb/new` with a field error showing; `/kb/:number/edit` with a draft, the Publishing panel and Revision history; the preview; `/kb/:number/revisions/:rev`; `/kb/:number/edit` as `user` (the permission state); and `/moderation` with a KB edit card. These run in `e2e/kb-editor.spec.ts` and `e2e/a11y.spec.ts`.
 
-**Implementation (CHG-021):** migration `apps/api/migrations/20261207000001_kb_revisions.sql`; API `apps/api/src/kb/editor.rs` (tests in `kb/editor/tests.rs`), `CurrentUser::can_edit_kb` in `auth.rs`; web `src/lib/kb-editor-api.ts`, `src/pages/KbEditorPage.tsx`, `src/pages/KbRevisionPage.tsx`, `src/components/app/ArticleBody.tsx`.
+**Implementation (CHG-021):** migration `apps/api/migrations/20261207000001_kb_revisions.sql`; API `apps/api/src/kb/editor.rs` (tests in `kb/editor/tests/mod.rs`), `CurrentUser::can_edit_kb` in `auth.rs`; web `src/lib/kb-editor-api.ts`, `src/pages/KbEditorPage.tsx`, `src/pages/KbRevisionPage.tsx`, `src/components/app/ArticleBody.tsx`.
 
 ## Design
 - **Layout and components:** `design/design-spec.md` §5 (Knowledge Base row) and §7 (States), plus the Penpot screens "A · Knowledge Base" (desktop) and "M · Knowledge Base" (mobile).

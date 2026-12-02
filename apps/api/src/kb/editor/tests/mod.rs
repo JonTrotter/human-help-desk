@@ -320,7 +320,7 @@ async fn ac_001_40_migration_replay_changes_nothing() {
                 .fetch_one(&h.pool)
                 .await
                 .unwrap();
-        let sql = include_str!("../../../migrations/20261207000001_kb_revisions.sql");
+        let sql = include_str!("../../../../migrations/20261207000001_kb_revisions.sql");
         sqlx::raw_sql(sql).execute(&h.pool).await.unwrap();
         let after: (i64, i64) =
             sqlx::query_as("SELECT (SELECT count(*) FROM kb_revision), (SELECT sum(live_revision_id) FROM kb_article)::bigint")
