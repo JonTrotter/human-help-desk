@@ -340,6 +340,12 @@ impl CurrentUser {
         self.has("moderator") || self.has("admin")
     }
 
+    /// Employees and Moderators create and edit KB articles (AC-001-39, Q150). An Admin edits only if they also
+    /// hold one of those.
+    pub fn can_edit_kb(&self) -> bool {
+        self.has("employee") || self.has("moderator")
+    }
+
     /// Only the `moderator` role reviews the Spicy box. An Admin moderates only if they also hold it (AC-009-9).
     pub fn can_moderate(&self) -> bool {
         self.has("moderator")

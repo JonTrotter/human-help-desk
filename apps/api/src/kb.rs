@@ -1,6 +1,8 @@
 //! Knowledge Base (SPEC-001): list, search and category filter behind a `KbRepository` (Q150).
 //! `PgKbRepository` is the real store (CHG-002, Q180). `InMemoryKbRepository` stays for web-free unit tests.
 
+pub mod editor;
+
 use std::{fmt, future::Future, sync::Arc};
 
 use axum::{

@@ -2,6 +2,8 @@
 //! classifies it through one `Classifier` and the policy publishes, holds or rejects it; a Moderator reviews the
 //! held ones at `/moderation`.
 
+#![allow(clippy::type_complexity)]
+
 use std::sync::Arc;
 
 use axum::{
@@ -24,7 +26,7 @@ pub mod worker;
 
 pub use classifier::{classifier_from_env, Kind, Scores, Verdict};
 pub use policy::{decide, Reason};
-pub use worker::{sha256_hex, spawn_worker, ticket_text, wake};
+pub use worker::{kb_revision_text, sha256_hex, spawn_worker, ticket_text, wake, KB_REVIEW};
 
 /// Spicy box page size (AC-009-11).
 pub const PAGE_SIZE: i64 = 20;
@@ -35,6 +37,8 @@ pub const NOTE_MAX_CHARS: usize = 280;
 
 pub const OWN_CONTENT: &str = "You can't review your own content.";
 pub const ALREADY_REVIEWED: &str = "This item was already reviewed.";
+pub const STALE_KB: &str =
+    "A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.";
 
 #[derive(Serialize)]
 struct ApiError {
@@ -86,7 +90,9 @@ pub fn parse_page(pairs: &[(String, String)]) -> Result<u32, ()> {
 struct HeldRow {
     kind: String,
     id: String,
-    ticket_number: String,
+    ticket_number: Option<String>,
+    item_id: Option<i64>,
+    author_subject: String,
     author_name: String,
     created_at: String,
     ticket_type: Option<String>,
@@ -124,6 +130,38 @@ enum Content {
     Ticket { #[serde(rename = "type")] ticket_type: String, summary: String, description: String, affected_human: String },
     #[serde(rename_all = "camelCase")]
     Reply { body: String, ticket_summary: String },
+    #[serde(rename_all = "camelCase")]
+    KbRevision(Box<KbContent>),
+}
+
+#[derive(Serialize, Clone)]
+pub struct CategoryRef {
+    pub slug: String,
+    pub name: String,
+}
+
+/// A held KB revision's content (AC-009-22).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KbContent {
+    title: String,
+    category: CategoryRef,
+    summary: String,
+    applies_to: String,
+    symptoms: String,
+    cause: String,
+    resolution: String,
+    note: Option<String>,
+    is_new_article: bool,
+    changed: Vec<&'static str>,
+    stale: bool,
+}
+
+/// What the Spicy box needs about a held revision, beyond the queue row.
+struct KbExtra {
+    article_number: String,
+    revision: i32,
+    content: KbContent,
 }
 
 #[derive(Serialize)]
@@ -131,7 +169,12 @@ enum Content {
 struct QueueItem {
     kind: String,
     id: String,
-    ticket_number: String,
+    ticket_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    article_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<i32>,
+    is_own: bool,
     author_name: String,
     created_at: String,
     content: Content,
@@ -151,25 +194,30 @@ struct QueuePage {
 const ISO: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'";
 
 /// Held tickets and replies, oldest first, with each one's latest verdict. Every value is bound.
-async fn fetch_queue(pool: &PgPool, page: u32) -> Result<QueuePage, sqlx::Error> {
+async fn fetch_queue(pool: &PgPool, page: u32, subject: &str) -> Result<QueuePage, sqlx::Error> {
     let total: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM ticket WHERE moderation_status = 'held') \
-              + (SELECT count(*) FROM ticket_reply WHERE moderation_status = 'held')",
+              + (SELECT count(*) FROM ticket_reply WHERE moderation_status = 'held') \
+              + (SELECT count(*) FROM kb_revision WHERE status = 'held')",
     )
     .fetch_one(pool)
     .await?;
     let rows = sqlx::query_as::<_, HeldRow>(&format!(
         "WITH held AS ( \
            SELECT 'ticket' AS kind, 0 AS kind_order, t.number AS id, t.number AS ticket_number, NULL::bigint AS reply_id, \
-                  t.author_name, t.created_at, t.type AS ticket_type, t.summary, t.description, t.affected_name, \
+                  t.author_subject, t.author_name, t.created_at, t.type AS ticket_type, t.summary, t.description, t.affected_name, \
                   t.affected_role, t.affected_tenure_years, NULL::text AS body \
            FROM ticket t WHERE t.moderation_status = 'held' \
            UNION ALL \
-           SELECT 'reply', 1, r.id::text, r.ticket_number, r.id, r.author_name, r.created_at, NULL, t.summary, NULL, \
-                  NULL, NULL, NULL::smallint, r.body \
+           SELECT 'reply', 1, r.id::text, r.ticket_number, r.id, r.author_subject, r.author_name, r.created_at, NULL, \
+                  t.summary, NULL, NULL, NULL, NULL::smallint, r.body \
            FROM ticket_reply r JOIN ticket t ON t.number = r.ticket_number WHERE r.moderation_status = 'held' \
+           UNION ALL \
+           SELECT 'kb_revision', 2, k.id::text, NULL, k.id, k.author_subject, k.author_name, k.submitted_at, NULL, \
+                  k.title, NULL, NULL, NULL, NULL::smallint, NULL \
+           FROM kb_revision k WHERE k.status = 'held' \
          ) \
-         SELECT h.kind, h.id, h.ticket_number, h.author_name, \
+         SELECT h.kind, h.id, h.ticket_number, h.reply_id AS item_id, h.author_subject, h.author_name, \
                 to_char(h.created_at AT TIME ZONE 'UTC', {ISO}) AS created_at, h.ticket_type, h.summary, \
                 h.description, h.affected_name, h.affected_role, h.affected_tenure_years, h.body, \
                 v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at \
@@ -178,6 +226,7 @@ async fn fetch_queue(pool: &PgPool, page: u32) -> Result<QueuePage, sqlx::Error>
            SELECT backend, scores, created_at FROM moderation_verdict mv \
            WHERE (h.kind = 'ticket' AND mv.ticket_number = h.ticket_number) \
               OR (h.kind = 'reply' AND mv.reply_id = h.reply_id) \
+              OR (h.kind = 'kb_revision' AND mv.kb_revision_id = h.reply_id) \
            ORDER BY mv.created_at DESC, mv.id DESC LIMIT 1 \
          ) v ON true \
          ORDER BY h.created_at, h.kind_order, h.ticket_number, h.reply_id \
@@ -187,12 +236,90 @@ async fn fetch_queue(pool: &PgPool, page: u32) -> Result<QueuePage, sqlx::Error>
     .bind(i64::from(page - 1) * PAGE_SIZE)
     .fetch_all(pool)
     .await?;
-    let items = rows.into_iter().map(queue_item).collect();
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let extra = match (row.kind.as_str(), row.item_id) {
+            ("kb_revision", Some(id)) => kb_extra(pool, id).await?,
+            _ => None,
+        };
+        items.push(queue_item(row, extra, subject));
+    }
     Ok(QueuePage { items, total, page, page_size: PAGE_SIZE })
 }
 
-fn queue_item(r: HeldRow) -> QueueItem {
-    let content = if r.kind == "ticket" {
+/// The form-order labels of the fields that differ from the base (AC-009-22).
+pub const FIELD_LABELS: [&str; 8] = ["title", "category", "summary", "appliesTo", "symptoms", "cause", "resolution", "note"];
+
+/// A held revision's article number, revision number and content, with `changed` and `stale`.
+async fn kb_extra(pool: &PgPool, id: i64) -> Result<Option<KbExtra>, sqlx::Error> {
+    let row: Option<(i32, i32, Option<i64>, Option<i64>, String, String, String, String, String, String, String, String, Option<String>)> =
+        sqlx::query_as(
+            "SELECT r.article_id, r.revision, r.base_revision_id, a.live_revision_id, r.title, r.category, c.name, \
+                    r.summary, r.applies_to, r.symptoms, r.cause, r.resolution, r.note \
+             FROM kb_revision r JOIN kb_article a ON a.id = r.article_id JOIN kb_category c ON c.slug = r.category \
+             WHERE r.id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    let Some((article_id, revision, base, live, title, slug, name, summary, applies_to, symptoms, cause, resolution, note)) = row
+    else {
+        return Ok(None);
+    };
+    let base_fields: Option<(String, Option<String>, String, String, String, String, String, Option<String>)> = match base {
+        Some(b) => sqlx::query_as(
+            "SELECT title, category, summary, applies_to, symptoms, cause, resolution, note FROM kb_revision WHERE id = $1",
+        )
+        .bind(b)
+        .fetch_optional(pool)
+        .await?,
+        None => None,
+    };
+    let mine = [
+        Some(title.clone()),
+        Some(slug.clone()),
+        Some(summary.clone()),
+        Some(applies_to.clone()),
+        Some(symptoms.clone()),
+        Some(cause.clone()),
+        Some(resolution.clone()),
+        note.clone(),
+    ];
+    let changed = match base_fields {
+        Some((t, c, s, a, sy, ca, re, n)) => {
+            let theirs = [Some(t), c, Some(s), Some(a), Some(sy), Some(ca), Some(re), n];
+            FIELD_LABELS.iter().zip(mine.iter().zip(theirs.iter())).filter(|(_, (m, t))| m != t).map(|(l, _)| *l).collect()
+        }
+        None => FIELD_LABELS.to_vec(),
+    };
+    Ok(Some(KbExtra {
+        article_number: format!("KB{article_id:07}"),
+        revision,
+        content: KbContent {
+            title,
+            category: CategoryRef { slug, name },
+            summary,
+            applies_to,
+            symptoms,
+            cause,
+            resolution,
+            note,
+            is_new_article: base.is_none(),
+            changed,
+            stale: base != live,
+        },
+    }))
+}
+
+fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
+    let is_kb = r.kind == "kb_revision";
+    let (article_number, revision) = match &extra {
+        Some(e) => (Some(e.article_number.clone()), Some(e.revision)),
+        None => (None, None),
+    };
+    let content = if let Some(e) = extra {
+        Content::KbRevision(Box::new(e.content))
+    } else if r.kind == "ticket" {
         let years = r.affected_tenure_years.unwrap_or(0);
         Content::Ticket {
             ticket_type: r.ticket_type.unwrap_or_default(),
@@ -235,10 +362,17 @@ fn queue_item(r: HeldRow) -> QueueItem {
         }
         _ => (None, vec![Reason { code: "classifier_unavailable", category: None, score: None, threshold: None }]),
     };
+    let mut reasons = reasons;
+    if is_kb {
+        reasons.push(Reason { code: KB_REVIEW, category: None, score: None, threshold: None });
+    }
     QueueItem {
+        is_own: r.author_subject == subject,
         kind: r.kind,
         id: r.id,
         ticket_number: r.ticket_number,
+        article_number,
+        revision,
         author_name: r.author_name,
         created_at: r.created_at,
         content,
@@ -265,7 +399,7 @@ async fn queue(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Moderation isn't available right now.");
     };
-    match fetch_queue(pool, page).await {
+    match fetch_queue(pool, page, &user.subject).await {
         Ok(page) => no_store(Json(page).into_response()),
         Err(e) => unavailable(e),
     }
@@ -306,10 +440,10 @@ pub fn validate_decision(body: &DecisionBody) -> Result<(&'static str, Option<St
 fn parse_item(kind: &str, id: &str) -> Option<(Kind, Option<String>, Option<i64>)> {
     match Kind::parse(kind)? {
         Kind::Ticket => is_ticket_number(id).then(|| (Kind::Ticket, Some(id.to_owned()), None)),
-        Kind::Reply => {
+        k @ (Kind::Reply | Kind::KbRevision) => {
             let ok = !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
             let n = ok.then(|| id.parse::<i64>().ok()).flatten().filter(|n| *n > 0)?;
-            Some((Kind::Reply, None, Some(n)))
+            Some((k, None, Some(n)))
         }
     }
 }
@@ -337,6 +471,16 @@ async fn load_item(
                 .bind(reply)
                 .fetch_optional(pool)
                 .await
+        }
+        Kind::KbRevision => {
+            let row: Option<(String, String, String, String, String, String, String, String, Option<String>)> = sqlx::query_as(
+                "SELECT author_subject, status, title, summary, applies_to, symptoms, cause, resolution, note \
+                 FROM kb_revision WHERE id = $1 AND status <> 'draft'",
+            )
+            .bind(reply)
+            .fetch_optional(pool)
+            .await?;
+            Ok(row.map(|(a, s, t, su, ap, sy, c, r, n)| (a, s, kb_revision_text(&t, &su, &ap, &sy, &c, &r, n.as_deref()))))
         }
     }
 }
@@ -390,16 +534,26 @@ async fn decide_item(
     };
     let status = if decision == "approve" { "published" } else { "rejected" };
     match write_decision(pool, kind, ticket.as_deref(), reply, &text, &user, decision, note.as_deref(), status).await {
-        Ok(true) => {
+        Ok(Written::Moved) => {
             tracing::info!(kind = kind.as_str(), id, decision, "moderation decision");
             no_store(Json(DecisionResult { kind: kind.as_str(), id, moderation: status }).into_response())
         }
-        Ok(false) => error(StatusCode::CONFLICT, ALREADY_REVIEWED),
+        Ok(Written::NotHeld) => error(StatusCode::CONFLICT, ALREADY_REVIEWED),
+        Ok(Written::Stale) => error(StatusCode::CONFLICT, STALE_KB),
         Err(e) => unavailable(e),
     }
 }
 
-/// The guarded update and the decision row, in one transaction (AC-009-13). `false` when the item wasn't held.
+/// What a decision write did.
+#[derive(Debug, PartialEq, Eq)]
+enum Written {
+    Moved,
+    NotHeld,
+    /// A KB approval whose base isn't the live revision any more (AC-009-23).
+    Stale,
+}
+
+/// The guarded update and the decision row, in one transaction (AC-009-13).
 #[allow(clippy::too_many_arguments)]
 async fn write_decision(
     pool: &PgPool,
@@ -411,9 +565,19 @@ async fn write_decision(
     decision: &str,
     note: Option<&str>,
     status: &str,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Written, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let moved = match kind {
+        Kind::KbRevision => {
+            match kb_decision(&mut tx, reply.unwrap_or_default(), decision == "approve").await? {
+                Written::Moved => 1,
+                other => {
+                    tx.rollback().await?;
+                    return Ok(other);
+                }
+            }
+        }
+        _ => match kind {
         Kind::Ticket => sqlx::query(
             "UPDATE ticket SET moderation_status = $2, moderation_decided_at = now() \
              WHERE number = $1 AND moderation_status = 'held'",
@@ -426,35 +590,91 @@ async fn write_decision(
         )
         .bind(reply)
         .bind(status),
+        Kind::KbRevision => unreachable!("handled above"),
     }
     .execute(&mut *tx)
     .await?
-    .rows_affected();
+    .rows_affected(),
+    };
     if moved == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(Written::NotHeld);
     }
     sqlx::query(
-        "INSERT INTO moderation_decision (item_kind, ticket_number, reply_id, content_sha256, verdict_id, \
+        "INSERT INTO moderation_decision (item_kind, ticket_number, reply_id, kb_revision_id, content_sha256, verdict_id, \
                                           moderator_subject, moderator_name, decision, note) \
-         VALUES ($1, $2, $3, $4, \
+         VALUES ($1, $2, $3, $9, $4, \
                  (SELECT id FROM moderation_verdict \
                   WHERE ($1 = 'ticket' AND ticket_number = $2) OR ($1 = 'reply' AND reply_id = $3) \
+                     OR ($1 = 'kb_revision' AND kb_revision_id = $9) \
                   ORDER BY created_at DESC, id DESC LIMIT 1), \
                  $5, $6, $7, $8)",
     )
     .bind(kind.as_str())
     .bind(ticket)
-    .bind(reply)
+    .bind(if kind == Kind::Reply { reply } else { None })
     .bind(sha256_hex(text))
     .bind(&user.subject)
     .bind(&user.name)
     .bind(decision)
     .bind(note)
+    .bind(if kind == Kind::KbRevision { reply } else { None })
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Written::Moved)
+}
+
+/// A KB revision's decision (AC-009-23), with the article row locked: the revision must be `held`, and an
+/// approval needs its base to still be the live revision. Approval copies the fields into `kb_article`, leaving
+/// views and helpful counts alone (AC-001-46).
+async fn kb_decision(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64, approve: bool) -> Result<Written, sqlx::Error> {
+    let Some(article_id): Option<i32> = sqlx::query_scalar("SELECT article_id FROM kb_revision WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+    else {
+        return Ok(Written::NotHeld);
+    };
+    let live: Option<i64> = sqlx::query_scalar("SELECT live_revision_id FROM kb_article WHERE id = $1 FOR UPDATE")
+        .bind(article_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let row: Option<(String, Option<i64>)> =
+        sqlx::query_as("SELECT status, base_revision_id FROM kb_revision WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some((status, base)) = row else { return Ok(Written::NotHeld) };
+    if status != "held" {
+        return Ok(Written::NotHeld);
+    }
+    if !approve {
+        sqlx::query("UPDATE kb_revision SET status = 'rejected', moderation_decided_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        return Ok(Written::Moved);
+    }
+    if base != live {
+        return Ok(Written::Stale);
+    }
+    sqlx::query(
+        "UPDATE kb_revision SET status = 'published', published_at = now(), moderation_decided_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE kb_article a SET title = r.title, category = r.category, summary = r.summary, applies_to = r.applies_to, \
+                symptoms = r.symptoms, cause = r.cause, resolution = r.resolution, note = r.note, published = true, \
+                live_revision_id = r.id, updated_at = now() \
+         FROM kb_revision r WHERE r.id = $1 AND a.id = r.article_id",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(Written::Moved)
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {
