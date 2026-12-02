@@ -664,6 +664,26 @@ The security reviewer spent several rounds attacking the run log, which makes it
 
 ---
 
+### 2026-12-02: Four factory releases, a run log that kept failing review, and lessons about "ready"
+
+**Factory 0.6.1 to 0.6.4.**
+- **0.6.1: builders finish in the foreground.** Two builds ended their turn while `docker compose up` was still starting ("I'll run E2E once it's up"). The runner was destroyed and nothing had been pushed. The prompts now say: run in the foreground, push after each green commit, and open the PR before stopping. CHG-017 built cleanly on the first try after the update.
+- **0.6.2 to 0.6.4: who may write the run log.** The security reviewer rejected four designs in turn:
+  1. The builder App writes it. A prompt-injected builder can rewrite history.
+  2. A write deploy key. It isn't scoped to a branch and can push workflow files.
+  3. One telemetry App on every repo. A leaked key reaches the factory's release tags.
+  4. App secrets as repository secrets. `secrets: inherit` hands them to every AI job.
+
+  The shipped design: a per-project telemetry App with Contents permission only, never installed on SoftwareFactory, and the only actor allowed to write the branch. Its key lives in a `telemetry` environment that only `main` can use, read only by the collector. Every AI job refuses to run if the key is visible to it, and the collector refuses to run if the environment isn't scoped to `main`.
+- **0.6.3: a living code map.** `docs/architecture.md` and `docs/features.md` (#85) map every feature to its spec, routes, files, tables and tests. Builders now keep them current in the same PR, and the reviewer flags drift. Writing them turned up six places where the specs and the code disagreed, and a real bug: the nav linked to two pages that didn't exist (fixed by CHG-016).
+
+**Lessons from Jon's side of the table:**
+- I told Jon to merge a PR that had an open security thread, and its checks were still running. Now "ready" means checked right then: every check finished and passed, zero open threads, and mergeable. The PR watcher only says "VERIFIED READY" when all three hold.
+- A thread sat for an hour because I parked it behind another PR ("this moves to v0.6.2 once #29 merges"). Now I never park a thread. I fix it, or drop the contested part so the rest can land. The watcher flags old threads.
+- A slip: I committed in a clone where a background agent was mid-merge. Parallel agents now each get their own git worktree.
+
+**Running it locally.** Docker Desktop on Windows can't build this repo with its built-in builder ("changes out of order"). A separate `buildx` builder works, and the workaround is in `docs/running-locally-with-sign-in.md`.
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -678,7 +698,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
 | Features shipped by the factory | 16: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row), CHG-016 (Not Found page and nav), CHG-017 (scripted ticket life events) and CHG-018 (Bot Directory and Bot Profile), all built by the builder App | 2026-12-02 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
-| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
+| Factory plugins / skills / agents | 3 / 8 / 3, released through v0.6.3 (22 releases), v0.6.4 in review. Gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution, usage-limit pauses, the run log and the code-map rule | 2026-12-01 |
 
 ## Presentation ideas (collected as we go)
 
