@@ -41,6 +41,7 @@ flowchart LR
 - **Session lifetime:** 8 hours absolute or 1 hour idle. Each login prunes expired attempts and sessions.
 - **Who is signed in:** `Auth::user_from_headers` (used by tickets) or the `CurrentUser` extractor (used by `/api/me`), both in `apps/api/src/auth.rs`. The `roles` claim is filtered to the 4 known roles.
 - **Role checks live in one place:** `impl CurrentUser` in `auth.rs`, with `can_file_tickets` (`user` or `employee`) and `is_staff` (`employee`, `moderator` or `admin`). Queue scope is decided only by `scope_for` in `tickets.rs`.
+- **Scripted ticket events (CHG-017):** `apps/api/src/tickets/script.rs` is a pure module with no I/O. A ticket's events, scripted state and SLA are a function of its `number`, `priority` and `created_at`, with the database's `now()` read in the same query as the ticket (Q212). Nothing is stored: no table, job or migration.
 - **CSRF:** state-changing authenticated routes check `Auth::is_same_origin` (`Origin` equals `PUBLIC_URL`), and `logout` does the same check inline. Anonymous KB feedback instead requires `Content-Type: application/json`, which forces a CORS preflight (AC-001-32).
 - **Sign-in off:** without `OIDC_ISSUER` the API starts with sign-in off, and every visitor is signed out. Half-configured OIDC stops startup.
 - **Web:** `useMe()` (`src/lib/use-me.ts`) returns `undefined` while loading, `null` when signed out, or the account.

@@ -34,6 +34,45 @@ export type Ticket = {
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
   canReply: boolean
+  /** Scripted events that are due, in step order (AC-006-33). */
+  events?: TicketEvent[]
+  /** The SLA snapshot at the server's now (AC-006-33). */
+  sla?: Sla
+}
+
+/** One scripted system event (AC-006-33). Its text is a fixed line, never visitor text. */
+export type TicketEvent = {
+  step: number
+  kind: 'acknowledged' | 'state_changed' | 'sla_paused' | 'sla_resumed' | 'escalated' | 'sla_breached'
+  at: string
+  text: string
+}
+
+/** The SLA snapshot (AC-006-33). `pausedNote` is set only while the SLA is paused. */
+export type Sla = {
+  targetSeconds: number
+  elapsedSeconds: number
+  pausedNote: string | null
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** Time remaining: `HH:MM:SS` under 24 hours, `Nd HH:MM` from 24 hours, with a leading `-` once breached (AC-006-36). */
+export function formatSlaRemaining(seconds: number): string {
+  const sign = seconds < 0 ? '-' : ''
+  const s = Math.abs(Math.trunc(seconds))
+  const [d, h, m] = [Math.floor(s / 86400), Math.floor((s % 86400) / 3600), Math.floor((s % 3600) / 60)]
+  return d > 0 ? `${sign}${d}d ${pad(h)}:${pad(m)}` : `${sign}${pad(h)}:${pad(m)}:${pad(s % 60)}`
+}
+
+export type SlaState = 'on-track' | 'at-risk' | 'breached'
+
+/** Elapsed percentage (rounded down), the bar value (capped at 100) and the state in words (AC-006-36). */
+export function slaStatus(elapsed: number, target: number): { percent: number; value: number; status: SlaState; label: string } {
+  const percent = Math.floor((elapsed * 100) / target)
+  const status: SlaState = percent >= 100 ? 'breached' : percent >= 50 ? 'at-risk' : 'on-track'
+  const label = { 'on-track': 'on track', 'at-risk': 'breach expected', breached: 'breached' }[status]
+  return { percent, value: Math.min(Math.max(percent, 0), 100), status, label }
 }
 
 /** One reply on a ticket (AC-006-23). Every reply is held until moderation exists (Q203). */

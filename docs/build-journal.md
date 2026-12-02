@@ -632,6 +632,20 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - The Not Found page never repeats the URL. One test opens a path with encoded `<b>` markup and a phone number in it and checks that none of it reaches the page.
 - In the local E2E run, every CHG-016 test passed in both projects (118 of 120 overall). The 2 failures were AC-004-19's Human status order on Home. That panel sorts worst-first, and the local checker had marked a service down, so the order differed from the test's expectation. CHG-016 doesn't touch that code.
 
+### 2026-12-02: Scripted ticket life events (CHG-017)
+
+**What:** A filed ticket no longer sits in "New" with an empty Activity feed. The help desk now runs its process at the ticket with total sincerity: an acknowledgement, triage, an Agent starting work, an SLA pause because the affected human is at lunch (or in a meeting about meetings), "Awaiting Human Feelings", an escalation at 50% of the SLA and a breach to Manager's Manager at 100%. Ticket Detail gains the Penpot SLA meter ("Time to resolution", a countdown, a progress bar and "72% elapsed · breach expected"), and the state badge, the queue and Home all show the scripted state.
+
+**How:**
+- **No table, no job, no clock in Rust.** `tickets/script.rs` is a pure function of the ticket's number, priority and creation time: FNV-1a 64 of the number seeds SplitMix64, and 12 draws in a fixed order pick the lines and offsets. The detail and queue queries read `created_at` and the database's `now()` as epoch seconds in the same query, so Ticket Detail and the queue agree at the same moment.
+- **Test-first, both sides.** The script's 10 unit tests pin the published FNV-1a and SplitMix64 vectors, a golden schedule for `INC0000001`, every pool line and every offset reached across 1,000 numbers, and step order for every priority. The 10 new Postgres tests backdate `created_at` to reach steps that need hours of wall-clock time. On the web, `SlaMeter.test.tsx` uses fake timers for the countdown, the frozen pause and the once-only "SLA at risk." and "SLA breached." announcements.
+- **One existing test changed for a real reason.** AC-006-12's queue test filed a "new" ticket 10 minutes old and expected "new". Under AC-006-34 that ticket is now Triaged, so the test's newest ticket is 1 minute old instead. The CHG-015 E2E locator for replies now selects `article[data-kind="reply"]`, because Activity always has the acknowledgement too.
+
+**Worth telling:**
+- tailwind-merge ate the timer's font size. `cn("text-mono-lg", "text-success")` keeps only the last `text-*` class, so the timer lost its Mono Large style. The component test caught it, and the meter's tone classes are now plain strings, with a comment saying why.
+- A first `cargo fmt` reformatted the whole crate, about 2,500 lines in files this change doesn't touch, because the repo isn't rustfmt-clean. It was reverted before the first commit.
+- Locally, 192 web unit tests, 187 API tests and 34 ticket E2E tests (mobile and desktop) passed.
+
 ---
 
 ### 2026-12-02: Bot Directory and Bot Profile (CHG-018)
@@ -662,7 +676,7 @@ The security reviewer spent several rounds attacking the run log, which makes it
 | Design tokens | 148 in Penpot (64 primitive, 42 light, 42 dark) | 2026-11-24 |
 | Components | 22 (adds Mobile Top Bar, Mobile Nav and Ticket Card) | 2026-11-25 |
 | Lines of app code | A walking skeleton only (ADR-0001): about 120 lines of Rust and 200 of TSX. The rest comes from the agent pipeline. | 2026-11-25 |
-| Features shipped by the factory | 15: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row), CHG-016 (Not Found page and nav) and CHG-018 (Bot Directory and Bot Profile), all built by the builder App | 2026-12-02 |
+| Features shipped by the factory | 16: CHG-001 (KB list), CHG-002 (KB on Postgres), CHG-003 (E2E and axe), CHG-004 (KB article page), CHG-005 (API hardening), CHG-006 (sign-in), CHG-007 (Home portal), CHG-008 (status page), CHG-009 (submit a ticket), CHG-010 (ticket queue), CHG-012 (Home: my open tickets), CHG-013 (Home human status), CHG-014 (Home desktop row), CHG-016 (Not Found page and nav), CHG-017 (scripted ticket life events) and CHG-018 (Bot Directory and Bot Profile), all built by the builder App | 2026-12-02 |
 | Research spikes done | 4 of 9 (LLM, OIDC, Spicy classifier, agent orchestration, which also covers specs and memory) | 2026-11-25 |
 | Factory plugins / skills / agents | 3 / 8 / 3, released through v0.5.3 (18 releases), with 0.5.4 to 0.6.0 in review, with gates, review, security review, respond, settle, auto-merge, check fixing, conflict resolution and usage-limit pauses | 2026-12-01 |
 

@@ -20,8 +20,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-014](#chg-014-home-desktop-row) | Home: desktop row | SPEC-004, AC-004-20 to AC-004-24 | Shipped |
 | [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
-| [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Specced |
+| [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Shipped |
 | [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
+| [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -202,15 +203,13 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 
 ## CHG-017: Scripted ticket life events
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
-
 - **Spec:** SPEC-006, AC-006-30 to AC-006-38
-- **Change:** `changes/CHG-017-scripted-ticket-events/`
+- **Change:** `changes/archive/CHG-017-scripted-ticket-events/`
 - **API:** no new routes. `GET /api/tickets/{number}` gains `events` (due scripted events) and `sla` (`targetSeconds`, `elapsedSeconds`, `pausedNote`). `state` in the detail and in `GET /api/tickets` items is the scripted state while the stored state is `new`.
-- **Backend:** `tickets/script.rs` (new: `fnv1a64`, `SplitMix64`, `script`, `due_events`, `sla_at`, `effective_state`, and the copy pools), called from `get_ticket` and the queue's row query in `tickets.rs`
+- **Backend:** `tickets/script.rs` (new: `fnv1a64`, `SplitMix64`, `script`, `due_events`, `sla_at`, `effective_state`, `iso_utc`, and the copy pools), called from `get_ticket` and the queue's row query in `tickets.rs`
 - **Frontend:** `pages/ticket/TicketActivity.tsx` (system entries merged with replies), `pages/ticket/SlaMeter.tsx` (new), placed by `pages/TicketPage.tsx`; types and SLA helpers in `lib/tickets-api.ts`
 - **Data:** none. Events are computed on read, with no table, job or migration.
-- **Tests:** `tickets/tests/mod.rs` (`ac_006_30` to `ac_006_34`), `pages/ticket/TicketActivity.test.tsx` (AC-006-35), `pages/ticket/SlaMeter.test.tsx` (AC-006-36, AC-006-37). E2E: `e2e/ticket-events.spec.ts` (AC-006-38).
+- **Tests:** `tickets/tests/mod.rs` (`ac_006_30` to `ac_006_34`), `pages/ticket/TicketActivity.test.tsx` (AC-006-35), `pages/ticket/SlaMeter.test.tsx` (AC-006-36, AC-006-37). Unit tests for the pure script live in `tickets/script.rs`. E2E: `e2e/ticket-events.spec.ts` (AC-006-38).
 - **Decisions:** Q114, Q115, Q135 (scripted SLA, states and escalations), Q206, Q211 (this feature next), Q212 (computed on read, seeded from the number), Q213 (the script), Q214 (the scripted state everywhere), Q215 (system entry look), Q216 (the SLA meter)
 
 ## CHG-018: Bot Directory and Bot Profile
@@ -222,6 +221,19 @@ Specced, not built. Until it merges, the paths below are the proposal's plan, no
 - **Data:** none in the database. The 9 personas are static content in `lib/bot-personas.ts`.
 - **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2, plus the helpers for AC-008-5, AC-008-6 and AC-008-12), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8, AC-008-13), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-13), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
 - **Decisions:** Q23, Q29, Q119, Q120, Q147 (placeholder names), Q208, Q217 (this feature next), Q218 (static persona module), Q219 (SPEC-008), Q220 (card and filters), Q221 (the profile and what it leaves out), Q222 (no real accounts yet)
+
+## CHG-019: Moderation pipeline and the Spicy box
+
+Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** `specs/SPEC-009-moderation.md` (created by the build), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29 (modified)
+- **Change:** `changes/CHG-019-moderation-pipeline/`
+- **API (planned):** `GET /api/moderation/queue?page=` and `POST /api/moderation/items/{kind}/{id}/decision` (Moderators only). `GET /api/tickets/:number` and its replies report `moderation` (`pending`, `published`, `held`, `rejected`) in place of `visibility`. Unpublished content is visible only to its author, Moderators and Admins; Employees see published tickets. Public visibility is a follow-up (Q229).
+- **Backend (planned):** `moderation.rs` with `moderation/classifier.rs` (`Classifier`, `FakeClassifier`), `moderation/policy.rs` (`decide`, `THRESHOLDS_VERSION`), `moderation/worker.rs` (`run_once`, `spawn_worker`), the worker spawned in `main.rs`, `MODERATION_BACKEND` (`fake` in `compose.yaml`), and `CurrentUser::sees_unpublished` and `can_moderate` in `auth.rs`
+- **Frontend (planned):** `/moderation` route, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, the Moderators-only nav item in `components/app/AppShell.tsx`, moderation notes in `pages/TicketPage.tsx`, reply badges in `pages/ticket/TicketActivity.tsx`
+- **Data (planned):** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision`
+- **Tests (planned):** `moderation/tests.rs` (`ac_009_1` to `ac_009_13`, `ac_009_18`), `pages/ModerationPage.test.tsx` (AC-009-15 to AC-009-17), `components/app/AppShell.test.tsx` (AC-009-14). E2E: `e2e/moderation.spec.ts` (AC-009-19), and `e2e/a11y.spec.ts` (AC-009-20).
+- **Decisions:** Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223 (this feature next), Q224 (SPEC-009), Q225 (trait and fake), Q226 (states and policy), Q227 (in-process worker, fail closed), Q228 (what's stored), Q229 (who sees unpublished content; public later), Q230 (the Spicy box page), Q231 (author-facing labels), Q232 (backfill)
 
 ## How to keep this current
 
