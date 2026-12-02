@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191).
-- Out: attachments, LLM suggested fixes (Q117), SLA timers, state changes, internal notes, LLM agent replies, and scripted activity entries, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017).
+- Out: attachments, LLM suggested fixes (Q117), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -152,6 +152,67 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - sign out and confirm the ticket's URL still shows not-found
   - run axe on the detail page with replies and the reply form showing an inline error, in both themes at both viewports
 
+**Scripted events API (CHG-017)**
+- **AC-006-30** (CHG-017): The API shall compute a ticket's script, its full schedule of up to 8 scripted events, as a pure function of the ticket's `number`, `priority` and creation time. It takes no other input: no clock, no OS randomness, no request data and no database state.
+  - The same inputs always give the same script, on every server and every release that doesn't change this criterion.
+  - The seed is the FNV-1a 64-bit hash (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`) of the number's ASCII bytes. It seeds a SplitMix64 generator (increment `0x9E3779B97F4A7C15`, then the standard mixing steps with `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`; all arithmetic wraps).
+  - Each choice is `next() % n`, drawn in this fixed order: (1) acknowledgement line, (2) triage offset, (3) triage line, (4) start-work offset, (5) start-work line, (6) pause start, (7) pause pair, (8) pause length, (9) waiting offset, (10) waiting line, (11) at-risk line, (12) breach line. An offset range `lo–hi` is `lo + next() % (hi − lo + 1)` whole minutes.
+  - Reading a ticket never writes anything. There's no table, job or migration.
+- **AC-006-31** (CHG-017): The script shall have these steps, in this order. "SLA minute" means minutes of SLA clock time since creation, which doesn't count the pause.
+
+  | Step | `kind` | When (SLA minute) | Text |
+  |---|---|---|---|
+  | 1 | `acknowledged` | 0 | one line from pool A |
+  | 2 | `state_changed` (`new` → `triaged`) | 2–6 | "State changed: New → Triaged." then a line from pool B |
+  | 3 | `state_changed` (`triaged` → `in_progress`) | 15–30 | "State changed: Triaged → In Progress." then a line from pool C |
+  | 4 | `sla_paused` | 45–75 | the pause line of one pair from pool D |
+  | 5 | `sla_resumed` | step 4 plus a pause of 30–60 wall-clock minutes | the resume line of the same pair |
+  | 6 | `state_changed` (`in_progress` → `waiting_on_human`) | 90–110 | "State changed: In Progress → Awaiting Human Feelings." then a line from pool E |
+  | 7 | `escalated` | 50% of the SLA target | one line from pool F |
+  | 8 | `sla_breached` | 100% of the SLA target | one line from pool G |
+
+  - An event's time is the creation time (whole seconds, rounded down) plus its SLA minute, plus the pause length when the event comes after the pause starts. Step 5 is the pause's end.
+  - With these ranges, the steps always fall in this order and at distinct times, for every priority (P1's 50% is minute 120, after step 6's latest minute, 110).
+  - The script has no further steps. It never reaches `resolved`, `resolved_disputed` or `rejected`, so a scripted ticket stays in the Open tab (AC-006-34).
+  - Event text never includes anything a visitor typed: not the summary, description or the affected human's name or role. The lines say "affected human".
+- **AC-006-32** (CHG-017): The SLA target shall come from the ticket's priority: P1 4 hours, P2 8 hours, P3 24 hours, P4 72 hours. At a moment `t` after creation, the elapsed SLA time is the wall-clock time since creation minus the part of the pause that has passed. While `t` is inside the pause, the SLA is paused and elapsed time doesn't grow. Elapsed time keeps growing after the target, so the SLA can be breached by any amount.
+- **AC-006-33** (CHG-017): `GET /api/tickets/:number` shall add two fields for the readers AC-006-6 allows. "Now" is the database's `now()`, read in the same query as the ticket.
+  - `events`: the script's steps whose time is at or before now, in step order. Each has `step` (1–8), `kind`, `at` (ISO 8601 UTC, as `createdAt`) and `text`. Steps that aren't due yet are never sent.
+  - `sla`: `targetSeconds`, `elapsedSeconds` (at now, AC-006-32), and `pausedNote`. While the SLA is paused, `pausedNote` is the text of step 4, and otherwise it's `null`.
+
+  Everyone else still gets the AC-006-6 `404`, and every response keeps `Cache-Control: no-store` and `Vary: Cookie`. Events never appear in the queue's rows, counts or `q` search, or on Home. Replies are unchanged.
+- **AC-006-34** (CHG-017): While a ticket's stored state is `new`, the API shall report its scripted state: the `to` state of the latest due `state_changed` event, or `new` when none is due. That's the `state` in `GET /api/tickets/:number` and in each `GET /api/tickets` item, so Ticket Detail, the Ticket Queue and Home's My open tickets agree. When the stored state is anything else, the API reports the stored state. Nothing writes a state yet, so this rule only takes effect when a later change adds real state changes.
+  - The queue's tabs, counts and `q` still filter on the stored column. Scripted states are all open states, so a ticket's tab never disagrees with the state it shows.
+  - The queue reads now from the database in the same query, so its states agree with Ticket Detail at the same moment.
+
+**Scripted events on Ticket Detail (CHG-017)**
+- **AC-006-35** (CHG-017): The Activity section (AC-006-25) shall show the ticket's `events` and `replies` in one list, oldest first by time. When an event and a reply share a time, the event comes first. A system entry is visibly different from a reply, and says it's automated:
+  - it's an `article` without a card: a small decorative dot (`aria-hidden`) on a thin vertical rule, then the text in `text-small text-muted-foreground`
+  - after the text, the caption "Automated" and the time in the style guide format inside `<time dateTime="…">` (Mono), separated by a middle dot
+  - it never shows a name, an avatar, a role label or the reply form's controls
+
+  Event text renders as React text only, never as HTML (as AC-006-28). "No replies yet." now shows after the last entry whenever the ticket has no replies, because every ticket has at least the acknowledgement.
+- **AC-006-36** (CHG-017): Ticket Detail shall show an SLA meter (design-spec §6.1 and §11, Penpot "SLA"):
+  - an H2 "Time to resolution" in the Overline style
+  - the time remaining (`targetSeconds − elapsedSeconds`) in Mono Large: `HH:MM:SS` under 24 hours, `Nd HH:MM` from 24 hours, and with a leading `-` once breached (`-03:14:09`, `-1d 02:00`)
+  - a progress bar (`role="progressbar"`, accessible name "SLA elapsed", `aria-valuemin` 0, `aria-valuemax` 100, `aria-valuenow` the elapsed percentage capped at 100)
+  - a caption: the elapsed percentage, rounded down, then a middle dot and "on track" (under 50%), "breach expected" (50–99%) or "breached" (100% and over), for example "72% elapsed · breach expected". While paused, the caption ends with the `pausedNote` instead: "34% elapsed · SLA paused: affected human is at lunch."
+  - tone: `success` under 50%, `warning` from 50%, `danger` from 100%, and `muted-foreground` while paused, on the timer and the bar. The caption always carries the state in words, so color is never the only signal.
+
+  From 1280px it's the first card in the right rail, above Details. Below 1280px it comes after the ticket header and before the description (design-spec §3).
+- **AC-006-37** (CHG-017): The SLA meter shall count down once a second from the response's snapshot: elapsed is `elapsedSeconds` plus the whole seconds since the response arrived. While `pausedNote` is set, it doesn't tick.
+  - The page doesn't poll or refetch. A scripted event, pause or resume that falls due while the page is open shows on the next load.
+  - The timer isn't announced as it ticks (`aria-live="off"`). When the meter crosses 50% or 100% while the page is open, a visually hidden polite live region says "SLA at risk." or "SLA breached." once.
+  - The interval stops when the page unmounts.
+- **AC-006-38** (E2E) (CHG-017): The Playwright suite shall:
+  - sign in as `user` and file a ticket. On its detail page, Activity starts with one system entry with "Automated" and a pool A line, the state badge says "New", and the SLA meter shows "Time to resolution", a `HH:MM:SS` timer and "0% elapsed · on track".
+  - see the timer count down within a few seconds
+  - send a reply and see it after the system entry
+  - see the same state, "New", for the ticket on `/tickets`
+  - run axe on the detail page with the system entry, the SLA meter and a reply, in both themes at both viewports
+
+  Later steps need hours of wall-clock time, so the API tests cover them by backdating `created_at`, and the component tests cover them with fixtures.
+
 ## Design
 - **Layout and components:** design-spec §5 (Submit a Ticket and Ticket Detail rows) and the A · Clarity screens. Tokens only. Priority badges use the `priority-p1`…`priority-p4` tokens.
 - **Auth:** `CurrentUser` now carries the session's `subject` (never serialized, so `/api/me` is unchanged). Role checks live in one place, `CurrentUser::can_file_tickets` and `CurrentUser::is_staff` in `apps/api/src/auth.rs`. `Auth::is_same_origin` compares `Origin` with `PUBLIC_URL`; with sign-in off nothing is same-origin.
@@ -164,6 +225,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **`mine` (CHG-012):** `parse_list_query` also reads `mine` (only `true`, at most once). `scope_for(user, mine)` returns the session's subject when `mine` is set, for every role, and otherwise keeps the AC-006-12 rule. The rows and counts queries bind that one scope, so there's no SQL change. Home calls `fetchTicketQueue({ tab: 'open', page: 1, mine: true })` (SPEC-004, AC-004-10). The Ticket Queue UI has no `mine` filter.
 - **Replies (CHG-015):** `apps/api/src/tickets/replies.rs`. `create_reply` runs the AC-006-21 order by hand: origin, session, the number pattern and one `SELECT author_subject` for the AC-006-6 read rule (`404`, same body as `GET`), then `CurrentUser::can_reply_to(ticket_author_subject)` (the author while they hold `user` or `employee`, or any Employee), then `to_bytes` with 32 KiB, then `parse_reply_body` (a JSON object only, since serde would accept `["…"]` for a one-field struct, then `deny_unknown_fields` on `{ body: String }`, so a non-string `body` is a step 6 shape error), then `validate_reply`. The insert is one transaction: `SELECT … FOR UPDATE` on the ticket's row, `count(*)` of its replies (`409` at 200), then `INSERT … RETURNING`. `get_ticket` reads replies only after the read check and adds `replies` (oldest first by `created_at, id`) and `canReply`. Replies never touch the queue's queries. Migration `20261204000001_ticket_replies.sql` adds `ticket_reply` with `CHECK`s on length, role and visibility, and an index on `(ticket_number, created_at, id)`.
 - **Activity (CHG-015):** `src/pages/ticket/TicketActivity.tsx` renders the H2 "Activity", Activity Entries (muted surface, name in `text-label`, role and time in `text-caption text-muted-foreground`, `<time>` in mono), "No replies yet.", and the reply form while `canReply`. On Ticket Detail's grid it's the third child: `xl:col-start-1` under the description, while Details spans both rows (`xl:row-span-2`), so below 1280px it follows Details. A sent reply is appended in state. `validateReply`, `sendReply` and `ReplyFieldError` live in `src/lib/tickets-api.ts`; a `401` reuses `SignedOutError`.
+- **Scripted events and the SLA (CHG-017):** `apps/api/src/tickets/script.rs` holds pure functions with no I/O: `fnv1a64`, `SplitMix64`, `script(number, priority, created_epoch)`, `due_events`, `sla_at`, `effective_state` and `iso_utc` (days-to-civil-date), plus the only copy of the event lines (pools A to G). `get_ticket` (`TICKET_SQL`) and the queue's row query (`QUEUE_COLUMNS`) read `floor(extract(epoch FROM created_at))::bigint AS created_epoch` and `floor(extract(epoch FROM now()))::bigint AS now_epoch` in the same query, so there's no clock in Rust and no second query. The script is computed only after the AC-006-6 read check. Tabs, counts and `q` still filter on the stored `state`. On the web, `src/pages/ticket/SlaMeter.tsx` is the first grid child (`xl:col-start-2 xl:row-start-1`), so below 1280px it follows the header, and Details moves to `xl:row-start-2`. Its timer and bar tones are plain class strings, because `cn()`'s tailwind-merge would drop `text-mono-lg` as a conflicting `text-*`. `TicketActivity.tsx` merges `events` and `replies` with a stable sort (events first on a tie) and renders `SystemEntry` (`data-kind="system"`) next to `ActivityEntry` (`data-kind="reply"`). `formatSlaRemaining` and `slaStatus` live in `src/lib/tickets-api.ts`.
 - **Copy:** the signed-out prompt and the "awaiting review" notice are plain language (style guide §3).
 
 ## Security
@@ -195,6 +257,9 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | Denial of service | One ticket collects unbounded replies, so every read of it grows without limit (CHG-015) | At most 200 replies per ticket, enforced under a row lock so concurrent posts can't pass it (AC-006-24). The worst-case ticket response is about 2.4 MB (control characters escape to 6 bytes each in JSON). | `ac_006_24_the_201st_reply_gets_409_and_writes_nothing`, `ac_006_24_concurrent_replies_never_pass_the_limit` |
 | Denial of service | **Accepted risk.** A signed-in requester or Employee scripts valid replies across many tickets (CHG-015) | Replying needs a session and the reply permission. Rate limiting is the platform's edge protection (Q99), as for ticket filing. The Research Backlog's "Edge protection for the public API" row now names replies. | None (no in-app behavior) |
 | Elevation of privilege | A Moderator, Admin, role-less account, or another User replies to a ticket (CHG-015) | `can_reply_to` is the one check: the ticket's author holding `user` or `employee`, or any Employee. The page hides the form when `canReply` is `false`, but the API decides. | `ac_006_20_can_reply_to_covers_every_role`, `ac_006_20_requester_and_employee_reply_and_others_get_403`, `TicketActivity.test.tsx` (AC-006-26: no form when `canReply` is false) |
+| Information disclosure | Events or the SLA leak a held ticket to someone who can't read it (CHG-017) | They're added to the `GET /api/tickets/:number` response only after the AC-006-6 read check. The queue exposes only the state, which it already returned. `no-store` and `Vary: Cookie` are unchanged. | `ac_006_33_only_the_tickets_readers_see_events_and_sla` |
+| Tampering | Visitor text reaches event lines, so markup or a joke at a named person appears as system speech (CHG-017) | Lines are fixed strings with no interpolation, and the web renders them as text. | `ac_006_31_event_text_never_includes_ticket_fields`, `TicketActivity.test.tsx` (AC-006-35: event text renders as text) |
+| Denial of service | Cost per read (CHG-017) | 12 draws and 8 steps per ticket, at most 20 per queue page, with no extra query | `ac_006_34_queue_states_come_from_one_query` |
 | Elevation of privilege | A role without filing rights files, or a non-author reads a held ticket | Role checks in one place: `CurrentUser::can_file_tickets` and `CurrentUser::is_staff`. | `ac_006_1_no_session_is_401_and_no_filing_role_is_403`, `ac_006_6_author_and_staff_can_read_the_ticket` |
 
 ## Test map
@@ -229,9 +294,19 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 | AC-006-27 | `TicketActivity.test.tsx` (AC-006-27: client validation and focus; 2,000 astral characters pass; server `400` and `409` inline; Sending… blocks a second post; success appends, clears, keeps focus and announces; `401` sign-in link; other errors keep the text; axe with an error in both themes) |
 | AC-006-28 | `TicketActivity.test.tsx` (AC-006-28: a reply with markup renders as text) |
 | AC-006-29 | `e2e/ticket-replies.spec.ts` (AC-006-29: user and employee reply, both oldest first after reload, not found signed out; axe with replies and an inline error, 2 themes × 2 viewports) |
+| AC-006-30 | `ac_006_30_fnv1a64_and_splitmix64_match_known_vectors` (FNV-1a 64 of `""` is `cbf29ce484222325` and of `"a"` is `af63dc4c8601ec8c`; SplitMix64 from seed 0 first gives `e220a8397b1dcdaf`), `ac_006_30_the_script_is_a_pure_function_of_number_priority_and_time` (a pinned golden script for `INC0000001`), `ac_006_30_every_pool_line_and_offset_is_reachable` (over 1,000 numbers), `ac_006_30_reading_a_ticket_writes_nothing` |
+| AC-006-31 | `ac_006_31_steps_are_in_order_at_distinct_times_for_every_priority`, `ac_006_31_the_script_never_reaches_a_closed_state`, `ac_006_31_event_text_never_includes_ticket_fields`, `ac_006_31_copy_pools_follow_the_style_guide` |
+| AC-006-32 | `ac_006_32_sla_targets_follow_priority`, `ac_006_32_elapsed_time_skips_the_pause_and_runs_past_the_target` |
+| AC-006-33 | `ac_006_33_only_due_events_are_returned` (with `created_at` backdated in the test database), `ac_006_33_due_events_and_scripted_state_at_each_step`, `ac_006_33_event_times_are_iso_8601_utc`, `ac_006_33_sla_snapshot_and_paused_note`, `ac_006_33_only_the_tickets_readers_see_events_and_sla` |
+| AC-006-34 | `ac_006_34_state_follows_the_script_while_stored_state_is_new`, `ac_006_34_a_stored_state_other_than_new_wins`, `ac_006_34_queue_and_detail_agree_and_tabs_are_unchanged`, `ac_006_34_queue_states_come_from_one_query` |
+| AC-006-35 | `TicketActivity.test.tsx` (AC-006-35: events and replies merged by time, event first on a tie; system entry with "Automated" and time, no name or role; "No replies yet." after the entries; event text renders as text; axe in both themes) |
+| AC-006-36 | `SlaMeter.test.tsx` (AC-006-36: heading, timer formats including `Nd HH:MM` and negative, progress bar values, captions for each state and paused; axe in both themes), `TicketActivity.test.tsx` (AC-006-36: the SLA meter comes before the description and Details) |
+| AC-006-37 | `SlaMeter.test.tsx` (AC-006-37: ticks with fake timers, frozen while paused, announces "SLA at risk." and "SLA breached." once each, stops on unmount) |
+| AC-006-38 | `e2e/ticket-events.spec.ts` (AC-006-38: acknowledgement, New, meter counting down, reply after the system entry, same state on `/tickets`; axe 2 themes × 2 viewports) |
 
 ## History
 - CHG-009 (2026-12-01): added AC-006-1 to AC-006-11. Archived in `changes/archive/CHG-009-submit-ticket/`.
 - CHG-010 (2026-12-01): added AC-006-12 to AC-006-18 (the Ticket Queue). Archived in `changes/archive/CHG-010-ticket-queue/`.
 - CHG-012 (2026-12-01): added AC-006-19 (`mine=true` on the list, for Home's "My open tickets"). Archived in `changes/archive/CHG-012-home-my-tickets/`.
 - CHG-015 (2026-12-01): added AC-006-20 to AC-006-29 (ticket replies and the Activity section on Ticket Detail). Archived in `changes/archive/CHG-015-ticket-replies/`.
+- CHG-017 (2026-12-02): added AC-006-30 to AC-006-38 (scripted ticket life events, the scripted state and the SLA meter). AC-006-35 extends AC-006-25 ("No replies yet." follows the entries), and AC-006-6, AC-006-9 and AC-006-12 report the scripted state through AC-006-34. Archived in `changes/archive/CHG-017-scripted-ticket-events/`.

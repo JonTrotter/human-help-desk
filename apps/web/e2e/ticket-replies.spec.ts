@@ -42,7 +42,8 @@ async function sendReply(page: Page, text: string) {
   await expect(page.getByRole('status').filter({ hasText: 'Reply sent.' })).toBeAttached()
 }
 
-const entries = (page: Page) => page.getByRole('region', { name: 'Activity' }).getByRole('article')
+// Reply entries only: since CHG-017, Activity also holds scripted system entries.
+const entries = (page: Page) => page.getByRole('region', { name: 'Activity' }).locator('article[data-kind="reply"]')
 
 async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number]) {
   const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
-import type { Reply } from '@/lib/tickets-api'
+import type { Reply, TicketEvent } from '@/lib/tickets-api'
 import { TicketActivity } from './TicketActivity'
 
 const NUMBER = 'INC0000042'
@@ -287,5 +287,126 @@ describe('Reply moderation badges', () => {
     ])
     const badges = screen.getAllByTestId('reply-moderation-badge').map((b) => b.textContent)
     expect(badges).toEqual(['Checking', 'Pending review', 'Not approved'])
+  })
+})
+
+const event = (step: number, over: Partial<TicketEvent> = {}): TicketEvent => ({
+  step,
+  kind: 'acknowledged',
+  at: '2026-12-01T09:14:05Z',
+  text: 'Ticket received. The affected human has been sent an email. They have 1,412 unread.',
+  ...over,
+})
+
+describe('Ticket Activity: scripted events', () => {
+  function renderWith(events: TicketEvent[], replies: Reply[], canReply = true) {
+    return render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <TicketActivity number={NUMBER} events={events} replies={replies} canReply={canReply} />
+      </MemoryRouter>,
+    )
+  }
+
+  it('AC-006-35: events and replies merged by time, event first on a tie', () => {
+    renderWith(
+      [
+        event(1),
+        event(2, { kind: 'state_changed', at: '2026-12-01T09:20:05Z', text: 'State changed: New → Triaged. Rule 14 applied.' }),
+        event(3, { kind: 'state_changed', at: '2026-12-01T09:40:05Z', text: 'State changed: Triaged → In Progress.' }),
+      ],
+      [reply(1, { createdAt: '2026-12-01T09:14:30Z' }), reply(2, { createdAt: '2026-12-01T09:40:05Z' })],
+    )
+    const entries = screen.getAllByRole('article')
+    expect(entries.map((e) => e.dataset.kind)).toEqual(['system', 'reply', 'system', 'system', 'reply'])
+    expect(entries[3]).toHaveTextContent('Triaged → In Progress')
+    expect(entries[4]).toHaveTextContent('Reply 2')
+  })
+
+  it('AC-006-35: a system entry says "Automated" with its time, and no name, role or controls', () => {
+    renderWith([event(1)], [], false)
+    const entry = screen.getByRole('article')
+    expect(entry).toHaveAttribute('data-kind', 'system')
+    expect(entry).toHaveTextContent('Ticket received.')
+    expect(entry).toHaveTextContent('Automated · 2026-12-01 09:14 UTC')
+    const time = within(entry).getByText('2026-12-01 09:14 UTC')
+    expect(time.tagName).toBe('TIME')
+    expect(time).toHaveAttribute('datetime', '2026-12-01T09:14:05Z')
+    expect(time).toHaveClass('text-mono')
+    expect(entry.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    expect(entry).not.toHaveTextContent(/Requester|Agent|Ada Bot/)
+    expect(within(entry).queryByRole('button')).toBeNull()
+    expect(within(entry).queryByRole('img')).toBeNull()
+    expect(entry.querySelector('.text-small.text-muted-foreground')).toHaveTextContent('Ticket received.')
+  })
+
+  it('AC-006-35: "No replies yet." shows after the entries when there are no replies', () => {
+    renderWith([event(1)], [])
+    const empty = screen.getByText('No replies yet.')
+    const entry = screen.getByRole('article')
+    expect(entry.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-006-35: event text renders as text', () => {
+    renderWith([event(1, { text: '<b>bold</b> <img src=x onerror=alert(1)>' })], [])
+    const entry = screen.getByRole('article')
+    expect(entry).toHaveTextContent('<b>bold</b> <img src=x onerror=alert(1)>')
+    expect(entry.querySelector('b, img')).toBeNull()
+  })
+
+  it('AC-006-35: a sent reply goes after the events', async () => {
+    renderWith([event(1)], [])
+    await userEvent.type(field(), 'Have you tried a smaller PR?')
+    await userEvent.click(send())
+    await screen.findByText('Have you tried a smaller PR?')
+    expect(screen.getAllByRole('article').map((e) => e.dataset.kind)).toEqual(['system', 'reply'])
+    expect(screen.queryByText('No replies yet.')).toBeNull()
+  })
+
+  it('AC-006-35: has no axe violations with events and replies, in both themes', async () => {
+    const { container } = renderWith([event(1)], [reply(1, { createdAt: '2026-12-01T10:00:00Z' })])
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('AC-006-36: the SLA meter comes before the description and Details on Ticket Detail', async () => {
+    const ticket = {
+      number: NUMBER,
+      type: 'incident',
+      summary: 'Human unresponsive after 3pm',
+      description: 'Stares at the monitor.',
+      affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
+      impact: 'high',
+      urgency: 'medium',
+      priority: 'P2',
+      state: 'triaged',
+      moderation: 'held',
+      createdAt: '2026-12-01T09:14:05Z',
+      authorName: 'Ada Bot',
+      replies: [],
+      canReply: true,
+      events: [event(1)],
+      sla: { targetSeconds: 28800, elapsedSeconds: 600, pausedNote: null },
+    }
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, { name: 'Ada Bot', email: 'u@hhd.local', roles: ['user'] })
+      if (url === `/api/tickets/${NUMBER}`) return json(200, ticket)
+      return json(404, {})
+    })
+    render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    const meter = await screen.findByRole('region', { name: 'Time to resolution' })
+    const details = screen.getByRole('complementary', { name: 'Details' })
+    const description = screen.getByTestId('ticket-description')
+    expect(meter.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(meter.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(meter).toHaveClass('xl:col-start-2')
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('Triaged')
+    const activity = screen.getByRole('region', { name: 'Activity' })
+    expect(within(activity).getByRole('article')).toHaveAttribute('data-kind', 'system')
   })
 })

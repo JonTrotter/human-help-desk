@@ -293,6 +293,35 @@ struct TicketRow {
     author_subject: String,
     author_name: String,
     created_at: String,
+    created_epoch: i64,
+    now_epoch: i64,
+}
+
+/// The ticket read, with the creation time and the database clock in the same query (AC-006-33).
+const TICKET_SQL: &str = "SELECT number, type, summary, description, affected_name, affected_role, \
+        affected_tenure_years, impact, urgency, priority, state, moderation_status, author_subject, author_name, \
+        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
+        floor(extract(epoch FROM now()))::bigint AS now_epoch \
+     FROM ticket WHERE number = $1";
+
+/// One scripted event (AC-006-33).
+#[derive(Serialize)]
+struct EventDto {
+    step: u8,
+    kind: &'static str,
+    /// ISO 8601, UTC, as `createdAt`.
+    at: String,
+    text: String,
+}
+
+/// The SLA snapshot at the database's `now()` (AC-006-33).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SlaDto {
+    target_seconds: i64,
+    elapsed_seconds: i64,
+    paused_note: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -325,6 +354,9 @@ struct TicketDto {
     replies: Vec<replies::ReplyDto>,
     /// Whether the caller passes `can_reply_to` (AC-006-20).
     can_reply: bool,
+    /// Scripted events due now, in step order (AC-006-33).
+    events: Vec<EventDto>,
+    sla: SlaDto,
 }
 
 /// `GET /api/tickets/:number` (AC-006-6): for its author, Moderators and Admins, and for Employees once it's
@@ -343,15 +375,7 @@ async fn get_ticket(
     let Ok(pool) = auth.pool() else {
         return not_found();
     };
-    let row = sqlx::query_as::<_, TicketRow>(
-        "SELECT number, type, summary, description, affected_name, affected_role, affected_tenure_years, impact, \
-                urgency, priority, state, moderation_status, author_subject, author_name, \
-                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
-         FROM ticket WHERE number = $1",
-    )
-    .bind(&number)
-    .fetch_optional(pool)
-    .await;
+    let row = sqlx::query_as::<_, TicketRow>(TICKET_SQL).bind(&number).fetch_optional(pool).await;
     let row = match row {
         Ok(Some(row)) if user.can_read(&row.author_subject, &row.moderation_status) => row,
         Ok(_) => return not_found(),
@@ -363,6 +387,13 @@ async fn get_ticket(
         Err(e) => return unavailable(e),
     };
     let can_reply = user.can_reply_to(&row.author_subject);
+    // The script is computed only after the read check passes (AC-006-33).
+    let s = script::script(&row.number, &row.priority, row.created_epoch);
+    let events = script::due_events(&s, row.now_epoch)
+        .map(|e| EventDto { step: e.step, kind: e.kind, at: script::iso_utc(e.at), text: e.text.clone() })
+        .collect();
+    let sla = script::sla_at(&s, row.now_epoch);
+    let state = script::effective_state(&row.state, &s, row.now_epoch).to_owned();
     no_store(
         Json(TicketDto {
             number: row.number,
@@ -377,12 +408,18 @@ async fn get_ticket(
             impact: row.impact,
             urgency: row.urgency,
             priority: row.priority,
-            state: row.state,
+            state,
             moderation: row.moderation_status,
             created_at: row.created_at,
             author_name: row.author_name,
             replies,
             can_reply,
+            events,
+            sla: SlaDto {
+                target_seconds: sla.target_seconds,
+                elapsed_seconds: sla.elapsed_seconds,
+                paused_note: sla.paused_note,
+            },
         })
         .into_response(),
     )
@@ -542,7 +579,16 @@ struct QueueRow {
     priority: String,
     state: String,
     created_at: String,
+    created_epoch: i64,
+    now_epoch: i64,
 }
+
+/// The queue row's columns. The creation time and the database clock come in the same query, so a row's state
+/// agrees with Ticket Detail at the same moment (AC-006-34).
+const QUEUE_COLUMNS: &str = "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
+        priority, state, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
+        floor(extract(epoch FROM now()))::bigint AS now_epoch";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -627,8 +673,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     };
     let offset = i64::from(query.page - 1) * PAGE_SIZE;
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
-        "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, priority, state, \
-                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+        "{QUEUE_COLUMNS} \
          FROM ticket WHERE {LIST_WHERE} AND {TAB_WHERE} \
          ORDER BY created_at DESC, number DESC LIMIT $5 OFFSET $6"
     ))
@@ -643,12 +688,14 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let tickets = rows
         .into_iter()
         .map(|r| QueueItem {
+            // The scripted state (AC-006-34). Tabs, counts and `q` still filter on the stored column.
+            state: script::effective_state(&r.state, &script::script(&r.number, &r.priority, r.created_epoch), r.now_epoch)
+                .to_owned(),
             affected_human: affected_display(&r.affected_name, &r.affected_role, r.affected_tenure_years),
             number: r.number,
             ticket_type: r.ticket_type,
             summary: r.summary,
             priority: r.priority,
-            state: r.state,
             created_at: r.created_at,
         })
         .collect();
@@ -664,6 +711,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
 }
 
 mod replies;
+pub mod script;
 
 #[cfg(test)]
 mod tests;

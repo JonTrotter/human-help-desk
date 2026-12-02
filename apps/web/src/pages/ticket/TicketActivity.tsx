@@ -11,6 +11,7 @@ import {
   SignedOutError,
   validateReply,
   type Reply,
+  type TicketEvent,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
 
@@ -29,7 +30,7 @@ const CONTROL =
 /** One Activity Entry (design-spec §11). Text renders as React text only (AC-006-28). */
 function ActivityEntry({ reply }: { reply: Reply }) {
   return (
-    <article data-testid="activity-entry" className="rounded-lg bg-muted p-4">
+    <article data-testid="activity-entry" data-kind="reply" className="rounded-lg bg-muted p-4">
       <p className="flex flex-wrap items-baseline gap-x-2">
         <span className="text-label">{reply.authorName}</span>
         <span className="text-caption text-muted-foreground">
@@ -56,6 +57,44 @@ function ActivityEntry({ reply }: { reply: Reply }) {
       </div>
     </article>
   )
+}
+
+/**
+ * One scripted system entry (AC-006-35): no card, a decorative dot on a thin rule, the line, then "Automated" and
+ * the time. Never a name, role or controls. Text renders as React text only.
+ */
+function SystemEntry({ event }: { event: TicketEvent }) {
+  return (
+    <article data-testid="activity-entry" data-kind="system" className="flex gap-3 px-4">
+      <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center">
+        <span className="mt-1.5 size-3 shrink-0 rounded-full bg-muted-foreground" />
+        <span className="w-px grow bg-border" />
+      </div>
+      <p className="min-w-0 pb-1 text-small text-muted-foreground">
+        {event.text}{' '}
+        <span className="text-caption whitespace-nowrap">
+          Automated <span aria-hidden>·</span>{' '}
+          <time dateTime={event.at} className="text-mono">
+            {isoDateTime(event.at)}
+          </time>
+        </span>
+      </p>
+    </article>
+  )
+}
+
+type Entry = { kind: 'system'; event: TicketEvent } | { kind: 'reply'; reply: Reply }
+
+/** Events and replies in one list, oldest first; an event comes first on a tie (AC-006-35). */
+function merge(events: TicketEvent[], replies: Reply[]): Entry[] {
+  const entries: Entry[] = [
+    ...events.map((event) => ({ kind: 'system' as const, event })),
+    ...replies.map((reply) => ({ kind: 'reply' as const, reply })),
+  ]
+  const at = (e: Entry) => Date.parse(e.kind === 'system' ? e.event.at : e.reply.createdAt)
+  const rank = (e: Entry) => (e.kind === 'system' ? 0 : 1)
+  // Array.prototype.sort is stable, so events keep step order and replies keep server order.
+  return entries.sort((a, b) => at(a) - at(b) || rank(a) - rank(b))
 }
 
 type Failure = 'signed-out' | 'error' | null
@@ -155,16 +194,19 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
 }
 
 /**
- * The Activity section on Ticket Detail (SPEC-006, AC-006-25 to AC-006-28). Oldest first at every width (Q206).
+ * The Activity section on Ticket Detail (SPEC-006, AC-006-25 to AC-006-28, AC-006-35). Scripted events and replies
+ * in one list, oldest first at every width (Q206).
  * A sent reply is appended in state, with no refetch and no polling.
  */
 export function TicketActivity({
   number,
+  events = [],
   replies: initial,
   canReply,
   className,
 }: {
   number: string
+  events?: TicketEvent[]
   replies: Reply[]
   canReply: boolean
   className?: string
@@ -176,15 +218,18 @@ export function TicketActivity({
       <h2 id={headingId} className="text-h2">
         Activity
       </h2>
-      {replies.length === 0 ? (
-        <p className="text-body text-muted-foreground">No replies yet.</p>
-      ) : (
+      {(events.length > 0 || replies.length > 0) && (
         <div data-testid="activity-list" className="flex flex-col gap-3">
-          {replies.map((r) => (
-            <ActivityEntry key={r.id} reply={r} />
-          ))}
+          {merge(events, replies).map((e) =>
+            e.kind === 'system' ? (
+              <SystemEntry key={`event-${e.event.step}`} event={e.event} />
+            ) : (
+              <ActivityEntry key={e.reply.id} reply={e.reply} />
+            ),
+          )}
         </div>
       )}
+      {replies.length === 0 && <p className="text-body text-muted-foreground">No replies yet.</p>}
       {canReply && <ReplyForm number={number} onSent={(r) => setReplies((rs) => [...rs, r])} />}
     </section>
   )

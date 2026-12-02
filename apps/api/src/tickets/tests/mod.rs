@@ -605,7 +605,7 @@ async fn ac_006_12_users_see_their_own_and_staff_see_all_newest_first() {
         let bob = h.session("u2", "Bob Bot", &["user"]).await;
         let a_old = h.file(&ada, "Ada's older ticket", "new", 30).await;
         let b = h.file(&bob, "Bob's ticket", "new", 20).await;
-        let a_new = h.file(&ada, "Ada's newer ticket", "new", 10).await;
+        let a_new = h.file(&ada, "Ada's newer ticket", "new", 1).await;
 
         let (status, headers, body) = h.list(Some(&ada), "").await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -1709,4 +1709,326 @@ async fn ac_006_24_replies_index_exists() {
         assert!(def.contains("(ticket_number, created_at, id)"), "{def}");
     })
     .await
+}
+
+// ---- Scripted events (CHG-017) ----
+
+impl H {
+    /// Moves the ticket's creation `secs` into the past and returns its script.
+    async fn backdate(&self, number: &str, secs: i64) -> script::Script {
+        let (priority, created): (String, i64) = sqlx::query_as(
+            "UPDATE ticket SET created_at = date_trunc('second', now()) - make_interval(secs => $2) WHERE number = $1 \
+             RETURNING priority, floor(extract(epoch FROM created_at))::bigint",
+        )
+        .bind(number)
+        .bind(secs as f64)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        script::script(number, &priority, created)
+    }
+
+    async fn set_state(&self, number: &str, state: &str) {
+        sqlx::query("UPDATE ticket SET state = $2 WHERE number = $1")
+            .bind(number)
+            .bind(state)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn filed(&self, cookie: &str) -> String {
+        let (status, _, body) = self.post(cookie, &valid()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["number"].as_str().unwrap().to_owned()
+    }
+}
+
+fn event_steps(body: &Value) -> Vec<u64> {
+    body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["step"].as_u64().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn ac_006_33_only_due_events_are_returned() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let number = h.filed(&alice).await;
+        let (_, _, fresh) = h.get(Some(&alice), &number).await;
+        assert_eq!(
+            event_steps(&fresh),
+            [1],
+            "a new ticket has only the acknowledgement: {fresh}"
+        );
+        let e = &fresh["events"][0];
+        assert_eq!(e["kind"], "acknowledged");
+        assert_eq!(e["at"], fresh["createdAt"]);
+        assert!(script::POOL_A.contains(&e["text"].as_str().unwrap()));
+        assert_eq!(e.as_object().unwrap().len(), 4, "step, kind, at, text: {e}");
+
+        // Halfway between steps 3 and 4.
+        let probe = script::script(&number, "P2", 0);
+        let mid = (probe.steps[2].at + probe.steps[3].at) / 2;
+        let s = h.backdate(&number, mid).await;
+        let (_, _, body) = h.get(Some(&alice), &number).await;
+        assert_eq!(event_steps(&body), [1, 2, 3], "{body}");
+        for (got, want) in body["events"].as_array().unwrap().iter().zip(&s.steps) {
+            assert_eq!(got["kind"], want.kind);
+            assert_eq!(got["text"], want.text.as_str());
+            assert_eq!(got["at"], script::iso_utc(want.at).as_str());
+        }
+
+        // Long after the breach: all 8, in step order.
+        h.backdate(&number, 100 * 3600).await;
+        let (_, _, body) = h.get(Some(&alice), &number).await;
+        assert_eq!(event_steps(&body), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(body["replies"], json!([]), "replies are unchanged");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_33_sla_snapshot_and_paused_note() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let number = h.filed(&alice).await; // P2: high impact, medium urgency
+        let (_, _, fresh) = h.get(Some(&alice), &number).await;
+        assert_eq!(fresh["sla"]["targetSeconds"], 8 * 3600);
+        assert!(
+            fresh["sla"]["elapsedSeconds"].as_i64().unwrap() <= 2,
+            "{fresh}"
+        );
+        assert_eq!(fresh["sla"]["pausedNote"], Value::Null);
+
+        let probe = script::script(&number, "P2", 0);
+        let into_pause = probe.pause_start + 60;
+        let s = h.backdate(&number, into_pause).await;
+        let (_, _, body) = h.get(Some(&alice), &number).await;
+        assert_eq!(
+            body["sla"]["pausedNote"],
+            s.steps[3].text.as_str(),
+            "{body}"
+        );
+        assert_eq!(
+            body["sla"]["elapsedSeconds"], probe.pause_start,
+            "elapsed stops at the pause"
+        );
+        assert_eq!(event_steps(&body), [1, 2, 3, 4]);
+
+        let pause_len = probe.pause_end - probe.pause_start;
+        h.backdate(&number, 9 * 3600 + pause_len).await;
+        let (_, _, body) = h.get(Some(&alice), &number).await;
+        let elapsed = body["sla"]["elapsedSeconds"].as_i64().unwrap();
+        assert!(
+            (9 * 3600..9 * 3600 + 3).contains(&elapsed),
+            "breached by an hour: {elapsed}"
+        );
+        assert_eq!(body["sla"]["pausedNote"], Value::Null);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_33_only_the_tickets_readers_see_events_and_sla() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let bob = h.session("bob", "Bob", &["user"]).await;
+        let emp = h.session("emp", "Erin", &["employee"]).await;
+        let number = h.filed(&alice).await;
+        // Employees read a ticket only once it's published (AC-009-9).
+        h.publish(&number).await;
+        for cookie in [Some(bob.as_str()), None] {
+            let (status, headers, body) = h.get(cookie, &number).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert!(
+                body.get("events").is_none() && body.get("sla").is_none(),
+                "{body}"
+            );
+            assert_private(&headers);
+        }
+        for cookie in [&alice, &emp] {
+            let (status, headers, body) = h.get(Some(cookie), &number).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(event_steps(&body), [1]);
+            assert!(body["sla"].is_object());
+            assert_private(&headers);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_30_reading_a_ticket_writes_nothing() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let number = h.filed(&alice).await;
+        h.backdate(&number, 100 * 3600).await;
+        let snapshot = || async {
+            let rows: Vec<String> = sqlx::query_scalar(
+                "SELECT row_to_json(t)::text FROM ticket t UNION ALL SELECT row_to_json(r)::text FROM ticket_reply r",
+            )
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+            rows
+        };
+        let before = snapshot().await;
+        h.get(Some(&alice), &number).await;
+        h.list(Some(&alice), "").await;
+        assert_eq!(snapshot().await, before);
+        let tables: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ILIKE '%event%'",
+        )
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(tables, 0, "no events table");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_31_event_text_never_includes_ticket_fields() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let body = json!({
+            "type": "incident",
+            "affectedHuman": { "name": "Zebulon <b>", "role": "Quartermaster", "tenureYears": 3 },
+            "summary": "Xylophone incident",
+            "description": "Wombat <script>alert(1)</script> description",
+            "impact": "low",
+            "urgency": "low"
+        });
+        let (_, _, created) = h.post(&alice, &body).await;
+        let number = created["number"].as_str().unwrap();
+        h.backdate(number, 200 * 3600).await;
+        let (_, _, ticket) = h.get(Some(&alice), number).await;
+        let events = ticket["events"].as_array().unwrap();
+        assert_eq!(events.len(), 8);
+        for e in events {
+            let text = e["text"].as_str().unwrap();
+            for needle in [
+                "Zebulon",
+                "Quartermaster",
+                "Xylophone",
+                "Wombat",
+                "<",
+                "Alice",
+                number,
+            ] {
+                assert!(!text.contains(needle), "{needle} in {text}");
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_34_state_follows_the_script_while_stored_state_is_new() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let number = h.filed(&alice).await;
+        let (_, _, body) = h.get(Some(&alice), &number).await;
+        assert_eq!(body["state"], "new");
+        let probe = script::script(&number, "P2", 0);
+        for (secs, want) in [
+            (probe.steps[1].at + 30, "triaged"),
+            (probe.steps[2].at + 30, "in_progress"),
+            (probe.steps[3].at + 30, "in_progress"),
+            (probe.steps[5].at + 30, "waiting_on_human"),
+            (probe.steps[7].at + 30, "waiting_on_human"),
+        ] {
+            h.backdate(&number, secs).await;
+            let (_, _, body) = h.get(Some(&alice), &number).await;
+            assert_eq!(body["state"], want, "{secs}s after creation");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_34_a_stored_state_other_than_new_wins() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let number = h.filed(&alice).await;
+        h.backdate(&number, 100 * 3600).await;
+        for stored in ["triaged", "resolved", "rejected"] {
+            h.set_state(&number, stored).await;
+            let (_, _, body) = h.get(Some(&alice), &number).await;
+            assert_eq!(body["state"], stored);
+            assert_eq!(event_steps(&body).len(), 8, "events still show");
+            let (_, _, list) = h.list(Some(&alice), "?tab=all").await;
+            assert_eq!(list["tickets"][0]["state"], stored);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_34_queue_and_detail_agree_and_tabs_are_unchanged() {
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let old = h.filed(&alice).await;
+        let fresh = h.filed(&alice).await;
+        h.backdate(&old, 100 * 3600).await;
+        let (_, _, list) = h.list(Some(&alice), "").await;
+        assert_eq!(
+            list["counts"],
+            json!({ "open": 2, "resolved": 0, "all": 2 })
+        );
+        for item in list["tickets"].as_array().unwrap() {
+            let number = item["number"].as_str().unwrap();
+            let (_, _, detail) = h.get(Some(&alice), number).await;
+            assert_eq!(item["state"], detail["state"], "{number}");
+            assert!(item.get("events").is_none() && item.get("sla").is_none());
+        }
+        let state_of = |n: &str| {
+            list["tickets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["number"] == n)
+                .unwrap()["state"]
+                .clone()
+        };
+        assert_eq!(state_of(&old), "waiting_on_human");
+        assert_eq!(state_of(&fresh), "new");
+        let (_, _, resolved) = h.list(Some(&alice), "?tab=resolved").await;
+        assert_eq!(resolved["tickets"], json!([]));
+        let (_, _, q) = h.list(Some(&alice), "?q=Triaged").await;
+        assert_eq!(q["total"], 0, "q never matches event text");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ac_006_34_queue_states_come_from_one_query() {
+    // The queue's row query reads the creation time and the database clock itself: no second query, no Rust clock.
+    assert!(QUEUE_COLUMNS.contains("now()") && QUEUE_COLUMNS.contains("created_epoch"));
+    assert!(TICKET_SQL.contains("now()") && TICKET_SQL.contains("created_epoch"));
+    with_h(|h| async move {
+        let alice = h.session("alice", "Alice", &["user"]).await;
+        let mut want = Vec::new();
+        for i in 0..PAGE_SIZE + 1 {
+            let n = h.filed(&alice).await;
+            let s = h.backdate(&n, 3600 * (i + 1) + 30).await;
+            let now = s.created + 3600 * (i + 1) + 30;
+            want.push((n, script::effective_state("new", &s, now).to_owned()));
+        }
+        let (_, _, list) = h.list(Some(&alice), "").await;
+        let items = list["tickets"].as_array().unwrap();
+        assert_eq!(items.len() as i64, PAGE_SIZE);
+        for item in items {
+            let (_, w) = want
+                .iter()
+                .find(|(n, _)| item["number"] == n.as_str())
+                .unwrap();
+            assert_eq!(item["state"], w.as_str());
+        }
+    })
+    .await;
 }
