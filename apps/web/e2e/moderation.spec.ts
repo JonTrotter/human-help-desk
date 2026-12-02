@@ -56,10 +56,10 @@ async function visibleNav(page: Page) {
 const entries = (page: Page) => page.getByRole('region', { name: 'Activity' }).getByRole('article')
 
 /** Switches the color scheme and reloads, so axe never sees a color mid-transition (the buttons animate colors). */
-async function useTheme(page: Page, theme: (typeof THEMES)[number]) {
+async function switchTheme(page: Page, theme: (typeof THEMES)[number]) {
   await page.emulateMedia({ colorScheme: theme })
   await page.reload()
-  await page.waitForLoadState('networkidle')
+  await page.waitForLoadState('load')
 }
 
 async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number]) {
@@ -120,7 +120,7 @@ test('AC-009-19: clean content publishes, spicy content waits for a moderator', 
   await expect(card.getByText('Spiciness 3.0 of 4. Holds at 2.5.')).toBeVisible()
   await expect(page.getByRole('link', { name: rejected.split('/').pop()! })).toHaveCount(0)
   for (const theme of THEMES) {
-    await useTheme(page, theme)
+    await switchTheme(page, theme)
     await expect(card.getByText('Spiciness 3.0 of 4. Holds at 2.5.')).toBeVisible()
     await expectNoAxeViolations(page, theme)
   }
@@ -152,7 +152,7 @@ test('AC-009-20: Moderation signed out passes axe in both themes', async ({ page
   await page.goto('/moderation')
   await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible()
   for (const theme of THEMES) {
-    await useTheme(page, theme)
+    await switchTheme(page, theme)
     await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible()
     await expectNoAxeViolations(page, theme)
   }
