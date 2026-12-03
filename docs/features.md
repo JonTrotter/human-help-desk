@@ -28,6 +28,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Shipped |
 | [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Shipped |
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Specced |
+| [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -297,6 +298,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** a migration adding `ticket.seed_key` (unique, nullable)
 - **Tests (planned):** `tickets/demo.rs` tests (AC-006-48 to AC-006-50), `tickets/tests/demo.rs` (AC-006-51 to AC-006-55), `main.rs` tests (AC-006-51), `src/test/identity-config.test.ts` (AC-006-50). E2E: `e2e/demo-tickets.spec.ts` (AC-006-56), and `e2e/a11y.spec.ts`.
 - **Decisions:** Q44, Q51, Q141, Q144, Q151, Q213, Q218, Q229, Q253, Q257, Q258, Q262, Q271 (this feature next), Q272 (startup seeding behind `DEMO_CONTENT`), Q273 (public without a classifier), Q274 (persona authors, fixed ages), Q275 (one content file; the generator later)
+
+## CHG-025: Error and offline states
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-002, AC-002-13 to AC-002-21
+- **Change:** `changes/CHG-025-error-and-offline-states/`
+- **API (planned):** none new. A handler panic answers `500` with the JSON error body (`catch_panic_layer()` in `main.rs`, `tower-http`'s `catch-panic` feature).
+- **Frontend (planned):** `components/app/ErrorBoundary.tsx`, `pages/ServerErrorPage.tsx` (the route boundary in `App.tsx`, the outer one in `main.tsx`), `components/app/OfflineBanner.tsx` and `lib/use-online.ts`, rendered by `AppShell`
+- **Data:** none
+- **Tests (planned):** `ServerErrorPage.test.tsx`, `ErrorBoundary.test.tsx`, `OfflineBanner.test.tsx`, `AppShell.test.tsx`, `main.rs` tests (AC-002-19). E2E: `e2e/error-states.spec.ts` (AC-002-20), and `e2e/a11y.spec.ts` (AC-002-21).
+- **Decisions:** Q132, Q154, Q209, Q210, Q276 (this feature next), Q277 (the error page and boundaries), Q278 (the offline banner's words), Q279 (API panics)
 
 ## How to keep this current
 
