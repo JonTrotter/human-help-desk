@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { BOT_PERSONAS } from '../src/lib/bot-personas'
+import { breakArticle } from './break-article'
 import { themeColor } from './tokens'
 
 const ROUTES = [
@@ -192,4 +193,35 @@ for (const { path, heading } of [
       expect(results.violations).toEqual([])
     })
   }
+}
+
+// AC-002-21 (CHG-025): the Something went wrong page and /kb with the offline banner showing. 2 states x 2 themes
+// here x 2 viewports from the projects: 8 tests.
+for (const theme of THEMES) {
+  test(`AC-002-21: the Something went wrong page has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await breakArticle(page)
+    await page.goto('/kb/KB0000001')
+    await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+
+  test(`AC-002-21: /kb with the offline banner has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page, context }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/kb')
+    await expect(page.getByRole('heading', { name: 'Popular articles' })).toBeVisible()
+    await context.setOffline(true)
+    await expect(page.getByTestId('offline-banner')).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
 }
