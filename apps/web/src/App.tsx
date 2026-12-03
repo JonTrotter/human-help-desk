@@ -5,6 +5,8 @@ import { BotDirectoryPage } from '@/pages/BotDirectoryPage'
 import { BotProfilePage } from '@/pages/BotProfilePage'
 import { HomePage } from '@/pages/HomePage'
 import { KbArticlePage } from '@/pages/KbArticlePage'
+import { KbEditorPage } from '@/pages/KbEditorPage'
+import { KbRevisionPage } from '@/pages/KbRevisionPage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
 import { ModerationPage } from '@/pages/ModerationPage'
@@ -18,7 +20,10 @@ import { TicketQueuePage } from '@/pages/TicketQueuePage'
 const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/', element: <HomePage />, nav: '/' },
   { path: '/kb', element: <KnowledgeBasePage />, nav: '/kb' },
+  { path: '/kb/new', element: <KbEditorPage />, nav: '/kb' },
   { path: '/kb/:number', element: <KbArticlePage />, nav: '/kb' },
+  { path: '/kb/:number/edit', element: <KbEditorPage />, nav: '/kb' },
+  { path: '/kb/:number/revisions/:rev', element: <KbRevisionPage />, nav: '/kb' },
   { path: '/status', element: <StatusPage />, nav: '/status' },
   { path: '/tickets', element: <TicketQueuePage />, nav: '/tickets' },
   { path: '/tickets/new', element: <NewTicketPage />, nav: '/tickets/new' },

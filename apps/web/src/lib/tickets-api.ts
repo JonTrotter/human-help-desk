@@ -40,7 +40,10 @@ export type Ticket = {
   /** The moderation status (AC-009-18). */
   moderation: Moderation
   createdAt: string
-  authorName: string
+  /** `null` for readers who aren't its author or staff (AC-006-41). */
+  authorName: string | null
+  /** Whether anyone, signed in or not, can read it (AC-009-18). */
+  isPublic?: boolean
   /** Oldest first (AC-006-23). */
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
@@ -90,8 +93,11 @@ export function slaStatus(elapsed: number, target: number): { percent: number; v
 export type Reply = {
   id: number
   body: string
-  authorName: string
+  /** `null` for readers who aren't its author or staff (AC-006-41). */
+  authorName: string | null
   authorRole: 'requester' | 'agent'
+  /** Whether anyone can read it (AC-009-18). */
+  isPublic?: boolean
   createdAt: string
   /** The moderation status (AC-009-18). */
   moderation: Moderation

@@ -11,18 +11,37 @@ export type ReasonCode =
   | 'real_person'
   | 'personal_data'
   | 'classifier_unavailable'
+  | 'kb_review'
 
 export type Reason = { code: ReasonCode; category?: string; score: number | null; threshold: number | null }
 
+export type KbContent = {
+  title: string
+  category: { slug: string; name: string }
+  summary: string
+  appliesTo: string
+  symptoms: string
+  cause: string
+  resolution: string
+  note: string | null
+  isNewArticle: boolean
+  changed: string[]
+  stale: boolean
+}
+
 export type HeldItem = {
-  kind: 'ticket' | 'reply'
+  kind: 'ticket' | 'reply' | 'kb_revision'
   id: string
-  ticketNumber: string
+  ticketNumber: string | null
+  articleNumber?: string
+  revision?: number
+  isOwn?: boolean
   authorName: string
   createdAt: string
   content:
     | { type: string; summary: string; description: string; affectedHuman: string }
     | { body: string; ticketSummary: string }
+    | KbContent
   verdict: {
     backend: string
     spiciness: number | null
@@ -37,6 +56,13 @@ export type ModerationQueue = { items: HeldItem[]; total: number; page: number; 
 
 export class ForbiddenError extends Error {}
 export class AlreadyReviewedError extends Error {}
+/** A KB approval whose base isn't live any more (AC-009-23). The item stays. */
+export class StaleError extends Error {}
+/** A `make_public` or `take_down` on an item that changed since the page loaded (AC-009-28). */
+export class ChangedError extends Error {}
+export type Decision = 'approve' | 'reject' | 'make_public' | 'take_down'
+export const STALE_MESSAGE =
+  'A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.'
 
 /** `GET /api/moderation/queue?page=N`. */
 export async function fetchModerationQueue(page: number, signal?: AbortSignal): Promise<ModerationQueue> {
@@ -52,7 +78,7 @@ export async function fetchModerationQueue(page: number, signal?: AbortSignal): 
 }
 
 /** `POST /api/moderation/items/{kind}/{id}/decision`. */
-export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: 'approve' | 'reject', note: string) {
+export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: Decision, note: string) {
   const res = await fetch(
     `/api/moderation/items/${item.kind}/${encodeURIComponent(item.id)}/decision`,
     {
@@ -63,7 +89,12 @@ export async function decideItem(item: Pick<HeldItem, 'kind' | 'id'>, decision: 
     },
   )
   if (res.status === 401) throw new SignedOutError()
-  if (res.status === 409) throw new AlreadyReviewedError()
+  if (res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string }
+    if (b.error === STALE_MESSAGE) throw new StaleError(b.error)
+    if (decision === 'make_public' || decision === 'take_down') throw new ChangedError()
+    throw new AlreadyReviewedError()
+  }
   if (!res.ok) throw new Error(`decision failed with ${res.status}`)
 }
 
@@ -87,6 +118,8 @@ export function reasonText(r: Reason): string {
       return `Possible harassment of a real person: ${two(r.score)}.`
     case 'personal_data':
       return `Possible personal data: ${two(r.score)}.`
+    case 'kb_review':
+      return 'Knowledge Base changes always need a moderator.'
     default:
       return 'The classifier was unavailable. Review it by hand.'
   }

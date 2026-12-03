@@ -22,9 +22,10 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
 | [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Shipped |
 | [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
-| [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Specced |
-| [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Specced |
-| [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Specced |
+| [CHG-019](#chg-019-moderation-pipeline-and-the-spicy-box) | Moderation pipeline and the Spicy box (fake classifier) | SPEC-009 (new), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, -6, -9, -12, -18, -22, -23, -26 and -29 (modified) | Shipped |
+| [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Shipped |
+| [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Shipped |
+| [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -226,42 +227,49 @@ In build. Until it merges, the paths below are the proposal's plan, not code on 
 
 ## CHG-019: Moderation pipeline and the Spicy box
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
-
-- **Spec:** `specs/SPEC-009-moderation.md` (created by the build), AC-009-1 to AC-009-20; SPEC-006, AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29 (modified)
-- **Change:** `changes/CHG-019-moderation-pipeline/`
-- **API (planned):** `GET /api/moderation/queue?page=` and `POST /api/moderation/items/{kind}/{id}/decision` (Moderators only). `GET /api/tickets/:number` and its replies report `moderation` (`pending`, `published`, `held`, `rejected`) in place of `visibility`. Unpublished content is visible only to its author, Moderators and Admins; Employees see published tickets. Public visibility is a follow-up (Q229).
-- **Backend (planned):** `moderation.rs` with `moderation/classifier.rs` (`Classifier`, `FakeClassifier`), `moderation/policy.rs` (`decide`, `THRESHOLDS_VERSION`), `moderation/worker.rs` (`run_once`, `spawn_worker`), the worker spawned in `main.rs`, `MODERATION_BACKEND` (`fake` in `compose.yaml`), and `CurrentUser::sees_unpublished` and `can_moderate` in `auth.rs`
-- **Frontend (planned):** `/moderation` route, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, the Moderators-only nav item in `components/app/AppShell.tsx`, moderation notes in `pages/TicketPage.tsx`, reply badges in `pages/ticket/TicketActivity.tsx`
-- **Data (planned):** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision`
-- **Tests (planned):** `moderation/tests.rs` (`ac_009_1` to `ac_009_13`, `ac_009_18`), `pages/ModerationPage.test.tsx` (AC-009-15 to AC-009-17), `components/app/AppShell.test.tsx` (AC-009-14). E2E: `e2e/moderation.spec.ts` (AC-009-19), and `e2e/a11y.spec.ts` (AC-009-20).
+- **Spec:** `specs/SPEC-009-moderation.md`, AC-009-1 to AC-009-20; SPEC-006, AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29 (modified)
+- **Change:** `changes/archive/CHG-019-moderation-pipeline/`
+- **API:** `GET /api/moderation/queue?page=` and `POST /api/moderation/items/{kind}/{id}/decision` (Moderators only). `GET /api/tickets/:number` and its replies report `moderation` (`pending`, `published`, `held`, `rejected`) in place of `visibility`. Unpublished content is visible only to its author, Moderators and Admins; Employees see published tickets. Public visibility is a follow-up (Q229).
+- **Backend:** `moderation.rs` with `moderation/classifier.rs` (`Classifier`, `FakeClassifier`), `moderation/policy.rs` (`decide`, `THRESHOLDS_VERSION`), `moderation/worker.rs` (`run_once`, `spawn_worker`), the worker spawned in `main.rs`, `MODERATION_BACKEND` (`fake` in `compose.yaml`), and `CurrentUser::sees_unpublished` and `can_moderate` in `auth.rs`
+- **Frontend:** `/moderation` route, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, the Moderators-only nav item in `components/app/AppShell.tsx`, moderation notes in `pages/TicketPage.tsx`, reply badges in `pages/ticket/TicketActivity.tsx`
+- **Data:** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision`
+- **Tests:** `moderation/tests.rs` (`ac_009_1` to `ac_009_13`, `ac_009_18`), `pages/ModerationPage.test.tsx` (AC-009-15 to AC-009-17), `components/app/AppShell.test.tsx` (AC-009-14). E2E: `e2e/moderation.spec.ts` (AC-009-19), and `e2e/a11y.spec.ts` (AC-009-20).
 - **Decisions:** Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223 (this feature next), Q224 (SPEC-009), Q225 (trait and fake), Q226 (states and policy), Q227 (in-process worker, fail closed), Q228 (what's stored), Q229 (who sees unpublished content; public later), Q230 (the Spicy box page), Q231 (author-facing labels), Q232 (backfill)
 
 ## CHG-020: Help desk chat ("Ask an Agent")
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
-
-- **Spec:** `specs/SPEC-010-chat.md` (created by the build), AC-010-1 to AC-010-24; SPEC-004 Scope (the chat banner moves out of Out)
-- **Change:** `changes/CHG-020-llm-chat/`
-- **API (planned):** `GET /api/chat` (the caller's own conversation, `available`), `POST /api/chat/messages` (`{ "body" }`, answered with an SSE stream: `start`, `delta`, `end`), `DELETE /api/chat`. Signed-in `user` or `employee` only; no route takes an id.
-- **Backend (planned):** `llm.rs` (`LlmProvider`, `ChatRequest`, `Chunk`, `LlmError`, `provider_from_env`, `LlmConfig`), `llm/fake.rs` (`FakeProvider`, test-only `RecordingProvider`), `chat.rs` with `chat/prompt.rs` (`SYSTEM_PROMPT`, `PROMPT_VERSION`, `build`), `chat/personas.rs`, `chat/ledger.rs` (reserve, settle, four budgets), the hourly pruner spawned in `main.rs`, `CurrentUser::can_chat` in `auth.rs`, `LLM_BACKEND` (`fake` in `compose.yaml`), `config/llm.json` (models, prices, budgets; compiled in)
-- **Frontend (planned):** `components/app/ChatPanel.tsx` and `components/app/chat-panel-context.tsx` (opened from the top bar's "Ask an Agent" in `AppShell.tsx`), `pages/home/ChatBanner.tsx` (last on Home), `lib/chat-api.ts` (`readChatStream`), the `layout.sheet-width` token
-- **Data (planned):** `apps/api/migrations/20261206000001_chat.sql`: `chat_conversation`, `chat_message`, `llm_usage`
-- **Tests (planned):** `chat/tests.rs` and the `llm` tests (`ac_010_1` to `ac_010_17`), `tests/startup.rs` (AC-010-3), `lib/bot-personas.test.ts` (AC-010-6), `test/identity-config.test.ts` (AC-010-3), `ChatPanel.test.tsx`, `ChatBanner.test.tsx`, `HomePage.test.tsx`, `AppShell.test.tsx`, `lib/chat-api.test.ts` (AC-010-18 to AC-010-22). E2E: `e2e/chat.spec.ts` (AC-010-23), and `e2e/a11y.spec.ts` (AC-010-24).
+- **Spec:** `specs/SPEC-010-chat.md`, AC-010-1 to AC-010-24; SPEC-004 Scope (the chat banner moves out of Out)
+- **Change:** `changes/archive/CHG-020-llm-chat/`
+- **API:** `GET /api/chat` (the caller's own conversation, `available`), `POST /api/chat/messages` (`{ "body" }`, answered with an SSE stream: `start`, `delta`, `end`), `DELETE /api/chat`. Signed-in `user` or `employee` only; no route takes an id.
+- **Backend:** `llm.rs` (`LlmProvider`, `ChatRequest`, `Chunk`, `LlmError`, `provider_from_env`, `LlmConfig`), `llm/fake.rs` (`FakeProvider`, test-only `RecordingProvider`), `chat.rs` with `chat/prompt.rs` (`SYSTEM_PROMPT`, `PROMPT_VERSION`, `build`), `chat/personas.rs`, `chat/ledger.rs` (reserve, settle, four budgets), the hourly pruner spawned in `main.rs`, `CurrentUser::can_chat` in `auth.rs`, `LLM_BACKEND` (`fake` in `compose.yaml`), `config/llm.json` (models, prices, budgets; compiled in)
+- **Frontend:** `components/app/ChatPanel.tsx` and `components/app/chat-panel-context.tsx` (opened from the top bar's "Ask an Agent" in `AppShell.tsx`), `pages/home/ChatBanner.tsx` (last on Home), `lib/chat-api.ts` (`readChatStream`), the `layout.sheet-width` token
+- **Data:** `apps/api/migrations/20261206000001_chat.sql`: `chat_conversation`, `chat_message`, `llm_usage`; `20261206000002_chat_cleared_send.sql`: `chat_cleared_send`, send times of cleared messages (no text), so clearing the chat can't reset the rate limit (AC-010-9)
+- **Tests:** `chat/tests.rs` and the `llm` tests (`ac_010_1` to `ac_010_17`), `tests/startup.rs` (AC-010-3), `lib/bot-personas.test.ts` (AC-010-6), `test/identity-config.test.ts` (AC-010-3), `ChatPanel.test.tsx`, `ChatBanner.test.tsx`, `HomePage.test.tsx`, `AppShell.test.tsx`, `lib/chat-api.test.ts` (AC-010-18 to AC-010-22). E2E: `e2e/chat.spec.ts` (AC-010-23), and `e2e/a11y.spec.ts` (AC-010-24).
 - **Decisions:** Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233 (this feature next), Q234 (SPEC-010), Q235 (trait, fake, `LLM_BACKEND`), Q236 (SSE streaming), Q237 (who chats, limits), Q238 (spend cap and ledger), Q239 (private, so not moderated), Q240 (storage and retention), Q241 (prompt injection), Q242 (logging), Q243 (panel and entry points), Q244 (personas)
 
 ## CHG-021: KB Editor
 
-Specced, not built. Until it merges, the paths below are the proposal's plan, not code on `main`.
-
-- **Spec:** SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, AC-009-5, AC-009-6, AC-009-8, AC-009-9, AC-009-11, AC-009-12, AC-009-13, AC-009-15, AC-009-16 and AC-009-17 (modified)
-- **Change:** `changes/CHG-021-kb-editor/`
-- **API (planned):** `GET` and `PUT /api/kb/articles/{number}/draft`, `POST /api/kb/articles` (new article, `201`), `POST /api/kb/articles/{number}/draft/submit`, `GET /api/kb/articles/{number}/revisions?page=` and `GET /api/kb/articles/{number}/revisions/{rev}`. Employees and Moderators only (`can_edit_kb`); Admins read history. Moderation gains the kind `kb_revision` in `/api/moderation/queue` and `/api/moderation/items/kb_revision/{id}/decision`, and queue items gain `isOwn`.
-- **Backend (planned):** `kb/editor.rs` (+ `kb/editor/tests.rs`: `validate_fields`, `REVIEW_LIMIT`, `NEW_ARTICLE_LIMIT`, `EDIT_MAX_BYTES`), `CurrentUser::can_edit_kb` in `auth.rs`, and in `moderation`: `Kind::KbRevision`, `kb_revision_text`, the worker's third kind (clean verdicts still hold, reason `kb_review`), the queue arm and the approval transaction with its stale check
-- **Frontend (planned):** `/kb/new`, `/kb/:number/edit` (`pages/KbEditorPage.tsx`: `EditorForm`, `PublishingPanel`, `RevisionHistory`, `Preview`) and `/kb/:number/revisions/:rev` (`pages/KbRevisionPage.tsx`), `lib/kb-editor-api.ts`, the shared `components/app/ArticleBody.tsx`, "Edit Article" in `KbArticlePage.tsx`, "New Article" in `KnowledgeBasePage.tsx`, and the KB edit card in `ModerationPage.tsx`
-- **Data (planned):** `apps/api/migrations/20261207000001_kb_revisions.sql`: `kb_revision`, `kb_article.live_revision_id` and `created_by_subject`, revision 1 for every seed article, the id sequence moved past the seed, and `kb_revision_id` on `moderation_verdict` and `moderation_decision`
-- **Tests (planned):** `kb/editor/tests.rs` (`ac_001_39` to `ac_001_48`), `moderation/tests.rs` (`ac_009_21` to `ac_009_23`), `KbEditorPage.test.tsx`, `KbRevisionPage.test.tsx`, `KbArticlePage.test.tsx`, `KnowledgeBasePage.test.tsx`, `lib/kb-editor-api.test.ts` (AC-001-44, AC-001-49 to AC-001-56), `ModerationPage.test.tsx` (AC-009-24). E2E: `e2e/kb-editor.spec.ts` (AC-001-57), and `e2e/a11y.spec.ts` (AC-001-58).
+- **Spec:** SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24 (built, but not yet copied into `specs/SPEC-009-moderation.md`; the CHG-022 build does that), and AC-009-1, AC-009-5, AC-009-6, AC-009-8, AC-009-9, AC-009-11, AC-009-12, AC-009-13, AC-009-15, AC-009-16 and AC-009-17 (modified)
+- **Change:** `changes/archive/CHG-021-kb-editor/`
+- **API:** `GET` and `PUT /api/kb/articles/{number}/draft`, `POST /api/kb/articles` (new article, `201`), `POST /api/kb/articles/{number}/draft/submit`, `GET /api/kb/articles/{number}/revisions?page=` and `GET /api/kb/articles/{number}/revisions/{rev}`. Employees and Moderators only (`can_edit_kb`); Admins read history. Moderation gains the kind `kb_revision` in `/api/moderation/queue` and `/api/moderation/items/kb_revision/{id}/decision`, and queue items gain `isOwn`.
+- **Backend:** `kb/editor.rs` (+ `kb/editor/tests/mod.rs`: `validate_fields`, `REVIEW_LIMIT`, `NEW_ARTICLE_LIMIT`, `EDIT_MAX_BYTES`), `CurrentUser::can_edit_kb` in `auth.rs`, and in `moderation`: `Kind::KbRevision`, `kb_revision_text`, the worker's third kind (clean verdicts still hold, reason `kb_review`), the queue arm and the approval transaction with its stale check
+- **Frontend:** `/kb/new`, `/kb/:number/edit` (`pages/KbEditorPage.tsx`: `EditorForm`, `PublishingPanel`, `RevisionHistory`, `Preview`) and `/kb/:number/revisions/:rev` (`pages/KbRevisionPage.tsx`), `lib/kb-editor-api.ts`, the shared `components/app/ArticleBody.tsx`, "Edit Article" in `KbArticlePage.tsx`, "New Article" in `KnowledgeBasePage.tsx`, and the KB edit card in `ModerationPage.tsx`
+- **Data:** `apps/api/migrations/20261207000001_kb_revisions.sql`: `kb_revision`, `kb_article.live_revision_id` and `created_by_subject`, revision 1 for every seed article, the id sequence moved past the seed, and `kb_revision_id` on `moderation_verdict` and `moderation_decision`
+- **Tests:** `kb/editor/tests/mod.rs` (`ac_001_39` to `ac_001_48`), `moderation/tests.rs` (`ac_009_21` to `ac_009_23`), `KbEditorPage.test.tsx` (also covers the revision page), `KbArticlePage.test.tsx`, `KnowledgeBasePage.test.tsx`, `lib/kb-editor-api.test.ts` (AC-001-44, AC-001-49 to AC-001-56), `ModerationPage.test.tsx` (AC-009-24). E2E: `e2e/kb-editor.spec.ts` (AC-001-57), and `e2e/a11y.spec.ts` (AC-001-58).
 - **Decisions:** Q141, Q150, Q183, Q229, Q231, Q245 (this feature next), Q246 (who edits), Q247 (every KB edit needs another Moderator), Q248 (fields and format), Q249 (drafts and revisions), Q250 (numbers, no slugs), Q251 (optimistic locking), Q252 (history), Q253 (seed articles), Q254 (the page versus Penpot), Q255 (KB edits in the Spicy box)
+
+## CHG-022: Public tickets
+
+Shipped.
+
+- **Spec:** SPEC-006, AC-006-39 to AC-006-47, and AC-006-6, -12, -17 (modified); SPEC-009, AC-009-25 to AC-009-30, and AC-009-5, -6, -9, -12, -13, -15, -18 (modified); SPEC-004, AC-004-25 to AC-004-28, and AC-004-20 to AC-004-23 (modified)
+- **Change:** `changes/archive/CHG-022-public-tickets/`
+- **API:** `GET /api/tickets` answers signed out with public tickets only; `GET /api/tickets/{number}` answers anyone for a public ticket, with `authorName` `null` for public readers and `isPublic` on the ticket and replies. `POST /api/moderation/items/{kind}/{id}/decision` accepts `make_public` and `take_down` for tickets and replies.
+- **Backend:** `can_read(Option<&CurrentUser>, …)` and `shows_author_name` in `auth.rs`; `Scope::Public` and `Scope::OwnOrPublic` in `tickets.rs`; `fetch_replies` with an optional viewer; `public_on_publish` in `moderation/policy.rs`; the worker and `write_decision` set `is_public`
+- **Frontend:** `pages/home/RecentPublicTickets.tsx`, `pages/ticket/ModerationPanel.tsx`, signed-out captions and empty state in `pages/TicketQueuePage.tsx`, role-only entries and "Not public" badges in `pages/ticket/TicketActivity.tsx`, `ModerationNote` in `pages/TicketPage.tsx`
+- **Data:** `apps/api/migrations/20261208000001_public_tickets.sql`: `is_public` on `ticket` and `ticket_reply` (backfilled from approve decisions), partial indexes, and the wider `moderation_decision.decision` check
+- **Tests:** `tickets/tests` (`ac_006_39` to `ac_006_42`), `tickets/tests/public.rs`, `moderation/tests/public.rs` (`ac_009_25` to `ac_009_30`), `kb/editor/tests` (`ac_009_27_kb_approval_is_unchanged`, `ac_009_28_kb_revisions_reject_the_new_decisions`), `home/RecentPublicTickets.test.tsx`, `e2e/public-tickets.spec.ts`, `TicketQueuePage.test.tsx`, `ModerationPanel.test.tsx`, `TicketActivity.test.tsx`, `RecentPublicTickets.test.tsx`, `HomePage.test.tsx`. E2E: `e2e/public-tickets.spec.ts` (AC-006-47, AC-004-28), and `e2e/a11y.spec.ts`.
+- **Decisions:** Q23, Q186, Q191, Q228, Q229, Q247, Q256 (this feature next), Q257 (the public flag; never from `fake`), Q258 (no author names for public readers), Q259 (Make Public and Take Down), Q260 (queue scopes and caching), Q261 (Recent public tickets), Q262 (what's left out), Q263 (Moderator controls on Ticket Detail)
 
 ## How to keep this current
 

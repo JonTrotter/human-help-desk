@@ -14,6 +14,7 @@ import {
   type TicketEvent,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
+import { ModerationControl } from './ModerationPanel'
 
 const ROLE_LABELS: Record<Reply['authorRole'], string> = { requester: 'Requester', agent: 'Agent' }
 
@@ -28,14 +29,34 @@ const CONTROL =
   'w-full rounded-md border border-input bg-card px-3 py-2 text-body placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
 
 /** One Activity Entry (design-spec §11). Text renders as React text only (AC-006-28). */
-function ActivityEntry({ reply }: { reply: Reply }) {
+function ActivityEntry({
+  reply,
+  number,
+  ticketPublic,
+  moderatorName,
+}: {
+  reply: Reply
+  number: string
+  ticketPublic: boolean
+  moderatorName: string | null
+}) {
+  const ref = useRef<HTMLElement>(null)
+  // A Moderator's control on every reply but their own (AC-006-46).
+  const moderate = moderatorName !== null && reply.authorName !== moderatorName
   return (
-    <article data-testid="activity-entry" data-kind="reply" className="rounded-lg bg-muted p-4">
+    <article ref={ref} tabIndex={-1} data-testid="activity-entry" data-kind="reply" className="rounded-lg bg-muted p-4">
       <p className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-label">{reply.authorName}</span>
-        <span className="text-caption text-muted-foreground">
-          <span aria-hidden>·</span> {ROLE_LABELS[reply.authorRole]}
-        </span>
+        {/* Without a name, only the role label shows (AC-006-45). */}
+        {reply.authorName !== null ? (
+          <>
+            <span className="text-label">{reply.authorName}</span>
+            <span className="text-caption text-muted-foreground">
+              <span aria-hidden>·</span> {ROLE_LABELS[reply.authorRole]}
+            </span>
+          </>
+        ) : (
+          <span className="text-label">{ROLE_LABELS[reply.authorRole]}</span>
+        )}
         <span className="text-caption text-muted-foreground">
           <span aria-hidden>·</span>{' '}
           <time dateTime={reply.createdAt} className="text-mono">
@@ -47,6 +68,11 @@ function ActivityEntry({ reply }: { reply: Reply }) {
             {MODERATION_LABEL[reply.moderation]}
           </span>
         )}
+        {ticketPublic && reply.moderation === 'published' && reply.isPublic !== true && (
+          <span data-testid="reply-not-public-badge" className="rounded-sm bg-card px-2 text-caption text-foreground">
+            Not public
+          </span>
+        )}
       </p>
       <div className="mt-2 flex flex-col gap-2">
         {paragraphs(reply.body).map((p, i) => (
@@ -55,6 +81,18 @@ function ActivityEntry({ reply }: { reply: Reply }) {
           </p>
         ))}
       </div>
+      {moderate && (
+        <div className="mt-3 border-t pt-3">
+          <ModerationControl
+            kind="reply"
+            id={String(reply.id)}
+            number={number}
+            moderation={reply.moderation}
+            isPublic={reply.isPublic === true}
+            onDone={() => ref.current?.focus()}
+          />
+        </div>
+      )}
     </article>
   )
 }
@@ -203,12 +241,18 @@ export function TicketActivity({
   events = [],
   replies: initial,
   canReply,
+  ticketPublic = false,
+  moderatorName = null,
   className,
 }: {
   number: string
   events?: TicketEvent[]
   replies: Reply[]
   canReply: boolean
+  /** Whether the ticket is public, so published replies that aren't get "Not public" (AC-009-18). */
+  ticketPublic?: boolean
+  /** The signed-in Moderator's name, for the per-reply control; `null` for everyone else (AC-006-46). */
+  moderatorName?: string | null
   className?: string
 }) {
   const headingId = useId()
@@ -224,7 +268,13 @@ export function TicketActivity({
             e.kind === 'system' ? (
               <SystemEntry key={`event-${e.event.step}`} event={e.event} />
             ) : (
-              <ActivityEntry key={e.reply.id} reply={e.reply} />
+              <ActivityEntry
+                key={e.reply.id}
+                reply={e.reply}
+                number={number}
+                ticketPublic={ticketPublic}
+                moderatorName={moderatorName}
+              />
             ),
           )}
         </div>

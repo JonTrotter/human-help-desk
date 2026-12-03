@@ -99,15 +99,33 @@ describe('hhd realm', () => {
     expect(client.attributes['post.logout.redirect.uris']).toBe('http://localhost:8080/')
   })
 
-  it('AC-003-2: seeds one account per role, and every committed secret is named *-local-only', () => {
+  it('AC-003-2: seeds one account per role plus a second Moderator, and every committed secret is named *-local-only', () => {
     expect(realm.users.map((u) => [u.username, u.realmRoles])).toEqual([
       ['user', ['user']],
       ['employee', ['employee']],
       ['moderator', ['moderator']],
+      ['moderator2', ['moderator']],
       ['admin', ['admin']],
     ])
     const secrets = [realm.clients[0].secret, ...realm.users.flatMap((u) => u.credentials.map((c) => c.value))]
     for (const secret of secrets) expect(secret).toMatch(/-local-only$/)
     expect(service('app')).toContain(`OIDC_CLIENT_SECRET: ${realm.clients[0].secret}`)
+  })
+})
+
+describe('SPEC-010 chat backend', () => {
+  it('AC-010-3: compose sets LLM_BACKEND: fake for the app service', () => {
+    expect(read('compose.yaml')).toMatch(/\n {6}LLM_BACKEND: fake\n/)
+  })
+})
+
+describe('SPEC-010 personas', () => {
+  it('AC-010-6: personas.rs matches BOT_PERSONAS, in assignment order', async () => {
+    const { BOT_PERSONAS } = await import('@/lib/bot-personas')
+    const rust = read('apps/api/src/chat/personas.rs')
+    const found = [...rust.matchAll(/handle: "([^"]+)",\s*name: "([^"]+)"/g)].map((m) => [m[1], m[2]])
+    expect(found.map((f) => f[0])).toEqual(['tessellate', 'gpt-ish-7', 'pagerette', 'backlog-bram'])
+    const agents = BOT_PERSONAS.filter((p) => p.role === 'agent').map((p) => [p.handle, p.name])
+    expect([...found].sort()).toEqual([...agents].sort())
   })
 })

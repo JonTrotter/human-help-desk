@@ -18,7 +18,7 @@ use super::{
     error, is_ticket_number, no_store, not_found, unavailable, ApiError, FieldError,
     TICKET_MAX_BYTES,
 };
-use crate::auth::{Auth, CurrentUser};
+use crate::auth::{can_read, Auth, CurrentUser};
 
 /// Reply bodies over this many bytes get `413` (AC-006-21). 2,000 astral characters sent as `\uXXXX\uXXXX`
 /// escapes are 24,000 bytes, so any JSON encoding of a valid reply fits.
@@ -81,29 +81,42 @@ pub fn author_role(reply_author_subject: &str, ticket_author_subject: &str) -> &
 pub struct ReplyDto {
     pub id: i64,
     pub body: String,
-    pub author_name: String,
+    /// `null` for a reader who isn't the reply's author and doesn't read the whole ticket (AC-006-41).
+    pub author_name: Option<String>,
     pub author_role: String,
     /// ISO 8601, UTC.
     pub created_at: String,
     /// The moderation status (AC-009-18).
     #[sqlx(rename = "moderation_status")]
     pub moderation: String,
+    /// Whether anyone may read it (AC-009-18).
+    pub is_public: bool,
 }
 
-const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, \
+const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, \
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at";
 
-/// The ticket's replies the caller may see, oldest first (AC-006-23): published ones, plus their own and, for
-/// Moderators and Admins, every one (AC-009-9). Call only after the AC-006-6 read check.
-pub async fn fetch_replies(pool: &PgPool, number: &str, user: &CurrentUser) -> Result<Vec<ReplyDto>, sqlx::Error> {
-    sqlx::query_as::<_, ReplyDto>(&format!(
-        "SELECT {REPLY_COLUMNS} FROM ticket_reply WHERE ticket_number = $1 \
-           AND (moderation_status = 'published' OR author_subject = $2 OR $3::bool) \
-         ORDER BY created_at, id"
-    ))
+/// The ticket's replies the caller may see, oldest first (AC-006-23, AC-006-41). A full reader (the ticket's author
+/// or staff, `shows_author_name`) sees published replies, their own and, for Moderators and Admins, every reply.
+/// Everyone else sees only public replies, without names except their own. Applied in SQL, never after fetching.
+pub async fn fetch_replies(
+    pool: &PgPool,
+    number: &str,
+    viewer: Option<&CurrentUser>,
+    full_reader: bool,
+) -> Result<Vec<ReplyDto>, sqlx::Error> {
+    sqlx::query_as::<_, ReplyDto>(
+        "SELECT id, body, CASE WHEN $4::bool OR author_subject = $2::text THEN author_name END AS author_name, \
+                author_role, moderation_status, is_public, \
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+         FROM ticket_reply WHERE ticket_number = $1 \
+           AND (is_public OR ($4::bool AND (moderation_status = 'published' OR author_subject = $2::text OR $3::bool))) \
+         ORDER BY created_at, id",
+    )
     .bind(number)
-    .bind(&user.subject)
-    .bind(user.sees_unpublished())
+    .bind(viewer.map(|u| u.subject.as_str()))
+    .bind(viewer.is_some_and(CurrentUser::sees_unpublished))
+    .bind(full_reader)
     .fetch_all(pool)
     .await
 }
@@ -187,8 +200,8 @@ pub async fn create_reply(
     let Ok(pool) = auth.pool() else {
         return not_found();
     };
-    let author: Option<(String, String)> =
-        match sqlx::query_as("SELECT author_subject, moderation_status FROM ticket WHERE number = $1")
+    let author: Option<(String, String, bool)> =
+        match sqlx::query_as("SELECT author_subject, moderation_status, is_public FROM ticket WHERE number = $1")
             .bind(&number)
             .fetch_optional(pool)
             .await
@@ -197,7 +210,7 @@ pub async fn create_reply(
             Err(e) => return unavailable(e),
         };
     // The AC-006-6 read rule (AC-009-9). Everyone else gets the same 404 as GET.
-    let Some((author, _)) = author.filter(|(a, status)| user.can_read(a, status)) else {
+    let Some((author, _, _)) = author.filter(|(a, status, public)| can_read(Some(&user), a, status, *public)) else {
         return not_found();
     };
     if !user.can_reply_to(&author) {

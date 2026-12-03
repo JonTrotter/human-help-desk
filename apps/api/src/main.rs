@@ -1,8 +1,10 @@
 //! Human Help Desk API: serves the JSON API under `/api` and the built SPA for everything else.
 
 mod auth;
+mod chat;
 mod db;
 mod kb;
+mod llm;
 mod moderation;
 mod status;
 mod tickets;
@@ -84,7 +86,7 @@ async fn api_not_found() -> Response {
 /// Test support: the router over a Knowledge Base repository, an empty status repository and the default timeout.
 #[cfg(test)]
 pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<auth::Auth>) -> Router {
-    app_with_timeout(static_dir, kb_repo, Arc::new(status::InMemoryStatusRepository::default()), auth, REQUEST_TIMEOUT)
+    app_with_timeout(static_dir, kb_repo, Arc::new(status::InMemoryStatusRepository::default()), auth, None, REQUEST_TIMEOUT)
 }
 
 /// Builds the router over the Knowledge Base and status repositories (Postgres in production) and sign-in, with a
@@ -95,6 +97,7 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     kb_repo: Arc<R>,
     status_repo: Arc<S>,
     auth: Arc<auth::Auth>,
+    chat_backend: chat::Backend,
     limit: Duration,
 ) -> Router {
     let spa = ServeDir::new(static_dir)
@@ -106,6 +109,8 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
         .merge(moderation::router(auth.clone()))
+        .merge(kb::editor::router(auth.clone()))
+        .merge(chat::router(auth.clone(), chat_backend))
         .merge(auth::router(auth))
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
@@ -146,6 +151,25 @@ async fn main() -> ExitCode {
         tracing::warn!("MODERATION_BACKEND is not set, so every ticket and reply is held for a moderator");
     }
 
+    // The chat backend and its budgets (AC-010-3, AC-010-4). An unknown backend or a bad config entry stops startup.
+    let chat_backend = match llm::provider_from_env(std::env::var("LLM_BACKEND").ok().as_deref()) {
+        Ok(Some(provider)) => match llm::ChatConfig::load(llm::CONFIG_JSON, provider.backend()) {
+            Ok(cfg) => Some((provider, cfg)),
+            Err(e) => {
+                tracing::error!(error = %e, "startup failed, not serving requests");
+                return ExitCode::FAILURE;
+            }
+        },
+        Ok(None) => {
+            tracing::warn!("LLM_BACKEND is not set, so chat is unavailable");
+            None
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    };
+
     // Connect and migrate before binding, so no request is accepted without a migrated database
     // (AC-001-16). Any failure logs the reason and exits non-zero (AC-001-17, Q181).
     let pool = match db::database_url(std::env::var("DATABASE_URL").ok()) {
@@ -162,6 +186,8 @@ async fn main() -> ExitCode {
     tracing::info!("database migrated");
     // The moderation worker classifies pending tickets and replies off the request path (AC-009-6).
     moderation::spawn_worker(pool.clone(), classifier);
+    // Chat retention runs once now and then hourly (AC-010-15).
+    chat::spawn_pruner(pool.clone());
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "./static".into());
@@ -179,7 +205,7 @@ async fn main() -> ExitCode {
     let auth = Arc::new(auth::Auth::new(oidc, pool.clone()));
     let kb_repo = Arc::new(kb::PgKbRepository::new(pool.clone()));
     let status_repo = Arc::new(status::PgStatusRepository::new(pool));
-    let app = app_with_timeout(&static_dir, kb_repo, status_repo, auth, limit);
+    let app = app_with_timeout(&static_dir, kb_repo, status_repo, auth, chat_backend, limit);
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
         .await;
@@ -334,7 +360,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let kb_repo = Arc::new(kb::InMemoryKbRepository::seeded());
         let status_repo = Arc::new(status::InMemoryStatusRepository::default());
-        let app = app_with_timeout("./static", kb_repo, status_repo, Arc::new(auth::Auth::disabled()), timeout);
+        let app = app_with_timeout("./static", kb_repo, status_repo, Arc::new(auth::Auth::disabled()), None, timeout);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
         let started = std::time::Instant::now();

@@ -90,7 +90,7 @@ describe('Home: Human status', () => {
     renderHome()
     await screen.findByTestId('home-status-banner')
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(headings).toEqual(['What do you need?', 'Human status', 'Trending articles'])
+    expect(headings).toEqual(['What do you need?', 'Recent public tickets', 'Human status', 'Trending articles', 'Chat with a human-support agent'])
   })
 
   it('AC-004-15: shows the overall banner text, the latest Last checked time in Mono, and a Go to System Status link', async () => {

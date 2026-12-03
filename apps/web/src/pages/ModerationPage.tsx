@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
 import {
   AlreadyReviewedError,
+  StaleError,
+  STALE_MESSAGE,
+  type KbContent,
   decideItem,
   fetchModerationQueue,
   NOTE_MAX,
@@ -21,8 +24,23 @@ const CONTROL =
 
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter((p) => p.trim())
 
-const itemLabel = (item: Pick<HeldItem, 'kind' | 'ticketNumber'>) =>
-  item.kind === 'ticket' ? item.ticketNumber : `Reply on ${item.ticketNumber}`
+const itemLabel = (item: Pick<HeldItem, 'kind' | 'ticketNumber' | 'articleNumber' | 'revision'>) =>
+  item.kind === 'kb_revision'
+    ? `${item.articleNumber} v${item.revision}`
+    : item.kind === 'ticket'
+      ? item.ticketNumber
+      : `Reply on ${item.ticketNumber}`
+
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Title',
+  category: 'Category',
+  summary: 'Summary',
+  appliesTo: 'Applies to',
+  symptoms: 'Symptoms',
+  cause: 'Cause',
+  resolution: 'Resolution',
+  note: 'Note',
+}
 
 function SignInPrompt() {
   const { pathname, search } = useLocation()
@@ -51,7 +69,7 @@ export function EmptyState() {
     <div className="flex flex-col items-center gap-3 rounded-lg border bg-card p-8 text-center">
       <span aria-hidden data-testid="moderation-empty-mascot" className="size-16 rounded-full border-2 border-primary bg-accent" />
       <p className="text-h3">Nothing to review.</p>
-      <p className="text-body">Held tickets and replies appear here, oldest first.</p>
+      <p className="text-body">Held tickets, replies and Knowledge Base changes appear here, oldest first.</p>
     </div>
   )
 }
@@ -80,7 +98,8 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
   const [note, setNote] = useState('')
   const [noteError, setNoteError] = useState<string>()
   const [busy, setBusy] = useState<'approve' | 'reject'>()
-  const [failure, setFailure] = useState<'signed-out' | 'error'>()
+  const [failure, setFailure] = useState<'signed-out' | 'error' | 'stale'>()
+  const stale = 'stale' in item.content && item.content.stale
 
   async function submit(decision: 'approve' | 'reject') {
     if ([...note.trim()].length > NOTE_MAX) {
@@ -96,6 +115,7 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
       onDone({ kind: 'done', decision })
     } catch (e) {
       if (e instanceof AlreadyReviewedError) onDone({ kind: 'already' })
+      else if (e instanceof StaleError) setFailure('stale')
       else setFailure(e instanceof SignedOutError ? 'signed-out' : 'error')
     } finally {
       setBusy(undefined)
@@ -135,13 +155,15 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
                 Sign in
               </a>
             </>
+          ) : failure === 'stale' ? (
+            STALE_MESSAGE
           ) : (
             "We couldn't save the decision. Check your connection and try again."
           )}
         </div>
       )}
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button disabled={!!busy} onClick={() => submit('approve')}>
+        <Button disabled={!!busy || stale} onClick={() => submit('approve')}>
           {busy === 'approve' ? 'Approving…' : 'Approve'}
         </Button>
         <Button variant="destructive" disabled={!!busy} onClick={() => submit('reject')}>
@@ -156,6 +178,7 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
 export function QueueItem({ item, onDone }: { item: HeldItem; onDone: (outcome: Outcome) => void }) {
   const titleId = useId()
   const c = item.content
+  if ('changed' in c) return <KbQueueItem item={item} content={c} onDone={onDone} />
   return (
     <article aria-labelledby={titleId} data-testid="moderation-item" className="rounded-lg border bg-card p-4">
       <p className="flex flex-wrap items-center gap-2">
@@ -205,7 +228,74 @@ export function QueueItem({ item, onDone }: { item: HeldItem; onDone: (outcome: 
           </>
         )}
       </div>
-      <DecisionForm item={item} onDone={onDone} />
+      {item.isOwn ? <OwnItem /> : <DecisionForm item={item} onDone={onDone} />}
+    </article>
+  )
+}
+
+function OwnItem() {
+  return <p className="mt-4 text-small">You wrote this. Another moderator needs to review it.</p>
+}
+
+/** A held KB revision (AC-009-24). Author text renders as React text only. */
+function KbQueueItem({ item, content: c, onDone }: { item: HeldItem; content: KbContent; onDone: (outcome: Outcome) => void }) {
+  const titleId = useId()
+  const fields: [string, string | null][] = [
+    ['Category', c.category.name],
+    ['Summary', c.summary],
+    ['Applies to', c.appliesTo],
+    ['Symptoms', c.symptoms],
+    ['Cause', c.cause],
+    ['Resolution', c.resolution],
+    ['Note', c.note],
+  ]
+  return (
+    <article aria-labelledby={titleId} data-testid="moderation-item" className="rounded-lg border bg-card p-4">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="rounded-sm bg-muted px-2 text-caption text-foreground">{c.isNewArticle ? 'New article' : 'KB edit'}</span>
+        <Link to={`/kb/${item.articleNumber}/revisions/${item.revision}`} className="text-mono text-primary underline">
+          {item.articleNumber}
+        </Link>
+        <span className="text-mono">v{item.revision}</span>
+      </p>
+      <h2 id={titleId} tabIndex={-1} className="mt-2 text-h3">
+        {c.title}
+      </h2>
+      <p className="mt-1 text-caption text-muted-foreground">
+        {item.authorName} <span aria-hidden>·</span>{' '}
+        <time dateTime={item.createdAt} className="text-mono">
+          {isoDateTime(item.createdAt)}
+        </time>
+      </p>
+      <p className="mt-2 text-small">Changed: {c.changed.map((f) => FIELD_LABEL[f] ?? f).join(', ')}.</p>
+      <h3 className="mt-3 text-label">Why it was held</h3>
+      <ul className="mt-1 flex flex-col gap-1">
+        {item.reasons.map((r, i) => (
+          <li key={i} className="text-small">
+            {reasonText(r)}
+          </li>
+        ))}
+      </ul>
+      <dl className="mt-3 flex flex-col gap-2 border-t pt-3">
+        {fields
+          .filter(([, v]) => v)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-label">{label}</dt>
+              {paragraphs(value ?? '').map((p, i) => (
+                <dd key={i} className="whitespace-pre-line text-body">
+                  {p}
+                </dd>
+              ))}
+            </div>
+          ))}
+      </dl>
+      {c.stale && !item.isOwn && (
+        <p className="mt-3 text-small font-semibold">
+          Based on an older version. Approving is blocked. Reject it, and its author can submit again.
+        </p>
+      )}
+      {item.isOwn ? <OwnItem /> : <DecisionForm item={item} onDone={onDone} />}
     </article>
   )
 }

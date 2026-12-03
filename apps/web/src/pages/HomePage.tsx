@@ -11,17 +11,12 @@ import {
   type KbCategory,
 } from '@/lib/kb-api'
 import { TICKET_TYPES, type TicketType } from '@/lib/ticket-types'
-import {
-  PRIORITY_BADGE,
-  SignedOutError,
-  fetchTicketQueue,
-  isoDateTime,
-  stateLabel,
-  type QueueItem,
-} from '@/lib/tickets-api'
+import { SignedOutError, fetchTicketQueue, type QueueItem } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
-import { cn } from '@/lib/utils'
+import { ChatBanner } from '@/pages/home/ChatBanner'
 import { HumanStatus } from '@/pages/home/HumanStatus'
+import { HomeTicketRow } from '@/pages/home/HomeTicketRow'
+import { RecentPublicTickets } from '@/pages/home/RecentPublicTickets'
 
 const TRENDING_COUNT = 5
 /** "My open tickets" shows up to 5 of page 1 (Q195). */
@@ -258,22 +253,7 @@ function MyOpenTickets() {
     body = (
       <ul className="divide-y rounded-lg border bg-card">
         {state.tickets.map((t) => (
-          <li key={t.number} className="flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:gap-4">
-            <span className="text-mono text-primary md:w-28 md:shrink-0">{t.number}</span>
-            <span
-              className={cn(
-                'inline-flex w-fit items-center rounded-full px-2 py-0.5 text-caption md:shrink-0',
-                PRIORITY_BADGE[t.priority],
-              )}
-            >
-              <span className="text-mono">{t.priority}</span>
-            </span>
-            <Link to={`/tickets/${t.number}`} className="flex-1 text-body hover:underline">
-              {t.summary}
-            </Link>
-            <span className="text-small md:shrink-0">{stateLabel(t.state)}</span>
-            <span className="text-caption tabular-nums text-muted-foreground md:shrink-0">{isoDateTime(t.createdAt)}</span>
-          </li>
+          <HomeTicketRow key={t.number} ticket={t} />
         ))}
       </ul>
     )
@@ -333,9 +313,12 @@ export function HomePage() {
         className="mt-10 grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)] xl:items-start xl:gap-5"
       >
         {me && <MyOpenTickets />}
+        {/* Signed out, the tickets section is Recent public tickets (AC-004-25). Nothing while sign-in loads. */}
+        {me === null && <RecentPublicTickets />}
         <HumanStatus />
       </div>
       <TrendingArticles />
+      <ChatBanner />
     </>
   )
 }

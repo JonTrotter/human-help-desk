@@ -1,5 +1,7 @@
+import { canEditKb } from '@/lib/kb-editor-api'
+import { useMe } from '@/lib/use-me'
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Search } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -117,6 +119,7 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
 
 /** Knowledge Base list page (SPEC-001, design spec §5 and §7). */
 export function KnowledgeBasePage() {
+  const me = useMe()
   const searchId = useId()
   const listHeadingId = useId()
   const [params, setParams] = useSearchParams()
@@ -204,7 +207,17 @@ export function KnowledgeBasePage() {
 
   return (
     <>
-      <h1 className="text-h1">Knowledge Base</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className="text-h1">Knowledge Base</h1>
+        {canEditKb(me?.roles) && (
+          <Button asChild>
+            <Link to="/kb/new">
+              <Plus aria-hidden className="size-4" />
+              New Article
+            </Link>
+          </Button>
+        )}
+      </div>
       <p className="mt-2 text-small text-muted-foreground">
         Documented fixes for common human issues. Most of them involve coffee.
       </p>

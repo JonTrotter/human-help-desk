@@ -97,3 +97,26 @@ AC-004-3 was retired before release. Its behavior (the KB search driven by the U
 - CHG-012 (archived in `changes/archive/CHG-012-home-my-tickets/`): added AC-004-10 to AC-004-14 (My open tickets). Tests: `HomePage.test.tsx` (AC-004-10 to AC-004-13, including axe signed in), `e2e/home-my-tickets.spec.ts` (AC-004-14: user, employee, signed out, and axe signed in, 2 themes × 2 viewports).
 - CHG-013 (archived in `changes/archive/CHG-013-home-human-status/`): added AC-004-15 to AC-004-19, the Human status section. No API change.
 - CHG-014 (archived in `changes/archive/CHG-014-home-desktop-row/`): added AC-004-20 to AC-004-24, the desktop row for My open tickets and Human status. Layout only: no copy, data or API change. Dropped "two-column desktop row" from the Out list.
+
+
+## Public tickets (CHG-022)
+
+Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a modified criterion below conflicts with its earlier text, this section wins.
+
+### Delta (ADDED: SPEC-004 Home)
+- **AC-004-25**: While the visitor is signed out (`useMe()` returns `null`), Home shall show a "Recent public tickets" section (H2) in the slot "My open tickets" takes when signed in: after "What do you need?" and before "Human status". It contains the 5 newest public tickets from `GET /api/tickets?tab=all&page=1` (signed out, the API returns only public tickets, AC-006-39), newest first, and a "Go to Ticket Queue" link to `/tickets`. It shows no count.
+- **AC-004-26**: Each ticket in the section shall show what AC-004-11 shows: the number in Mono, a priority chip (`P1`–`P4` in text), the summary as a link to `/tickets/:number`, the state label (style guide §6) and the created time (`2026-12-01 09:14 UTC`). It shows no author.
+- **AC-004-27**: The section shall have its own states (§7):
+  - **Loading:** 3 skeleton rows, with no shimmer under `prefers-reduced-motion`
+  - **Empty:** "No public tickets yet. The humans are keeping a low profile." with a "Submit a Ticket" button to `/tickets/new`
+  - **Error:** "We couldn't load recent public tickets." and "Check your connection and try again.", with a Retry button that refetches only this section
+
+  While sign-in status is loading, or the visitor is signed in, Home renders no "Recent public tickets" section, heading or placeholder.
+- **AC-004-28** (E2E): The Playwright suite shall open `/` signed out, see "Recent public tickets" before "Human status", see at most 5 ticket links each to `/tickets/` plus a ticket number, and follow "Go to Ticket Queue" to `/tickets`. In `e2e/public-tickets.spec.ts`, right after the Make Public step of AC-006-47, it opens `/` signed out and sees that ticket's number in the section (other specs may push it out later, so it checks only there). axe runs on signed-out `/` with the section loaded, in both themes at both viewports (also in `e2e/a11y.spec.ts`).
+
+### Delta (MODIFIED: SPEC-004 Home)
+- **AC-004-20** (modified): "My open tickets" becomes "the tickets section": "My open tickets" when signed in, "Recent public tickets" when signed out. The row layout is unchanged.
+- **AC-004-21** (modified): the mobile order is the tickets section (when it shows), "Human status", then "Trending articles".
+- **AC-004-22** (modified): "Human status" spans the full width only while no tickets section shows: sign-in status is loading, or a `401` has hidden "My open tickets" (AC-004-13). Signed out, "Recent public tickets" always renders (its loading, empty or error state included), so the two-column row holds.
+- **AC-004-23** (modified): the DOM order is the tickets section, "Human status", "Trending articles". The no-horizontal-scroll check covers signed-out Home with "Recent public tickets".
+

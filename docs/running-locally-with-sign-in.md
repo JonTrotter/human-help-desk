@@ -15,7 +15,10 @@
 | `user` | `user-password-local-only` | user |
 | `employee` | `employee-password-local-only` | employee |
 | `moderator` | `moderator-password-local-only` | moderator |
+| `moderator2` | `moderator2-password-local-only` | moderator (a second one, so a Moderator's own KB edit can be approved by another, Q247) |
 | `admin` | `admin-password-local-only` | admin |
+
+Keycloak imports the realm only when its database is empty, so an existing local stack won't pick up a newly added account. To re-import, run `docker compose down`, then `docker exec -i hhd-db-1 psql -U hhd -d postgres -c 'DROP DATABASE keycloak WITH (FORCE)' -c 'CREATE DATABASE keycloak OWNER keycloak'` with only `db` up, then `docker compose up -d`. App data in the `hhd` database is untouched.
 
 They're in the committed realm, `deploy/keycloak/hhd-realm.json`. Keycloak imports it on start. Every committed secret ends in `-local-only` (AGENTS.md rule 7).
 

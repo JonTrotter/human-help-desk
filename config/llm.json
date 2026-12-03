@@ -1,0 +1,9 @@
+{
+  "monthlyCapUsd": 15,
+  "useCases": {
+    "chat": { "monthlyEnvelopeUsd": 8, "userDailyUsd": 0.03, "maxOutputTokens": 300, "historyTurns": 20 }
+  },
+  "backends": {
+    "fake": { "chat": { "model": "fake-chat-1", "inputUsdPerMTok": 0.10, "outputUsdPerMTok": 0.50 } }
+  }
+}

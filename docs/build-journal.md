@@ -684,6 +684,25 @@ The security reviewer spent several rounds attacking the run log, which makes it
 
 **Running it locally.** Docker Desktop on Windows can't build this repo with its built-in builder ("changes out of order"). A separate `buildx` builder works, and the workaround is in `docs/running-locally-with-sign-in.md`.
 
+### 2026-12-02: Out of Actions minutes, so the factory went public
+
+**Every job stopped at once.** CI, reviews and the CHG-021 build all failed with "recent account payments have failed or your spending limit needs to be increased". Nothing was wrong with the code. The account's Actions budget was $0 with "stop usage" on, and December's included minutes were already gone.
+
+**Where the minutes went.** 2,838 billed minutes over 1,257 jobs, 77% of them on December 1, a day that touched about 25 PRs:
+- 36%: CI on PR pushes. Each code push costs about 13 minutes: e2e 6, Rust tests 4, image 2, web 1.
+- 20%: CI re-running on `main` after every merge.
+- 22%: the AI jobs. A build holds a runner for about 18 minutes while Claude works.
+- 21%: tiny factory jobs.
+
+GitHub bills every job rounded up to a whole minute, so 29% of the total was rounding: 10-second gate checks billed as full minutes.
+
+**The fix: public repos.** Standard runners are free on public repos, so we didn't tune CI for cost. Going public needed three things first:
+1. **A secrets scan of all history.** gitleaks and trufflehog ran offline over every commit and branch. They found nothing real. The only hits were the `*-local-only` development credentials, which are meant to be public.
+2. **A security check of every trigger an outsider can reach.** Comments only start the AI when they come from the reviewer bot. A build needs a label that only Jon can add. Fork PRs never get secrets or AI review. Workflow runs from outside contributors now also need approval.
+3. **Removing a personal email from commit history.** GitHub keeps a read-only copy of every PR's commits, and nobody can rewrite those. So the history was rewritten into **fresh repos** under the same names. The old repos became private `*-archive` repos, which keep every closed issue, PR and review thread. Old PR numbers in commit messages became plain text ("PR 100"), so they don't link to unrelated new PRs. Open work was re-created: CHG-020 and CHG-021 are issues #1 and #2, and the open PRs are #3 to #5 (SoftwareFactory #2 for v0.6.4).
+
+**A lesson:** moving repos isn't one setting. It also covers the App installations (a repo renamed to `-archive` still looks "selected"), the secrets (GitHub never shows a value, so they're re-entered), the rulesets, labels and environments, and the local clones, whose old history must never be pushed again.
+
 ## Running stats
 
 | Metric | Value | As of |
@@ -714,3 +733,25 @@ The security reviewer spent several rounds attacking the run log, which makes it
 - **What happened:** Built the whole moderation pipeline test-first: the `Classifier` trait and the marker-driven `fake` backend, the pure `decide` policy, an in-process worker (`FOR UPDATE SKIP LOCKED` claims with a 60-second lease, 5-second timeout, backoff then fail closed to `held`), stored verdicts and decisions, the Moderator-only queue and decision API, and the `/moderation` page. `visibility` became `moderation_status`, backfilled so the worker classifies existing rows.
 - **Why:** Q90, Q188 and Q203 left every ticket and reply held forever. Now clean content publishes to staff within seconds and spicy content waits for a Moderator (Q89).
 - **What went wrong:** The log-capture test was flaky under parallel tests because tracing caches callsite interest globally; the assertion now checks only what's reliably captured (ids present, content absent). The E2E suite (`e2e/moderation.spec.ts`) was written but not run locally; CI's E2E job runs it.
+
+## 2026-12-02 · CHG-020: Ask an Agent, with a fake LLM
+
+- **What happened:** Built chat end to end against a deterministic `fake` backend: the `LlmProvider` trait (a boxed `Stream` of chunks), the server-built prompt and 4 agent personas, `GET/POST/DELETE /api/chat` with an SSE reply stream fed by a spawned task, per-account advisory locks for the 6-a-minute and one-stream limits, the reserve-then-settle `llm_usage` ledger with four fail-closed budgets, 30-day retention, and the panel and Home banner.
+- **Why:** Q22, Q44 and Q117. Everything that decides cost, access, privacy and prompt shape is built and tested now, so the OpenRouter change only adds an HTTP adapter.
+- **What went wrong:** The budget concurrency test first passed requests one after another because fake replies settle in milliseconds; it now uses a backend that hangs, so every reservation is open while the others check. The closed chat panel still called `useMe()`, which consumed a mocked fetch in an unrelated Knowledge Base test; `AppShell` now mounts the panel only while it's open. The E2E suite (`e2e/chat.spec.ts`) was written but not run locally; CI's E2E job runs it.
+
+## 2026-12-02 · CHG-021: the KB Editor, with moderated revisions
+
+- **What happened:** Built the KB Editor test-first. The API side has a `kb_revision` table with drafts, `lock_version` and per-article revision numbers, a backfill that makes every seed article's revision 1 live, and editor routes in `kb/editor.rs`. Submitted revisions go through the existing worker and `decide` as a third kind, `kb_revision`. Every one of them then waits for a Moderator (Q247): an approval copies the revision into `kb_article` inside a locked transaction, after checking that the revision's base is still live. The web side adds `/kb/new`, `/kb/:number/edit` (with autosave, preview, the Publishing panel and Revision history), `/kb/:number/revisions/:rev`, the Edit Article and New Article buttons, and KB edit cards in the Spicy box.
+- **Why:** Q150 makes the KB a CMS. Employee is open sign-up and KB pages are public, so a clean fake verdict alone must never publish (Q229).
+- **What went wrong:** The first migration found CHG-019's unnamed check constraints with `pg_get_constraintdef`. That raced with parallel test schemas being dropped ("could not open relation"), so the migration now drops the constraints by their Postgres-generated names. After the first save of a new article, the URL change remounted the editor and lost the "Draft saved." announcement, so the announcement now travels in the navigation state. The first build run ran out of budget before the Playwright suite (AC-001-57) and the axe views (AC-001-58). Follow-up rounds on the same PR added both (`e2e/kb-editor.spec.ts`, `e2e/a11y.spec.ts`).
+- **What review caught:** Two security findings, both fixed before merge. (1) A spicy submission that the worker auto-rejected left the author's review limit, so a script could submit and resubmit without end and keep the worker and the Spicy box busy. Auto-rejected submissions now count toward the limit for 24 hours (AC-001-45). (2) The invisible-character check missed some characters that render as nothing, such as Hangul fillers and some reserved tag ranges. The API and the client now reject every Unicode `Default_Ignorable_Code_Point` and every format character, and a client test checks all 1.1 million code points against the Unicode property (AC-001-44).
+- **Also on this day:** We moved to public repos because the Actions minutes ran out (see "Out of Actions minutes, so the factory went public"). The CHG-021 PR moved with us, from the archived repo to #21.
+
+
+## 2026-12-02: CHG-022 public tickets built
+
+- **What happened:** Built public tickets test-first. Tickets and replies gained `is_public`, set only by a Moderator (approve or Make Public) or a real classifier, never by `fake`. Signed-out visitors now get the public Ticket Queue, public Ticket Detail without author names, and "Recent public tickets" on Home. Moderators get Make Public and Take Down on Ticket Detail.
+- **Why:** Q23 lists a public queue as an initial feature; Q256 to Q263 settled names, takedown and the fake-never-publishes rule.
+- **What went wrong:** The first migration checked for its new `CHECK` constraints by name across the whole database, so the second test schema skipped adding them and `ac_009_25_is_public_requires_published` failed. It now keys the check on the table (`conrelid`). Also, the signed-out sign-in prompt on `/tickets` was the entry point every E2E sign-in helper clicked; with the public queue it's gone, so the helpers now go straight to `/api/auth/login?returnTo=/tickets`.
+- **Left open:** `e2e/public-tickets.spec.ts` was written without a local full-stack run (CI runs it). Staff keep the existing queue tagline rather than no caption.
