@@ -129,3 +129,20 @@ describe('SPEC-010 personas', () => {
     expect([...found].sort()).toEqual([...agents].sort())
   })
 })
+
+describe('SPEC-006 demo tickets', () => {
+  it('AC-006-50: demo requester handles and names match user personas', async () => {
+    const { BOT_PERSONAS } = await import('@/lib/bot-personas')
+    const rust = read('apps/api/src/tickets/demo.rs')
+    const requesters = [...rust.matchAll(/DemoRequester \{ handle: "([^"]+)", name: "([^"]+)" \}/g)].map((m) => [m[1], m[2]])
+    expect(requesters.map((r) => r[0])).toEqual(['lint-lad', 'cachet', 'retry-rex'])
+    const users = BOT_PERSONAS.filter((p) => p.role === 'user').map((p) => [p.handle, p.name])
+    for (const r of requesters) expect(users).toContainEqual(r)
+    const authors = [...rust.matchAll(/^ {8}author: "([^"]+)",$/gm)].map((m) => m[1])
+    expect(authors).toHaveLength(12)
+    for (const a of authors) expect(requesters.map((r) => r[0])).toContain(a)
+    const replyRequesters = [...rust.matchAll(/reply\(Requester, "([^"]+)"/g)].map((m) => m[1])
+    expect(replyRequesters.length).toBeGreaterThan(0)
+    for (const a of replyRequesters) expect(requesters.map((r) => r[0])).toContain(a)
+  })
+})

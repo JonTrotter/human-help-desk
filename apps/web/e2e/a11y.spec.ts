@@ -193,3 +193,22 @@ for (const { path, heading } of [
     })
   }
 }
+
+// AC-006-56 (CHG-024): a demo Ticket Detail, signed out, 2 themes here x 2 viewports from the projects: 4 tests.
+const DEMO_SUMMARY = 'Human will not boot before coffee, again'
+for (const theme of THEMES) {
+  test(`AC-006-56: a demo Ticket Detail signed out has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto(`/tickets?tab=all&q=${encodeURIComponent(DEMO_SUMMARY)}`)
+    await page.getByRole('main').getByRole('link', { name: DEMO_SUMMARY, exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: DEMO_SUMMARY })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Activity' }).locator('article[data-kind="reply"]')).toHaveCount(2)
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}
