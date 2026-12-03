@@ -1585,6 +1585,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
                     "authorName",
                     "authorRole",
                     "body",
+                    "contentDeleted",
                     "createdAt",
                     "id",
                     "isPublic",
@@ -2015,8 +2016,8 @@ async fn ac_006_34_queue_and_detail_agree_and_tabs_are_unchanged() {
 #[tokio::test]
 async fn ac_006_34_queue_states_come_from_one_query() {
     // The queue's row query reads the creation time and the database clock itself: no second query, no Rust clock.
-    assert!(QUEUE_COLUMNS.contains("now()") && QUEUE_COLUMNS.contains("created_epoch"));
-    assert!(TICKET_SQL.contains("now()") && TICKET_SQL.contains("created_epoch"));
+    assert!(queue_columns().contains("now()") && queue_columns().contains("created_epoch"));
+    assert!(ticket_sql().contains("now()") && ticket_sql().contains("created_epoch"));
     with_h(|h| async move {
         let alice = h.session("alice", "Alice", &["user"]).await;
         let mut want = Vec::new();

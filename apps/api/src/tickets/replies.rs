@@ -19,6 +19,7 @@ use super::{
     TICKET_MAX_BYTES,
 };
 use crate::auth::{can_read, Auth, CurrentUser};
+use crate::moderation::retention;
 
 /// Reply bodies over this many bytes get `413` (AC-006-21). 2,000 astral characters sent as `\uXXXX\uXXXX`
 /// escapes are 24,000 bytes, so any JSON encoding of a valid reply fits.
@@ -91,9 +92,12 @@ pub struct ReplyDto {
     pub moderation: String,
     /// Whether anyone may read it (AC-009-18).
     pub is_public: bool,
+    /// Whether its text was deleted, 30 days after a rejection (AC-009-37). `body` is then `""`.
+    pub content_deleted: bool,
 }
 
 const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, \
+     content_purged_at IS NOT NULL AS content_deleted, \
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at";
 
 /// The ticket's replies the caller may see, oldest first (AC-006-23, AC-006-41). A full reader (the ticket's author
@@ -105,14 +109,17 @@ pub async fn fetch_replies(
     viewer: Option<&CurrentUser>,
     full_reader: bool,
 ) -> Result<Vec<ReplyDto>, sqlx::Error> {
-    sqlx::query_as::<_, ReplyDto>(
-        "SELECT id, body, CASE WHEN $4::bool OR author_subject = $2::text THEN author_name END AS author_name, \
-                author_role, moderation_status, is_public, \
+    let deleted = retention::content_deleted_sql("moderation_status");
+    // Deleted text is blanked in the read, so it's masked from day 30 even before the purge runs (AC-009-37).
+    sqlx::query_as::<_, ReplyDto>(&format!(
+        "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \
+                CASE WHEN $4::bool OR author_subject = $2::text THEN author_name END AS author_name, \
+                author_role, moderation_status, is_public, {deleted} AS content_deleted, \
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
          FROM ticket_reply WHERE ticket_number = $1 \
            AND (is_public OR ($4::bool AND (moderation_status = 'published' OR author_subject = $2::text OR $3::bool))) \
-         ORDER BY created_at, id",
-    )
+         ORDER BY created_at, id"
+    ))
     .bind(number)
     .bind(viewer.map(|u| u.subject.as_str()))
     .bind(viewer.is_some_and(CurrentUser::sees_unpublished))

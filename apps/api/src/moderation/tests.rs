@@ -45,7 +45,7 @@ impl H {
             client_secret: "secret-local-only".into(),
         };
         let auth = Arc::new(Auth::new(Some(settings), pool.clone()));
-        let app = router(auth.clone()).merge(crate::tickets::router(auth));
+        let app = router(auth.clone()).merge(crate::tickets::router(auth.clone())).merge(crate::kb::editor::router(auth));
         Self { app, pool }
     }
 
@@ -1178,3 +1178,4 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
 }
 
 mod public;
+mod retention;
