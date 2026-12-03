@@ -139,6 +139,10 @@ async fn token(AxState(fake): AxState<Fake>, headers: HeaderMap, Form(form): For
 
 /// Starts the fake provider and returns it with its internal base URL.
 async fn start_fake() -> (Fake, String) {
+    // Generate the signing keys now, before the API's first request. RSA-2048 key generation in the debug
+    // profile is slow, and done lazily in the JWKS handler it raced the API's 10-second HTTP timeout: under
+    // CPU load, tests waiting on the shared `OnceLock` failed discovery with "JWKS fetch failed" (issue #32).
+    tokio::task::spawn_blocking(|| (rsa_key(0), rsa_key(1))).await.unwrap();
     let fake = Fake(Arc::new(Mutex::new(FakeState::default())));
     let app = Router::new()
         .route("/.well-known/openid-configuration", get(discovery))
