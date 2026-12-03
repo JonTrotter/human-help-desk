@@ -19,7 +19,7 @@ COPY apps/api/Cargo.toml ./apps/api/
 COPY apps/checker/Cargo.toml ./apps/checker/
 RUN mkdir apps/api/src apps/checker/src \
  && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs \
- && cargo build --release --workspace
+ && cargo build --locked --release --workspace
 # The placeholder mains stay, so every workspace member has a target; later stages copy the real sources over them.
 
 FROM api-deps AS api-build
@@ -29,12 +29,12 @@ COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/src ./apps/api/src
 ARG GIT_COMMIT=dev
 ENV GIT_COMMIT=${GIT_COMMIT}
-RUN touch apps/api/src/main.rs && cargo build --release -p hhd-api
+RUN touch apps/api/src/main.rs && cargo build --locked --release -p hhd-api
 
 FROM api-deps AS checker-build
 COPY config ./config
 COPY apps/checker/src ./apps/checker/src
-RUN touch apps/checker/src/main.rs && cargo build --release -p hhd-checker
+RUN touch apps/checker/src/main.rs && cargo build --locked --release -p hhd-checker
 
 # ---- Rust tests (API and checker) ----
 # docker build can't reach a database, so the build only compiles the tests (CHG-002).
@@ -47,7 +47,7 @@ WORKDIR /repo
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api/Cargo.toml ./apps/api/
 COPY apps/checker/Cargo.toml ./apps/checker/
-RUN mkdir apps/api/src apps/checker/src  && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs  && cargo build --workspace --tests
+RUN mkdir apps/api/src apps/checker/src  && echo "fn main() {}" > apps/api/src/main.rs && echo "fn main() {}" > apps/checker/src/main.rs  && cargo build --locked --workspace --tests
 
 FROM api-test-deps AS api-test
 COPY config ./config
@@ -57,7 +57,7 @@ COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/src ./apps/api/src
 COPY apps/api/tests ./apps/api/tests
 COPY apps/checker/src ./apps/checker/src
-RUN touch apps/api/src/main.rs apps/checker/src/main.rs && cargo test --workspace --no-run
+RUN touch apps/api/src/main.rs apps/checker/src/main.rs && cargo test --locked --workspace --no-run
 CMD ["cargo", "test", "--workspace"]
 
 # ---- Checker: distroless, non-root, no inbound port (SPEC-005) ----
