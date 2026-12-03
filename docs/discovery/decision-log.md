@@ -27,7 +27,7 @@
 | 12 | Out of scope | Multi-tenancy, i18n. Mobile apps, payments and offline support were **not** excluded. | n/a | ✅ |
 | 13 | Multi-cloud topology | All three running, or one at a time, with traffic dynamically pointed at a chosen stack. Needs more discussion. | n/a | 🟡 Q38–Q40 |
 | 14 | Identical app code | Yes. Only the infrastructure differs. | Main architectural principle: cloud-agnostic app, cloud-specific IaC | ✅ |
-| 15 | Hosting model | Managed serverless containers (ECS Fargate / Cloud Run / Azure Container Apps) | Idiomatic per cloud and cheap | ✅ |
+| 15 | Hosting model | Managed serverless containers (ECS Fargate / Cloud Run / Azure Container Apps) | Idiomatic per cloud and cheap | ✅ Round 16 proposes one VM per cloud for cost; needs Jon's confirmation |
 | 16 | Budget | Under $50 a month across all clouds | n/a | 🟡 Pressure-tested in Q42 |
 | 17 | Cloud accounts | All three exist | n/a | ✅ |
 | 18 | Domain | `humanhelpdesk.com` (reported available, not yet bought) | .com preferred | 🟡 Registrar in Q41 |
@@ -53,7 +53,7 @@
 | 33 | Frontend approach | Jon asked what works best for AI-assisted development | n/a | 🟡 Answered in Q54 |
 | 34 | Phasing | **No talk of phases until the full picture of what's being built is clear** | Jon's direction | ✅ Process rule |
 | 35 | Identity provider | One cloud-neutral OIDC provider | Same users on every stack | ✅ Vendor TBD |
-| 36 | Database topology | One managed Postgres per stack, independent data, no replication, free tier where available | n/a | 🟡 Consequences in Q51–Q52 |
+| 36 | Database topology | One managed Postgres per stack, independent data, no replication, free tier where available | n/a | 🟡 Consequences in Q51–Q52. Round 16 proposes Postgres in a container for cost; needs Jon's confirmation |
 | 37 | Database engine | PostgreSQL | n/a | ✅ |
 | 38 | DNS | Cloudflare | Cloud-neutral control of traffic steering | ✅ |
 | 39 | Traffic switching | Start with DNS changes made through IaC in the pipeline. Add a health-checked load balancer later. | n/a | ✅ |
@@ -205,6 +205,7 @@ Prototypes are in the local Penpot file "Human Help Desk", one page per directio
 | # | Topic | Decision | Rationale | Status |
 |---|----------|----------|-----------|--------|
 | D1 | Local first | **Finish the website locally (Docker Compose, Q61) before publishing anything to a cloud.** Cloud-specific discovery (the parked cloud round, `rounds/cloud-draft.json`) and all cloud IaC wait until the local site is done. App-level questions from that draft (sign-in, MFA, KB production, seed content, analytics, the "jev" classifier, legal pages) move forward into local scope. | Jon restated a prior direction. It had not been captured in this log. | ✅ |
+| D2 | Cloud round answered (2026-12-03) | **Round 16 (Q285–Q311) is answered, so cloud IaC can start once the local site is done (D1). Before the first public deploy (Q286): Jon buys humanhelpdesk.com (Q285); Q269's operator contact details, governing law and a legal review of the policies are done; the real moderation and chat backends ship (Q293); and Jon confirms the VM hosting model that replaces Q15 and Q36 (cost research). The GCP organization needs the domain verified (Q298).** | Jon's Round 16 answers: public from the first deploy, real backends first, and $34 a month for every cloud bill. | 🟡 |
 
 ### Round 10: App Scope (Q145–Q155)
 
@@ -387,12 +388,48 @@ Found while pushing: on a free personal account, GitHub refuses rulesets and bra
 
 Q160 changes with this round: the orchestration is now **GitHub as the state machine** (labels and Actions), with single-writer stages and read-only reviewer and security agents. This follows the 2026 guidance from Anthropic and Cognition, and the earlier "Agent SDK dispatcher" stays available as an option.
 
+### Round 16: Clouds and cost (Q285–Q311)
+
+Research: `docs/research/cloud-cost-research.md`. Q305 leaves about **$34 a month for every cloud bill together**, and Jon answered most infrastructure questions "as cheap as possible". The cheapest path that meets the earlier decisions is **one small VM per cloud running the same containers as Compose**, which reverses Q15 and Q36; those rows are marked "needs Jon's confirmation". "Demo" framing is dropped everywhere (Q309, Q311): stacks are ordinary running sites that Jon starts and stops.
+
+| # | Question | Decision | Status |
+|---|----------|----------|--------|
+| 285 | When to buy humanhelpdesk.com | **Now, before the IaC work starts, at Cloudflare Registrar (about $10 a year).** It unblocks the Cloudflare zone, tunnel hostnames, OAuth callbacks, GCP organization verification (Q298) and the contact address (Q269). It needs Jon's Cloudflare account. | ✅ |
+| 286 | Who can reach the cloud site before launch | **Public from the first deploy, with no Cloudflare Access.** So Q269's operator contact details, governing law and a legal review of the three policies, and the real moderation and chat backends (Q293), become pre-deploy requirements (D2). The checker needs no Access service token. | ✅ |
+| 287 | How the origins are locked to Cloudflare (Q100) | **Research outcome: a Cloudflare Tunnel in every stack.** It's free (Zero Trust Free) and outbound only, so every VM denies all inbound traffic. Load balancers cost about $18 (GCP), $22 (AWS ALB) and $35+ (Azure Front Door) a month per running stack, more than half the cloud budget. A public IP with a Cloudflare allowlist and Authenticated Origin Pulls is also free but opens an inbound port. | 🟡 |
+| 288 | How humanhelpdesk.com reaches a stack (Q40) | **humanhelpdesk.com is the `PUBLIC_URL` of whichever stack is active. Switching stacks redeploys the stacks with new `PUBLIC_URL`s** (and Keycloak hostnames). Other running stacks keep their `aws.`, `gcp.` or `azure.` address, so this narrows Q40. GitHub OAuth Apps allow one callback URL, so the sign-in IaC change picks a GitHub App or one OAuth App per hostname. | ✅ |
+| 289 | Region | **US East:** us-east-1, us-east1, East US. | ✅ |
+| 290 | Cloudflare plan and rate limiting (Q99) | **Cloudflare Free with its one rate-limiting rule on every `POST /api/*` per IP** (10-second period on Free). It closes the edge-protection backlog item; per-route limits can come later in the app. | ✅ |
+| 291 | Where container images live | **Build once, sign, and push the same digests to ECR, Artifact Registry and ACR; Keycloak and cloudflared mirrored by digest.** ACR Basic bills about $5 a month just for existing, so on Azure it lives in the stack layer (created on start, deleted on stop); ECR and Artifact Registry stay in the base layer. | ✅ |
+| 292 | Where production sign-in runs | **Keycloak in every stack, in production mode, with its own database on the stack's Postgres.** Accounts are per stack (Q51). Heap capped to fit a 2 GB VM; measured by the k6 smoke test before the first deploy. | ✅ |
+| 293 | Moderation and chat backends for the first deploy | **Build the real backends first:** Jev with the OpenAI Moderation backstop (Q159) and OpenRouter chat (Q156), each as its own change with keys and evals. No cloud deploy runs `fake` or unset backends. | ✅ |
+| 294 | How the checker runs in the cloud | **A sidecar next to the app, probing the stack's public hostname,** the same image as Compose. With Q295–Q299 it's another container on the stack's VM. | ✅ |
+| 295 | AWS network layout | **Research outcome: one public subnet, no NAT. The EC2 instance has a public IPv4 (about $3.65 a month), a security group with no inbound rules, IMDSv2 required, and an instance profile.** A NAT gateway is about $33 a month and fck-nat about $7 with its own IP, and neither adds protection when nothing listens. IPv6-only fails because GitHub has no IPv6. Postgres is on the same host, so no private database subnet is needed. Recorded in an ADR as a deliberate cost trade-off. | 🟡 |
+| 296 | AWS database | **Research outcome: Postgres 17 in a container on the stack's EC2 t4g.small, on its own encrypted gp3 volume, with daily dumps (Q304).** The whole AWS stack is about $17 a month. RDS db.t4g.micro adds about $14 (about $31 total, 90% of the budget); Aurora Serverless v2 never pauses with our worker. RDS stays the documented upgrade. **Needs Jon's confirmation** with Q15 and Q36. | 🟡 |
+| 297 | GCP database | **Research outcome: Postgres 17 in a container on the stack's e2-small, on a persistent disk.** The whole GCP stack is about $15.50 a month (no external IP, outbound through Cloud NAT). Cloud SQL db-f1-micro adds about $10 and has no SLA; it stays the upgrade. **Needs Jon's confirmation** with Q15 and Q36. | 🟡 |
+| 298 | GCP organization structure | **A GCP organization (Cloud Identity Free, verified on humanhelpdesk.com) with an HHD folder, one project per environment, and a shared project for registry, state and secrets.** Needs the domain first (Q285). | ✅ |
+| 299 | Azure database | **Research outcome: Postgres 17 in a container on the stack's B1ms VM, on a managed disk.** The Azure stack is about $26 a month including ACR, or about $28 with every cloud's base layer (the figure the research's totals use). Flexible Server B1ms with storage adds about $16, which puts Azure over the $34. **Needs Jon's confirmation** with Q15 and Q36. | 🟡 |
+| 300 | How Azure is structured | **A management group for HHD with one subscription per environment (Q62).** It's free, and policies and budgets apply once to every subscription. | 🟡 |
+| 301 | How each cloud's OpenTofu is split | **Three layers per cloud. Bootstrap:** state storage, state key and CI federation, applied once by Jon with exact steps. **Base:** always kept and nearly free (about $1.50 a month for all three clouds): registry (not on Azure), secrets, budgets, kill switch, backup bucket, logs. **Stack:** started and stopped: network, VM, disks, IP or NAT, ACR on Azure. Everything after bootstrap goes through the gated pipeline (Q77, Q166). | 🟡 |
+| 302 | Which key encrypts the OpenTofu state | **Each cloud's own key service: AWS KMS (about $1 a month), Google Cloud KMS (cents) and Azure Key Vault** (OpenTofu's `azure_vault` key provider, listed in the v1.13 docs). No passphrase anywhere; the pipeline reaches each key through its keyless federation (Q63), and each cloud's state has its own key. | 🟡 |
+| 303 | Where runtime secrets come from (Q98) | **OpenTofu generates the internal secrets (database, checker and Keycloak admin and client secrets) into each cloud's store; Jon enters each outside key once (tunnel token, OAuth secrets, classifier and LLM keys) into empty slots the IaC creates. Stores: AWS SSM Parameter Store standard `SecureString` (free; Secrets Manager would be about $4 a month), GCP Secret Manager (about $0.24), Azure Key Vault Standard (cents).** The VM's own identity reads them at boot into a `0600` file under `/run`. Parameter Store instead of Secrets Manager keeps Q98's intent (KMS-encrypted, IAM-scoped). | 🟡 |
+| 304 | How long Postgres backups are kept | **Research outcome: a daily `pg_dump` of both databases to the stack's bucket, deleted after 7 days by a lifecycle rule, plus the newest shutdown dump (Q52), kept until the next start restores it.** It costs under $0.05 a month and restores in seconds. The Privacy Policy states the 7-day window and the stopped-stack dump (Q284). | 🟡 |
+| 305 | What the $50 a month covers (Q16) | **Everything: the LLM's $15 cap (Q157), the domain (about $10 a year) and every cloud bill.** The clouds get about $34 a month together. | ✅ |
+| 306 | What happens near the budget | **Budget alerts at 50%, 80% and 100% on every cloud, plus a kill switch:** at 100% the cloud's budget alert triggers a small function that stops the running VM; a follow-up workflow then takes the shutdown dump and stops the stack layer. The base layer stays. | ✅ |
+| 307 | Idle auto-shutdown | **None. Jon starts and stops stacks himself.** The kill switch (Q306) is the only automatic stop. | ✅ |
+| 308 | Cost visibility | **All three: Infracost on every IaC PR, a weekly cost report issue by an agent, and monthly cloud cost on Built by Bots** through the build-time snapshot (Q192). | ✅ |
+| 309 | How a stack is started | **There is no "demo" concept.** A stack is an ordinary running site; Jon starts and stops it whenever he likes, through a Jon-only start and stop workflow that applies the merged stack layer (Q166, Q174). | ✅ |
+| 310 | Time from start to working site | **No target, but as efficient as reasonable.** With dump-based restores a stack should be up in about 3–6 minutes. | ✅ |
+| 311 | Switching clouds | **Required capability: a Jon-run "switch active cloud" workflow** moves humanhelpdesk.com to another running stack and redeploys the stacks with their new `PUBLIC_URL`s (Q288). Each stack keeps its own accounts and data (Q51, Q292). | ✅ |
+
+**Needs Jon's confirmation: the hosting model (Q15, Q36).** One small VM per cloud (EC2 t4g.small, GCE e2-small, Azure B1ms) running the production Compose set, instead of ECS Fargate, Cloud Run and Container Apps. None of the serverless platforms fits: Cloud Run and Container Apps cost more than $34 on compute alone with an always-on Keycloak and worker, and Fargate plus RDS is about $35–47. Estimated totals with every base layer: **AWS ~$19, GCP ~$17, Azure ~$28 a month.** Keeping Q15 would need about $50–65 a month for the clouds. **Needs Jon's confirmation** (it reverses ✅ Q15 and 🟡 Q36).
+
 ## Research Backlog
 | Topic | From | Notes |
 |---|---|---|
 | LLM provider and model-switching layer | Q48 | Easy model swaps. Consider aggregators of low-cost open models. |
 | LLM spending cap | Q49 | Depends on the provider |
-| Edge protection for the public API | CHG-004/005 security reviews, CHG-009 review | Rate limiting on the KB view and feedback writes (Q182) and on ticket filing (`POST /api/tickets`, where flooding could run out the 7-digit ticket sequence; see SPEC-006 Security), and on reply posting (`POST /api/tickets/:number/replies`, CHG-015), plus header-read and idle-connection timeouts. The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
+| Edge protection for the public API | CHG-004/005 security reviews, CHG-009 review | Rate limiting on the KB view and feedback writes (Q182) and on ticket filing (`POST /api/tickets`, where flooding could run out the 7-digit ticket sequence; see SPEC-006 Security), and on reply posting (`POST /api/tickets/:number/replies`, CHG-015), plus header-read and idle-connection timeouts. Edge rate limiting decided in Q290 (Cloudflare Free, one rule on `POST /api/*`). The in-app timeout starts only after the headers arrive (#28, L1). Decide per cloud with the IaC work. |
 | Agent orchestration platform | Q70 | Claude Code in Actions vs Agent SDK vs multi-vendor |
 | Spec-driven development format | Q72 | GitHub Spec Kit vs a custom template vs others |
 | OIDC provider vendor | Q35 | Auth0, Clerk, WorkOS, etc. |
