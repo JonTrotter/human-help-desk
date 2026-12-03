@@ -28,6 +28,8 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Shipped |
 | [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Shipped |
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
+| [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Specced |
+| [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -297,6 +299,31 @@ Shipped.
 - **Data:** `apps/api/migrations/20261209000001_demo_tickets.sql` adds `ticket.seed_key` (unique, nullable). Demo rows are `published` and public, authored by `system:demo:<handle>`, with `created_at` = `now()` minus the entry's age. Seeding never updates or deletes a row.
 - **Tests:** `tickets/demo.rs` tests (AC-006-48 to AC-006-50), `tickets/tests/demo.rs` (AC-006-51 to AC-006-55, Postgres), `main.rs` tests (AC-006-51), `src/test/identity-config.test.ts` (AC-006-50). E2E: `e2e/demo-tickets.spec.ts` (AC-006-56), and `e2e/a11y.spec.ts` (AC-006-56).
 - **Decisions:** Q44, Q51, Q141, Q144, Q151, Q213, Q218, Q229, Q253, Q257, Q258, Q262, Q271 (this feature next), Q272 (startup seeding behind `DEMO_CONTENT`), Q273 (public without a classifier), Q274 (persona authors, fixed ages), Q275 (one content file; the generator later)
+
+## CHG-025: Error and offline states
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-002, AC-002-13 to AC-002-21
+- **Change:** `changes/CHG-025-error-and-offline-states/`
+- **API (planned):** none new. A handler panic answers `500` with the JSON error body (`catch_panic_layer()` in `main.rs`, `tower-http`'s `catch-panic` feature).
+- **Frontend (planned):** `components/app/ErrorBoundary.tsx`, `pages/ServerErrorPage.tsx` (the route boundary in `App.tsx`, the outer one in `main.tsx`), `components/app/OfflineBanner.tsx` and `lib/use-online.ts`, rendered by `AppShell`
+- **Data:** none
+- **Tests (planned):** `ServerErrorPage.test.tsx`, `ErrorBoundary.test.tsx`, `OfflineBanner.test.tsx`, `AppShell.test.tsx`, `main.rs` tests (AC-002-19). E2E: `e2e/error-states.spec.ts` (AC-002-20), and `e2e/a11y.spec.ts` (AC-002-21).
+- **Decisions:** Q132, Q154, Q209, Q210, Q276 (this feature next), Q277 (the error page and boundaries), Q278 (the offline banner's words), Q279 (API panics)
+
+## CHG-026: Rejected text retention
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified)
+- **Change:** `changes/CHG-026-rejected-text-retention/`
+- **API (planned):** none new. Ticket, reply, queue and revision responses add `contentDeleted`, with empty text for rejected items 30 days after their decision.
+- **Backend (planned):** `moderation/retention.rs` (`REJECTED_TEXT_RETENTION_DAYS`, `purge_rejected`, `spawn_purger`, the `content_deleted` SQL helper), spawned in `main.rs` next to the chat pruner
+- **Frontend (planned):** deleted-text states in `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx`, `pages/TicketQueuePage.tsx`, `pages/home/HomeTicketRow.tsx` and `pages/KbRevisionPage.tsx`; the retention and appeals text in `lib/legal-content.ts`
+- **Data (planned):** a migration adding `content_purged_at` to `ticket`, `ticket_reply` and `kb_revision`, with checks and partial indexes
+- **Tests (planned):** `moderation/tests/retention.rs` (AC-009-31 to AC-009-36), ticket and KB editor tests (AC-009-37), `main.rs` tests (AC-009-35), the web page tests (AC-009-38, AC-009-39), `lib/legal-content.test.ts` (AC-011-5, AC-011-7)
+- **Decisions:** Q228, Q240, Q262, Q266, Q270, Q280 (this feature next), Q281 (what's deleted and kept), Q282 (30 days from the decision), Q283 (the hourly purger), Q284 (what readers see; accepted risks)
 
 ## How to keep this current
 
