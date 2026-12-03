@@ -371,3 +371,5 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 - **AC-006-17** (modified): the signed-out sign-in prompt is replaced by AC-006-43 and AC-006-44. It stays only for a `401`.
 
 **Implementation (CHG-022):** `apps/api/src/auth.rs` (`can_read`, `shows_author_name`), `apps/api/src/tickets.rs` (`Scope`, `scope_for`, `LIST_WHERE`), `apps/api/src/tickets/replies.rs` (`fetch_replies`), `apps/api/src/moderation.rs`, `apps/api/migrations/20261208000001_public_tickets.sql`, `apps/web/src/pages/TicketQueuePage.tsx`, `apps/web/src/pages/TicketPage.tsx`, `apps/web/src/pages/ticket/ModerationPanel.tsx`, `apps/web/src/pages/home/RecentPublicTickets.tsx`. Tests: `apps/api/src/tickets/tests/public.rs`, `apps/api/src/moderation/tests/public.rs`, `apps/web/e2e/public-tickets.spec.ts`.
+
+**Implementation (CHG-023):** The Submit a Ticket form links the Content Policy (SPEC-011, AC-011-11).

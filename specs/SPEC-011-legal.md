@@ -1,0 +1,107 @@
+---
+id: SPEC-011
+title: Legal pages
+status: implemented
+owner-role: spec-writer
+touches: [web]
+trust-boundary: false
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270]
+---
+
+# SPEC-011: Legal pages
+
+## Why
+Q153 put three legal pages in scope: a Privacy Policy, Terms of Use and a Content Policy, each in plain-language binding text with an optional in-character summary box above it. Since CHG-022 a Moderator can make a ticket or reply readable by anyone, and the site stores identity-provider names and emails in sessions, keeps chats for 30 days and keeps a usage ledger for 400 days. Visitors need a page that says so, and says what the Content Policy rejects. The binding text describes what the code does today, and says plainly what isn't available yet (account deletion, appeals).
+
+## Scope
+- In: `/legal/privacy`, `/legal/terms` and `/legal/content-policy`; the content module `apps/web/src/lib/legal-content.ts`, the one place legal text lives (Q266); a site footer with the legal links on every page; one line each on the Sign in page and the Submit a Ticket form.
+- Out (Q270): a cookie or consent banner (Q154: none needed); recording acceptance of the terms; account deletion, data export and appeals (the pages say they aren't available yet); a named operator, contact address and governing-law clause (Q269: before public launch); per-page document titles (SPEC-002 Out); translations (Q12); a `/legal` index page.
+
+## Acceptance criteria (EARS)
+Every criterion needs at least one test tagged with its ID. The three texts live in `apps/web/src/lib/legal-content.ts`, not here; CHG-023's archived proposal holds the text they were written from.
+
+### Routes and page
+- **AC-011-1**: The app shall route `/legal/privacy`, `/legal/terms` and `/legal/content-policy` to one `LegalPage` component (`pages/LegalPage.tsx`) in `ROUTES` (`App.tsx`), with no `nav` value, so no main nav item is current (AC-002-8's rule). `/legal`, `/legal/` and any other path under `/legal/` match no route and show the Not Found page (AC-002-8). A direct load of each page answers `200` with `index.html`, as every SPA path does (AC-002-4).
+- **AC-011-2**: Each legal page shall render, in this DOM order:
+  - the H1: "Privacy Policy", "Terms of Use" or "Content Policy"
+  - the caption "Last updated" and the document's date in Mono, in a `<time dateTime="YYYY-MM-DD">` element
+  - the summary box: an `aside` labelled by its H2 "Summary", with the caption "For bots in a hurry. This summary isn't binding. The full text below is." and 3 to 5 bullet points
+  - an "On this page" list in a `nav` with `aria-label="On this page"`, one link per section, each to `#<section id>`
+  - the sections: each a `section` labelled by its H2 (Sentence case), with an `id` from the content module, holding paragraphs and bullet lists
+
+  The text sits in one column at every width, no wider than the KB article's main column, using existing tokens only. The page has no rail, no loading, empty or error state (it makes no request), and no buttons.
+- **AC-011-3**: When a legal page loads, or its hash changes, with a hash that matches one of its section ids (for example `/legal/privacy#retention`), the page shall scroll that section into view after it renders. An unknown hash does nothing. Links in the "On this page" list update the hash like any in-page link.
+
+### Content
+- **AC-011-4**: All legal text shall live in one module, `lib/legal-content.ts`, exporting `LEGAL_DOCUMENTS`: for each slug (`privacy`, `terms`, `content-policy`) a `title`, an `updated` ISO date, a `summary` (string array) and `sections` (each `{ id, heading, blocks }`, where a block is a paragraph or a bullet list). A paragraph or bullet is a string or an array of segments, where a segment is a string or `{ text, to }`, a link to an internal path. `LegalPage` renders every string as React text, never as HTML or Markdown, and every `{ text, to }` as a router `Link`. Every `to` starts with `/`, contains no `//` and no `:`, and matches a route in `ROUTES` (a hash is allowed after the path); a test checks this for every link in the module. Section ids are unique within a document and match `^[a-z][a-z0-9-]*$`. `updated` is the date the build writes or last changes that document.
+- **AC-011-5**: The Privacy Policy shall have the sections and statements in "Privacy Policy text" below, in that order and with those ids, as written there apart from wording fixes the builder needs to make a statement true (see Delta notes). In particular it states: what the site stores at sign-in (identity-provider subject, display name, email and roles, and that the display name is the email when no name is set); the session cookie `hhd_session` (8 hours from sign-in, or 1 hour without a request, whichever comes first) and the sign-in cookie `hhd_login` (10 minutes); that tickets and replies are visible to their author and help desk staff, and to anyone once a Moderator makes them public, without the author's name; that rejected and taken-down text is kept and visible only to its author and Moderators; that chats are private, never moderated, and deleted 30 days after the last message, or sooner when cleared; that chat usage records hold no text and are kept 400 days; that the "Was this helpful?" vote is an anonymous count plus a `localStorage` entry in the visitor's browser; that there are no analytics, ads or third-party trackers; and that no text a visitor writes is sent to another company today. Because no contact route exists yet (Q269), no statement points the reader to one: `your-choices` says deletion and a copy of your data can't be requested yet, and a test fails if any Privacy Policy string other than the `contact` section's mentions contacting us ("contact", "ask us" or "get in touch", case-insensitive).
+- **AC-011-6**: The Terms of Use shall have the sections and statements in "Terms of Use text" below, in that order and with those ids.
+- **AC-011-7**: The Content Policy shall have the sections and statements in "Content Policy text" below, in that order and with those ids, including the six kinds of content that are always rejected, the three ways an item is held for a Moderator, and that there are no appeals yet.
+- **AC-011-8**: Legal text shall follow the content style guide's rule for legal surfaces (§3): the section text has no jokes and no exclamation marks, and uses the §6 terms (Human, Bot, User, Agent, Moderator). The summary box may use the site's voice, but each of its bullets restates something the sections say, and none of them adds a promise. A test fails if any string in `LEGAL_DOCUMENTS` contains `!`, `<`, `>`, three dots in a row, or a straight double quote.
+
+### Entry points
+- **AC-011-9**: The app shell shall render a `footer` element (the `contentinfo` landmark) after `main` on every page, inside the content column with the same gutters and maximum width, separated by a top border. It contains a `nav` with `aria-label="Legal"` listing "Privacy Policy" (`/legal/privacy`), "Terms of Use" (`/legal/terms`) and "Content Policy" (`/legal/content-policy`) in that order, then the caption "Human Help Desk is a satire site. Its bots and personas are made up." On a legal page its own link has `aria-current="page"`. Each link's target is at least 24 by 24 pixels (design-spec §8). The footer has no other links and no copyright line.
+- **AC-011-10**: The Sign in page shall show, after "Continue to sign in", the small muted line "Signing in means you accept the Terms of Use. The Privacy Policy explains what we store.", where "Terms of Use" links to `/legal/terms` and "Privacy Policy" to `/legal/privacy`. The line is inside `main`, so its links are distinct from the footer's links of the same names, which are inside the `Legal` nav (AC-011-9); tests locate each within its landmark. It's shown with and without the sign-in error. There's no checkbox and nothing is recorded (Q268).
+- **AC-011-11**: The Submit a Ticket form (`/tickets/new`), when it shows the form, shall show the small muted line "Tickets are checked against the Content Policy before anyone else sees them." directly before the "Submit Ticket" button, where "Content Policy" links to `/legal/content-policy`. Like AC-011-10's links, tests locate it within `main`, not by name across the page. It's plain text with no `aria-describedby` link to any field, and it doesn't show on the sign-in prompt or permission states.
+- **AC-011-12**: No legal page, footer or entry-point line shall set or read a cookie, `localStorage` or `sessionStorage`, call `fetch`, or render a consent banner or checkbox. The pages work signed out and signed in, and render the same for every role.
+
+### Quality
+- **AC-011-13** (E2E): The Playwright suite (`e2e/legal.spec.ts`) shall, at both viewports:
+  - open `/`, follow each footer link (located inside the `Legal` nav: `getByRole('navigation', { name: 'Legal' })`), and see each page's H1, its "Last updated" date and its "On this page" list
+  - load `/legal/privacy#retention` directly and see the "How long we keep things" heading in the viewport
+  - open `/legal` and `/legal/cookies` and see "Page not found"
+  - open `/sign-in`, follow "Terms of Use" in the entry-point line (located inside `main`, so the footer's link of the same name doesn't match), and see the Terms of Use H1
+  - sign in as `user`, open `/tickets/new`, follow "Content Policy" in the entry-point line (inside `main`), and see the Content Policy H1
+
+  Every link the suite follows is located inside a landmark, because the footer repeats the three link names on every page and an unscoped `getByRole('link', { name })` would match two links.
+  - confirm `document.cookie` and `localStorage` are unchanged after visiting all three pages signed out
+- **AC-011-14**: axe (the AC-002-2 tags) shall report no violations on each of the three legal pages, in both themes at both viewports (12 named tests in `e2e/a11y.spec.ts`). Every existing axe test now covers the footer too.
+
+## Design
+- **Penpot and design-spec:** design-spec §5 lists the Legal routes and says "Not prototyped yet". The page follows the KB article's main column (breadcrumb-free H1, caption, then sections) and design-spec §7's caption style. The summary box uses the existing card surface (`bg-card`, border, `rounded-lg`, as the Not Found card). The footer is new to the shell; design-spec §4 gains one line for it (Delta notes). No new token: the footer reuses the content column's max width and gutters.
+- **Web:**
+  - `lib/legal-content.ts` (new): `LEGAL_DOCUMENTS`, the `LegalSlug`, `LegalDocument`, `LegalSection`, `LegalBlock` and `Segment` types, and `LEGAL_LINKS` (the three footer entries, in order).
+  - `pages/LegalPage.tsx` (new): reads the slug from the route (or takes it as a prop from three route entries), renders AC-011-2, and handles the hash (AC-011-3) in an effect keyed on the slug and `location.hash`, using `document.getElementById` and `scrollIntoView`.
+  - `App.tsx`: three `ROUTES` entries, no `nav`.
+  - `components/app/AppShell.tsx`: a `SiteFooter` after `main` (it may live in its own file under `components/app/`), using `useLocation()` for `aria-current`.
+  - `pages/SignInPage.tsx` and `pages/NewTicketPage.tsx`: the AC-011-10 and AC-011-11 lines.
+- **API:** none. `/legal/*` is served like any SPA path.
+- **Copy:** the text above. Headings are Sentence case; H1s and link names are Title Case product nouns (style guide §7). No exclamation marks; curly quotes in prose; Oxford commas.
+- **Out of scope** (Q270): a cookie or consent banner (Q154: none needed); recording acceptance of the terms; account deletion, data export and appeals (the pages say they aren't available yet); a named operator, contact address and governing-law clause (Q269: before public launch); per-page document titles (SPEC-002 Out); translations (Q12); a `/legal` index page.
+
+## Security
+`trust-boundary: false`: no new API route, no input, no storage and no third party. The risks are about content and links.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | Legal text renders as markup, or a later edit to the module injects HTML | Content is plain strings rendered as React text; no `dangerouslySetInnerHTML`, Markdown or HTML parsing. A test fails on `<` or `>` in any string. | `ac_011_4` and `ac_011_8` in `lib/legal-content.test.ts`; `LegalPage.test.tsx` (AC-011-4: renders text, not markup) |
+| Spoofing | A link in legal text sends visitors off-site, or to a `javascript:` URL | Links are typed `{ text, to }` segments; every `to` must be an internal path that matches a route, with no `//` or `:`. Rendered with the router's `Link`. | `lib/legal-content.test.ts` (AC-011-4: every link is internal and routed) |
+| Information disclosure | The Privacy Policy says something false about what the site stores or shares, so visitors trust it with more than they should | The text is written from the code (session columns, cookie lifetimes, retention constants, read rules), the builder checks each statement against the code in the PR, and a test pins the numbers. Q266 makes any change that alters storage, retention, sharing or visibility update the policy in the same PR. | `lib/legal-content.test.ts` (AC-011-5: the 8-hour, 1-hour, 10-minute, 30-day and 400-day figures and the cookie names appear) |
+| Information disclosure | The legal pages or footer add tracking (a cookie, storage or a request) | AC-011-12: no storage, no `fetch`, no banner. | `LegalPage.test.tsx` and `AppShell.test.tsx` (AC-011-12: no `fetch`, storage untouched), `e2e/legal.spec.ts` (AC-011-13: cookies and storage unchanged) |
+| Repudiation | **Accepted.** A visitor denies accepting the terms, because acceptance isn't recorded | The site is a demonstration with no fees or contracts. Recording acceptance would store more personal data for no reader's benefit (Q268). | none (by design) |
+
+## Test map
+| AC | Tests |
+|---|---|
+| AC-011-1 | `LegalPage.test.tsx` (AC-011-1: each slug renders its document through `AppRoutes`; `/legal` and `/legal/cookies` render the Not Found page; no nav item is current), `e2e/legal.spec.ts` (AC-011-13) |
+| AC-011-2 | `LegalPage.test.tsx` (AC-011-2: H1, "Last updated" `time`, summary `aside` with its H2 and caption, "On this page" nav with a link per section, each `section` labelled by its H2, DOM order) |
+| AC-011-3 | `LegalPage.test.tsx` (AC-011-3: a known hash scrolls its section into view on load and on hash change; an unknown hash does nothing), `e2e/legal.spec.ts` (AC-011-13: direct load of `#retention`) |
+| AC-011-4 | `lib/legal-content.test.ts` (AC-011-4: shape of all three documents; unique, well-formed section ids; ISO `updated`; every link internal and routed), `LegalPage.test.tsx` (AC-011-4: a string with markup renders as text; links render as router links) |
+| AC-011-5 | `lib/legal-content.test.ts` (AC-011-5: section ids and order; the figures and cookie names; no string outside `contact` mentions contacting us) |
+| AC-011-6 | `lib/legal-content.test.ts` (AC-011-6: section ids and order) |
+| AC-011-7 | `lib/legal-content.test.ts` (AC-011-7: section ids and order; six rejected kinds; three held reasons; the appeals statement) |
+| AC-011-8 | `lib/legal-content.test.ts` (AC-011-8: no `!`, `<`, `>`, `...` or straight double quote in any string; summary has 3 to 5 bullets) |
+| AC-011-9 | `AppShell.test.tsx` (AC-011-9: a `contentinfo` landmark after `main` on every route; the three links in order; the caption; `aria-current` only on the current legal page) |
+| AC-011-10 | `SignInPage.test.tsx` (AC-011-10: the line and both links, found within `main`, with and without the error) |
+| AC-011-11 | `NewTicketPage.test.tsx` (AC-011-11: the line before "Submit Ticket" with its link, found within `main`; absent on the sign-in prompt and permission states) |
+| AC-011-12 | `LegalPage.test.tsx` (AC-011-12: no `fetch`, cookies and storage untouched, same render signed out and for each role), `AppShell.test.tsx` (AC-011-12: the footer makes no request) |
+| AC-011-13 | `e2e/legal.spec.ts` (AC-011-13) |
+| AC-011-14 | `e2e/a11y.spec.ts` (AC-011-14: 3 pages × 2 themes × 2 viewports) |
+
+## Implementation (CHG-023)
+`apps/web/src/lib/legal-content.ts` (`LEGAL_DOCUMENTS`, `LEGAL_LINKS`, `documentStrings` and the types), `apps/web/src/pages/LegalPage.tsx` (takes the slug as a prop from three `ROUTES` entries in `apps/web/src/App.tsx`), `apps/web/src/components/app/SiteFooter.tsx` (rendered by `AppShell.tsx` after `main`), and the entry-point lines in `apps/web/src/pages/SignInPage.tsx` and `apps/web/src/pages/NewTicketPage.tsx`. The column is `max-w-2xl` (672px), narrower than the KB article's main column (1112px − 352px rail − 32px gap = 728px). Tests: `apps/web/src/lib/legal-content.test.ts`, `apps/web/src/pages/LegalPage.test.tsx`, the `AppShell footer` block in `AppShell.test.tsx`, `SignInPage.test.tsx`, `NewTicketPage.test.tsx`, `apps/web/e2e/legal.spec.ts` and 12 tests in `apps/web/e2e/a11y.spec.ts`.
+
+Wording changes from the proposal, to keep each statement true of the code: the Privacy Policy's `what-we-store` says the session also holds "the sign-in token our sign-in service issues" (`auth_session.id_token`, used to end the sign-in service's session at sign-out); the `cookies` bullets name the cookies as "The hhd_session cookie" and "The hhd_login cookie" (plain text has no code style).
+
+## History
+- CHG-023 (2026-12-03): added.
