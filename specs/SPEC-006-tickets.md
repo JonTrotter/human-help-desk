@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275]
 ---
 
 # SPEC-006: Tickets
@@ -13,7 +13,7 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017).
+- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024).
 - Out: attachments, LLM suggested fixes (Q117), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
@@ -310,6 +310,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-012 (2026-12-01): added AC-006-19 (`mine=true` on the list, for Home's "My open tickets"). Archived in `changes/archive/CHG-012-home-my-tickets/`.
 - CHG-015 (2026-12-01): added AC-006-20 to AC-006-29 (ticket replies and the Activity section on Ticket Detail). Archived in `changes/archive/CHG-015-ticket-replies/`.
 - CHG-017 (2026-12-02): added AC-006-30 to AC-006-38 (scripted ticket life events, the scripted state and the SLA meter). AC-006-35 extends AC-006-25 ("No replies yet." follows the entries), and AC-006-6, AC-006-9 and AC-006-12 report the scripted state through AC-006-34. Archived in `changes/archive/CHG-017-scripted-ticket-events/`.
+- CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 
 
 ## Public tickets (CHG-022)
@@ -373,3 +374,76 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 **Implementation (CHG-022):** `apps/api/src/auth.rs` (`can_read`, `shows_author_name`), `apps/api/src/tickets.rs` (`Scope`, `scope_for`, `LIST_WHERE`), `apps/api/src/tickets/replies.rs` (`fetch_replies`), `apps/api/src/moderation.rs`, `apps/api/migrations/20261208000001_public_tickets.sql`, `apps/web/src/pages/TicketQueuePage.tsx`, `apps/web/src/pages/TicketPage.tsx`, `apps/web/src/pages/ticket/ModerationPanel.tsx`, `apps/web/src/pages/home/RecentPublicTickets.tsx`. Tests: `apps/api/src/tickets/tests/public.rs`, `apps/api/src/moderation/tests/public.rs`, `apps/web/e2e/public-tickets.spec.ts`.
 
 **Implementation (CHG-023):** The Submit a Ticket form links the Content Policy (SPEC-011, AC-011-11).
+
+## Demo tickets (CHG-024)
+
+Folded in from `changes/archive/CHG-024-demo-tickets/proposal.md`. The demo ticket text lives only in `apps/api/src/tickets/demo.rs` (AC-006-48), not in this spec. AC-006-44 doesn't change: with `DEMO_CONTENT` unset, or when a filter matches nothing, the signed-out queue still shows "No public tickets yet."
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**Content**
+- **AC-006-48**: All demo ticket text shall live in one module, `apps/api/src/tickets/demo.rs`, exporting `DEMO_TICKETS`: the 12 entries in "Demo tickets" below, in that order. Each entry has a `key`, the ticket `type`, `summary`, `description`, the affected human's `name`, `role` and `tenure_years`, `impact`, `urgency`, `age_minutes`, the requester's persona `author` handle, and `replies`, each with an `author` handle, a `role` (`requester` or `agent`), `after_minutes` and a `body`. Keys match `^demo-[0-9]{3}$` and are unique. No other file holds demo ticket text.
+- **AC-006-49**: Every entry shall be valid as the API would accept it, and plain enough to publish:
+  - the ticket fields pass `validate` (AC-006-2) when built into a `NewTicketBody`, and each reply body passes the reply validation (AC-006-21)
+  - each summary is under 70 characters (style guide §7)
+  - `age_minutes` values are unique and between 1 and 10,080 (7 days); each ticket's replies have strictly increasing `after_minutes`, each at least 1 and less than the ticket's `age_minutes`
+  - `decide` (AC-009-3) on `FakeClassifier`'s verdict for the ticket's `ticket_text` and for each reply body returns publish
+  - no string contains `!`, three dots in a row, a straight double quote, `<`, `>` or `spicy-` (case-insensitive)
+- **AC-006-50**: Each entry's `author` shall be the handle of a User persona (`lint-lad`, `cachet` or `retry-rex`), and each agent reply's `author` the handle of an agent persona in `AGENT_PERSONAS` other than `gpt-ish-7` (Q147). The stored author is `system:demo:<handle>` with the persona's name. A requester reply's author is its ticket's author, and an agent reply's author isn't, so `author_role` (AC-006-22) gives the same label the entry names. A web test in `src/test/identity-config.test.ts` reads `demo.rs`, as the AC-010-6 test there reads `chat/personas.rs` (Q244), and fails if a requester handle or name doesn't match a `user` persona in `lib/bot-personas.ts`.
+
+**Seeding**
+- **AC-006-51**: The API shall read `DEMO_CONTENT` at startup. When it's `seed`, the API seeds the demo tickets (AC-006-52) after migrating and before binding, and logs how many tickets and replies it inserted. When it's unset or empty, it seeds nothing and logs that demo content is off. Any other value, or a seeding error, logs the reason and exits non-zero, as a failed migration does (AC-001-17). `compose.yaml` sets `DEMO_CONTENT: seed` on the `app` service.
+- **AC-006-52**: Seeding shall, for each entry whose `key` isn't yet in `ticket.seed_key`, in one transaction per entry:
+  - insert the ticket with its number from its type prefix and `ticket_number_seq` (as `insert` does), `priority` from `priority(impact, urgency)`, `state` `new`, `moderation_status` `published`, `is_public` true, `author_subject` `system:demo:<handle>`, `author_name` the persona's name, `created_at` the database's `now()` minus `age_minutes`, and `seed_key` the entry's key
+  - then insert its replies, each `published` and public, with `created_at` the ticket's `created_at` plus `after_minutes`, and author and role from AC-006-50
+
+  It never updates or deletes a row. An entry whose key exists is skipped whatever its status now, so a demo ticket a Moderator took down stays down after a restart. It writes no `moderation_verdict` or `moderation_decision` rows.
+- **AC-006-53**: Seeding shall be safe to repeat. On an empty database the first run inserts 12 tickets and 18 replies, and a second run inserts nothing and leaves `ticket_number_seq` where it was. Two runs at once still leave exactly one ticket per key and its replies once: the existence check comes before `nextval`, and a unique `seed_key` with `ON CONFLICT DO NOTHING` catches the race, in which case that run inserts none of the entry's replies. Demo tickets take the next numbers after any existing tickets, so they never collide with a ticket a bot filed.
+- **AC-006-54**: A migration shall add `seed_key TEXT UNIQUE` (nullable) to `ticket`, guarded so it's safe to replay (AC-001-18). No API response includes `seed_key` or the `system:demo:` subject, and no read rule uses either.
+
+**Behavior**
+- **AC-006-55**: Demo tickets shall behave as any public ticket, through the existing reads and decisions:
+  - signed out, `GET /api/tickets` lists them, and `GET /api/tickets/:number` returns each with `authorName` `null` and its replies with `authorName` `null` and `authorRole` `requester` or `agent` (AC-006-41)
+  - staff see the persona names as authors
+  - their scripted events, state and SLA come from `created_at` as for any ticket (AC-006-30 to AC-006-34)
+  - a Moderator can take one down (AC-009-28), which records a decision row as usual; nobody is its author, so the own-content `403` never applies
+  - an Agent can reply to one, and the reply goes through moderation like any reply
+
+**Quality**
+- **AC-006-56** (E2E): The Playwright suite (`e2e/demo-tickets.spec.ts`) shall, signed out, at both viewports:
+  - filter `/tickets` by "Human will not boot before coffee, again", see one row, and open it
+  - see the H1, no "Filed by" row and no reply form, the requester's reply under "Requester" and the agent's reply under "Agent", with no persona name
+  - open `/` and see "Recent public tickets" with at least one ticket link and not its empty state
+  - run axe (the AC-002-2 tags) on that Ticket Detail in both themes (also listed in `e2e/a11y.spec.ts`)
+
+  The suite finds demo tickets by summary, because other specs add public tickets to the same queue. It doesn't take a demo ticket down, so it never changes what other runs see.
+
+### Security
+SPEC-006 is `trust-boundary: true`. This change adds no route and no input: the only writer is startup code inserting constants. The risks are about what becomes public without review, and about the seeded identities.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | Text reaches the public audience without the classifier or a Moderator, which Q229 and Q257 otherwise require | Only constants in the repo can be seeded, reviewed in a PR like the KB seed (Q253) and the legal text. Every item must pass the `fake` classifier and `decide` and the punctuation rules, and the style guide's PG-13 rules bind it (Q273). A Moderator can take any of them down. | `tickets/demo.rs` tests (`ac_006_49`), `ac_006_55_moderator_can_take_down_a_demo_ticket` |
+| Spoofing | A real account's subject equals a demo author's, so that account becomes the requester of every demo ticket it matches | Demo subjects use the reserved `system:` prefix, like `system:seed`; Keycloak subjects are UUIDs (Q184). A test pins the prefix. | `ac_006_50_demo_authors_use_reserved_subjects` |
+| Information disclosure | The seed key or demo subject leaks through an API response | Neither is selected into any DTO; AC-006-54. | `ac_006_54_responses_omit_seed_key_and_subject` |
+| Denial of service | Seeding slows or blocks startup, or burns ticket numbers on every restart | 12 existence checks, one transaction per missing entry, before `nextval`. A rerun inserts nothing and leaves the sequence alone. | `ac_006_53_second_run_inserts_nothing_and_keeps_the_sequence` |
+| Tampering | A restart restores a ticket a Moderator took down | Seeding skips any existing key and never updates a row. | `ac_006_52_taken_down_demo_ticket_stays_down` |
+| Elevation of privilege | A misconfigured value seeds in an environment that shouldn't have demo content, or silently doesn't | Only the exact value `seed` seeds; any other non-empty value refuses to start. | `ac_006_51_demo_content_values` in `main.rs` tests |
+| Repudiation | **Accepted.** Demo items have no verdict or decision rows explaining why they're public | They're identified by `seed_key` and the `system:demo:` subject, and their text is in git history. Writing fake verdicts would put rows in the eval set (Q228) that no classifier produced. | none (by design) |
+
+### Test map
+| AC | Tests |
+|---|---|
+| AC-006-48 | `tickets/demo.rs` tests (`ac_006_48_twelve_entries_in_order_with_unique_keys`, `ac_006_48_no_other_file_holds_demo_ticket_text`) |
+| AC-006-49 | `tickets/demo.rs` tests (`ac_006_49_entries_pass_validation`, `ac_006_49_ages_and_reply_offsets`, `ac_006_49_fake_classifier_publishes_every_item`, `ac_006_49_no_forbidden_characters`) |
+| AC-006-50 | `tickets/demo.rs` tests (`ac_006_50_authors_are_personas`, `ac_006_50_reply_roles_match_author_role`, `ac_006_50_demo_authors_use_reserved_subjects`), `src/test/identity-config.test.ts` (AC-006-50: demo requester handles and names match `user` personas) |
+| AC-006-51 | `main.rs` tests (`ac_006_51_demo_content_values`: `seed`, unset, empty, other; `ac_006_51_compose_seeds_demo_content`), `tickets/tests/demo.rs` (`ac_006_51_seeder_reports_counts`) |
+| AC-006-52 | `tickets/tests/demo.rs` (`ac_006_52_seeds_published_public_rows`, `ac_006_52_created_at_from_database_now`, `ac_006_52_taken_down_demo_ticket_stays_down`, `ac_006_52_writes_no_verdicts_or_decisions`) |
+| AC-006-53 | `tickets/tests/demo.rs` (`ac_006_53_second_run_inserts_nothing_and_keeps_the_sequence`, `ac_006_53_concurrent_runs_insert_once`, `ac_006_53_numbers_follow_existing_tickets`) |
+| AC-006-54 | `tickets/tests/demo.rs` (`ac_006_54_migration_replays`, `ac_006_54_responses_omit_seed_key_and_subject`) |
+| AC-006-55 | `tickets/tests/demo.rs` (`ac_006_55_signed_out_list_and_detail`, `ac_006_55_staff_see_persona_names`, `ac_006_55_moderator_can_take_down_a_demo_ticket`, `ac_006_55_agent_reply_is_moderated`) |
+| AC-006-56 | `e2e/demo-tickets.spec.ts` (AC-006-56), `e2e/a11y.spec.ts` (AC-006-56: demo Ticket Detail signed out, 2 themes × 2 viewports) |
+
+The Postgres tests run in their own schemas (`db.rs`), where `DEMO_CONTENT` doesn't apply, so no existing test sees demo tickets unless it calls the seeder.
+
+**Implementation (CHG-024):** `apps/api/src/tickets/demo.rs` (`DEMO_TICKETS`, `seed_demo_tickets`), `apps/api/src/main.rs` (`demo_content`, the seeding step after migration), `apps/api/migrations/20261209000001_demo_tickets.sql`, `compose.yaml` (`DEMO_CONTENT: seed`). Tests: `apps/api/src/tickets/demo.rs` tests, `apps/api/src/tickets/tests/demo.rs`, `apps/api/src/main.rs` tests, `apps/web/src/test/identity-config.test.ts`, `apps/web/e2e/demo-tickets.spec.ts`, `apps/web/e2e/a11y.spec.ts`.

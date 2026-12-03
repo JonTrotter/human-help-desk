@@ -2,6 +2,8 @@
 
 `docker compose up` starts `db` (Postgres), `keycloak`, `app`, the status `checker`, and `checker-role`, a one-shot job that gives the checker's database role its login. The app waits until Keycloak is healthy.
 
+The app seeds 12 public demo tickets on startup (`DEMO_CONTENT: seed` in `compose.yaml`, SPEC-006). Each is seeded once per database, so a Moderator's Take Down on one survives restarts until you remove the database volume (`docker compose down -v`).
+
 | What | URL |
 |---|---|
 | The app | http://localhost:8080 |

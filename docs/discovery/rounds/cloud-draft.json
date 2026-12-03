@@ -1,4 +1,5 @@
 {
+  "supersededBy": "r16.json",
   "order": 6,
   "phase": "Clouds, cost & demo operations",
   "title": "Round 6: Clouds & Demos",

@@ -735,6 +735,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
 }
 
 mod replies;
+pub mod demo;
 pub mod script;
 
 #[cfg(test)]
