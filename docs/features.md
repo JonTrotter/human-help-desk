@@ -26,6 +26,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-020](#chg-020-help-desk-chat-ask-an-agent) | Help desk chat, "Ask an Agent" (fake LLM provider) | SPEC-010 (new), AC-010-1 to AC-010-24 | Shipped |
 | [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Shipped |
 | [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Specced |
+| [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -270,6 +271,18 @@ Shipped.
 - **Data:** `apps/api/migrations/20261208000001_public_tickets.sql`: `is_public` on `ticket` and `ticket_reply` (backfilled from approve decisions), partial indexes, and the wider `moderation_decision.decision` check
 - **Tests:** `tickets/tests` (`ac_006_39` to `ac_006_42`), `tickets/tests/public.rs`, `moderation/tests/public.rs` (`ac_009_25` to `ac_009_30`), `kb/editor/tests` (`ac_009_27_kb_approval_is_unchanged`, `ac_009_28_kb_revisions_reject_the_new_decisions`), `home/RecentPublicTickets.test.tsx`, `e2e/public-tickets.spec.ts`, `TicketQueuePage.test.tsx`, `ModerationPanel.test.tsx`, `TicketActivity.test.tsx`, `RecentPublicTickets.test.tsx`, `HomePage.test.tsx`. E2E: `e2e/public-tickets.spec.ts` (AC-006-47, AC-004-28), and `e2e/a11y.spec.ts`.
 - **Decisions:** Q23, Q186, Q191, Q228, Q229, Q247, Q256 (this feature next), Q257 (the public flag; never from `fake`), Q258 (no author names for public readers), Q259 (Make Public and Take Down), Q260 (queue scopes and caching), Q261 (Recent public tickets), Q262 (what's left out), Q263 (Moderator controls on Ticket Detail)
+
+## CHG-023: Legal pages
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** `specs/SPEC-011-legal.md` (created by the build), AC-011-1 to AC-011-14
+- **Change:** `changes/CHG-023-legal-pages/`
+- **API (planned):** none. `/legal/*` is served like any SPA path.
+- **Frontend (planned):** `/legal/privacy`, `/legal/terms` and `/legal/content-policy` in `ROUTES` (no nav item), `pages/LegalPage.tsx`, `lib/legal-content.ts` (`LEGAL_DOCUMENTS`, `LEGAL_LINKS`; the only place legal text lives), a site footer in `components/app/AppShell.tsx`, and one line each in `pages/SignInPage.tsx` and `pages/NewTicketPage.tsx`
+- **Data:** none
+- **Tests (planned):** `lib/legal-content.test.ts` (AC-011-4 to AC-011-8), `pages/LegalPage.test.tsx` (AC-011-1 to AC-011-4, AC-011-12), `AppShell.test.tsx` (AC-011-9, AC-011-12), `SignInPage.test.tsx` (AC-011-10), `NewTicketPage.test.tsx` (AC-011-11). E2E: `e2e/legal.spec.ts` (AC-011-13), and `e2e/a11y.spec.ts` (AC-011-14).
+- **Decisions:** Q153, Q154, Q228, Q239, Q240, Q258, Q262, Q265 (this feature next), Q266 (one content module, kept true by PR), Q267 (the page), Q268 (footer and entry lines, no consent), Q269 (contact and governing law before launch), Q270 (promise only what exists)
 
 ## How to keep this current
 
