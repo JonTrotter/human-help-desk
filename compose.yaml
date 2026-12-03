@@ -26,6 +26,8 @@ services:
       MODERATION_BACKEND: fake
       # The chat LLM backend (SPEC-010, AC-010-3). fake is deterministic and needs no keys.
       LLM_BACKEND: fake
+      # Demo tickets (SPEC-006, AC-006-51, Q272): 12 public tickets from tickets/demo.rs, seeded once per database.
+      DEMO_CONTENT: seed
     depends_on:
       db:
         condition: service_healthy

@@ -31,7 +31,8 @@ impl H {
             client_secret: "secret-local-only".into(),
         };
         let auth = Arc::new(Auth::new(Some(settings), pool.clone()));
-        Self { app: router(auth), pool }
+        // The moderation routes too, so a test can take a ticket down (AC-006-55).
+        Self { app: router(auth.clone()).merge(crate::moderation::router(auth)), pool }
     }
 
     /// Signs in `subject` with `roles`. Returns the `Cookie` header value.
@@ -2039,4 +2040,5 @@ async fn ac_006_34_queue_states_come_from_one_query() {
     .await;
 }
 
+mod demo;
 mod public;
