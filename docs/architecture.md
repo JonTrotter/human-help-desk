@@ -99,10 +99,10 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 | Path | Owns |
 |---|---|
 | `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell` |
-| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out |
+| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out, and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
 | `components/ui/button.tsx` | shadcn-style `Button` |
 | `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
-| `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018) |
+| `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018). `legal-content.ts` is the one place legal text lives (Q266): any change that alters what the site stores, keeps, shares or shows updates the Privacy Policy there in the same PR (CHG-023) |
 | `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
 | `test/` | Vitest setup and config tests |
 

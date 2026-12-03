@@ -1,7 +1,7 @@
 # CHG-023: Legal pages: Privacy Policy, Terms of Use and Content Policy
 
 - Spec: SPEC-011 (Legal), new: `touches: [web]`, `trust-boundary: false`. Adds AC-011-1 to AC-011-14. No other spec's criteria change; SPEC-002, SPEC-003 and SPEC-006 get cross-reference lines only (see Delta notes).
-- Status: approved
+- Status: implemented
 - Depends on: nothing unbuilt. CHG-022 (public tickets) is merged, and the Privacy Policy describes what it made public. No API change, no migration, no new service, no new crate, no new design token, no external keys and no gated paths.
 - Decisions: Q12, Q141, Q148, Q153 (the legal pages and their form), Q154 (cookieless analytics, no consent banner), Q184, Q208, Q209, Q228, Q229, Q239, Q240, Q257, Q258, Q262, and Q265 to Q270 (this change)
 

@@ -63,5 +63,7 @@ Every remaining page needs to know who is signed in. Sign-in works fully locally
 | AC-003-11 | `SignInPage.test.tsx` (AC-003-11 ×2), `e2e/sign-in.spec.ts` (AC-003-11) |
 | AC-003-12 | `e2e/sign-in.spec.ts` (AC-003-12), `e2e/a11y.spec.ts` (AC-003-12: `/sign-in` and `/sign-in?error=1`, 2 themes × 2 viewports) |
 
+**Implementation (CHG-023):** The Sign in page links the Terms of Use and Privacy Policy (SPEC-011, AC-011-10).
+
 ## History
 - CHG-006 (2026-12-01): added.

@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl, safeReturnTo } from '@/lib/auth-api'
@@ -31,6 +31,17 @@ export function SignInPage() {
       <Button asChild className="mt-6">
         <a href={loginUrl(returnTo)}>Continue to sign in</a>
       </Button>
+      <p className="mt-4 text-small text-muted-foreground">
+        Signing in means you accept the{' '}
+        <Link to="/legal/terms" className="text-primary underline">
+          Terms of Use
+        </Link>
+        . The{' '}
+        <Link to="/legal/privacy" className="text-primary underline">
+          Privacy Policy
+        </Link>{' '}
+        explains what we store.
+      </p>
     </div>
   )
 }
