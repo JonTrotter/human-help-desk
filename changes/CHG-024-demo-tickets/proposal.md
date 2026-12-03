@@ -102,6 +102,7 @@ Every ticket is about a made-up human, reusing the style guide's callbacks (Dave
 9. **demo-009**: "HDMI adapter keeps migrating between meeting rooms". Marcus (Data Analyst, 3 yrs).
    Description: "The floor has one HDMI adapter. It is always in another meeting room. Marcus has spent 3 hours and 20 minutes this month looking for it. Requesting a root cause analysis and, if possible, a second adapter."
    - agent · backlog-bram · 600: "Root cause confirmed: the adapter. A second adapter has been ordered. Early tests suggest it will also be in another meeting room."
+   - requester · retry-rex · 900: "Both adapters have now been seen in meeting room 4B. Marcus is in meeting room 2A."
 10. **demo-010**: "Firmware update for human: two weeks of leave". Gerald (Principal Architect, 22 yrs).
     Description: "Gerald has postponed his leave 4 times. Requesting a change window for a two-week firmware update. Rollback plan: he checks his email from the beach. Risk: high."
     - agent · tessellate · 10: "Change window proposed for the first two weeks of next month. Escalated to Manager’s Manager for approval. They have also postponed their leave."
