@@ -20,7 +20,11 @@ use axum::{
     Json, Router,
 };
 use serde::Serialize;
-use tower_http::{services::{ServeDir, ServeFile}, trace::TraceLayer};
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Serialize)]
@@ -83,6 +87,38 @@ async fn api_not_found() -> Response {
     res
 }
 
+/// The fixed body for a panicking handler (AC-002-19). It never carries the panic's message.
+const PANIC_ERROR: &str = "Something went wrong on our side. Try again in a minute.";
+
+/// Turns a handler's panic into a JSON `500` with `Cache-Control: no-store` (AC-002-19). The panic's message goes
+/// only to the server log; the request's method and path come from the enclosing `TraceLayer` span, which is why
+/// this layer sits inside it.
+fn panic_response(panic: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    let message = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-string panic payload");
+    tracing::error!(panic = message, "handler panicked");
+    let mut res = (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: PANIC_ERROR })).into_response();
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// The panic handler every router gets (AC-002-19).
+fn catch_panic_layer() -> CatchPanicLayer<fn(Box<dyn std::any::Any + Send + 'static>) -> Response> {
+    CatchPanicLayer::custom(panic_response as fn(Box<dyn std::any::Any + Send + 'static>) -> Response)
+}
+
+/// The middleware every router gets, outermost last: the request timeout (AC-001-34), the panic handler
+/// (AC-002-19), then the trace, so the trace logs the panic's `500`.
+fn with_layers(router: Router, limit: Duration) -> Router {
+    router
+        .layer(middleware::from_fn_with_state(limit, timeout))
+        .layer(catch_panic_layer())
+        .layer(TraceLayer::new_for_http())
+}
+
 /// Test support: the router over a Knowledge Base repository, an empty status repository and the default timeout.
 #[cfg(test)]
 pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<auth::Auth>) -> Router {
@@ -100,6 +136,17 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     chat_backend: chat::Backend,
     limit: Duration,
 ) -> Router {
+    with_layers(routes(static_dir, kb_repo, status_repo, auth, chat_backend), limit)
+}
+
+/// Every route, before the middleware in [`with_layers`].
+fn routes<R: kb::KbRepository, S: status::StatusRepository>(
+    static_dir: &str,
+    kb_repo: Arc<R>,
+    status_repo: Arc<S>,
+    auth: Arc<auth::Auth>,
+    chat_backend: chat::Backend,
+) -> Router {
     let spa = ServeDir::new(static_dir)
         .fallback(ServeFile::new(format!("{static_dir}/index.html")));
     Router::new()
@@ -116,8 +163,6 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .route("/api/", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
         .fallback_service(spa)
-        .layer(middleware::from_fn_with_state(limit, timeout))
-        .layer(TraceLayer::new_for_http())
 }
 
 #[tokio::main]
@@ -447,5 +492,108 @@ Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
                 assert_eq!(res.status(), 200);
             })
             .await
+    }
+
+    // AC-002-19 (CHG-025): a panicking handler answers a JSON 500 and the server keeps serving.
+
+    const SECRET: &str = "secret-panic-detail /srv/internal/path";
+
+    async fn boom() -> &'static str {
+        panic!("{SECRET}")
+    }
+
+    /// The production routes and middleware, plus one panicking route merged before the layers.
+    fn panicking_app() -> Router {
+        let routes = routes(
+            "./static",
+            Arc::new(kb::InMemoryKbRepository::seeded()),
+            Arc::new(status::InMemoryStatusRepository::default()),
+            Arc::new(auth::Auth::disabled()),
+            None,
+        );
+        with_layers(routes.route("/api/boom", axum::routing::get(boom)), REQUEST_TIMEOUT)
+    }
+
+    async fn assert_panic_500(res: Response) {
+        assert_eq!(res.status(), 500);
+        assert_eq!(res.headers()["content-type"], "application/json");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"error":"Something went wrong on our side. Try again in a minute."}"#);
+        let text = std::str::from_utf8(&body).unwrap();
+        assert!(!text.contains("secret") && !text.contains("/srv") && !text.contains("panicked"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_panic_answers_json_500_without_details() {
+        let app = Router::new().route("/api/boom", axum::routing::get(boom)).layer(catch_panic_layer());
+        assert_panic_500(get(app, "/api/boom").await).await;
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_server_keeps_serving_after_a_panic() {
+        let app = panicking_app();
+        assert_panic_500(get(app.clone(), "/api/boom").await).await;
+        let res = get(app, "/api/health").await;
+        assert_eq!(res.status(), 200);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"status":"ok"}"#);
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_server_keeps_serving_after_a_panic_on_a_real_socket() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, panicking_app()).await.unwrap() });
+        for (path, status) in [("/api/boom", "500"), ("/api/health", "200"), ("/api/boom", "500"), ("/api/health", "200")] {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+            conn.write_all(req.as_bytes()).await.unwrap();
+            let mut text = String::new();
+            conn.read_to_string(&mut text).await.unwrap();
+            assert!(text.starts_with(&format!("HTTP/1.1 {status}")), "{path}: {text}");
+            assert!(!text.contains("secret"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_router_installs_the_panic_layer() {
+        assert_panic_500(get(panicking_app(), "/api/boom").await).await;
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_logs_the_panic_as_an_error_with_method_and_path() {
+        let logs = LogBuffer::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        // Other tests may have cached these callsites as uninteresting before this subscriber existed.
+        tracing::callsite::rebuild_interest_cache();
+        let res = get(panicking_app(), "/api/boom").await;
+        assert_eq!(res.status(), 500);
+        let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        let line = text.lines().find(|l| l.contains("handler panicked")).unwrap_or_else(|| panic!("no panic log in {text}"));
+        assert!(line.contains("ERROR"), "{line}");
+        assert!(line.contains("method=GET"), "{line}");
+        assert!(line.contains("/api/boom"), "{line}");
+        assert!(line.contains(SECRET), "{line}");
     }
 }
