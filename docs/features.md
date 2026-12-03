@@ -18,7 +18,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-012](#chg-012-home-my-open-tickets) | Home: My open tickets | SPEC-004, AC-004-10 to AC-004-14; SPEC-006, AC-006-19 | Shipped |
 | [CHG-013](#chg-013-home-human-status) | Home: Human status | SPEC-004, AC-004-15 to AC-004-19 | Shipped |
 | [CHG-014](#chg-014-home-desktop-row) | Home: desktop row | SPEC-004, AC-004-20 to AC-004-24 | Shipped |
-| [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | In build |
+| [CHG-015](#chg-015-ticket-replies) | Ticket replies | SPEC-006, AC-006-20 to AC-006-29 | Shipped |
 | [CHG-016](#chg-016-not-found-page-and-nav) | Not Found page and nav | SPEC-002, AC-002-8 to AC-002-12 | Shipped |
 | [CHG-017](#chg-017-scripted-ticket-life-events) | Scripted ticket life events | SPEC-006, AC-006-30 to AC-006-38 | Shipped |
 | [CHG-018](#chg-018-bot-directory-and-bot-profile) | Bot Directory and Bot Profile | SPEC-008 (new), AC-008-1 to AC-008-15; SPEC-002, AC-002-9 and AC-002-11 (modified) | Shipped |
@@ -184,12 +184,12 @@ Specced, not built. It waits on factory v0.6.0 (the run log on the `factory-tele
 
 ## CHG-015: Ticket replies
 
-In build. Until it merges, the paths below are the proposal's plan, not code on `main`.
+Shipped.
 
 - **Spec:** SPEC-006, AC-006-20 to AC-006-29
-- **Change:** `changes/CHG-015-ticket-replies/`
+- **Change:** `changes/archive/CHG-015-ticket-replies/`
 - **API:** `POST /api/tickets/{number}/replies` (`{ "body": "…" }`, `201`; `409` after 200 replies). `GET /api/tickets/{number}` gains `replies` and `canReply`.
-- **Backend:** `tickets.rs` or a new `tickets/replies.rs`, and `CurrentUser::can_reply_to` in `auth.rs`
+- **Backend:** `tickets/replies.rs`, and `CurrentUser::can_reply_to` in `auth.rs`
 - **Frontend:** `pages/ticket/TicketActivity.tsx` (the Activity section and the reply form), rendered by `pages/TicketPage.tsx`
 - **Data:** `apps/api/migrations/20261204000001_ticket_replies.sql`: `ticket_reply`
 - **Tests:** `tickets/tests.rs` (`ac_006_20` to `ac_006_24`), `pages/ticket/TicketActivity.test.tsx` (AC-006-25 to AC-006-28). E2E: `e2e/ticket-replies.spec.ts` (AC-006-29).
