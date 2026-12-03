@@ -12,7 +12,8 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: cargo
-    directory: /apps/api
+    # The workspace root, where Cargo.lock lives. From /apps/api, bumps changed only Cargo.toml and left the lockfile stale.
+    directory: /
     schedule:
       interval: weekly
     # Wait a week before adopting a release: hijacked packages are usually found and yanked within days.
