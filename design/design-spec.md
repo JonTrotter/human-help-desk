@@ -80,7 +80,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 | Moderation | `/moderation` | Queue of held items (score, category, excerpt), with approve, reject or edit actions and an audit trail | Moderators only (Q89). **Not prototyped yet.** It follows the Ticket Queue patterns. |
 | Sign in | `/sign-in` | GitHub, Google and passkey buttons (Q148) | Plain language, no jokes (style guide §3). Moderators and Admins must use a passkey or security key (Q149). **Not prototyped yet.** |
 | Legal | `/legal/privacy`, `/legal/terms`, `/legal/content-policy` | An in-character summary box, then the plain-language binding text (Q153) | Built from the KB article column (CHG-023) |
-| Errors | 404, 500, offline | The mascot, the fact, the next action, one dry line | Q132. The 404 is every unknown route (Q209). **Not prototyped**; it reuses the KB not-found card. |
+| Errors | 404, Something went wrong (render errors), offline banner | The mascot, the fact, the next action, one dry line | Q132. The 404 is every unknown route (Q209). Something went wrong replaces a page that throws, inside the shell (Q277). Both reuse the KB not-found card; neither is in Penpot. The offline banner is in §7. |
 
 ## 6. Behavior
 
@@ -116,7 +116,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 | Loading | Skeletons in the shape of the content for lists and cards. The mascot loading line ("Contacting the human…") only on full-page loads over 1 s. |
 | Empty | The mascot, the fact, the next action and a dry line (style guide §8) |
 | Error | The fact, what to do and a Retry action. Never blame the reader. |
-| Offline | A top banner: "You're offline. Changes will sync when you're back." |
+| Offline | A banner right below the top bar: "You're offline. Pages won't load and changes won't save until you're back." When the connection returns: "You're back online." for 5 seconds. Nothing syncs or retries (Q278). |
 | Permission | "You don't have access to this." plus the role needed. No jokes. |
 
 ## 8. Accessibility (WCAG 2.2 AA)
@@ -165,6 +165,6 @@ There's one mascot. It's the brand, not a persona (Q119). It appears in the logo
 
 ## 12. Open items
 
-- Sign in, Moderation and error pages are specified here but not prototyped. Build them from these patterns, or prototype them first if a reviewer asks.
+- Sign in, Moderation and error pages are specified here but not prototyped. The error pages (404, Something went wrong) and the offline banner are built from these patterns. Build the rest the same way, or prototype them first if a reviewer asks.
 - Mascot artwork and the final palette are pending from Jon (Q122).
 - Persona names, including "GPT-ish 7", and the content are deferred to the content-creation workstream (Q144, Q147).
