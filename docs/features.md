@@ -28,7 +28,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Shipped |
 | [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Shipped |
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
-| [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Specced |
+| [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -302,14 +302,14 @@ Shipped.
 
 ## CHG-025: Error and offline states
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+Shipped.
 
-- **Spec:** SPEC-002, AC-002-13 to AC-002-21
-- **Change:** `changes/CHG-025-error-and-offline-states/`
-- **API (planned):** none new. A handler panic answers `500` with the JSON error body (`catch_panic_layer()` in `main.rs`, `tower-http`'s `catch-panic` feature).
-- **Frontend (planned):** `components/app/ErrorBoundary.tsx`, `pages/ServerErrorPage.tsx` (the route boundary in `App.tsx`, the outer one in `main.tsx`), `components/app/OfflineBanner.tsx` and `lib/use-online.ts`, rendered by `AppShell`
+- **Spec:** `specs/SPEC-002-quality.md`, AC-002-13 to AC-002-21 (section "Error and offline states (CHG-025)")
+- **Change:** `changes/archive/CHG-025-error-and-offline-states/`
+- **API:** none new. `catch_panic` in `apps/api/src/main.rs` (a `from_fn` middleware using `futures-util`'s `catch_unwind`) answers a handler panic with a JSON `500` and `no-store`, and logs it with method and path. `with_layers` puts it between the timeout and `TraceLayer`.
+- **Frontend:** `apps/web/src/components/app/ErrorBoundary.tsx` (the one class component; `resetKey` clears the error), `apps/web/src/pages/ServerErrorPage.tsx` (fixed content; `standalone` for a broken shell), the route boundary in `App.tsx` (`resetKey` is the path) and the outer one in `main.tsx`; `apps/web/src/components/app/OfflineBanner.tsx` over `apps/web/src/lib/use-online.ts`, rendered by `AppShell` between the top bar and `main`.
 - **Data:** none
-- **Tests (planned):** `ServerErrorPage.test.tsx`, `ErrorBoundary.test.tsx`, `OfflineBanner.test.tsx`, `AppShell.test.tsx`, `main.rs` tests (AC-002-19). E2E: `e2e/error-states.spec.ts` (AC-002-20), and `e2e/a11y.spec.ts` (AC-002-21).
+- **Tests:** `src/pages/ServerErrorPage.test.tsx` (AC-002-13, AC-002-14, AC-002-16), `src/components/app/ErrorBoundary.test.tsx` (AC-002-13 to AC-002-16), `src/components/app/OfflineBanner.test.tsx` (AC-002-17, AC-002-18), `src/components/app/AppShell.test.tsx` (AC-002-17), `main.rs` tests (`ac_002_19_*`). E2E: `e2e/error-states.spec.ts` (AC-002-20, with the `e2e/break-article.ts` setup), and `e2e/a11y.spec.ts` (AC-002-21).
 - **Decisions:** Q132, Q154, Q209, Q210, Q276 (this feature next), Q277 (the error page and boundaries), Q278 (the offline banner's words), Q279 (API panics)
 
 ## CHG-026: Rejected text retention

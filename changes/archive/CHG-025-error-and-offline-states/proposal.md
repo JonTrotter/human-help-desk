@@ -1,7 +1,7 @@
 # CHG-025: Error and offline states: the "Something went wrong" page, the offline banner, and API panics
 
 - Spec: SPEC-002 (Accessibility and end-to-end quality, which owns the app shell and the Not Found page), `trust-boundary: false`. Adds AC-002-13 to AC-002-21. No existing criterion changes.
-- Status: approved
+- Status: implemented
 - Depends on: CHG-016 (the Not Found page and `/api` fallback), merged. Independent of CHG-024 (demo tickets, SPEC-006): it touches none of its files apart from the shared docs. No migration, no new service, no new design token, no external keys and no gated paths. One new Cargo feature on an existing crate (`tower-http`'s `catch-panic`).
 - Decisions: Q132 (the mascot on error pages), Q209 (the Not Found page this mirrors), Q210 (the API's JSON error body), and Q276 to Q279 (this change)
 

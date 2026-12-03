@@ -239,7 +239,7 @@ describe('KB article page (/kb/:number)', () => {
   it('AC-001-29: shows a skeleton shaped like the article while it loads', () => {
     mode = 'hang'
     renderAt('/kb/KB0000001')
-    expect(screen.getByRole('status')).toHaveTextContent('Loading article…')
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent('Loading article…')
     const skeleton = screen.getByTestId('kb-article-skeleton')
     expect(skeleton.closest('[aria-busy="true"]')).not.toBeNull()
     expect(within(skeleton).getAllByTestId('kb-skeleton-section')).toHaveLength(3)
