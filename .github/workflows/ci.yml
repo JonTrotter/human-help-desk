@@ -28,7 +28,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -64,10 +64,10 @@ jobs:
       - name: Fail if change detection failed
         if: needs.changes.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -102,14 +102,14 @@ jobs:
       - name: Fail if change detection failed
         if: needs.changes.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The test image (toolchain plus build output) is several GB, too big to pass between jobs, so it's built
       # here with a layer cache. Debug profile: tests don't need LTO.
       - name: Build the Rust tests (Dockerfile target api-test, cached)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: api-test
@@ -131,7 +131,7 @@ jobs:
       - name: Fail if change detection failed
         if: needs.changes.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # Built by Bots (CHG-011, Q192): bake a snapshot of the factory run log into the image. A missing
@@ -164,9 +164,9 @@ jobs:
           features=$(find changes/archive -maxdepth 1 -type d -name 'CHG-*' | wc -l)
           echo "{\"featuresShipped\": $features}" > telemetry/meta.json
           echo "runs: $(wc -l < telemetry/runs.jsonl), features shipped: $features"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the runtime image (cached)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: runtime
@@ -174,7 +174,7 @@ jobs:
           outputs: type=docker,dest=${{ runner.temp }}/hhd-app.tar
           cache-from: type=gha,scope=runtime
           cache-to: type=gha,mode=max,scope=runtime
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hhd-app-image
           path: ${{ runner.temp }}/hhd-app.tar
@@ -193,10 +193,10 @@ jobs:
       - name: Fail if change detection or the image build failed
         if: needs.changes.result != 'success' || needs.image.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: hhd-app-image
           path: ${{ runner.temp }}
@@ -207,7 +207,7 @@ jobs:
           docker load -i "$RUNNER_TEMP/hhd-app.tar"
           docker compose up -d
           curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://localhost:8080/api/health
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -216,7 +216,7 @@ jobs:
       - id: pw
         name: Playwright version (for the browser cache key)
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
@@ -234,7 +234,7 @@ jobs:
         working-directory: .
         run: docker compose logs --no-color
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: apps/web/playwright-report/
