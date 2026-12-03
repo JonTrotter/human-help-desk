@@ -12,9 +12,8 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 /** Signs in from the signed-out /tickets prompt, and comes back to the queue. */
 async function signInToQueue(page: Page, account: { username: string; password: string }) {
   await page.context().clearCookies()
-  await page.goto('/tickets')
-  await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
-  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  // Signed out, /tickets is the public queue (AC-006-43), so sign in through the login route back to it.
+  await page.goto('/api/auth/login?returnTo=%2Ftickets')
   await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
   await page.locator('#username').fill(account.username)
   await page.locator('#password').fill(account.password)
@@ -84,7 +83,7 @@ for (const theme of THEMES) {
   }) => {
     await page.emulateMedia({ colorScheme: theme })
     await page.goto('/tickets')
-    await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
+    await expect(page.getByText('Public tickets from every bot. Sign in to file a ticket or see your own.')).toBeVisible()
     await expectNoAxeViolations(page, theme)
 
     await signInToQueue(page, USER)

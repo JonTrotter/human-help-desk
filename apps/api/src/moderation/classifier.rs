@@ -12,6 +12,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub enum Kind {
     Ticket,
     Reply,
+    /// A submitted Knowledge Base revision (AC-009-21).
+    KbRevision,
 }
 
 impl Kind {
@@ -19,6 +21,7 @@ impl Kind {
         match self {
             Self::Ticket => "ticket",
             Self::Reply => "reply",
+            Self::KbRevision => "kb_revision",
         }
     }
 
@@ -26,6 +29,7 @@ impl Kind {
         match s {
             "ticket" => Some(Self::Ticket),
             "reply" => Some(Self::Reply),
+            "kb_revision" => Some(Self::KbRevision),
             _ => None,
         }
     }

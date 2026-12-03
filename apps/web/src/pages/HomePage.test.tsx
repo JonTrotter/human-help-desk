@@ -225,6 +225,8 @@ describe('Home portal (/)', () => {
     expect(alert).toHaveTextContent('We couldn’t load trending articles.')
 
     mode = 'ok'
+    // Signed out, Recent public tickets loads too (AC-004-25); let it finish first.
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1))
     fetchMock.mockClear()
     await user.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(await within(trending()).findAllByRole('listitem')).toHaveLength(5)
@@ -337,14 +339,16 @@ describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
     expect(paths).toEqual(['/api/tickets'])
   })
 
-  it('AC-004-13: signed out, renders no section, heading or placeholder, and never asks for tickets', async () => {
+  it('AC-004-13: signed out, renders no My open tickets section and never asks for the visitor\'s own tickets', async () => {
     renderAt('/')
     await within(screen.getByRole('region', { name: 'Trending articles' })).findAllByRole('listitem')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/me', expect.anything()))
     expect(screen.queryByRole('region', { name: 'My open tickets' })).not.toBeInTheDocument()
     expect(screen.queryByText('My open tickets')).not.toBeInTheDocument()
     expect(screen.queryByTestId('my-tickets-skeleton-row')).not.toBeInTheDocument()
-    expect(ticketCalls()).toHaveLength(0)
+    // Only the public list (AC-004-25), never mine=true.
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1))
+    expect(ticketCalls()[0].searchParams.get('mine')).toBeNull()
   })
 
   it('AC-004-13: while sign-in status is loading, renders nothing for the section', () => {
@@ -421,12 +425,32 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
     expect(region('Human status')).not.toHaveClass('mt-10')
   })
 
-  it('AC-004-22: signed out, Human status is the row’s only child and spans the full width', async () => {
+  it('AC-004-22: AC-004-23: signed out, Recent public tickets comes first and the two-column row holds', async () => {
     renderAt('/')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/me', expect.anything()))
     await within(region('Trending articles')).findAllByRole('listitem')
-    expect(Array.from(row().children)).toEqual([region('Human status')])
-    expect(region('Human status')).toHaveClass('xl:only:col-span-full')
+    await within(region('Recent public tickets')).findAllByRole('listitem')
+    expect(Array.from(row().children)).toEqual([region('Recent public tickets'), region('Human status')])
+  })
+
+  it('AC-004-25: AC-004-20: signed out, Recent public tickets shows before Human status; signed in it does not', async () => {
+    renderAt('/')
+    const section = await screen.findByRole('region', { name: 'Recent public tickets' })
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(headings.indexOf('Recent public tickets')).toBeLessThan(headings.indexOf('Human status'))
+    expect(headings.indexOf('Recent public tickets')).toBeGreaterThan(headings.indexOf('What do you need?'))
+    expect(section).toBeInTheDocument()
+  })
+
+  it('AC-004-25: signed in or while sign-in loads, there is no Recent public tickets section', async () => {
+    me = 'hang'
+    const { unmount } = renderAt('/')
+    expect(screen.queryByText('Recent public tickets')).not.toBeInTheDocument()
+    unmount()
+    me = ADA
+    renderAt('/')
+    await screen.findByRole('region', { name: 'My open tickets' })
+    expect(screen.queryByText('Recent public tickets')).not.toBeInTheDocument()
   })
 
   it('AC-004-22: while sign-in status is loading, Human status is the row’s only child', () => {

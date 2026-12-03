@@ -62,8 +62,8 @@ test('AC-004-19: signed out, Home shows Human status with every configured servi
 })
 
 test('AC-004-19: signed in as user, Home shows Human status before Trending articles', async ({ page }) => {
-  await page.goto('/tickets')
-  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  // Signed out, /tickets is the public queue (AC-006-43), so sign in through the login route back to it.
+  await page.goto('/api/auth/login?returnTo=%2Ftickets')
   await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
   await page.locator('#username').fill('user')
   await page.locator('#password').fill('user-password-local-only')
