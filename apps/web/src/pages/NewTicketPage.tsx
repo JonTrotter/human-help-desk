@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
@@ -223,6 +223,13 @@ function TicketFormView() {
         </div>
       </div>
 
+      <p className="text-small text-muted-foreground">
+        Tickets are checked against the{' '}
+        <Link to="/legal/content-policy" className="text-primary underline">
+          Content Policy
+        </Link>{' '}
+        before anyone else sees them.
+      </p>
       <div>
         <Button type="submit" disabled={sending}>
           {sending ? 'Submitting…' : 'Submit Ticket'}

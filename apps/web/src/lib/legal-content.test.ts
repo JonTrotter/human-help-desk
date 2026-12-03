@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import { documentStrings, LEGAL_DOCUMENTS, LEGAL_LINKS, type Inline, type LegalDocument } from '@/lib/legal-content'
+
+const SLUGS = ['privacy', 'terms', 'content-policy'] as const
+const ids = (doc: LegalDocument) => doc.sections.map((s) => s.id)
+
+function links(doc: LegalDocument): { text: string; to: string }[] {
+  const of = (i: Inline) => (typeof i === 'string' ? [] : i.filter((s) => typeof s !== 'string'))
+  return [
+    ...doc.summary.flatMap(of),
+    ...doc.sections.flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'p' ? of(b.text) : b.items.flatMap(of)))),
+  ]
+}
+
+function sectionText(doc: LegalDocument, id: string): string {
+  const section = doc.sections.find((s) => s.id === id)
+  if (!section) throw new Error(`no section ${id}`)
+  return documentStrings({ ...doc, title: '', summary: [], sections: [section] }).join(' ')
+}
+
+/** The routed paths the legal module may link to (AC-011-1's three, checked against the app in LegalPage.test.tsx). */
+const LEGAL_PATHS = ['/legal/privacy', '/legal/terms', '/legal/content-policy']
+
+describe('legal content', () => {
+  it('AC-011-4: every document has a title, an ISO updated date, a summary and well-formed, unique section ids', () => {
+    expect(Object.keys(LEGAL_DOCUMENTS).sort()).toEqual([...SLUGS].sort())
+    for (const slug of SLUGS) {
+      const doc = LEGAL_DOCUMENTS[slug]
+      expect(doc.title).not.toBe('')
+      expect(doc.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      expect(new Date(`${doc.updated}T00:00:00Z`).toISOString().slice(0, 10)).toBe(doc.updated)
+      expect(doc.sections.length).toBeGreaterThan(0)
+      for (const s of doc.sections) {
+        expect(s.id).toMatch(/^[a-z][a-z0-9-]*$/)
+        expect(s.heading).not.toBe('')
+        expect(s.blocks.length).toBeGreaterThan(0)
+      }
+      expect(new Set(ids(doc)).size).toBe(doc.sections.length)
+    }
+  })
+
+  it('AC-011-4: every link is an internal path with no // and no :, to a legal route', () => {
+    for (const slug of SLUGS) {
+      for (const link of links(LEGAL_DOCUMENTS[slug])) {
+        expect(link.to.startsWith('/')).toBe(true)
+        expect(link.to).not.toContain('//')
+        expect(link.to).not.toContain(':')
+        expect(LEGAL_PATHS).toContain(link.to.split('#')[0])
+        expect(link.text).not.toBe('')
+      }
+    }
+  })
+
+  it('AC-011-9: LEGAL_LINKS lists the three documents in footer order', () => {
+    expect(LEGAL_LINKS.map((l) => [l.label, l.to])).toEqual([
+      ['Privacy Policy', '/legal/privacy'],
+      ['Terms of Use', '/legal/terms'],
+      ['Content Policy', '/legal/content-policy'],
+    ])
+    for (const l of LEGAL_LINKS) expect(LEGAL_DOCUMENTS[l.slug].title).toBe(l.label)
+  })
+
+  it('AC-011-5: the Privacy Policy has its sections in order', () => {
+    expect(LEGAL_DOCUMENTS.privacy.title).toBe('Privacy Policy')
+    expect(ids(LEGAL_DOCUMENTS.privacy)).toEqual([
+      'who-we-are',
+      'what-we-store',
+      'cookies',
+      'who-can-see-it',
+      'moderation',
+      'retention',
+      'other-companies',
+      'your-choices',
+      'changes',
+      'contact',
+    ])
+  })
+
+  it('AC-011-5: the Privacy Policy pins the cookie names and the 8-hour, 1-hour, 10-minute, 30-day and 400-day figures', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const cookies = sectionText(doc, 'cookies')
+    expect(cookies).toContain('hhd_session')
+    expect(cookies).toContain('hhd_login')
+    expect(cookies).toContain('8 hours after you sign in')
+    expect(cookies).toContain('after 1 hour without a request')
+    expect(cookies).toContain('up to 10 minutes')
+    expect(cookies).toMatch(/no cookie banner/)
+    const retention = sectionText(doc, 'retention')
+    expect(retention).toContain('Chats: 30 days after your last message')
+    expect(retention).toContain('400 days')
+    expect(retention).toContain('rejected and taken-down text')
+    expect(sectionText(doc, 'what-we-store')).toContain('uses your email address as your name')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('they don’t see your name')
+    expect(sectionText(doc, 'other-companies')).toContain('no text you write is sent to another company')
+    expect(sectionText(doc, 'your-choices')).toContain('there’s no way to request either yet')
+  })
+
+  it('AC-011-5: no Privacy Policy string outside the contact section mentions contacting us', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const rest = documentStrings({ ...doc, sections: doc.sections.filter((s) => s.id !== 'contact') })
+    for (const s of rest) expect(s).not.toMatch(/contact|ask us|get in touch/i)
+  })
+
+  it('AC-011-6: the Terms of Use has its sections in order', () => {
+    expect(LEGAL_DOCUMENTS.terms.title).toBe('Terms of Use')
+    expect(ids(LEGAL_DOCUMENTS.terms)).toEqual([
+      'about',
+      'accounts',
+      'your-content',
+      'moderation',
+      'acceptable-use',
+      'no-warranty',
+      'changes',
+    ])
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('There’s no appeal process yet.')
+  })
+
+  it('AC-011-7: the Content Policy has its sections in order, six rejected kinds, three held reasons and no appeals', () => {
+    const doc = LEGAL_DOCUMENTS['content-policy']
+    expect(doc.title).toBe('Content Policy')
+    expect(ids(doc)).toEqual(['scope', 'real-people', 'not-allowed', 'held', 'public', 'appeals', 'changes'])
+    const list = (id: string) => {
+      const b = doc.sections.find((s) => s.id === id)?.blocks.find((x) => x.kind === 'ul')
+      return b?.kind === 'ul' ? b.items : []
+    }
+    expect(list('not-allowed')).toHaveLength(6)
+    expect(list('held')).toHaveLength(3)
+    expect(sectionText(doc, 'appeals')).toContain('There’s no way to appeal a decision yet.')
+  })
+
+  it('AC-011-8: no string has !, <, >, three dots or a straight double quote, and each summary has 3 to 5 bullets', () => {
+    for (const slug of SLUGS) {
+      const doc = LEGAL_DOCUMENTS[slug]
+      for (const s of documentStrings(doc)) {
+        expect(s).not.toMatch(/[!<>"]|\.\.\./)
+        expect(s).not.toContain('…')
+      }
+      for (const l of links(doc)) expect(l.to).not.toMatch(/[!<>"]/)
+      expect(doc.summary.length).toBeGreaterThanOrEqual(3)
+      expect(doc.summary.length).toBeLessThanOrEqual(5)
+    }
+  })
+})
