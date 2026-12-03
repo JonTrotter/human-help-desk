@@ -40,6 +40,29 @@ pub fn ticket_text(summary: &str, description: &str, name: &str, role: &str) -> 
     format!("{summary}\n\n{description}\n\nAffected human: {name} ({role})")
 }
 
+/// The exact text the classifier sees for a KB revision (AC-009-21): labelled fields, separated by blank lines.
+#[allow(clippy::too_many_arguments)]
+pub fn kb_revision_text(
+    title: &str,
+    summary: &str,
+    applies_to: &str,
+    symptoms: &str,
+    cause: &str,
+    resolution: &str,
+    note: Option<&str>,
+) -> String {
+    let mut text = format!(
+        "Title: {title}\n\nSummary: {summary}\n\nApplies to: {applies_to}\n\nSymptoms: {symptoms}\n\nCause: {cause}\n\nResolution: {resolution}"
+    );
+    if let Some(note) = note.filter(|n| !n.is_empty()) {
+        text.push_str(&format!("\n\nNote: {note}"));
+    }
+    text
+}
+
+/// The reason every KB revision carries: a Moderator always reviews it (AC-009-21, Q247).
+pub const KB_REVIEW: &str = "kb_review";
+
 /// Lowercase hex SHA-256.
 pub fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
@@ -51,19 +74,29 @@ struct Item {
     kind: Kind,
     ticket: Option<String>,
     reply: Option<i64>,
+    kb: Option<i64>,
     text: String,
     attempts: i16,
 }
 
 impl Item {
     fn id(&self) -> String {
-        self.ticket.clone().unwrap_or_else(|| self.reply.map(|r| r.to_string()).unwrap_or_default())
+        self.ticket.clone().unwrap_or_else(|| self.reply.or(self.kb).map(|r| r.to_string()).unwrap_or_default())
     }
 
     fn table(&self) -> &'static str {
         match self.kind {
             Kind::Ticket => "ticket",
             Kind::Reply => "ticket_reply",
+            Kind::KbRevision => "kb_revision",
+        }
+    }
+
+    /// The status column: KB revisions call it `status`.
+    fn status_col(&self) -> &'static str {
+        match self.kind {
+            Kind::KbRevision => "status",
+            _ => "moderation_status",
         }
     }
 
@@ -71,7 +104,7 @@ impl Item {
     fn key(&self) -> &'static str {
         match self.kind {
             Kind::Ticket => "number = $1",
-            Kind::Reply => "id = $1::bigint",
+            Kind::Reply | Kind::KbRevision => "id = $1::bigint",
         }
     }
 
@@ -100,14 +133,27 @@ async fn claim(pool: &PgPool) -> Result<Vec<Item>, sqlx::Error> {
     .bind(BATCH)
     .fetch_all(&mut *tx)
     .await?;
+    let revisions: Vec<(i64, f64, String, String, String, String, String, String, Option<String>, i16)> = sqlx::query_as(
+        "SELECT id, extract(epoch FROM submitted_at)::float8, title, summary, applies_to, symptoms, cause, resolution, \
+                note, moderation_attempts \
+         FROM kb_revision WHERE status = 'pending' AND moderation_retry_at <= now() \
+         ORDER BY submitted_at, id LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
     let mut all: Vec<(f64, u8, Item)> = tickets
         .into_iter()
         .map(|(number, at, summary, description, name, role, attempts)| {
             let text = ticket_text(&summary, &description, &name, &role);
-            (at, 0, Item { kind: Kind::Ticket, ticket: Some(number), reply: None, text, attempts })
+            (at, 0, Item { kind: Kind::Ticket, ticket: Some(number), reply: None, kb: None, text, attempts })
         })
         .chain(replies.into_iter().map(|(id, at, body, attempts)| {
-            (at, 1, Item { kind: Kind::Reply, ticket: None, reply: Some(id), text: body, attempts })
+            (at, 1, Item { kind: Kind::Reply, ticket: None, reply: Some(id), kb: None, text: body, attempts })
+        }))
+        .chain(revisions.into_iter().map(|(id, at, title, summary, applies, symptoms, cause, resolution, note, attempts)| {
+            let text = kb_revision_text(&title, &summary, &applies, &symptoms, &cause, &resolution, note.as_deref());
+            (at, 2, Item { kind: Kind::KbRevision, ticket: None, reply: None, kb: Some(id), text, attempts })
         }))
         .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -115,6 +161,7 @@ async fn claim(pool: &PgPool) -> Result<Vec<Item>, sqlx::Error> {
     let items: Vec<Item> = all.into_iter().map(|(_, _, item)| item).collect();
     let numbers: Vec<String> = items.iter().filter_map(|i| i.ticket.clone()).collect();
     let ids: Vec<i64> = items.iter().filter_map(|i| i.reply).collect();
+    let kb_ids: Vec<i64> = items.iter().filter_map(|i| i.kb).collect();
     sqlx::query("UPDATE ticket SET moderation_retry_at = now() + make_interval(secs => $2) WHERE number = ANY($1)")
         .bind(&numbers)
         .bind(f64::from(LEASE_SECS))
@@ -122,6 +169,11 @@ async fn claim(pool: &PgPool) -> Result<Vec<Item>, sqlx::Error> {
         .await?;
     sqlx::query("UPDATE ticket_reply SET moderation_retry_at = now() + make_interval(secs => $2) WHERE id = ANY($1)")
         .bind(&ids)
+        .bind(f64::from(LEASE_SECS))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE kb_revision SET moderation_retry_at = now() + make_interval(secs => $2) WHERE id = ANY($1)")
+        .bind(&kb_ids)
         .bind(f64::from(LEASE_SECS))
         .execute(&mut *tx)
         .await?;
@@ -139,16 +191,31 @@ async fn record_verdict(
     latency_ms: i32,
 ) -> Result<Option<(&'static str, Vec<&'static str>)>, sqlx::Error> {
     let decision = decide(verdict);
-    let codes: Vec<&'static str> = decision.reasons.iter().map(|r| r.code).collect();
+    let mut codes: Vec<&'static str> = decision.reasons.iter().map(|r| r.code).collect();
+    // A KB revision never publishes from a verdict: publish and hold both wait for a Moderator (AC-009-21).
+    let status = match (item.kind, decision.outcome.status()) {
+        (Kind::KbRevision, "rejected") => "rejected",
+        (Kind::KbRevision, _) => {
+            codes.push(KB_REVIEW);
+            "held"
+        }
+        (_, status) => status,
+    };
+    // Tickets and replies carry the public flag, set in the same guarded update (AC-009-26).
+    let public = match item.kind {
+        Kind::KbRevision => String::new(),
+        _ => format!(", is_public = {}", status == "published" && super::policy::public_on_publish(verdict)),
+    };
     let mut tx = pool.begin().await?;
     let moved = sqlx::query(&format!(
-        "UPDATE {} SET moderation_status = $2, moderation_decided_at = now() \
-         WHERE {} AND moderation_status = 'pending'",
+        "UPDATE {} SET {col} = $2, moderation_decided_at = now(){public} \
+         WHERE {} AND {col} = 'pending'",
         item.table(),
-        item.key()
+        item.key(),
+        col = item.status_col()
     ))
     .bind(item.key_value())
-    .bind(decision.outcome.status())
+    .bind(status)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -157,9 +224,9 @@ async fn record_verdict(
         return Ok(None);
     }
     sqlx::query(
-        "INSERT INTO moderation_verdict (item_kind, ticket_number, reply_id, content_sha256, backend, model, \
-                                         rubric_version, scores, thresholds_version, outcome, reasons, latency_ms) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "INSERT INTO moderation_verdict (item_kind, ticket_number, reply_id, kb_revision_id, content_sha256, backend, \
+                                         model, rubric_version, scores, thresholds_version, outcome, reasons, latency_ms) \
+         VALUES ($1, $2, $3, $13, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(item.kind.as_str())
     .bind(&item.ticket)
@@ -173,19 +240,21 @@ async fn record_verdict(
     .bind(decision.outcome.as_str())
     .bind(sqlx::types::Json(&codes))
     .bind(latency_ms)
+    .bind(item.kb)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Some((decision.outcome.status(), codes)))
+    Ok(Some((status, codes)))
 }
 
 /// Holds the item for a Moderator with no verdict (AC-009-4, AC-009-7). Guarded by `pending`.
 async fn hold(pool: &PgPool, item: &Item, attempts: i16) -> Result<(), sqlx::Error> {
     sqlx::query(&format!(
-        "UPDATE {} SET moderation_status = 'held', moderation_attempts = $2, moderation_decided_at = now() \
-         WHERE {} AND moderation_status = 'pending'",
+        "UPDATE {} SET {col} = 'held', moderation_attempts = $2, moderation_decided_at = now() \
+         WHERE {} AND {col} = 'pending'",
         item.table(),
-        item.key()
+        item.key(),
+        col = item.status_col()
     ))
     .bind(item.key_value())
     .bind(attempts)
@@ -204,9 +273,10 @@ async fn fail(pool: &PgPool, item: &Item) -> Result<&'static str, sqlx::Error> {
     let backoff = BACKOFF_SECS[(attempts as usize - 1).min(BACKOFF_SECS.len() - 1)];
     sqlx::query(&format!(
         "UPDATE {} SET moderation_attempts = $2, moderation_retry_at = now() + make_interval(secs => $3) \
-         WHERE {} AND moderation_status = 'pending'",
+         WHERE {} AND {col} = 'pending'",
         item.table(),
-        item.key()
+        item.key(),
+        col = item.status_col()
     ))
     .bind(item.key_value())
     .bind(attempts)
@@ -231,6 +301,9 @@ pub async fn run_once(pool: &PgPool, classifier: Option<&dyn Classifier>, timeou
         let id = item.id();
         let Some(classifier) = classifier else {
             match hold(pool, item, item.attempts).await {
+                Ok(()) if item.kind == Kind::KbRevision => {
+                    tracing::info!(kind, id, outcome = "hold", reasons = "classifier_unavailable,kb_review", "moderation held")
+                }
                 Ok(()) => tracing::info!(kind, id, outcome = "hold", reasons = "classifier_unavailable", "moderation held"),
                 Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
             }

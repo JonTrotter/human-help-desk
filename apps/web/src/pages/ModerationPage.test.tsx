@@ -183,7 +183,7 @@ describe('ModerationPage', () => {
     renderPage()
     expect(screen.getByTestId('moderation-skeleton')).toBeInTheDocument()
     expect(await screen.findByText('Nothing to review.')).toBeInTheDocument()
-    expect(screen.getByText('Held tickets and replies appear here, oldest first.')).toBeInTheDocument()
+    expect(screen.getByText('Held tickets, replies and Knowledge Base changes appear here, oldest first.')).toBeInTheDocument()
     expect(screen.getByTestId('moderation-empty-mascot')).toBeInTheDocument()
   })
 
@@ -224,5 +224,70 @@ describe('ModerationPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Approve' })[0])
     expect(await axe(container)).toHaveNoViolations()
     document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('AC-009-24: KB edit cards', () => {
+  const kb = (over: Partial<HeldItem> = {}, stale = false): HeldItem => ({
+    kind: 'kb_revision',
+    id: '41',
+    ticketNumber: null,
+    articleNumber: 'KB0000015',
+    revision: 2,
+    isOwn: false,
+    authorName: 'Ada Employee',
+    createdAt: '2026-12-02T09:14:00Z',
+    content: {
+      title: 'Human <b>reboots</b>',
+      category: { slug: 'peripherals', name: 'Peripherals' },
+      summary: 'S',
+      appliesTo: 'A',
+      symptoms: '<script>x</script>',
+      cause: 'C',
+      resolution: 'R',
+      note: null,
+      isNewArticle: false,
+      changed: ['title', 'resolution'],
+      stale,
+    },
+    verdict: null,
+    reasons: [{ code: 'kb_review', score: null, threshold: null }],
+    ...over,
+  })
+
+  it('AC-009-24 shows the KB card, changed line and kb_review reason, as text', async () => {
+    stub(['moderator'], () => queue([kb()]))
+    renderPage()
+    const card = await screen.findByTestId('moderation-item')
+    expect(within(card).getByText('KB edit')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'KB0000015' })).toHaveAttribute('href', '/kb/KB0000015/revisions/2')
+    expect(within(card).getByRole('heading', { name: 'Human <b>reboots</b>' })).toBeInTheDocument()
+    expect(within(card).getByText('Changed: Title, Resolution.')).toBeInTheDocument()
+    expect(within(card).getByText('Knowledge Base changes always need a moderator.')).toBeInTheDocument()
+    expect(within(card).getByText('<script>x</script>')).toBeInTheDocument()
+  })
+
+  it('AC-009-24 a stale item disables Approve', async () => {
+    stub(['moderator'], () => queue([kb({}, true)]))
+    renderPage()
+    expect(
+      await screen.findByText('Based on an older version. Approving is blocked. Reject it, and its author can submit again.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled()
+  })
+
+  it('AC-009-24 own items have no actions', async () => {
+    stub(['moderator'], () => queue([kb({ isOwn: true })]))
+    renderPage()
+    expect(await screen.findByText('You wrote this. Another moderator needs to review it.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+  })
+
+  it('AC-009-24 announces KB approvals by article and version', async () => {
+    stub(['moderator'], (url) => (url.includes('/decision') ? json(200, {}) : queue([kb()])))
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('KB0000015 v2 approved.')).toBeInTheDocument()
   })
 })

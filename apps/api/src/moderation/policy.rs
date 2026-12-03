@@ -115,3 +115,13 @@ pub fn decide(verdict: &Verdict) -> Decision {
     reject.extend(hold);
     Decision { outcome, reasons: reject }
 }
+
+/// The fake backend's name. Its verdicts never make content public (AC-009-26, Q247, Q257).
+pub const FAKE_BACKEND: &str = "fake";
+
+/// Whether a `publish` verdict also makes the item public (AC-009-26): never for the `fake` backend, so a
+/// deployment running the fake can't put unchecked text in front of everyone. Only a real classifier or a
+/// Moderator sets the flag.
+pub fn public_on_publish(verdict: &Verdict) -> bool {
+    verdict.backend != FAKE_BACKEND
+}

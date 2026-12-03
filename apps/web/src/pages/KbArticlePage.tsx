@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { canEditKb } from '@/lib/kb-editor-api'
+import { useMe } from '@/lib/use-me'
 import { fetchArticle, NotFoundError, sendFeedback, type KbArticleDetail } from '@/lib/kb-api'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: KbArticleDetail }
@@ -126,6 +129,7 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
 
 function Article({ article }: { article: KbArticleDetail }) {
   const titleId = useId()
+  const me = useMe()
   return (
     <>
       <nav aria-label="Breadcrumb">
@@ -142,9 +146,19 @@ function Article({ article }: { article: KbArticleDetail }) {
         </ol>
       </nav>
 
-      <h1 id={titleId} className="mt-3 text-h1">
-        {article.title}
-      </h1>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <h1 id={titleId} className="text-h1">
+          {article.title}
+        </h1>
+        {canEditKb(me?.roles) && (
+          <Button asChild variant="secondary">
+            <Link to={`/kb/${article.number}/edit`}>
+              <Pencil aria-hidden className="size-4" />
+              Edit Article
+            </Link>
+          </Button>
+        )}
+      </div>
       <p data-testid="kb-article-meta" className="mt-2 text-caption text-muted-foreground">
         <span className="text-mono">{article.number}</span> · Updated {isoDate(article.updatedAt)} ·{' '}
         {plural(article.views, 'view')}

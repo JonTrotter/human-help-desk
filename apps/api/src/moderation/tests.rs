@@ -22,7 +22,7 @@ use super::{
     *,
 };
 use crate::{
-    auth::{CurrentUser, OidcSettings},
+    auth::{can_read, shows_author_name, CurrentUser, OidcSettings},
     db::{self, test_db::TestDb},
 };
 
@@ -411,6 +411,8 @@ async fn ac_009_5_status_never_changes_ticket_fields() {
         assert_eq!(after["moderation"], "published");
         for v in [&mut before, &mut after] {
             v.as_object_mut().unwrap().remove("moderation");
+            // Approval also makes it public (AC-009-27); no other field changes.
+            v.as_object_mut().unwrap().remove("isPublic");
         }
         assert_eq!(before, after);
     })
@@ -661,10 +663,10 @@ fn ac_009_9_role_checks_cover_every_role() {
         let u = user(roles);
         assert_eq!((u.sees_unpublished(), u.can_moderate()), (sees, moderates), "{roles:?}");
         for status in ["pending", "held", "rejected"] {
-            assert!(u.can_read("s1", status), "the author always reads");
-            assert_eq!(u.can_read("other", status), sees, "{roles:?} {status}");
+            assert!(can_read(Some(&u), "s1", status, false), "the author always reads");
+            assert_eq!(can_read(Some(&u), "other", status, false), sees, "{roles:?} {status}");
         }
-        assert_eq!(u.can_read("other", "published"), u.is_staff(), "{roles:?} published");
+        assert_eq!(can_read(Some(&u), "other", "published", false), u.is_staff(), "{roles:?} published");
     }
 }
 
@@ -941,13 +943,13 @@ async fn ac_009_12_approve_publishes_and_reject_rejects() {
         let (status, headers, body) = h.decide(&m, "ticket", &a, &json!({ "decision": "approve" })).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_private(&headers);
-        assert_eq!(body, json!({ "kind": "ticket", "id": a, "moderation": "published" }));
+        assert_eq!(body, json!({ "kind": "ticket", "id": a, "moderation": "published", "isPublic": true }));
         assert_eq!(h.get(Some(&e), &format!("/api/tickets/{a}")).await.0, StatusCode::OK);
         let r = h.reply(&u, &a, "spicy-hold").await;
         h.run().await;
         let (status, _, body) = h.decide(&m, "reply", &r.to_string(), &json!({ "decision": "reject", "note": "No." })).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({ "kind": "reply", "id": r.to_string(), "moderation": "rejected" }));
+        assert_eq!(body, json!({ "kind": "reply", "id": r.to_string(), "moderation": "rejected", "isPublic": false }));
         assert_eq!(h.reply_status(r).await, "rejected");
         let decided: i64 = sqlx::query_scalar("SELECT count(*) FROM ticket_reply WHERE moderation_decided_at IS NOT NULL").fetch_one(&h.pool).await.unwrap();
         assert_eq!(decided, 1);
@@ -1174,3 +1176,5 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
     })
     .await
 }
+
+mod public;

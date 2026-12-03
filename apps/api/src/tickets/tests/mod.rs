@@ -549,15 +549,15 @@ fn user_with(roles: &[&str]) -> crate::auth::CurrentUser {
 
 #[test]
 fn ac_006_12_scope_is_decided_in_one_place_for_each_role() {
-    assert_eq!(scope_for(&user_with(&["user"]), false), Scope::Own("s1"), "a User sees their own");
-    assert_eq!(scope_for(&user_with(&[]), false), Scope::Own("s1"), "no role: deny by default, own only");
-    assert_eq!(scope_for(&user_with(&["user", "something"]), false), Scope::Own("s1"));
+    assert_eq!(scope_for(Some(&user_with(&["user"])), false), Scope::OwnOrPublic("s1"), "a User sees their own and public");
+    assert_eq!(scope_for(Some(&user_with(&[])), false), Scope::OwnOrPublic("s1"), "no role: own and public only");
+    assert_eq!(scope_for(Some(&user_with(&["user", "something"])), false), Scope::OwnOrPublic("s1"));
     for roles in [&["employee"][..], &["user", "employee"]] {
-        assert_eq!(scope_for(&user_with(roles), false), Scope::OwnOrPublished("s1"), "{roles:?}: own and published");
+        assert_eq!(scope_for(Some(&user_with(roles)), false), Scope::OwnOrPublished("s1"), "{roles:?}: own and published");
     }
     for staff in ["moderator", "admin"] {
-        assert_eq!(scope_for(&user_with(&[staff]), false), Scope::All, "{staff} sees every ticket");
-        assert_eq!(scope_for(&user_with(&["user", "employee", staff]), false), Scope::All, "user + {staff}");
+        assert_eq!(scope_for(Some(&user_with(&[staff])), false), Scope::All, "{staff} sees every ticket");
+        assert_eq!(scope_for(Some(&user_with(&["user", "employee", staff])), false), Scope::All, "user + {staff}");
     }
 }
 
@@ -634,13 +634,13 @@ async fn ac_006_12_users_see_their_own_and_staff_see_all_newest_first() {
 }
 
 #[tokio::test]
-async fn ac_006_12_signed_out_is_401_and_every_response_is_private() {
+async fn ac_006_12_signed_out_gets_the_public_page_and_every_response_is_private() {
     with_h(|h| async move {
         for cookie in [None, Some("hhd_session=nope")] {
             let (status, headers, body) = h.list(cookie, "").await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie:?}");
+            assert_eq!(status, StatusCode::OK, "{cookie:?}");
             assert_private(&headers);
-            assert_error(&body);
+            assert_eq!(body["total"], 0, "no public tickets yet");
         }
         let ada = h.session("u1", "Ada Bot", &["user"]).await;
         let (status, headers, body) = h.list(Some(&ada), "?page=0").await;
@@ -652,14 +652,14 @@ async fn ac_006_12_signed_out_is_401_and_every_response_is_private() {
 }
 
 #[tokio::test]
-async fn ac_006_12_sign_in_off_is_401() {
+async fn ac_006_12_sign_in_off_lists_only_public_tickets() {
     TestDb::create()
         .await
         .run(|url| async move {
             let pool = db::connect_and_migrate(&url).await.unwrap();
             let app = router(Arc::new(Auth::new(None, pool)));
             let res = app.oneshot(Request::get("/api/tickets").body(Body::empty()).unwrap()).await.unwrap();
-            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(res.status(), StatusCode::OK);
         })
         .await
 }
@@ -805,7 +805,7 @@ fn ac_006_19_mine_never_widens_a_users_scope() {
     let role_sets: [&[&str]; 7] =
         [&["user"], &[], &["user", "something"], &["employee"], &["moderator"], &["admin"], &["user", "admin"]];
     for roles in role_sets {
-        assert_eq!(scope_for(&user_with(roles), true), Scope::Own("s1"), "{roles:?}: mine is always the session's own");
+        assert_eq!(scope_for(Some(&user_with(roles)), true), Scope::Own("s1"), "{roles:?}: mine is always the session's own");
     }
 }
 
@@ -1586,6 +1586,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
                     "body",
                     "createdAt",
                     "id",
+                    "isPublic",
                     "moderation"
                 ]
             );
@@ -2037,3 +2038,5 @@ async fn ac_006_34_queue_states_come_from_one_query() {
     })
     .await;
 }
+
+mod public;
