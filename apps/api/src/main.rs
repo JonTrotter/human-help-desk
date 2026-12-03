@@ -84,6 +84,41 @@ async fn timeout(State(limit): State<Duration>, req: Request, next: Next) -> Res
     }
 }
 
+/// The `500` body for a panicking handler (AC-002-19). Fixed text: never the panic's message or a backtrace.
+const PANIC_ERROR: &str = "Something went wrong on our side. Try again in a minute.";
+
+/// Turns a panic in a handler into a JSON `500` with `Cache-Control: no-store`, and logs it as an error with the
+/// request's method and path (AC-002-19). Without it, a panic drops the connection and the browser can't tell a
+/// server bug from being offline. It sits inside `TraceLayer`, so the trace logs the `500`. A panic after a streamed
+/// body has started can't change the status and isn't caught here.
+async fn catch_panic(req: Request, next: Next) -> Response {
+    use futures_util::FutureExt;
+    let method = req.method().clone();
+    let path = req.uri().path().to_owned();
+    match std::panic::AssertUnwindSafe(next.run(req)).catch_unwind().await {
+        Ok(res) => res,
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            tracing::error!(%method, %path, panic = message, "a handler panicked");
+            let mut res = (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError { error: PANIC_ERROR })).into_response();
+            res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }
+    }
+}
+
+/// The router's middleware, innermost first: the request timeout, the panic handler, then the trace (AC-002-19).
+fn with_layers(router: Router, limit: Duration) -> Router {
+    router
+        .layer(middleware::from_fn_with_state(limit, timeout))
+        .layer(middleware::from_fn(catch_panic))
+        .layer(TraceLayer::new_for_http())
+}
+
 /// Any `/api` path that matches no API route: a JSON `404`, never the SPA's `index.html` (AC-002-10). Known paths
 /// with the wrong method don't get here, so they keep axum's `405`.
 async fn api_not_found() -> Response {
@@ -110,9 +145,23 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     chat_backend: chat::Backend,
     limit: Duration,
 ) -> Router {
+    app_with_extra_routes(static_dir, kb_repo, status_repo, auth, chat_backend, limit, Router::new())
+}
+
+/// The production router with `extra` routes merged in before the middleware. Production passes none; tests add a
+/// panicking route to check the real middleware stack (AC-002-19).
+fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
+    static_dir: &str,
+    kb_repo: Arc<R>,
+    status_repo: Arc<S>,
+    auth: Arc<auth::Auth>,
+    chat_backend: chat::Backend,
+    limit: Duration,
+    extra: Router,
+) -> Router {
     let spa = ServeDir::new(static_dir)
         .fallback(ServeFile::new(format!("{static_dir}/index.html")));
-    Router::new()
+    let routes = Router::new()
         .route("/api/health", get(health))
         .route("/api/version", get(version))
         .merge(kb::router(kb_repo))
@@ -125,9 +174,9 @@ pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
-        .fallback_service(spa)
-        .layer(middleware::from_fn_with_state(limit, timeout))
-        .layer(TraceLayer::new_for_http())
+        .merge(extra)
+        .fallback_service(spa);
+    with_layers(routes, limit)
 }
 
 #[tokio::main]
@@ -285,6 +334,89 @@ mod tests {
         assert_eq!(res.status(), 200);
         let body = res.into_body().collect().await.unwrap().to_bytes();
         assert!(std::str::from_utf8(&body).unwrap().contains("<title>HHD</title>"));
+    }
+
+    async fn panics() -> &'static str {
+        panic!("secret detail: /srv/app/db.rs password=hunter2")
+    }
+
+    async fn assert_panic_500(res: Response) {
+        assert_eq!(res.status(), 500);
+        assert_eq!(res.headers()["content-type"], "application/json");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"error":"Something went wrong on our side. Try again in a minute."}"#);
+        let text = std::str::from_utf8(&body).unwrap();
+        assert!(!text.contains("hunter2") && !text.contains("db.rs") && !text.contains("panicked"));
+    }
+
+    /// A router with one panicking route and the same panic layer, as the change's design asks.
+    fn panicking_router() -> Router {
+        with_layers(
+            Router::new().route("/boom", axum::routing::get(panics)).route("/ok", axum::routing::get(|| async { "fine" })),
+            REQUEST_TIMEOUT,
+        )
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_panic_answers_json_500_without_details() {
+        assert_panic_500(get(panicking_router(), "/boom").await).await;
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_server_keeps_serving_after_a_panic() {
+        let app = panicking_router();
+        assert_panic_500(get(app.clone(), "/boom").await).await;
+        let res = get(app, "/ok").await;
+        assert_eq!(res.status(), 200);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"fine");
+    }
+
+    /// Collects log output in memory, for the log test below.
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_panic_is_logged_as_an_error_with_method_and_path() {
+        let logs = LogBuffer::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::ERROR)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        assert_panic_500(get(panicking_router(), "/boom?q=1").await).await;
+        let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(text.contains("ERROR"), "{text}");
+        assert!(text.contains("method=GET") && text.contains("path=/boom"), "{text}");
+        assert!(!text.contains("q=1"), "the query isn't logged: {text}");
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_router_installs_the_panic_layer() {
+        let app = app_with_extra_routes(
+            "./static",
+            Arc::new(kb::InMemoryKbRepository::seeded()),
+            Arc::new(status::InMemoryStatusRepository::default()),
+            Arc::new(auth::Auth::disabled()),
+            None,
+            REQUEST_TIMEOUT,
+            Router::new().route("/api/test-panic", axum::routing::get(panics)),
+        );
+        assert_panic_500(get(app.clone(), "/api/test-panic").await).await;
+        assert_eq!(get(app, "/api/health").await.status(), 200);
     }
 
     async fn get(app: Router, path: &str) -> Response {

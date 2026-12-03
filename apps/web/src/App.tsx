@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, matchRoutes, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from '@/components/app/AppShell'
+import { ErrorBoundary } from '@/components/app/ErrorBoundary'
 import { BotDirectoryPage } from '@/pages/BotDirectoryPage'
 import { BotProfilePage } from '@/pages/BotProfilePage'
 import { HomePage } from '@/pages/HomePage'
@@ -12,6 +13,7 @@ import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
 import { ModerationPage } from '@/pages/ModerationPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { ServerErrorPage } from '@/pages/ServerErrorPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { StatusPage } from '@/pages/StatusPage'
 import { TicketPage } from '@/pages/TicketPage'
@@ -40,19 +42,22 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
 
 /**
  * The routed app inside the shell. The current nav item comes from the matched route, not a path prefix, so an
- * unknown path (the Not Found page) marks none (AC-002-8).
+ * unknown path (the Not Found page) marks none (AC-002-8). A page that throws while rendering is replaced by the
+ * "Something went wrong" page inside the shell (AC-002-13); moving to another path clears it (AC-002-15).
  */
 export function AppRoutes() {
   const location = useLocation()
   const active = matchRoutes(ROUTES, location)?.[0]?.route.nav
   return (
     <AppShell active={active}>
-      <Routes>
-        {ROUTES.map(({ path, element }) => (
-          <Route key={path} path={path} element={element} />
-        ))}
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      <ErrorBoundary resetKey={location.pathname} fallback={<ServerErrorPage />}>
+        <Routes>
+          {ROUTES.map(({ path, element }) => (
+            <Route key={path} path={path} element={element} />
+          ))}
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </ErrorBoundary>
     </AppShell>
   )
 }

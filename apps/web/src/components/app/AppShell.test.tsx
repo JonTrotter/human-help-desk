@@ -296,3 +296,20 @@ describe('AppShell footer', () => {
     getItem.mockRestore()
   })
 })
+
+describe('AppShell offline banner', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('AC-002-17: the status region sits between the top bar and main, sticky below the top bar', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderShell()
+    const banner = screen.getByRole('banner')
+    const region = screen.getByTestId('offline-region')
+    const main = screen.getByRole('main')
+    expect(region).toHaveAttribute('role', 'status')
+    expect(banner.nextElementSibling).toBe(region)
+    expect(region.nextElementSibling).toBe(main)
+    expect(region).toHaveClass('sticky', 'top-14', 'xl:top-[var(--layout-topbar-height)]')
+    expect(region).toHaveTextContent("You're offline. Pages won't load and changes won't save until you're back.")
+  })
+})

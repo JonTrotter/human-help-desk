@@ -28,7 +28,7 @@ flowchart LR
 ## How a request flows
 
 1. The SPA calls `fetch('/api/…')` through a small client in `apps/web/src/lib/*-api.ts`. In dev, Vite on :5173 proxies `/api` to :8080.
-2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. Every request runs inside a timeout middleware (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, and a `TraceLayer`.
+2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. `with_layers` adds the middleware, innermost first: a timeout (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, the panic handler (`catch_panic`, CHG-025), then a `TraceLayer`, so the trace logs the panic's `500`.
 3. Handlers validate input by hand, in the order the spec gives, and the first failure wins.
 4. Storage differs by module:
    - Knowledge Base and status sit behind repository traits: `KbRepository` (`PgKbRepository`, plus a test-only `InMemoryKbRepository`) and `StatusRepository` (`PgStatusRepository`, `InMemoryStatusRepository`).
@@ -55,6 +55,7 @@ flowchart LR
 - **Errors:** JSON `{ "error": "<message>" }`. Ticket field errors add `"field"`. Messages follow the content style guide: what happened, then what to do.
 - **No probing:** malformed, missing and forbidden resources share one `404` body (KB articles, tickets). Path extraction takes `Result<Path<…>, PathRejection>`, so bad encoding is the same JSON `404`.
 - **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
+- **Panics:** `catch_panic` in `main.rs` turns a handler panic into a `500` with a fixed error body and `no-store`, and logs it at `error` with the method and path. The panic message goes only to the server log. A panic after a streamed (SSE) body has started can't change the status (AC-002-19).
 - **Unknown API paths:** `api_not_found` in `main.rs` answers any `/api` path that matches no route with a `404` and a fixed error body, so a typo is never `200` HTML. Known routes keep axum's `405` for a wrong method.
 - **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, the unknown-`/api` `404`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
@@ -87,7 +88,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | File | Owns |
 |---|---|
-| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout middleware, `/api/health`, `/api/version` |
+| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout and panic middleware, `/api/health`, `/api/version` |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
 | `auth.rs` (+ `auth/tests.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
@@ -99,8 +100,8 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | Path | Owns |
 |---|---|
-| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell` |
-| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out, and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
+| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell`. Two error boundaries (`components/app/ErrorBoundary.tsx`, CHG-025): `AppRoutes` wraps `<Routes>` in one keyed on the path, so a page that throws while rendering shows `pages/ServerErrorPage.tsx` inside the shell until the visitor moves to another path; `main.tsx` wraps `<App />` in an outer one that shows the standalone page (its own `main`, a plain link Home) if the shell itself throws |
+| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out, the offline banner between the top bar and `main` (`OfflineBanner.tsx` over `lib/use-online.ts`: an always-present `status` region, CHG-025), and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
 | `components/ui/button.tsx` | shadcn-style `Button` |
 | `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
 | `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018). `legal-content.ts` is the one place legal text lives (Q266): any change that alters what the site stores, keeps, shares or shows updates the Privacy Policy there in the same PR (CHG-023) |
