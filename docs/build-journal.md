@@ -755,3 +755,24 @@ GitHub bills every job rounded up to a whole minute, so 29% of the total was rou
 - **Why:** Q23 lists a public queue as an initial feature; Q256 to Q263 settled names, takedown and the fake-never-publishes rule.
 - **What went wrong:** The first migration checked for its new `CHECK` constraints by name across the whole database, so the second test schema skipped adding them and `ac_009_25_is_public_requires_published` failed. It now keys the check on the table (`conrelid`). Also, the signed-out sign-in prompt on `/tickets` was the entry point every E2E sign-in helper clicked; with the public queue it's gone, so the helpers now go straight to `/api/auth/login?returnTo=/tickets`.
 - **Left open:** `e2e/public-tickets.spec.ts` was written without a local full-stack run (CI runs it). Staff keep the existing queue tagline rather than no caption.
+
+## 2026-12-03 · Two dependency PRs merged without a human, and the fix
+
+- **What happened:** Dependabot's PRs were stuck on review failures from before factory 0.6.4, and Dependabot ignored "recreate" and "rebase". To get fresh checks, Claude closed and reopened them. Their branches still pinned factory **v0.6.1** in `factory.yml`, and a PR's checks run the version its own branch pins. 0.6.1's settle had no rule holding back dependency bots, so it auto-merged **#12** (an npm group) and **#13** (rsa 0.9.10, a security fix). Both were routine, their tests passed, and main stayed green.
+- **The fix:**
+  - **The ruleset (Q264):** main's ruleset now requires branches to be up to date before merging, so an old branch can't merge under its old factory.
+  - **Factory 0.6.6, settle changes:**
+    - It auto-merges only when its run is the version that main's `factory.yml` pins.
+    - It refuses to merge if it can't read that pin.
+    - It turns off any earlier auto-merge before deciding.
+    - It updates branches that are behind.
+  - **The process rule:** never close and reopen a PR, or re-run an old workflow run, to refresh its checks. Update the branch instead.
+- **Factory 0.6.5, hand-off labels:** `needs-human` now comes with a reason: `needs-human-approval` (gated paths, a code owner approves), `needs-human-merge` (a dependency bot, merge only) or `cycle-limit-reached`. The new labels caught their first real case the same day, when the 0.6.6 PR ran out of review rounds.
+- **What review caught (factory 0.6.6, 4 rounds):**
+  - An auto-merge enabled by an old run survived a branch update.
+  - The factory repo's own `self` pin blocked its own merges.
+  - The version was read from `factory.json`, which can drift from `factory.yml`.
+  - An unreadable pin quietly allowed the merge.
+  - One finding, re-running an old workflow run, was accepted as a documented risk.
+- **Lockfiles:** the reviewer flagged that Dependabot's Rust bumps changed `Cargo.toml` but not the root `Cargo.lock`, so builds re-resolved crates nobody reviewed. Dependabot now targets the workspace root (#30). Every Docker cargo build runs `--locked` (#31).
+- **A wrong diagnosis, corrected:** openidconnect 4.1.0 seemed to break sign-in (7 auth tests failed). A follow-up found the real cause: the fake identity provider generated its RSA keys lazily, which took longer than the API's 10-second timeout on a busy machine. The fixture now makes its keys up front, and 4.1.0 shipped (#34).
