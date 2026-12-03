@@ -1,0 +1,218 @@
+{
+  "order": 16,
+  "phase": "Clouds, cost & demo operations",
+  "title": "Round 16: Clouds & Demos",
+  "intro": "The local site is nearly done (D1), so this is the parked cloud round, refreshed against what we've built since. Each stack has to run what Compose runs today: the app (API, the built SPA, the Built by Bots snapshot baked in at build time, and three background tasks: the moderation worker every 5 s, the hourly chat pruner and the hourly rejected-text purge), Postgres 17, Keycloak and the status checker. The sign-in, MFA, KB, seed content, analytics, \"jev\" and legal-page questions from the old draft were answered in Round 10 and Round 11, and AWS compute was settled by Q15, so they're gone. Every question has a recommendation. Answer only where you'd like something different.",
+  "questions": [
+    { "n": 285, "group": "Before we start", "type": "choice",
+      "text": "When should we buy humanhelpdesk.com (Q18, Q41)?",
+      "context": "It's still not bought. Almost everything in this round hangs off it: the Cloudflare zone, the tunnel and stack hostnames, the GitHub and Google OAuth callback URLs, verifying a GCP organization, and the contact address the legal pages need before launch (Q269). It costs about $10 a year at Cloudflare Registrar, and a .com that's free today may not be next month. I recommend buying it now: it's cheap, it unblocks all of the IaC, and waiting only risks losing the name. It needs your Cloudflare account, so it's a step for you.",
+      "options": [
+        { "id": "a", "label": "Now, before the IaC work starts", "desc": "I'll send exact steps for Cloudflare Registrar" },
+        { "id": "b", "label": "When the first stack is ready to deploy" }
+      ], "rec": "a" },
+    { "n": 286, "group": "Before we start", "type": "choice",
+      "text": "Who can reach the cloud site before it opens to the public?",
+      "context": "The legal pages say the site isn't open to the public yet, and contact details and a legal review are needed before launch (Q269). Real classifier and LLM backends aren't built yet either (Q293). Cloudflare Access puts a sign-in wall in front of a hostname, free for up to 50 users, so you and invited reviewers get in and nobody else does. The status checker gets a service token to pass it. I recommend Access until launch: the stacks can be built and demoed without publishing an unfinished site.",
+      "options": [
+        { "id": "a", "label": "Behind Cloudflare Access until launch", "desc": "You and invited reviewers only. Removed by one IaC change when we launch." },
+        { "id": "b", "label": "Public from the first deploy" }
+      ], "rec": "a" },
+
+    { "n": 287, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "How do we lock the origins to Cloudflare (Q100)?",
+      "context": "A tunnel runs a small outbound-only connector (cloudflared) next to the app, so the stack has no public entry point and no load balancer, and every cloud uses the same pattern. The old catch was that the connector keeps one instance running, but the app needs that anyway now: the moderation worker, chat pruner and rejected-text purge run inside it (Q227, Q283), so it can't scale to zero (on Cloud Run that means instance-based billing with one minimum instance). Load balancers are each cloud's idiomatic choice, but they cost roughly $16–20 a month per cloud while running. I recommend the tunnel: the same pattern on all three clouds, and no load balancer bill.",
+      "options": [
+        { "id": "a", "label": "A Cloudflare Tunnel in every stack", "desc": "No public ingress or load balancers. The same pattern everywhere, and cheap." },
+        { "id": "b", "label": "Each cloud's load balancer with mTLS origin pulls", "desc": "ALB, Google's global load balancer, Front Door or App Gateway" },
+        { "id": "c", "label": "Research it" }
+      ], "rec": "a" },
+    { "n": 288, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "How do humanhelpdesk.com and the aws., gcp. and azure. names reach a stack (Q40)?",
+      "context": "Found in the code: the app has exactly one public address, `PUBLIC_URL`. Sign-in sends Keycloak back to that address, the session cookie belongs to it, and every change request must come from it (the CSRF check). So one running app can't serve both humanhelpdesk.com and aws.humanhelpdesk.com: on the other name, sign-in and every form would fail. Option a keeps the app as it is: each stack's own subdomain is its address, and humanhelpdesk.com is a Cloudflare redirect to whichever stack is active, so switching stacks changes one redirect (Q39). Option b changes the app to accept a list of addresses. I recommend a: no app change, and each stack's sign-in setup stays fixed.",
+      "options": [
+        { "id": "a", "label": "Each stack lives at its subdomain; humanhelpdesk.com redirects to the active one", "desc": "No app change. Switching stacks moves the redirect." },
+        { "id": "b", "label": "Change the app to serve several addresses", "desc": "humanhelpdesk.com shows the site without a redirect. Sign-in and the CSRF check pick the address per request." },
+        { "id": "c", "label": "humanhelpdesk.com is the address of whichever stack is active", "desc": "Switching stacks redeploys both stacks with new addresses" }
+      ], "rec": "a" },
+    { "n": 289, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "Which region should each cloud run in?",
+      "context": "One region per cloud. Cloudflare's edge serves visitors from nearby, so region matters mostly for price and for where the data lives. I recommend US East: it's usually the cheapest region on all three clouds and gets new services first.",
+      "options": [
+        { "id": "a", "label": "US East", "desc": "us-east-1, us-east1, East US" },
+        { "id": "b", "label": "US West" },
+        { "id": "c", "label": "Canada", "desc": "ca-central-1, northamerica-northeast1, Canada Central" },
+        { "id": "d", "label": "Europe" }
+      ], "rec": "a" },
+    { "n": 290, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "Which Cloudflare plan, and where does rate limiting live (Q99)?",
+      "context": "The security reviews left rate limiting on the public writes for this round: KB feedback, ticket filing and replies (Research Backlog, Q182, Q205). Chat already has its own per-account limits in the app (Q237). Cloudflare Free includes a managed WAF ruleset and a single rate-limiting rule, which can cover every `POST /api/*` per IP. Pro costs about $20–25 a month and adds more rules and the full managed WAF. I recommend Free with one rule on all API writes: it covers the findings at no cost, and Pro would take half the budget.",
+      "options": [
+        { "id": "a", "label": "Cloudflare Free, one rate-limiting rule on every POST to /api", "desc": "$0. Per-route limits can come later in the app if needed." },
+        { "id": "b", "label": "Cloudflare Pro", "desc": "About $20–25 a month for more WAF and rate-limiting rules" },
+        { "id": "c", "label": "Cloudflare Free, plus per-route limits built into the app now" }
+      ], "rec": "a" },
+    { "n": 291, "group": "How traffic reaches the stacks", "type": "choice",
+      "text": "Where do container images live?",
+      "context": "Each stack runs our two images (app and checker), plus Keycloak (from quay.io) and cloudflared. Cloud Run can't pull from GitHub's or Keycloak's registries directly, and keyless pulls work best from each cloud's own registry. Building once also means every stack shows the same Built by Bots snapshot, because it's baked in at build time (Q192). I recommend a: one signed digest everywhere, with third-party images mirrored by digest too.",
+      "options": [
+        { "id": "a", "label": "Build once, then push the same signed images to ECR, Artifact Registry and ACR", "desc": "The same digest everywhere, verified at deploy. Keycloak and cloudflared mirrored by digest." },
+        { "id": "b", "label": "GitHub Container Registry, with each cloud pulling from it", "desc": "Cloud Run would need a proxy repository in Artifact Registry" }
+      ], "rec": "a" },
+
+    { "n": 292, "group": "Sign-in and runtime services", "type": "choice",
+      "text": "Where does production sign-in run?",
+      "context": "Locally, Keycloak runs in `start-dev` mode with a seeded account per role (Q185). In the cloud it must run in production mode, behind the tunnel, with no seeded passwords, Moderators invite-only (Q89), and GitHub and Google sign-in through OAuth apps you register (one callback URL per stack). Q158 chose self-hosted Keycloak everywhere, so the research's parity argument holds: the passkey rule for Moderators is tested against the same product that enforces it. Keycloak's JVM needs about 0.5–1 GB of memory, the biggest compute line after the app. Option a gives each stack its own Keycloak and accounts, which matches Q51 (user data is per stack) but drops Q35's \"same users on every stack\". I recommend a: it's the only option that keeps each stack self-contained and buildable from nothing.",
+      "options": [
+        { "id": "a", "label": "Keycloak in every stack, with its own database on the stack's Postgres", "desc": "At auth-aws., auth-gcp. and auth-azure. (Cloudflare's free certificate covers only one level of subdomain). Accounts are per stack." },
+        { "id": "b", "label": "One shared Keycloak that every stack uses", "desc": "Same accounts everywhere, but it must run all the time somewhere, outside the stacks" },
+        { "id": "c", "label": "A hosted identity provider in production", "desc": "Rejected in the OIDC research: production MFA rules would differ from what local and CI test" }
+      ], "rec": "a" },
+    { "n": 293, "group": "Sign-in and runtime services", "type": "choice",
+      "text": "Which moderation and chat backends does the first cloud deploy use?",
+      "context": "Only the deterministic `fake` backends exist today (Q225, Q235). Real Jev, OpenAI Moderation and OpenRouter backends each need their own change, keys and evals. With `MODERATION_BACKEND` unset, every new ticket, reply and KB edit waits in the Spicy box for a Moderator, and nothing user-written goes public without a person (Q229, Q257). With `LLM_BACKEND` unset, the chat panel says it's unavailable and the rest of the site works. `fake` would publish anything without its marker words to the staff audience, and Employee is open sign-up (Q45). I recommend a for the first deploy: it fails closed and needs no third-party keys; the real backends switch on when their changes ship.",
+      "options": [
+        { "id": "a", "label": "Both unset until the real backends ship", "desc": "Every item waits for a Moderator. Chat shows as unavailable. Demo tickets and the KB still show." },
+        { "id": "b", "label": "The fake backends, as in Compose", "desc": "Everything works for a demo, but checks nothing" },
+        { "id": "c", "label": "Build the real backends before the first deploy" }
+      ], "rec": "a" },
+    { "n": 294, "group": "Sign-in and runtime services", "type": "choice",
+      "text": "How does the status checker run in the cloud (Q104, Q187)?",
+      "context": "Locally, the checker is its own container that probes the app every 60 s and writes results to Postgres as an insert-only role. Q187 suggested each cloud's uptime monitor could write the records instead, but that's three different builds, and per-minute synthetic checks are expensive on some clouds. A second container next to the app (in the same ECS task, Cloud Run service or Container App) costs almost nothing extra. Probing the stack's public hostname means it checks the path visitors use, through Cloudflare and the tunnel. I recommend a: the same image as local, no extra compute bill, and a probe from outside the app.",
+      "options": [
+        { "id": "a", "label": "A sidecar next to the app, probing the stack's public hostname", "desc": "Same image as Compose. Uses a Cloudflare Access service token if Q286 is a." },
+        { "id": "b", "label": "Its own always-on service", "desc": "Independent of the app's instance, at roughly $5–10 a month more per cloud" },
+        { "id": "c", "label": "Each cloud's uptime monitor writes the records" }
+      ], "rec": "a" },
+
+    { "n": 295, "group": "AWS", "type": "choice",
+      "text": "What AWS network layout?",
+      "context": "ECS on Fargate is settled (Q15). The tasks need outbound internet for cloudflared, GitHub and Google sign-in, and later the classifier and LLM APIs, so private subnets with only VPC endpoints won't work. A NAT gateway costs about $32 a month while the stack runs. Public subnets with no inbound rules cost a public IPv4 address, about $3.60 a month. Postgres stays in private subnets either way. I recommend b, recorded in an ADR as a deliberate cost trade-off: with the tunnel, nothing listens publicly, so the NAT buys no extra protection for its price.",
+      "options": [
+        { "id": "a", "label": "Private subnets with one NAT gateway", "desc": "Textbook. About $32 a month while running." },
+        { "id": "b", "label": "Tasks in public subnets with no inbound access allowed", "desc": "Security groups block all inbound traffic. The database stays in private subnets." }
+      ], "rec": "b" },
+    { "n": 296, "group": "AWS", "type": "choice",
+      "text": "Which AWS database?",
+      "context": "Aurora Serverless v2 can pause when idle, but our database is never idle: the moderation worker checks it at least every 5 seconds and the checker writes every minute. I recommend a: it's the cheapest steady Postgres 17 on AWS, and auto-pause would never trigger.",
+      "options": [
+        { "id": "a", "label": "RDS for PostgreSQL 17, db.t4g.micro, single availability zone", "desc": "About $12–15 a month with storage while running" },
+        { "id": "b", "label": "Aurora Serverless v2 with auto-pause", "desc": "Wouldn't pause with our background tasks" }
+      ], "rec": "a" },
+
+    { "n": 297, "group": "GCP", "type": "choice",
+      "text": "Which GCP database?",
+      "context": "I recommend a: the cheapest Cloud SQL tier runs Postgres 17 and is plenty for a demo site.",
+      "options": [
+        { "id": "a", "label": "Cloud SQL for PostgreSQL 17, smallest shared-core instance", "desc": "About $9–10 a month while running" },
+        { "id": "b", "label": "AlloyDB", "desc": "Far more expensive. Overkill here." }
+      ], "rec": "a" },
+    { "n": 298, "group": "GCP", "type": "choice",
+      "text": "How is the GCP organization structured?",
+      "context": "Q62 already gives each environment its own project. The open part is whether those projects sit under an organization. An organization is free with Cloud Identity Free, but it needs a domain you verify (Q285). It enables organization policies, folders and central billing views, which is the enterprise practice we're demonstrating. I recommend a: it's free once the domain exists.",
+      "options": [
+        { "id": "a", "label": "An organization with a folder for HHD and one project per environment", "desc": "Plus a shared project for the registry, state and secrets" },
+        { "id": "b", "label": "Standalone projects, no organization" }
+      ], "rec": "a" },
+
+    { "n": 299, "group": "Azure", "type": "choice",
+      "text": "Which Azure database?",
+      "context": "I recommend a: it's the cheapest managed Postgres 17 on Azure. The 12 free months apply only to an Azure free account.",
+      "options": [
+        { "id": "a", "label": "Azure Database for PostgreSQL Flexible Server 17, Burstable B1ms", "desc": "About $13–15 a month with storage while running" },
+        { "id": "b", "label": "Azure Cosmos DB for PostgreSQL", "desc": "Distributed Postgres. Overkill here." }
+      ], "rec": "a" },
+    { "n": 300, "group": "Azure", "type": "choice",
+      "text": "How is Azure structured?",
+      "context": "Q62 already gives each environment its own subscription. The open part is whether they sit under a management group for HHD, so policies and budgets apply once to all of them. It costs nothing. I recommend a.",
+      "options": [
+        { "id": "a", "label": "A management group for HHD with one subscription per environment" },
+        { "id": "b", "label": "Separate subscriptions with no management group" }
+      ], "rec": "a" },
+
+    { "n": 301, "group": "IaC, state and secrets", "type": "choice",
+      "text": "How is each cloud's OpenTofu split (Q42, Q91)?",
+      "context": "Stacks start and stop for demos (Q42), but some things have to outlive them: the state bucket, the keys, the registry, the secrets, the budgets, and the CI trust that lets the pipeline sign in (Q63). Those also have to exist before the pipeline can run at all. I recommend a: a small bootstrap you apply once by hand per cloud with exact steps from me, then everything else through the gated pipeline (Q77).",
+      "options": [
+        { "id": "a", "label": "Three layers: bootstrap, base and stack", "desc": "Bootstrap (you apply once: state storage, state key, CI federation). Base (always kept, nearly free: registry, secrets, budgets, logs). Stack (started and stopped: network, Postgres, compute)." },
+        { "id": "b", "label": "One configuration per cloud, with the bootstrap done by hand in the console" }
+      ], "rec": "a" },
+    { "n": 302, "group": "IaC, state and secrets", "type": "choice",
+      "text": "Which key encrypts the OpenTofu state in each cloud (Q86, Q91)?",
+      "context": "State lives in each cloud's own storage (Q86) and is encrypted by OpenTofu itself (Q91). The state holds generated passwords, so its key matters. I recommend a: no key ever leaves the cloud, and the pipeline reaches it through the same keyless federation it already uses.",
+      "options": [
+        { "id": "a", "label": "Each cloud's key service where OpenTofu supports it, otherwise a passphrase in a GitHub environment secret", "desc": "AWS KMS and Google Cloud KMS, with the passphrase only where no native key provider exists" },
+        { "id": "b", "label": "One passphrase for all three clouds, in a GitHub environment secret" }
+      ], "rec": "a" },
+    { "n": 303, "group": "IaC, state and secrets", "type": "choice",
+      "text": "Where do the runtime secrets come from (Q98)?",
+      "context": "Each stack reads its secrets from its cloud's secret manager (Q98). Some we can generate: database passwords, the checker's password, Keycloak's admin and OIDC client secrets. Others come from outside: the tunnel token, the GitHub and Google OAuth app secrets, and later the classifier and LLM keys. The secrets live in the base layer (Q301), so stopping a stack never deletes them. I recommend a: generated secrets never pass through a person, and you enter each outside key once per cloud.",
+      "options": [
+        { "id": "a", "label": "OpenTofu generates internal secrets; you enter outside keys once into each cloud's secret manager", "desc": "IaC creates the empty slots. I send exact steps for each key." },
+        { "id": "b", "label": "All outside keys live in GitHub environment secrets, and the pipeline copies them into each cloud", "desc": "One place to rotate, but GitHub holds every key" }
+      ], "rec": "a" },
+    { "n": 304, "group": "IaC, state and secrets", "type": "choice",
+      "text": "How long are Postgres backups kept?",
+      "context": "Rejected text is deleted 30 days after the decision (Q282) and chats 30 days after the last message (Q240). Backups hold copies, and Q284 says the backups change must state its window in the Privacy Policy. Shutdown snapshots (Q52) are the hard case: a stopped stack's snapshot can sit for months. When it's restored, reads hide expired text at once and the purge runs at startup (Q283), so nothing expired is ever shown, but it does sit in the snapshot. I recommend a: it keeps the promise short and honest, and Q52's restore still works.",
+      "options": [
+        { "id": "a", "label": "Automated backups for 7 days, plus only the newest shutdown snapshot", "desc": "The Privacy Policy says deleted text can stay in backups for up to 7 days, and in a stopped stack's snapshot until it's restored." },
+        { "id": "b", "label": "As a, but shutdown snapshots also expire after 30 days", "desc": "Keeps the 30-day promise strictly. A stack stopped longer starts with fresh demo data." },
+        { "id": "c", "label": "No automated backups, shutdown snapshots only" }
+      ], "rec": "a" },
+
+    { "n": 305, "group": "Cost control", "type": "choice",
+      "text": "What does the $50 a month cover (Q16)?",
+      "context": "Q16 says under $50 a month across all clouds. Two other bills exist: the LLM cap of $15 a month in prepaid credits (Q157), and the domain at about $10 a year. Cloudflare Free, Tunnel and Access cost nothing. A running stack needs Postgres, the app with Keycloak beside it, and storage, so the clouds need most of the $50. I recommend a, as Q16 is worded: the LLM has its own hard cap already.",
+      "options": [
+        { "id": "a", "label": "Cloud bills only", "desc": "The LLM's $15 and the domain are separate, so about $66 a month at most" },
+        { "id": "b", "label": "Everything, including the LLM and the domain", "desc": "The clouds get about $34 a month" }
+      ], "rec": "a" },
+    { "n": 306, "group": "Cost control", "type": "choice",
+      "text": "What happens when spending gets close to the budget?",
+      "context": "Every cloud gets a budget, with alerts at 50%, 80% and 100%. Since only one stack runs at a time (Q42), each cloud's budget is the whole cloud share from Q305, and an agent watches the total across clouds. The kill switch stops the stack layer only (Q301): data is snapshotted first, and the base layer stays. I recommend a: a forgotten stack can't run up a bill while you're away.",
+      "options": [
+        { "id": "a", "label": "Budget alerts on every cloud, plus a kill switch", "desc": "Crossing 100% snapshots and stops that cloud's running stack" },
+        { "id": "b", "label": "Alerts only" }
+      ], "rec": "a" },
+    { "n": 307, "group": "Cost control", "type": "choice",
+      "text": "Should stacks shut down on their own when idle?",
+      "context": "The active stack runs all the time (Q42). This is for the others, started for demos and testing. Data is snapshotted before shutdown (Q52). I recommend a: a demo stack never runs overnight by accident, and \"stay up\" covers a long session.",
+      "options": [
+        { "id": "a", "label": "Yes, after 4 hours unless marked to stay up", "desc": "Never the active stack" },
+        { "id": "b", "label": "Yes, every night" },
+        { "id": "c", "label": "No, I'll shut them down myself" }
+      ], "rec": "a" },
+    { "n": 308, "group": "Cost control", "type": "multi",
+      "text": "What cost visibility do we want?",
+      "context": "Built by Bots reads a snapshot baked into the image at build time, with no runtime access to GitHub or the clouds (Q192), so cloud costs would get there the same way. I recommend all three: the estimate catches expensive changes before merge, and the costs page is part of the demo.",
+      "options": [
+        { "id": "a", "label": "A cost estimate on every IaC pull request", "desc": "Infracost, which reads OpenTofu code" },
+        { "id": "b", "label": "A weekly cost report issue written by an agent" },
+        { "id": "c", "label": "Monthly cloud cost on the Built by Bots page", "desc": "Added to the build-time snapshot, like the agent stats" }
+      ], "rec": ["a", "b", "c"] },
+
+    { "n": 309, "group": "Running a demo", "type": "choice",
+      "text": "How do you start a demo?",
+      "context": "Starting a stack applies OpenTofu, and infra apply needs your approval (Q166). With Pro, the gate is your approval of the infra PR (Q174), so the start workflow applies only what's already merged on main, and only you can run it. I recommend a: one place, one click, and the same audited path for every cloud.",
+      "options": [
+        { "id": "a", "label": "One click in GitHub Actions", "desc": "\"Start demo, cloud = gcp\" builds the stack from main, restores the data, points the domain and posts the URL. Only you can run it." },
+        { "id": "b", "label": "A command-line script" },
+        { "id": "c", "label": "A chat command in an issue comment" }
+      ], "rec": "a" },
+    { "n": 310, "group": "Running a demo", "type": "choice",
+      "text": "How long should it take from click to a working site?",
+      "context": "The long step is the database: restoring managed Postgres from a snapshot takes about 5–20 minutes, depending on the cloud. The app, Keycloak and the tunnel are up a minute or two after that. I recommend b: a target every cloud can meet, which a pipeline check can enforce.",
+      "options": [
+        { "id": "a", "label": "Under 15 minutes", "desc": "Likely not reachable on every cloud while the database restores" },
+        { "id": "b", "label": "Under 30 minutes" },
+        { "id": "c", "label": "No target" }
+      ], "rec": "b" },
+    { "n": 311, "group": "Running a demo", "type": "choice",
+      "text": "Should a demo be able to switch clouds live?",
+      "context": "Moving the main domain from one cloud to another while the audience watches would be a strong demo moment. With Q288's recommendation it's one redirect change. Each stack has its own accounts and data (Q51, Q292), so the audience lands signed out, on the same demo tickets and KB. I recommend a: it shows the multi-cloud point in seconds.",
+      "options": [
+        { "id": "a", "label": "Yes, a \"failover\" workflow that moves the domain to another running stack" },
+        { "id": "b", "label": "No, one cloud per demo" }
+      ], "rec": "a" }
+  ]
+}
