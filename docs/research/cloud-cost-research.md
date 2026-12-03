@@ -151,7 +151,7 @@ What would change if Jon keeps Q15: the budget would need to rise to about $50â€
 - **GCP:** e2-small with no external IP, Cloud NAT for outbound, a service account with least privilege, Shielded VM, Secret Manager, deploys through IAP. **~$17 a month**.
 - **Azure:** B1ms with a Standard public IP and an NSG denying all inbound, a managed identity, Key Vault, ACR in the stack layer, deploys through Run Command. **~$28 a month**.
 - **Same everywhere:** a production Compose file (images pinned by digest, Keycloak in production mode with a capped heap and a 1 GB swap file), cloud-init to install the runtime, secrets read at boot by the instance identity into a `0600` file under `/run`, daily `pg_dump` with 7-day lifecycle, and budgets with a kill switch that stops the VM.
-- **Upgrade path:** if Keycloak needs more than 2 GB, move to the 4 GB size (t4g.medium, e2-medium, B2als v2). AWS and GCP stay under $34; Azure would only just fit.
+- **Upgrade path:** if Keycloak needs more than 2 GB, move to the 4 GB size (t4g.medium, e2-medium, B2als v2). AWS and GCP stay under $34. Azure would not: B2als v2 comes to about $38.50 with ACR, or about $40 with the base layers, so a bigger Azure VM would also mean pulling images from somewhere other than ACR, or raising the budget.
 
 On a portfolio site this trades "idiomatic serverless per cloud" for "the same production Compose on three clouds, with idiomatic IAM, networking, secrets and budgets around it". The IaC still differs per cloud, which is where Q14 puts the difference.
 
