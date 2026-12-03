@@ -27,7 +27,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-021](#chg-021-kb-editor) | KB Editor, with moderated revisions | SPEC-001, AC-001-39 to AC-001-58; SPEC-009, AC-009-21 to AC-009-24, and AC-009-1, -5, -6, -8, -9, -11, -12, -13, -15, -16 and -17 (modified) | Shipped |
 | [CHG-022](#chg-022-public-tickets) | Public tickets: public Ticket Queue, signed-out Ticket Detail, Recent public tickets, Make Public and Take Down | SPEC-006, AC-006-39 to AC-006-47; SPEC-009, AC-009-25 to AC-009-30; SPEC-004, AC-004-25 to AC-004-28; plus modified ACs (see the section) | Shipped |
 | [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Shipped |
-| [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Specced |
+| [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Specced |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Specced |
 
@@ -289,15 +289,15 @@ Shipped.
 
 ## CHG-024: Demo tickets
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
+Shipped.
 
-- **Spec:** SPEC-006, AC-006-48 to AC-006-56
-- **Change:** `changes/CHG-024-demo-tickets/`
-- **API (planned):** none new. Demo tickets are ordinary public tickets on the existing list and detail routes.
-- **Backend (planned):** `tickets/demo.rs` (`DEMO_TICKETS`, the only place demo ticket text lives; `seed_demo_tickets`), and `DEMO_CONTENT` read in `main.rs`, which seeds after migrating when it's `seed`. `compose.yaml` sets `DEMO_CONTENT: seed`.
+- **Spec:** `specs/SPEC-006-tickets.md`, AC-006-48 to AC-006-56 (section "Demo tickets (CHG-024)")
+- **Change:** `changes/archive/CHG-024-demo-tickets/`
+- **API:** none new. Demo tickets are ordinary public tickets on the existing list and detail routes, and Moderators take them down through the existing decision route.
+- **Backend:** `apps/api/src/tickets/demo.rs` (`DEMO_TICKETS`, the only place demo ticket text lives; `DEMO_REQUESTERS`, `persona_name`, `seed_demo_tickets`); `apps/api/src/main.rs` (`demo_content` parses `DEMO_CONTENT`; when it's `seed`, startup seeds after migrating and before binding). `compose.yaml` sets `DEMO_CONTENT: seed`.
 - **Frontend:** none
-- **Data (planned):** a migration adding `ticket.seed_key` (unique, nullable)
-- **Tests (planned):** `tickets/demo.rs` tests (AC-006-48 to AC-006-50), `tickets/tests/demo.rs` (AC-006-51 to AC-006-55), `main.rs` tests (AC-006-51), `src/test/identity-config.test.ts` (AC-006-50). E2E: `e2e/demo-tickets.spec.ts` (AC-006-56), and `e2e/a11y.spec.ts`.
+- **Data:** `apps/api/migrations/20261209000001_demo_tickets.sql` adds `ticket.seed_key` (unique, nullable). Demo rows are `published` and public, authored by `system:demo:<handle>`, with `created_at` = `now()` minus the entry's age. Seeding never updates or deletes a row.
+- **Tests:** `tickets/demo.rs` tests (AC-006-48 to AC-006-50), `tickets/tests/demo.rs` (AC-006-51 to AC-006-55, Postgres), `main.rs` tests (AC-006-51), `src/test/identity-config.test.ts` (AC-006-50). E2E: `e2e/demo-tickets.spec.ts` (AC-006-56), and `e2e/a11y.spec.ts` (AC-006-56).
 - **Decisions:** Q44, Q51, Q141, Q144, Q151, Q213, Q218, Q229, Q253, Q257, Q258, Q262, Q271 (this feature next), Q272 (startup seeding behind `DEMO_CONTENT`), Q273 (public without a classifier), Q274 (persona authors, fixed ages), Q275 (one content file; the generator later)
 
 ## CHG-025: Error and offline states

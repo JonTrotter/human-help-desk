@@ -57,6 +57,16 @@ fn request_timeout(ms: Option<String>) -> Duration {
         .map_or(REQUEST_TIMEOUT, Duration::from_millis)
 }
 
+/// Whether to seed the demo tickets, from `DEMO_CONTENT` (AC-006-51): `seed` seeds, unset or empty doesn't, and
+/// anything else is a startup error.
+fn demo_content(value: Option<&str>) -> Result<bool, String> {
+    match value {
+        None | Some("") => Ok(false),
+        Some("seed") => Ok(true),
+        Some(other) => Err(format!("DEMO_CONTENT {other:?} isn't a known value. Use seed, or leave it unset.")),
+    }
+}
+
 #[derive(Serialize)]
 struct ApiError {
     error: &'static str,
@@ -147,6 +157,15 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Demo content (AC-006-51). An unknown value is a startup error, like an unknown classifier backend.
+    let seed_demo = match demo_content(std::env::var("DEMO_CONTENT").ok().as_deref()) {
+        Ok(seed) => seed,
+        Err(e) => {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    };
+
     if classifier.is_none() {
         tracing::warn!("MODERATION_BACKEND is not set, so every ticket and reply is held for a moderator");
     }
@@ -184,6 +203,18 @@ async fn main() -> ExitCode {
         }
     };
     tracing::info!("database migrated");
+    // Demo tickets go in after migrating and before binding (AC-006-51). A seeding error stops startup.
+    if seed_demo {
+        match tickets::demo::seed_demo_tickets(&pool).await {
+            Ok((tickets, replies)) => tracing::info!(tickets, replies, "demo content seeded"),
+            Err(e) => {
+                tracing::error!(error = %e, "startup failed: couldn't seed demo content, not serving requests");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        tracing::info!("DEMO_CONTENT is not set, so demo content is off");
+    }
     // The moderation worker classifies pending tickets and replies off the request path (AC-009-6).
     moderation::spawn_worker(pool.clone(), classifier);
     // Chat retention runs once now and then hourly (AC-010-15).
@@ -408,6 +439,23 @@ Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
         let request = b"GET /api/health HTTP/1.1\r\nHost: x\r\n\r\n";
         let (response, _) = raw_exchange(request, std::time::Duration::from_millis(300)).await;
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    }
+
+    #[test]
+    fn ac_006_51_demo_content_values() {
+        assert_eq!(demo_content(Some("seed")), Ok(true));
+        assert_eq!(demo_content(None), Ok(false), "unset");
+        assert_eq!(demo_content(Some("")), Ok(false), "empty");
+        for bad in ["SEED", "seeded", " seed", "on", "true"] {
+            let err = demo_content(Some(bad)).unwrap_err();
+            assert!(err.contains("DEMO_CONTENT"), "{err}");
+        }
+    }
+
+    #[test]
+    fn ac_006_51_compose_seeds_demo_content() {
+        let compose = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../compose.yaml")).unwrap();
+        assert!(compose.contains("DEMO_CONTENT: seed"), "compose.yaml seeds the demo tickets");
     }
 
     #[test]

@@ -48,7 +48,7 @@ flowchart LR
 
 ## Migrations
 
-`apps/api/migrations/*.sql` are embedded at build time by `sqlx::migrate!` (`db.rs`, `MIGRATOR`; `build.rs` rebuilds on change). On startup, `main` connects and applies pending migrations before it binds the port. A missing `DATABASE_URL`, an unreachable database or a failed migration logs the reason and exits non-zero (AC-001-16, AC-001-17). Rules: add a new timestamped file, never edit a merged one, and make it safe to replay (`IF NOT EXISTS`, `ON CONFLICT`, AC-001-18). Name files `YYYYMMDDNNNNNN_<slug>.sql`.
+`apps/api/migrations/*.sql` are embedded at build time by `sqlx::migrate!` (`db.rs`, `MIGRATOR`; `build.rs` rebuilds on change). On startup, `main` connects and applies pending migrations before it binds the port. A missing `DATABASE_URL`, an unreachable database or a failed migration logs the reason and exits non-zero (AC-001-16, AC-001-17). Then, when `DEMO_CONTENT` is `seed`, it seeds the demo tickets from `tickets/demo.rs` (`seed_demo_tickets`) before binding; unset or empty skips it, and any other value or a seeding error exits non-zero (AC-006-51). Rules: add a new timestamped file, never edit a merged one, and make it safe to replay (`IF NOT EXISTS`, `ON CONFLICT`, AC-001-18). Name files `YYYYMMDDNNNNNN_<slug>.sql`.
 
 ## Error and cache conventions
 
@@ -87,12 +87,13 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | File | Owns |
 |---|---|
-| `main.rs` | Startup (OIDC settings, connect and migrate, bind), the router, the timeout middleware, `/api/health`, `/api/version` |
+| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout middleware, `/api/health`, `/api/version` |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
 | `auth.rs` (+ `auth/tests.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
 | `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |
 | `tickets.rs` (+ `tickets/tests.rs`) | Tickets: validation, priority matrix, numbers, create, detail, queue, `scope_for` |
+| `tickets/demo.rs` | The 12 demo tickets and their replies (`DEMO_TICKETS`), the one place demo ticket text lives (Q275), and `seed_demo_tickets` (CHG-024) |
 
 **`apps/web/src`**
 

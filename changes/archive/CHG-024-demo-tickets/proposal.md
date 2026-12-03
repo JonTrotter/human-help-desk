@@ -1,7 +1,7 @@
 # CHG-024: Demo tickets: seeded public tickets and replies
 
 - Spec: SPEC-006 (Tickets), `trust-boundary: true` (already set). Adds AC-006-48 to AC-006-56. No existing criterion changes; AC-006-44's empty state stays as written (see Delta notes).
-- Status: approved
+- Status: implemented
 - Depends on: CHG-017 (scripted events), CHG-019 (moderation statuses) and CHG-022 (the public flag and public reads), all merged. It doesn't depend on CHG-023 (legal pages, merged) and changes none of its files. One migration, no new service, no new crate, no new design token, no external keys and no gated paths. `compose.yaml` isn't gated.
 - Decisions: Q44 and Q151 (seed conversations), Q51 (every stack gets the same demo content), Q119 and Q147 (made-up personas), Q141 (our content is PG-13), Q144 and Q146 (the content workstream), Q212 and Q213 (the script), Q218 and Q244 (one content file, checked for drift), Q229, Q253 (the KB seed isn't classified), Q257, Q258, Q262 (seed tickets left out of CHG-022), and Q271 to Q275 (this change)
 
