@@ -30,6 +30,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Specced |
+| [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or Take Down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -324,6 +325,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** a migration adding `content_purged_at` to `ticket`, `ticket_reply` and `kb_revision`, with checks and partial indexes
 - **Tests (planned):** `moderation/tests/retention.rs` (AC-009-31 to AC-009-36), ticket and KB editor tests (AC-009-37), `main.rs` tests (AC-009-35), the web page tests (AC-009-38, AC-009-39), `lib/legal-content.test.ts` (AC-011-5, AC-011-7)
 - **Decisions:** Q228, Q240, Q262, Q266, Q270, Q280 (this feature next), Q281 (what's deleted and kept), Q282 (30 days from the decision), Q283 (the hourly purger), Q284 (what readers see; accepted risks)
+
+## CHG-027: Moderation appeals
+
+Specced, not built. Needs CHG-026 merged first. Until it's built, the paths below are the proposal's plan, not code on `main`.
+
+- **Spec:** SPEC-009, AC-009-40 to AC-009-55, and AC-009-5, -9, -13, -14, -17, -31, -34 and -37 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified)
+- **Change:** `changes/CHG-027-moderation-appeals/`
+- **API (planned):** `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals`, `POST /api/moderation/appeals/{appealId}/decision`; `appeal` on Ticket Detail's ticket and replies, for the author only
+- **Backend (planned):** `moderation/appeals.rs` (`appealability`, filing, list, decision), `auth.rs` (`can_decide_appeals`), the `appeal_open` guard and appeal-reason step in `moderation/retention.rs`
+- **Frontend (planned):** `pages/ticket/AppealForm.tsx` (in `TicketPage.tsx` and `ticket/TicketActivity.tsx`), the Appeals view and `pages/moderation/AppealCard.tsx` in `ModerationPage.tsx`, the nav rule in `AppShell.tsx`, and the appeals text in `lib/legal-content.ts`
+- **Data (planned):** a migration adding `moderation_appeal`, `appeal_open` on `ticket` and `ticket_reply`, and the `appeal_overturn` and `appeal_uphold` decisions
+- **Tests (planned):** `moderation/tests/appeals.rs` (AC-009-40 to AC-009-46), `moderation/tests/retention.rs` (AC-009-47), ticket tests (AC-009-48), `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.test.tsx`, `AppShell.test.tsx` (AC-009-49 to AC-009-53), `lib/legal-content.test.ts` (AC-011-5 to AC-011-7). E2E: `e2e/appeals.spec.ts` (AC-009-54) and `e2e/a11y.spec.ts` (AC-009-55).
+- **Decisions:** Q228, Q230, Q257, Q262, Q266, Q270, Q282, Q312 (this feature next), Q313 (what can be appealed), Q314 (the reason), Q315 (who decides), Q316 (overturn and uphold), Q317 (the paused clock), Q318 (where appeals happen), Q319 (what's left out)
 
 ## How to keep this current
 
