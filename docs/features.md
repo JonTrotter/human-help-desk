@@ -31,6 +31,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or Take Down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
+| [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -336,6 +337,20 @@ Specced, not built. Needs CHG-026 merged first. Until it's built, the paths belo
 - **Data (planned):** a migration adding `moderation_appeal`, `appeal_open` on `ticket` and `ticket_reply`, and the `appeal_overturn` and `appeal_uphold` decisions
 - **Tests (planned):** `moderation/tests/appeals.rs` (AC-009-40 to AC-009-46), `moderation/tests/retention.rs` (AC-009-47), ticket tests (AC-009-48), `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.test.tsx`, `AppShell.test.tsx` (AC-009-49 to AC-009-53), `lib/legal-content.test.ts` (AC-011-5 to AC-011-7). E2E: `e2e/appeals.spec.ts` (AC-009-54) and `e2e/a11y.spec.ts` (AC-009-55).
 - **Decisions:** Q228, Q230, Q257, Q262, Q266, Q270, Q282, Q312 (this feature next), Q313 (what can be appealed), Q314 (the reason), Q315 (who decides), Q316 (overturn and uphold), Q317 (the paused clock), Q318 (where appeals happen), Q319 (what's left out)
+
+## CHG-028: Real moderation classifier
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. Running it against the real vendors needs two API keys (Q328); building and testing it needs none.
+
+- **Spec:** SPEC-009, AC-009-56 to AC-009-70, and AC-009-1, -4, -6, -7 and -8 (modified); SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified)
+- **Change:** `changes/CHG-028-real-moderation-classifier/`
+- **API (planned):** no new route. `MODERATION_BACKEND=jev` calls `POST https://api.openai.com/v1/moderations` and `POST https://api.typesafe.ai/v1/systemone` from the moderation worker, with `OPENAI_MODERATION_API_KEY` and `TYPESAFE_API_KEY`
+- **Backend (planned):** `moderation/jev.rs` (`JevClassifier`, `ApiKey`, `ModerationConfig`, request builders and response mappers), `moderation/classifier.rs` (`advisory`, `usage`, `OverBudget`, `reservation`, `classifier_from_env` with a getter), `moderation/worker.rs` (reserve, budget, settle), `chat/ledger.rs` (`moderation_budget`), `llm.rs` (moderation price and envelope)
+- **Config (planned):** `config/moderation.json` (models and the versioned rubric), `config/llm.json` (`useCases.moderation`, `backends.jev.moderation`), `compose.yaml` (`fake` by default, keys passed through empty)
+- **Frontend (planned):** none apart from the Privacy Policy, Terms of Use and Content Policy text in `lib/legal-content.ts`
+- **Data (planned):** a migration widening `llm_usage.use_case` to `chat` and `moderation`; `advisory` inside `moderation_verdict.scores`
+- **Tests (planned):** `moderation/tests/jev.rs` against a mock vendor server with fixtures in `moderation/tests/fixtures/` (AC-009-56 to AC-009-68), opt-in live `ac_009_69_live_smoke` and `ac_009_70_live_eval` over `moderation/tests/eval-seed.jsonl`, `jev.rs` unit tests (AC-009-59, AC-009-60), `llm.rs` tests (AC-010-4), `lib/legal-content.test.ts` (AC-011-5 to AC-011-7)
+- **Decisions:** Q65, Q88, Q152, Q159, Q157, Q238, Q257, Q266, Q293, Q303, Q321 (this feature next), Q322 (one backend), Q323 (call order), Q324 (transport and pinned models), Q325 (rubric and injection), Q326 (which categories count), Q327 (timeouts and retries), Q328 (keys), Q329 (spend), Q330 (legal text), Q331 (tests and eval), Q332 (what's left out)
 
 ## How to keep this current
 
