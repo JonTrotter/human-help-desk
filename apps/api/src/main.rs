@@ -371,6 +371,37 @@ mod tests {
         assert_eq!(&body[..], b"fine");
     }
 
+    /// Collects log output in memory, for the log test below.
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_19_panic_is_logged_as_an_error_with_method_and_path() {
+        let logs = LogBuffer::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::ERROR)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        assert_panic_500(get(panicking_router(), "/boom?q=1").await).await;
+        let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(text.contains("ERROR"), "{text}");
+        assert!(text.contains("method=GET") && text.contains("path=/boom"), "{text}");
+        assert!(!text.contains("q=1"), "the query isn't logged: {text}");
+    }
+
     #[tokio::test]
     async fn ac_002_19_router_installs_the_panic_layer() {
         let app = app_with_extra_routes(
