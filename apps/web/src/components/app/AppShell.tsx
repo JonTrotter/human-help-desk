@@ -6,6 +6,7 @@ import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/components/app/ChatPanel'
+import { OfflineBanner } from '@/components/app/OfflineBanner'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
 import { SiteFooter } from '@/components/app/SiteFooter'
 
@@ -245,6 +246,7 @@ export function AppShell({ active, children }: { active?: string; children: Reac
             <Account />
           </div>
         </header>
+        <OfflineBanner />
         <main id="main" className="mx-auto max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8">
           <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
         </main>

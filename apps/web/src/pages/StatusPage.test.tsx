@@ -137,7 +137,7 @@ describe('Status page (/status)', () => {
   it('AC-005-7: shows skeleton rows while loading', async () => {
     respond = () => new Promise<Response>(() => {})
     renderStatus()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading service status…')
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent('Loading service status…')
     expect(screen.getAllByTestId('status-skeleton-row')).toHaveLength(4)
   })
 
