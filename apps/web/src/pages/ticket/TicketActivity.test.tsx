@@ -86,6 +86,23 @@ describe('Ticket Activity', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 
+  it('AC-009-38: a deleted reply keeps its Not approved badge and shows the deleted line', () => {
+    renderActivity([reply(1, { body: '', moderation: 'rejected', contentDeleted: true }), reply(2)])
+    const [deleted, live] = screen.getAllByTestId('activity-entry')
+    expect(within(deleted).getByTestId('reply-moderation-badge')).toHaveTextContent('Not approved')
+    const line = within(deleted).getByText("This reply wasn't approved, and its text was deleted 30 days later.")
+    expect(line).toHaveClass('text-muted-foreground')
+    expect(live).toHaveTextContent('Reply 2')
+  })
+
+  it('AC-009-39: has no axe violations with a deleted reply, in both themes', async () => {
+    const { container } = renderActivity([reply(1, { body: '', moderation: 'rejected', contentDeleted: true })])
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+
   it('AC-006-26: shows the form with label, placeholder, caption and one Send button', () => {
     renderActivity([])
     expect(field()).toHaveAttribute('placeholder', 'Write a reply… the human will not read it.')

@@ -26,6 +26,27 @@ const history = {
   page: 1,
 }
 
+const DELETED_REV = {
+  revision: 5,
+  status: 'rejected',
+  live: false,
+  authorName: 'Ada',
+  submittedAt: '2026-11-01T09:14:00Z',
+  reviewedBy: null,
+  reviewedAt: null,
+  contentDeleted: true,
+  number: 'KB0000003',
+  baseRevision: 4,
+  title: '',
+  summary: '',
+  appliesTo: '',
+  symptoms: '',
+  cause: '',
+  resolution: '',
+  note: null,
+  category: { slug: 'power-and-caffeine', name: 'Power & Caffeine' },
+}
+
 function stub(roles: string[] | null, handler: (url: string, init?: RequestInit) => Response = () => json(500, {})) {
   const calls: { url: string; init?: RequestInit }[] = []
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
@@ -152,5 +173,26 @@ describe('KbRevisionPage', () => {
     stub(null)
     renderAt('/kb/KB0000003/revisions/4')
     expect(await screen.findByText('Sign in to edit the Knowledge Base.')).toBeInTheDocument()
+  })
+
+  it('AC-009-38 a deleted revision shows its record, the deleted line and the category only', async () => {
+    stub(['employee'], () => json(200, DELETED_REV))
+    renderAt('/kb/KB0000003/revisions/5')
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Revision text deleted' })
+    expect(h1).toHaveClass('text-muted-foreground')
+    expect(screen.getByText("This revision wasn't approved, and its text was deleted 30 days later.")).toBeInTheDocument()
+    expect(screen.getByText('Category: Power & Caffeine')).toBeInTheDocument()
+    expect(screen.getByTestId('kb-revision-meta')).toHaveTextContent('v5')
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+  })
+
+  it('AC-009-39 the deleted revision page has no axe violations, in both themes', async () => {
+    stub(['employee'], () => json(200, DELETED_REV))
+    const { container } = renderAt('/kb/KB0000003/revisions/5')
+    await screen.findByRole('heading', { level: 1, name: 'Revision text deleted' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
   })
 })

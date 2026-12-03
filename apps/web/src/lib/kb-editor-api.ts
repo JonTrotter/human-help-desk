@@ -29,7 +29,15 @@ export type RevisionSummary = {
   submittedAt: string | null
   reviewedBy: string | null
   reviewedAt: string | null
+  /** Its text was deleted 30 days after a rejection; the text fields are then `""` (AC-009-37). */
+  contentDeleted?: boolean
 }
+
+/** What the revision page shows in place of deleted text (AC-009-38). */
+export const DELETED_REVISION = {
+  title: 'Revision text deleted',
+  body: "This revision wasn't approved, and its text was deleted 30 days later.",
+} as const
 export type RevisionPage = { items: RevisionSummary[]; total: number; page: number }
 export type Revision = RevisionSummary &
   Omit<KbFields, 'category'> & { number: string; baseRevision: number | null; category: { slug: string; name: string } | null }

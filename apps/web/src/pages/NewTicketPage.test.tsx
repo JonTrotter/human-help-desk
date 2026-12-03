@@ -23,6 +23,28 @@ const TICKET = {
   authorName: 'Ada Bot',
 }
 
+const DELETED = {
+  ...TICKET,
+  number: 'INC0000043',
+  summary: '',
+  description: '',
+  affectedHuman: { name: '', role: '', tenureYears: 14 },
+  moderation: 'rejected',
+  contentDeleted: true,
+  replies: [
+    {
+      id: 7,
+      body: '',
+      authorName: 'Ada Bot',
+      authorRole: 'requester',
+      createdAt: '2026-12-01T09:20:00Z',
+      moderation: 'rejected',
+      contentDeleted: true,
+    },
+  ],
+  canReply: false,
+}
+
 let me: typeof ME | null
 let postResponse: { status: number; body: unknown }
 let fetchMock: ReturnType<typeof vi.fn>
@@ -38,6 +60,7 @@ beforeEach(() => {
     if (url === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
     if (url === '/api/tickets' && init?.method === 'POST') return json(postResponse.status, postResponse.body)
     if (url === '/api/tickets/INC0000042') return json(200, TICKET)
+    if (url === '/api/tickets/INC0000043') return json(200, DELETED)
     return json(404, { error: 'not found' })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -241,6 +264,32 @@ describe('Ticket Detail (/tickets/:number)', () => {
     const { container } = renderAt('/tickets/INC0000042')
     await screen.findByRole('heading', { level: 1, name: TICKET.summary })
     expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('Ticket Detail with deleted text (CHG-026)', () => {
+  it('AC-009-38: shows the deleted heading, the note, no description and a deleted affected human', async () => {
+    renderAt('/tickets/INC0000043')
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Ticket text deleted' })
+    expect(h1).toHaveClass('text-muted-foreground')
+    const note = screen.getAllByRole('note')[0]
+    expect(note).toHaveTextContent('Not approved')
+    expect(note).toHaveTextContent(
+      "This ticket wasn't approved in review, and its text was deleted 30 days later. Only its author and moderators can see this record.",
+    )
+    expect(screen.queryByTestId('ticket-description')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Description' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('ticket-details')).toHaveTextContent('Affected humanDeleted')
+    expect(screen.getByText("This reply wasn't approved, and its text was deleted 30 days later.")).toBeInTheDocument()
+  })
+
+  it('AC-009-39: has no axe violations with a deleted ticket and reply, in both themes', async () => {
+    const { container } = renderAt('/tickets/INC0000043')
+    await screen.findByRole('heading', { level: 1, name: 'Ticket text deleted' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
   })
 })
 

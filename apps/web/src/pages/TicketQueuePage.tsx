@@ -15,6 +15,7 @@ import {
   QUEUE_TABS,
   SignedOutError,
   stateLabel,
+  DELETED_TEXT,
   type QueueItem,
   type QueuePage,
   type QueueTab,
@@ -99,9 +100,9 @@ function TicketTable({ items }: { items: QueueItem[] }) {
             <td className="px-4 py-3 text-small">{typeName(t.type)}</td>
             <td className="px-4 py-3">
               <Link to={`/tickets/${t.number}`} className="text-body hover:underline">
-                {t.summary}
+                {summaryText(t)}
               </Link>
-              <p className="text-caption text-muted-foreground">{t.affectedHuman}</p>
+              <p className="text-caption text-muted-foreground">{affectedText(t)}</p>
             </td>
             <td className="px-4 py-3 text-small">{stateLabel(t.state)}</td>
             <td className="px-4 py-3 text-caption whitespace-nowrap text-muted-foreground">{isoDateTime(t.createdAt)}</td>
@@ -110,6 +111,19 @@ function TicketTable({ items }: { items: QueueItem[] }) {
       </tbody>
     </table>
   )
+}
+
+/** A deleted ticket's row shows what's left, never an empty link (AC-009-38). */
+function summaryText(t: QueueItem) {
+  return t.contentDeleted === true ? (
+    <span className="text-muted-foreground">{DELETED_TEXT.ticketTitle}</span>
+  ) : (
+    t.summary
+  )
+}
+
+function affectedText(t: QueueItem) {
+  return t.contentDeleted === true ? DELETED_TEXT.affectedHuman : t.affectedHuman
 }
 
 function TicketCards({ items }: { items: QueueItem[] }) {
@@ -123,9 +137,9 @@ function TicketCards({ items }: { items: QueueItem[] }) {
             <span className="text-caption text-muted-foreground">{typeName(t.type)}</span>
           </div>
           <Link to={`/tickets/${t.number}`} className="text-label hover:underline">
-            {t.summary}
+            {summaryText(t)}
           </Link>
-          <p className="text-caption text-muted-foreground">{t.affectedHuman}</p>
+          <p className="text-caption text-muted-foreground">{affectedText(t)}</p>
           <div className="flex flex-wrap justify-between gap-2 text-caption">
             <span>{stateLabel(t.state)}</span>
             <span className="text-muted-foreground">{isoDateTime(t.createdAt)}</span>
