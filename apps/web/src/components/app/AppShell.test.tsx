@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
 import { AppShell } from '@/components/app/AppShell'
+import { SiteFooter } from '@/components/app/SiteFooter'
 
 function renderShell() {
   return render(
@@ -215,5 +216,83 @@ describe('AppShell Moderation item', () => {
     renderShell()
     await screen.findByRole('link', { name: 'Sign in' })
     expect(screen.queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument()
+  })
+})
+
+describe('AppShell footer', () => {
+  beforeEach(() => vi.stubGlobal('fetch', () => new Promise<Response>(() => {})))
+  afterEach(() => vi.unstubAllGlobals())
+
+  function renderAt(path: string) {
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+  }
+
+  for (const path of ['/', '/kb', '/sign-in', '/tickets/new', '/legal/terms', '/no-such-page']) {
+    it(`AC-011-9: ${path} has a contentinfo footer after main with the three legal links and the caption`, () => {
+      const { unmount } = renderAt(path)
+      const footer = screen.getByRole('contentinfo')
+      expect(footer.tagName).toBe('FOOTER')
+      expect(screen.getByRole('main').compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const legal = within(footer).getByRole('navigation', { name: 'Legal' })
+      expect(within(legal).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+        ['Privacy Policy', '/legal/privacy'],
+        ['Terms of Use', '/legal/terms'],
+        ['Content Policy', '/legal/content-policy'],
+      ])
+      expect(within(footer).getAllByRole('link')).toHaveLength(3)
+      expect(within(footer).getByText('Human Help Desk is a satire site. Its bots and personas are made up.')).toBeInTheDocument()
+      expect(footer).not.toHaveTextContent(/©|copyright/i)
+      unmount()
+    })
+  }
+
+  it('AC-011-9: on a legal page only its own footer link is current, and elsewhere none is', () => {
+    for (const [path, current] of [
+      ['/legal/privacy', 'Privacy Policy'],
+      ['/legal/terms', 'Terms of Use'],
+      ['/legal/content-policy', 'Content Policy'],
+      ['/kb', null],
+    ] as const) {
+      const { unmount } = renderAt(path)
+      const legal = screen.getByRole('navigation', { name: 'Legal' })
+      const marked = within(legal)
+        .getAllByRole('link')
+        .filter((a) => a.getAttribute('aria-current') === 'page')
+        .map((a) => a.textContent)
+      expect(marked).toEqual(current ? [current] : [])
+      unmount()
+    }
+  })
+
+  it('AC-011-9: each footer link has a target of at least 24 by 24 pixels', () => {
+    renderAt('/')
+    for (const a of within(screen.getByRole('navigation', { name: 'Legal' })).getAllByRole('link')) {
+      expect(a.className).toMatch(/\bmin-h-6\b/)
+      expect(a.className).toMatch(/\bmin-w-6\b/)
+    }
+  })
+
+  it('AC-011-12: the footer makes no request and touches no storage', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const getItem = vi.spyOn(Storage.prototype, 'getItem')
+    const cookie = document.cookie
+    render(
+      <MemoryRouter initialEntries={['/legal/privacy']}>
+        <SiteFooter />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
+    expect(getItem).not.toHaveBeenCalled()
+    expect(document.cookie).toBe(cookie)
+    setItem.mockRestore()
+    getItem.mockRestore()
   })
 })

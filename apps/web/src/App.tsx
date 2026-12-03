@@ -7,6 +7,7 @@ import { HomePage } from '@/pages/HomePage'
 import { KbArticlePage } from '@/pages/KbArticlePage'
 import { KbEditorPage } from '@/pages/KbEditorPage'
 import { KbRevisionPage } from '@/pages/KbRevisionPage'
+import { LegalPage } from '@/pages/LegalPage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
 import { ModerationPage } from '@/pages/ModerationPage'
@@ -32,6 +33,9 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/bots', element: <BotDirectoryPage />, nav: '/bots' },
   { path: '/bots/:handle', element: <BotProfilePage />, nav: '/bots' },
   { path: '/sign-in', element: <SignInPage /> },
+  { path: '/legal/privacy', element: <LegalPage slug="privacy" /> },
+  { path: '/legal/terms', element: <LegalPage slug="terms" /> },
+  { path: '/legal/content-policy', element: <LegalPage slug="content-policy" /> },
 ]
 
 /**

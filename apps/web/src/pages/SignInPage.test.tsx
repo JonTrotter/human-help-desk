@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { SignInPage } from '@/pages/SignInPage'
+import { AppRoutes } from '@/App'
 
 function renderAt(url: string) {
   return render(
@@ -45,4 +46,32 @@ describe('SignInPage', () => {
     const { container } = renderAt('/sign-in?error=1')
     expect(await axe(container)).toHaveNoViolations()
   })
+})
+
+describe('SignInPage legal line', () => {
+  beforeEach(() => vi.stubGlobal('fetch', () => new Promise<Response>(() => {})))
+  afterEach(() => vi.unstubAllGlobals())
+
+  for (const url of ['/sign-in', '/sign-in?error=access_denied']) {
+    it(`AC-011-10: ${url} shows the terms line after "Continue to sign in", with both links inside main`, () => {
+      render(
+        <MemoryRouter initialEntries={[url]}>
+          <AppRoutes />
+        </MemoryRouter>,
+      )
+      const main = screen.getByRole('main')
+      const line = within(main).getByText(/^Signing in means you accept the/)
+      expect(line).toHaveTextContent(
+        'Signing in means you accept the Terms of Use. The Privacy Policy explains what we store.',
+      )
+      expect(line.tagName).toBe('P')
+      expect(line).toHaveClass('text-small', 'text-muted-foreground')
+      const button = within(main).getByRole('link', { name: 'Continue to sign in' })
+      expect(button.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(within(line).getByRole('link', { name: 'Terms of Use' })).toHaveAttribute('href', '/legal/terms')
+      expect(within(line).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/legal/privacy')
+      expect(within(main).queryByRole('checkbox')).not.toBeInTheDocument()
+      if (url.includes('error')) expect(within(main).getByRole('alert')).toBeInTheDocument()
+    })
+  }
 })
