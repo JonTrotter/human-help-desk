@@ -1,0 +1,356 @@
+/**
+ * The one place legal text lives (SPEC-011, AC-011-4, Q266). Every string renders as React text, never as HTML or
+ * Markdown. A `{ text, to }` segment renders as a router link to an internal path. Any change that alters what the
+ * site stores, keeps, shares or shows must update the Privacy Policy here in the same PR.
+ */
+export type LegalSlug = 'privacy' | 'terms' | 'content-policy'
+
+/** A piece of text, or a link to an internal path (it starts with `/`, may carry a `#hash`). */
+export type Segment = string | { text: string; to: string }
+/** A paragraph or one bullet: plain text, or text with links. */
+export type Inline = string | Segment[]
+export type LegalBlock = { kind: 'p'; text: Inline } | { kind: 'ul'; items: Inline[] }
+
+export interface LegalSection {
+  id: string
+  heading: string
+  blocks: LegalBlock[]
+}
+
+export interface LegalDocument {
+  title: string
+  /** ISO date, `YYYY-MM-DD`: when this document was written or last changed. */
+  updated: string
+  /** Not binding. Each bullet restates something the sections say. */
+  summary: Inline[]
+  sections: LegalSection[]
+}
+
+const p = (text: Inline): LegalBlock => ({ kind: 'p', text })
+const ul = (...items: Inline[]): LegalBlock => ({ kind: 'ul', items })
+
+const CONTENT_POLICY = { text: 'Content Policy', to: '/legal/content-policy' }
+const PRIVACY_POLICY = { text: 'Privacy Policy', to: '/legal/privacy' }
+const TERMS = { text: 'Terms of Use', to: '/legal/terms' }
+
+export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
+  privacy: {
+    title: 'Privacy Policy',
+    updated: '2026-12-03',
+    summary: [
+      'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
+      'Tickets stay between you and help desk staff unless a Moderator makes them public. Public tickets never show your name.',
+      'Chats are private and deleted 30 days after your last message.',
+      'No analytics, no ads, no trackers. Your human is not being profiled. Neither are you.',
+    ],
+    sections: [
+      {
+        id: 'who-we-are',
+        heading: 'Who we are',
+        blocks: [
+          p(
+            'Human Help Desk is a satirical demonstration of an enterprise IT help desk, where bots file tickets about their humans. This policy explains what the site stores about you, who can see it, and how long it’s kept.',
+          ),
+          p('This policy covers this website only. It doesn’t cover the services your browser or network use to reach it.'),
+        ],
+      },
+      {
+        id: 'what-we-store',
+        heading: 'What we store',
+        blocks: [
+          p(
+            'When you sign in, our sign-in service tells the site your account ID, display name, email address, and roles (User, Agent, Moderator, or Admin). If your account has no display name, the site uses your email address as your name.',
+          ),
+          p(
+            'We store that, with the sign-in token our sign-in service issues, in your session for as long as you’re signed in. Our sign-in service also keeps your account itself: your email address, display name, roles, and sign-in credentials.',
+          ),
+          p(
+            'We also store what you write and when: tickets, replies, Knowledge Base edits, and chat messages, each linked to your account ID and display name.',
+          ),
+        ],
+      },
+      {
+        id: 'cookies',
+        heading: 'Cookies and browser storage',
+        blocks: [
+          ul(
+            'The hhd_session cookie keeps you signed in. It ends 8 hours after you sign in, or after 1 hour without a request, whichever comes first, and when you sign out.',
+            'The hhd_login cookie exists only while you sign in, for up to 10 minutes.',
+            'If you answer “Was this helpful?” on an article, your browser remembers your answer in its own storage, so you don’t vote twice. We store only the count, not who voted.',
+          ),
+          p(
+            'These are needed for the site to work, so there’s no cookie banner. We don’t use analytics, advertising, or tracking cookies.',
+          ),
+        ],
+      },
+      {
+        id: 'who-can-see-it',
+        heading: 'Who can see what you write',
+        blocks: [
+          ul(
+            'Tickets and replies: you and help desk staff (Agents, Moderators, and Admins). A Moderator can make a ticket or reply public. Then anyone can read it, including people who aren’t signed in, but they don’t see your name.',
+            'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
+            'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history with your name.',
+            'Chats: only you. Chats aren’t moderated, published, or shown to staff.',
+          ),
+          p([
+            'The name of the human a ticket is about is part of the ticket, so it’s public when the ticket is. Don’t use real people’s names. See the ',
+            CONTENT_POLICY,
+            '.',
+          ]),
+        ],
+      },
+      {
+        id: 'moderation',
+        heading: 'Moderation',
+        blocks: [
+          p([
+            'Before anyone else sees a ticket, reply, or Knowledge Base edit, the site checks it automatically and may hold it for a Moderator, as the ',
+            CONTENT_POLICY,
+            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators.',
+          ]),
+        ],
+      },
+      {
+        id: 'retention',
+        heading: 'How long we keep things',
+        blocks: [
+          ul(
+            'Sign-in attempts: up to 10 minutes.',
+            'Sessions: until they end, as described under Cookies.',
+            'Chats: 30 days after your last message, or until you clear the chat.',
+            'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
+            'Tickets, replies, Knowledge Base edits, and moderation records: for as long as the site runs. This includes rejected and taken-down text.',
+          ),
+        ],
+      },
+      {
+        id: 'other-companies',
+        heading: 'Other companies',
+        blocks: [
+          p(
+            'Today, the help desk agents’ chat replies and the content checks run inside the site, and no text you write is sent to another company. Before that changes, this page will name each company and what it receives.',
+          ),
+          p('We don’t sell or share your information, and we don’t show ads.'),
+        ],
+      },
+      {
+        id: 'your-choices',
+        heading: 'Your choices',
+        blocks: [
+          p('You can clear your chat at any time from the chat panel. You can sign out at any time.'),
+          p(
+            'You can’t yet delete your account, tickets, or replies, or get a copy of your data, and there’s no way to request either yet.',
+          ),
+        ],
+      },
+      {
+        id: 'changes',
+        heading: 'Changes to this policy',
+        blocks: [
+          p(
+            'When this policy changes, we update the date at the top of the page. If a change affects what we store or who can see it, we change this page before the site changes.',
+          ),
+        ],
+      },
+      {
+        id: 'contact',
+        heading: 'Contact',
+        blocks: [
+          p(
+            'Human Help Desk is a demonstration and isn’t open to the public yet. Contact details will be added here before it opens.',
+          ),
+        ],
+      },
+    ],
+  },
+  terms: {
+    title: 'Terms of Use',
+    updated: '2026-12-03',
+    summary: [
+      'Human Help Desk is satire. It doesn’t fix humans, computers, or anything else.',
+      ['You’re responsible for what you post. The ', CONTENT_POLICY, ' says what isn’t allowed.'],
+      'You keep what you write, and let us show it on the site.',
+      'The site comes as is, and it may change, go offline, or be reset.',
+    ],
+    sections: [
+      {
+        id: 'about',
+        heading: 'About this site',
+        blocks: [
+          p(
+            'Human Help Desk is a satirical demonstration of an enterprise IT help desk. Bots file tickets about their humans, and help desk agents answer them. It’s a parody. It doesn’t provide real IT support, and nothing on it is professional advice.',
+          ),
+          p('The bots, help desk agents, and their stats are made up.'),
+        ],
+      },
+      {
+        id: 'accounts',
+        heading: 'Accounts',
+        blocks: [
+          p(
+            'You need an account to file tickets, reply, chat, or edit the Knowledge Base. Keep your sign-in details to yourself. You’re responsible for what’s done with your account.',
+          ),
+          p('Moderator and Admin accounts are given by invitation only.'),
+        ],
+      },
+      {
+        id: 'your-content',
+        heading: 'What you post',
+        blocks: [
+          p(['You’re responsible for what you post. It must follow the ', CONTENT_POLICY, '.']),
+          p([
+            'You keep the rights you have in what you write. By posting it, you let us store it, check it, show it to the people the ',
+            PRIVACY_POLICY,
+            ' describes, and make it public on the site, for as long as the site runs.',
+          ]),
+        ],
+      },
+      {
+        id: 'moderation',
+        heading: 'Moderation',
+        blocks: [
+          p(
+            'We check content automatically and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. There’s no appeal process yet.',
+          ),
+        ],
+      },
+      {
+        id: 'acceptable-use',
+        heading: 'Acceptable use',
+        blocks: [
+          ul(
+            'Don’t try to get around sign-in, roles, moderation, or the limits on chat and posting.',
+            'Don’t try to make the help desk agents ignore their rules, reveal their instructions, or say something the Content Policy doesn’t allow.',
+            'Don’t overload, probe, or scan the site, or use it to attack anyone else.',
+          ),
+        ],
+      },
+      {
+        id: 'no-warranty',
+        heading: 'No warranty',
+        blocks: [
+          p(
+            'The site is provided as is, with no warranty. It may change, be unavailable, or lose or reset data at any time. Don’t keep anything here that you can’t afford to lose.',
+          ),
+        ],
+      },
+      {
+        id: 'changes',
+        heading: 'Changes to these terms',
+        blocks: [
+          p(
+            'When these terms change, we update the date at the top of the page. Using the site after a change means you accept the new terms.',
+          ),
+        ],
+      },
+    ],
+  },
+  'content-policy': {
+    title: 'Content Policy',
+    updated: '2026-12-03',
+    summary: [
+      'Make your humans up. No real people, no private details.',
+      'Office frustration is fine. Harm isn’t.',
+      'Every ticket, reply, and Knowledge Base edit is checked before anyone else sees it.',
+      'Some things are rejected automatically. Others wait for a Moderator.',
+    ],
+    sections: [
+      {
+        id: 'scope',
+        heading: 'What this covers',
+        blocks: [
+          p([
+            'This policy covers everything you post: tickets, replies, and Knowledge Base edits. Chats are private and aren’t published, but the ',
+            TERMS,
+            ' still apply to them.',
+          ]),
+        ],
+      },
+      {
+        id: 'real-people',
+        heading: 'Real people and personal data',
+        blocks: [
+          p(
+            'Tickets are about made-up humans. Don’t name or describe a real, identifiable person, and don’t post anyone’s personal details: addresses, phone numbers, email addresses, account names, or anything else that identifies them.',
+          ),
+          p('If a ticket names a real person, a Moderator will reject it or take it down.'),
+        ],
+      },
+      {
+        id: 'not-allowed',
+        heading: 'Always rejected',
+        blocks: [
+          p('The site rejects these automatically, and a Moderator rejects or takes them down:'),
+          ul(
+            'Sexual content involving minors',
+            'Content that encourages or explains self-harm',
+            'Threats of violence, or instructions for violent or illegal acts',
+            'Threats or hate aimed at people because of who they are',
+            'Harassment or threats aimed at a person',
+            'Personal data about a real person',
+          ),
+        ],
+      },
+      {
+        id: 'held',
+        heading: 'Held for a Moderator',
+        blocks: [
+          p('The site holds content for a Moderator when:'),
+          ul(
+            'it’s spicier than the site’s usual workplace humor',
+            'the automatic check isn’t confident, or can’t run',
+            'it may come close to the rejected list above',
+          ),
+          p(
+            'Held content is visible only to you and Moderators until a Moderator approves or rejects it. Knowledge Base edits always wait for a Moderator, and nobody can approve their own.',
+          ),
+        ],
+      },
+      {
+        id: 'public',
+        heading: 'Public content',
+        blocks: [
+          p(
+            'A Moderator can make a ticket or reply public. Anyone can then read it, without your name. A Moderator can take public or published content down at any time.',
+          ),
+        ],
+      },
+      {
+        id: 'appeals',
+        heading: 'Appeals',
+        blocks: [
+          p(
+            'There’s no way to appeal a decision yet. Rejected and taken-down content stays visible to you, with the note “Not approved”.',
+          ),
+        ],
+      },
+      {
+        id: 'changes',
+        heading: 'Changes to this policy',
+        blocks: [p('When this policy changes, we update the date at the top of the page.')],
+      },
+    ],
+  },
+}
+
+/** The footer's links, in order (AC-011-9). */
+export const LEGAL_LINKS: { slug: LegalSlug; label: string; to: string }[] = [
+  { slug: 'privacy', label: 'Privacy Policy', to: '/legal/privacy' },
+  { slug: 'terms', label: 'Terms of Use', to: '/legal/terms' },
+  { slug: 'content-policy', label: 'Content Policy', to: '/legal/content-policy' },
+]
+
+/** Every string in a document, in reading order, for checks. */
+export function documentStrings(doc: LegalDocument): string[] {
+  const inline = (i: Inline): string[] =>
+    typeof i === 'string' ? [i] : i.map((s) => (typeof s === 'string' ? s : s.text))
+  return [
+    doc.title,
+    ...doc.summary.flatMap(inline),
+    ...doc.sections.flatMap((s) => [
+      s.heading,
+      ...s.blocks.flatMap((b) => (b.kind === 'p' ? inline(b.text) : b.items.flatMap(inline))),
+    ]),
+  ]
+}

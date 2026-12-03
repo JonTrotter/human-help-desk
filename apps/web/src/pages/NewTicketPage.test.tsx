@@ -262,4 +262,28 @@ describe('ModerationNote', () => {
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     expect(screen.getByText('Visible to its author and help desk staff.')).toBeInTheDocument()
   })
+
+  it('AC-011-11: the form shows the Content Policy line, inside main, directly before Submit Ticket', async () => {
+    renderAt('/tickets/new')
+    const submit = await form()
+    const main = screen.getByRole('main')
+    const line = within(main).getByText(/^Tickets are checked against the/)
+    expect(line).toHaveTextContent('Tickets are checked against the Content Policy before anyone else sees them.')
+    expect(line).toHaveClass('text-small', 'text-muted-foreground')
+    expect(within(line).getByRole('link', { name: 'Content Policy' })).toHaveAttribute('href', '/legal/content-policy')
+    expect(line.nextElementSibling).toContainElement(submit)
+    expect(line).not.toHaveAttribute('id')
+  })
+
+  it('AC-011-11: the Content Policy line is absent on the sign-in prompt and the permission state', async () => {
+    me = null
+    const { unmount } = renderAt('/tickets/new')
+    await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect(within(screen.getByRole('main')).queryByText(/Tickets are checked against/)).not.toBeInTheDocument()
+    unmount()
+    me = { name: 'Agent Bot', email: 'agent@hhd.local', roles: ['agent'] }
+    renderAt('/tickets/new')
+    await screen.findByText(/Your account can't submit tickets/)
+    expect(within(screen.getByRole('main')).queryByText(/Tickets are checked against/)).not.toBeInTheDocument()
+  })
 })

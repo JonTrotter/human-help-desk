@@ -67,6 +67,8 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 **Implementation (CHG-018):** `NAV` in `AppShell.tsx` has Bot Directory (`/bots`, the `Bot` icon) after Status. `AppShell.test.tsx` checks the 6 items in order (AC-002-9), and `e2e/not-found.spec.ts` drops `/bots` from the unknown paths and checks the nav has a Bot Directory link (AC-002-11).
 
+**Implementation (CHG-023):** The app shell has a footer with the legal links on every page (SPEC-011, AC-011-9).
+
 ## Delta
 - CHG-003 (archived in `changes/archive/CHG-003-e2e-a11y/`): added AC-002-1 to AC-002-6.
 - CHG-004 (archived in `changes/archive/CHG-004-kb-article/`): added AC-002-7.

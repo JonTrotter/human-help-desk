@@ -7,6 +7,7 @@ import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/components/app/ChatPanel'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
+import { SiteFooter } from '@/components/app/SiteFooter'
 
 /**
  * The nav lists only pages that have a route, in design-spec §4 order (AC-002-9). §4 keeps the full target list:
@@ -247,6 +248,7 @@ export function AppShell({ active, children }: { active?: string; children: Reac
         <main id="main" className="mx-auto max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8">
           <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
         </main>
+        <SiteFooter />
         {chatOpen && <ChatPanel open onClose={closeChat} />}
       </div>
     </div>

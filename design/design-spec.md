@@ -56,6 +56,8 @@ All values come from `tokens.json`. Here is a summary for orientation.
 
 **Mobile:** the top bar shows ☰, the logo, a search icon (which opens full-screen search) and the avatar. The drawer uses the same nav list, and ✕ or the scrim closes it. Focus is trapped in the drawer while it's open, and Esc closes it.
 
+**Footer:** after the page content on every page: Privacy Policy, Terms of Use and Content Policy, and one plain caption (Q268).
+
 **Signed out:** the sidebar and nav are still visible. Anything that calls the LLM or writes data asks the visitor to sign in (Q50).
 
 ## 5. Pages
@@ -77,7 +79,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 | Built by Bots | `/built-by-bots` | 4 stat tiles, agent roster table, recent runs, human involvement | Live numbers come from the agent run log (Q83, Q84) |
 | Moderation | `/moderation` | Queue of held items (score, category, excerpt), with approve, reject or edit actions and an audit trail | Moderators only (Q89). **Not prototyped yet.** It follows the Ticket Queue patterns. |
 | Sign in | `/sign-in` | GitHub, Google and passkey buttons (Q148) | Plain language, no jokes (style guide §3). Moderators and Admins must use a passkey or security key (Q149). **Not prototyped yet.** |
-| Legal | `/legal/privacy`, `/legal/terms`, `/legal/content-policy` | An in-character summary box, then the plain-language binding text (Q153) | **Not prototyped yet.** |
+| Legal | `/legal/privacy`, `/legal/terms`, `/legal/content-policy` | An in-character summary box, then the plain-language binding text (Q153) | Built from the KB article column (CHG-023) |
 | Errors | 404, 500, offline | The mascot, the fact, the next action, one dry line | Q132. The 404 is every unknown route (Q209). **Not prototyped**; it reuses the KB not-found card. |
 
 ## 6. Behavior
@@ -163,6 +165,6 @@ There's one mascot. It's the brand, not a persona (Q119). It appears in the logo
 
 ## 12. Open items
 
-- Sign in, Moderation, Legal and error pages are specified here but not prototyped. Build them from these patterns, or prototype them first if a reviewer asks.
+- Sign in, Moderation and error pages are specified here but not prototyped. Build them from these patterns, or prototype them first if a reviewer asks.
 - Mascot artwork and the final palette are pending from Jon (Q122).
 - Persona names, including "GPT-ish 7", and the content are deferred to the content-creation workstream (Q144, Q147).

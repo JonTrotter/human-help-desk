@@ -171,3 +171,25 @@ for (const path of ['/kb/new', '/kb/KB0000001/edit']) {
     })
   }
 }
+
+// AC-011-14 (CHG-023): the three legal pages, 2 themes here x 2 viewports from the projects: 12 tests.
+for (const { path, heading } of [
+  { path: '/legal/privacy', heading: 'Privacy Policy' },
+  { path: '/legal/terms', heading: 'Terms of Use' },
+  { path: '/legal/content-policy', heading: 'Content Policy' },
+]) {
+  for (const theme of THEMES) {
+    test(`AC-011-14: ${path} has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(path)
+      await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      await expect(page.getByRole('contentinfo')).toBeVisible()
+
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}
