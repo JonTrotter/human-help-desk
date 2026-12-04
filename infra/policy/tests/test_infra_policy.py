@@ -105,6 +105,32 @@ def test_ac_012_14_prod_realm_limits_password_guessing():
         assert rule in realm["passwordPolicy"], rule
 
 
+def test_ac_012_14_prod_realm_flows_stay_locked_down():
+    # Production Keycloak's realm: no self-registration, one confidential client, code flow with PKCE only, and
+    # exact redirect URIs. Any widening has to change this test (and the file is a gated path).
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "hhd-realm.prod.json").read_text())
+    assert realm["registrationAllowed"] is False and realm["resetPasswordAllowed"] is False
+    assert realm["sslRequired"] == "external"
+    assert [c["clientId"] for c in realm["clients"]] == ["hhd-web"]
+    web = realm["clients"][0]
+    assert web["publicClient"] is False and web["standardFlowEnabled"] is True
+    assert web["implicitFlowEnabled"] is False and web["directAccessGrantsEnabled"] is False
+    assert web["serviceAccountsEnabled"] is False
+    assert web["redirectUris"] == ["https://aws.humanhelpdesk.com/api/auth/callback"]
+    assert web["webOrigins"] == []
+    assert web["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert web["attributes"]["post.logout.redirect.uris"] == "https://aws.humanhelpdesk.com/"
+
+
+def test_ac_012_14_keycloak_image_inputs_are_gated():
+    # The keycloak target and the production realm ship identity to production, so Jon approves every change.
+    factory = json.loads((ROOT / "factory.json").read_text())
+    owners = (ROOT / ".github" / "CODEOWNERS").read_text()
+    for path in ["/Dockerfile", "/deploy/keycloak/"]:
+        assert path.lstrip("/") in factory["gatedPaths"], path
+        assert re.search(rf"^{re.escape(path)}\s+@JonTrotter$", owners, re.M), path
+
+
 def test_ac_012_14_keycloak_target_from_mirror_digest():
     docker = (ROOT / "Dockerfile").read_text()
     lock = json.loads((AWS / "images.lock.json").read_text())["keycloak"]
