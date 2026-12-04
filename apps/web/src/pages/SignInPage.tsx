@@ -9,7 +9,8 @@ import { loginUrl, safeReturnTo } from '@/lib/auth-api'
  */
 export function SignInPage() {
   const [params] = useSearchParams()
-  const failed = params.get('error') !== null
+  const deleted = params.get('error') === 'deleted'
+  const failed = params.get('error') !== null && !deleted
   const returnTo = safeReturnTo(params.get('returnTo'))
 
   return (
@@ -28,9 +29,26 @@ export function SignInPage() {
           </div>
         </div>
       )}
-      <Button asChild className="mt-6">
-        <a href={loginUrl(returnTo)}>Continue to sign in</a>
-      </Button>
+      {deleted ? (
+        // AC-003-11 as modified by CHG-033: a deleted account is told why, with no way to try again.
+        <div role="alert" className="mt-6 flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="text-label">This account is being deleted</h2>
+            <p className="mt-1 text-small">
+              You deleted this account. Its sign-in details are removed within 30 days. After that, you can sign in
+              again to start a new account.
+            </p>
+            <Link to="/" className="mt-2 inline-block text-small text-primary underline">
+              Go to Home
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <Button asChild className="mt-6">
+          <a href={loginUrl(returnTo)}>Continue to sign in</a>
+        </Button>
+      )}
       <p className="mt-4 text-small text-muted-foreground">
         Signing in means you accept the{' '}
         <Link to="/legal/terms" className="text-primary underline">
