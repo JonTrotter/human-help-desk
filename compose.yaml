@@ -22,8 +22,11 @@ services:
       OIDC_INTERNAL_URL: http://keycloak:8080/realms/hhd
       OIDC_CLIENT_ID: hhd-web
       OIDC_CLIENT_SECRET: hhd-web-secret-local-only
-      # The Spicy box classifier (SPEC-009, AC-009-4). fake is deterministic and needs no keys.
-      MODERATION_BACKEND: fake
+      # The Spicy box classifier (SPEC-009, AC-009-4). fake is deterministic and needs no keys; jev needs both keys below.
+      MODERATION_BACKEND: ${MODERATION_BACKEND:-fake}
+      # Only read when MODERATION_BACKEND is jev (AC-009-56). Pass them from your shell; never commit them.
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      OPENAI_MODERATION_API_KEY: ${OPENAI_MODERATION_API_KEY:-}
       # The chat LLM backend (SPEC-010, AC-010-3). fake is deterministic and needs no keys.
       LLM_BACKEND: fake
       # Demo tickets (SPEC-006, AC-006-51, Q272): 12 public tickets from tickets/demo.rs, seeded once per database.

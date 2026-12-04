@@ -22,11 +22,14 @@ use crate::{auth::Auth, tickets::is_ticket_number};
 
 pub mod appeals;
 pub mod classifier;
+pub mod jev;
 pub mod policy;
 pub mod retention;
 pub mod worker;
 
 pub use classifier::{classifier_from_env, Kind, Scores, Verdict};
+#[allow(unused_imports)] // the public face of the backend; main.rs reaches it through classifier_from_env
+pub use jev::{ApiKey, JevClassifier, ModerationConfig, MODERATION_CONFIG_JSON};
 pub use policy::{decide, Reason};
 pub use worker::{kb_revision_text, sha256_hex, spawn_worker, ticket_text, wake, KB_REVIEW};
 
@@ -346,6 +349,7 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
                 model: String::new(),
                 rubric_version: String::new(),
                 scores: scores.clone(),
+                usage: None,
             })
             .reasons;
             let mut categories: Vec<CategoryScore> = scores

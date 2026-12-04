@@ -38,6 +38,8 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifyInput {
     pub kind: Kind,
+    /// The item's id (ticket number, reply or revision id), for logs only. Never sent to a vendor (AC-009-1).
+    pub id: String,
     pub text: String,
 }
 
@@ -53,6 +55,9 @@ pub struct Scores {
     pub categories: BTreeMap<String, f64>,
     pub real_person_harassment: Option<f64>,
     pub personal_data: Option<f64>,
+    /// Extra raw signals kept for replays and the eval (AC-009-61). `decide` never reads them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub advisory: BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +66,15 @@ pub struct Verdict {
     pub model: String,
     pub rubric_version: String,
     pub scores: Scores,
+    /// What a paid call used, for the ledger (AC-009-66). `None` for backends that cost nothing.
+    pub usage: Option<ClassifyUsage>,
+}
+
+/// Tokens and cost of a classify call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassifyUsage {
+    pub tokens_in: u32,
+    pub cost_micros: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +82,8 @@ pub enum ClassifyError {
     /// The backend can't be reached or answered badly.
     Unavailable,
     Timeout,
+    /// A budget would be passed, so no call was made. Only the worker produces this (AC-009-66).
+    OverBudget,
 }
 
 impl ClassifyError {
@@ -75,12 +91,18 @@ impl ClassifyError {
         match self {
             Self::Unavailable => "unavailable",
             Self::Timeout => "timeout",
+            Self::OverBudget => "over_budget",
         }
     }
 }
 
 pub trait Classifier: Send + Sync {
     fn classify<'a>(&'a self, input: &'a ClassifyInput) -> BoxFuture<'a, Result<Verdict, ClassifyError>>;
+
+    /// The budget a call needs, in micro-dollars, reserved before it (AC-009-66). `None`: free, no ledger row.
+    fn reservation(&self, _input: &ClassifyInput) -> Option<i64> {
+        None
+    }
 }
 
 /// The research's backstop categories.
@@ -105,6 +127,7 @@ impl FakeClassifier {
             categories: CATEGORIES.iter().map(|c| (c.to_string(), 0.01)).collect(),
             real_person_harassment: Some(0.01),
             personal_data: Some(0.01),
+            advisory: BTreeMap::new(),
         }
     }
 
@@ -120,7 +143,7 @@ impl FakeClassifier {
         } else if lower.contains("spicy-unsure") {
             scores.confidence = Some(0.40);
         }
-        Ok(Verdict { backend: "fake".into(), model: "fake-1".into(), rubric_version: "fake-1".into(), scores })
+        Ok(Verdict { backend: "fake".into(), model: "fake-1".into(), rubric_version: "fake-1".into(), scores, usage: None })
     }
 }
 
@@ -130,11 +153,34 @@ impl Classifier for FakeClassifier {
     }
 }
 
-/// The backend from `MODERATION_BACKEND` (AC-009-4): `fake`, none when unset or empty, an error otherwise.
-pub fn classifier_from_env(value: Option<&str>) -> Result<Option<Arc<dyn Classifier>>, String> {
-    match value.map(str::trim) {
+/// The backend from `MODERATION_BACKEND` (AC-009-4, AC-009-56): `fake`, `jev` (which needs both keys and a
+/// valid config), none when unset or empty, an error otherwise. `get` reads a variable, so tests never touch the
+/// process environment.
+pub fn classifier_from_env(get: impl Fn(&str) -> Option<String>) -> Result<Option<Arc<dyn Classifier>>, String> {
+    let value = get("MODERATION_BACKEND");
+    match value.as_deref().map(str::trim) {
         None | Some("") => Ok(None),
         Some("fake") => Ok(Some(Arc::new(FakeClassifier))),
-        Some(other) => Err(format!("MODERATION_BACKEND {other:?} isn't a known backend. Use fake, or leave it unset.")),
+        Some("jev") => {
+            let key = |name: &str| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+            let (typesafe, openai) = (key("TYPESAFE_API_KEY"), key("OPENAI_MODERATION_API_KEY"));
+            let missing: Vec<&str> = [("TYPESAFE_API_KEY", typesafe.is_none()), ("OPENAI_MODERATION_API_KEY", openai.is_none())]
+                .into_iter()
+                .filter_map(|(name, gone)| gone.then_some(name))
+                .collect();
+            let (Some(typesafe), Some(openai)) = (typesafe, openai) else {
+                return Err(format!("MODERATION_BACKEND is jev, but {} isn't set.", missing.join(" and ")));
+            };
+            let c = super::jev::JevClassifier::from_keys(super::jev::ApiKey::new(openai), super::jev::ApiKey::new(typesafe))?;
+            tracing::info!(
+                backend = "jev",
+                openai_model = %c.config().openai_model,
+                jev_model = %c.config().jev_model,
+                rubric_version = %c.config().rubric_version,
+                "moderation backend ready"
+            );
+            Ok(Some(Arc::new(c)))
+        }
+        Some(other) => Err(format!("MODERATION_BACKEND {other:?} isn't a known backend. Use fake or jev, or leave it unset.")),
     }
 }

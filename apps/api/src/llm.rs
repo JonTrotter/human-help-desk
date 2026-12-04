@@ -92,6 +92,14 @@ struct RawConfig {
 #[serde(deny_unknown_fields)]
 struct RawUseCases {
     chat: RawChatUseCase,
+    /// The Spicy box classifier's envelope (AC-010-4, AC-009-66). Chat ignores it.
+    moderation: Option<RawModerationUseCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawModerationUseCase {
+    monthly_envelope_usd: f64,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +114,7 @@ struct RawChatUseCase {
 #[derive(Deserialize)]
 struct RawBackend {
     chat: Option<RawModel>,
+    moderation: Option<RawModel>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +125,59 @@ struct RawModel {
     input: Option<f64>,
     #[serde(rename = "outputUsdPerMTok")]
     output: Option<f64>,
+}
+
+/// The moderation use case (AC-010-4, AC-009-66): the classifier backend's price and its budgets, in integer
+/// micro-dollars. Chat's loader ignores these entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModerationBudget {
+    pub backend: String,
+    pub model: String,
+    pub monthly_cap_micros: i64,
+    pub envelope_micros: i64,
+    /// Pico-dollars per input token. Output is free for Jev; it may be `0` but is never charged here.
+    pub input_pico_per_token: i64,
+}
+
+impl ModerationBudget {
+    /// Parses and checks `config/llm.json`'s moderation entries for `backend`. A missing entry, an input price
+    /// that isn't positive, or an output price below zero is an error.
+    pub fn load(json: &str, backend: &str) -> Result<Self, String> {
+        let raw: RawConfig = serde_json::from_str(json).map_err(|e| format!("config/llm.json is invalid: {e}"))?;
+        let cap = positive("monthlyCapUsd", raw.monthly_cap_usd)?;
+        let envelope = raw.use_cases.moderation.as_ref().ok_or("config/llm.json has no useCases.moderation entry")?;
+        let envelope = positive("useCases.moderation.monthlyEnvelopeUsd", envelope.monthly_envelope_usd)?;
+        let model = raw
+            .backends
+            .get(backend)
+            .and_then(|b| b.moderation.as_ref())
+            .ok_or_else(|| format!("config/llm.json has no backends.{backend}.moderation entry"))?;
+        if model.model.trim().is_empty() {
+            return Err(format!("config/llm.json: backends.{backend}.moderation needs a model name"));
+        }
+        let input = positive("inputUsdPerMTok", model.input.unwrap_or(0.0))?;
+        let output = model.output.unwrap_or(-1.0);
+        if !(output.is_finite() && (0.0..1_000_000.0).contains(&output)) {
+            return Err("config/llm.json: a moderation outputUsdPerMTok must be zero or more".into());
+        }
+        Ok(Self {
+            backend: backend.into(),
+            model: model.model.clone(),
+            monthly_cap_micros: micros(cap),
+            envelope_micros: micros(envelope),
+            input_pico_per_token: micros(input),
+        })
+    }
+
+    /// The global daily budget: `monthlyCapUsd / 30` (AC-010-14), shared with chat.
+    pub fn global_daily_micros(&self) -> i64 {
+        self.monthly_cap_micros / 30
+    }
+
+    /// The cost of `tokens_in` input tokens in micro-dollars, rounded up.
+    pub fn cost_micros(&self, tokens_in: u64) -> i64 {
+        ((tokens_in as i128 * self.input_pico_per_token as i128 + 999_999) / 1_000_000) as i64
+    }
 }
 
 /// The chat use case for one backend, with every amount in integer micro-dollars (AC-010-4).
@@ -275,6 +337,39 @@ mod tests {
         *v.pointer_mut("/useCases/chat/historyTurns").unwrap() = 50.into();
         *v.pointer_mut("/useCases/chat/maxOutputTokens").unwrap() = 4000.into();
         assert!(ChatConfig::load(&v.to_string(), "fake").is_ok(), "the bounds are inclusive");
+    }
+
+    #[test]
+    fn ac_010_4_moderation_entries_load_and_chat_still_loads() {
+        assert!(ChatConfig::load(CONFIG_JSON, "fake").is_ok(), "chat ignores the moderation entries");
+        let m = ModerationBudget::load(CONFIG_JSON, "jev").unwrap();
+        assert_eq!((m.backend.as_str(), m.model.as_str()), ("jev", "jev-1.14.0"));
+        assert_eq!((m.monthly_cap_micros, m.envelope_micros, m.global_daily_micros()), (15_000_000, 1_000_000, 500_000));
+        assert_eq!(m.input_pico_per_token, 42_000);
+        assert_eq!(m.cost_micros(0), 0);
+        assert_eq!(m.cost_micros(1), 1, "rounded up");
+        assert_eq!(m.cost_micros(1_000_000), 42_000);
+        assert!(ModerationBudget::load(CONFIG_JSON, "fake").is_err(), "fake has no moderation price");
+        let good: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        for (path, value, ok) in [
+            ("/backends/jev/moderation/outputUsdPerMTok", serde_json::Value::from(0), true),
+            ("/backends/jev/moderation/outputUsdPerMTok", (-1).into(), false),
+            ("/backends/jev/moderation/inputUsdPerMTok", 0.into(), false),
+            ("/backends/jev/moderation/model", "".into(), false),
+            ("/useCases/moderation/monthlyEnvelopeUsd", 0.into(), false),
+        ] {
+            let mut v = good.clone();
+            *v.pointer_mut(path).unwrap() = value.clone();
+            assert_eq!(ModerationBudget::load(&v.to_string(), "jev").is_ok(), ok, "{path} = {value}");
+            assert!(ChatConfig::load(&v.to_string(), "fake").is_ok(), "chat still loads with {path} = {value}");
+        }
+    }
+
+    #[test]
+    fn ac_010_4_jev_model_matches_moderation_config() {
+        let m = ModerationBudget::load(CONFIG_JSON, "jev").unwrap();
+        let cfg = crate::moderation::jev::ModerationConfig::load(crate::moderation::jev::MODERATION_CONFIG_JSON).unwrap();
+        assert_eq!(m.model, cfg.jev_model);
     }
 
     #[test]

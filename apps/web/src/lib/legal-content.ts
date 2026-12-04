@@ -39,7 +39,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
     updated: '2026-12-04',
     summary: [
       'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
-      'Tickets stay between you and help desk staff unless a Moderator makes them public. Public tickets never show your name.',
+      'Tickets and replies that pass our automatic check are public, but never show your name to the public.',
       'Chats are private and deleted 30 days after your last message.',
       'No analytics, no ads, no trackers. Your human is not being profiled. Neither are you.',
     ],
@@ -88,7 +88,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: you and help desk staff (Agents, Moderators, and Admins). A Moderator can make a ticket or reply public. Then anyone can read it, including people who aren’t signed in, but they don’t see your name.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Help desk staff (Agents, Moderators, and Admins) see it with your name.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history with your name.',
@@ -108,7 +108,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'Before anyone else sees a ticket, reply, or Knowledge Base edit, the site checks it automatically and may hold it for a Moderator, as the ',
             CONTENT_POLICY,
-            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators. For each appeal we keep your reason, the outcome, and who decided it.',
+            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators. For each appeal we keep your reason, the outcome, and who decided it. The automatic check is done by two other companies, named under Other companies.',
           ]),
         ],
       },
@@ -132,9 +132,14 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Other companies',
         blocks: [
           p(
-            'Today, the help desk agents’ chat replies and the content checks run inside the site, and no text you write is sent to another company. Before that changes, this page will name each company and what it receives.',
+            'To check content automatically, we send the text of each ticket, reply, and Knowledge Base edit to two companies. For a ticket, that’s its summary, description, and the affected human’s name and role. We don’t send your name, email address, or account ID, and we don’t send chats.',
           ),
-          p('We don’t sell or share your information, and we don’t show ads.'),
+          ul(
+            'OpenAI, in the United States, checks the text for harmful content such as threats, hate, and self-harm, through its Moderation API. OpenAI says it doesn’t train its models on this data or keep it for abuse monitoring.',
+            'TypeSafe AI, in the United States, rates how spicy the text is and whether it targets a real person or contains personal data. TypeSafe says it doesn’t train its models on what we send, and keeps it only as long as it needs to provide the service. Text that OpenAI’s check already rejects isn’t sent to TypeSafe.',
+          ),
+          p('The help desk agents’ chat replies still run inside the site, and no chat text is sent to another company.'),
+          p('We don’t sell your information or share it for advertising, and we don’t show ads.'),
         ],
       },
       {
@@ -214,7 +219,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Moderation',
         blocks: [
           p([
-            'We check content automatically and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. You can appeal a rejection or takedown once, as the ',
+            'We check content automatically, using the outside services named in the ',
+            PRIVACY_POLICY,
+            ', and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. You can appeal a rejection or takedown once, as the ',
             CONTENT_POLICY,
             ' describes.',
           ]),
@@ -318,7 +325,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Public content',
         blocks: [
           p(
-            'A Moderator can make a ticket or reply public. Anyone can then read it, without your name. A Moderator can take public or published content down at any time.',
+            'Tickets and replies that pass the automatic check are public right away, and so is anything a Moderator approves or makes public. Anyone can then read it, without your name. A Moderator can take public or published content down at any time.',
           ),
         ],
       },
