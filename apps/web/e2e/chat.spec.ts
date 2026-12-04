@@ -98,7 +98,10 @@ test('AC-010-23 AC-010-24 AC-010-40: send, reload, stop, interrupted, Esc and cl
     await dialog.getByLabel('Message', { exact: true }).fill('Check the reply llm-flag-out')
     await dialog.getByRole('button', { name: 'Send' }).click()
     await expect(dialog.getByText('This reply was recalled by Compliance before it could be filed.')).toBeVisible()
-    await expect(dialog.getByText('The agent’s reply was removed because it may break the Content Policy.', { exact: false })).toBeVisible()
+    // AC-010-38: the caption shows under the reply, and the live region announces the caption too.
+    const withheld = 'The agent’s reply was removed because it may break the Content Policy.'
+    await expect(dialog.getByRole('list', { name: 'Messages' }).getByText(withheld, { exact: false })).toBeVisible()
+    await expect(dialog.getByText(`replied: ${withheld}`, { exact: false })).toHaveCount(1)
     await expect(dialog.getByText('screen-flag', { exact: false })).toHaveCount(0)
   }
   await page.keyboard.press('Escape')
