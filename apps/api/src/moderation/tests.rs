@@ -679,7 +679,7 @@ async fn ac_009_8_every_verdict_is_stored_with_versions_and_raw_scores() {
 // ---- Who sees what ----
 
 fn user(roles: &[&str]) -> CurrentUser {
-    CurrentUser { subject: "s1".into(), name: "B".into(), email: "b@x".into(), roles: roles.iter().map(|r| r.to_string()).collect() }
+    CurrentUser { subject: "s1".into(), name: "B".into(), email: "b@x".into(), roles: roles.iter().map(|r| r.to_string()).collect(), ..Default::default() }
 }
 
 #[test]

@@ -239,11 +239,59 @@ async fn ac_006_41_author_names_are_null_for_public_readers() {
             }
             assert_eq!((replies[0]["authorRole"].as_str(), replies[1]["authorRole"].as_str()), (Some("requester"), Some("agent")));
         }
-        for (cookie, who) in [(&ada, "author"), (&agent, "staff")] {
-            let (_, _, body) = h.get(Some(cookie), &n).await;
-            assert_eq!(body["authorName"], "Ada Bot", "{who}");
-            assert_eq!(body["replies"][1]["authorName"], "Agent Smith", "{who}");
+        // CHG-032: each name goes only to its own author, Moderators and Admins.
+        let (_, _, body) = h.get(Some(&ada), &n).await;
+        assert_eq!(body["authorName"], "Ada Bot");
+        assert_eq!((body["replies"][0]["authorName"].as_str(), body["replies"][1]["authorName"].as_str()), (Some("Ada Bot"), None));
+        let (_, _, body) = h.get(Some(&agent), &n).await;
+        assert_eq!(body["authorName"], Value::Null);
+        assert_eq!((body["replies"][0]["authorName"].as_str(), body["replies"][1]["authorName"].as_str()), (None, Some("Agent Smith")));
+        let modr = h.session("m1", "Mo Moderator", &["moderator"]).await;
+        let (_, _, body) = h.get(Some(&modr), &n).await;
+        assert_eq!(body["authorName"], "Ada Bot");
+        assert_eq!(body["replies"][1]["authorName"], "Agent Smith");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_41_an_agent_reads_a_private_published_ticket_without_names() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Smith", &["employee"]).await;
+        let other = h.session("e2", "Other Agent", &["employee"]).await;
+        let n = h.file(&ada, "Private ticket", "new", 5).await;
+        sqlx::query("UPDATE ticket SET moderation_status = 'published' WHERE number = $1").bind(&n).execute(&h.pool).await.unwrap();
+        let r1 = h.add_reply(&ada, &n, "requester reply").await;
+        let r2 = h.add_reply(&other, &n, "other agent reply").await;
+        let r3 = h.add_reply(&agent, &n, "my reply").await;
+        for id in [r1, r2, r3] {
+            h.reply_set(id, "published", false).await;
         }
+        let (status, _, body) = h.get(Some(&agent), &n).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["isPublic"], false);
+        assert_eq!(body["authorName"], Value::Null);
+        let names: Vec<_> = body["replies"].as_array().unwrap().iter().map(|r| r["authorName"].as_str()).collect();
+        assert_eq!(names, [None, None, Some("Agent Smith")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_41_an_agent_still_gets_published_replies() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Smith", &["employee"]).await;
+        let n = h.file(&ada, "Public ticket", "new", 5).await;
+        h.make_public(&n).await;
+        let public = h.add_reply(&ada, &n, "public reply").await;
+        let staff_only = h.add_reply(&ada, &n, "published not public").await;
+        h.reply_set(public, "published", true).await;
+        h.reply_set(staff_only, "published", false).await;
+        let (_, _, body) = h.get(Some(&agent), &n).await;
+        let bodies: Vec<_> = body["replies"].as_array().unwrap().iter().map(|r| r["body"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(bodies, ["public reply", "published not public"]);
     })
     .await
 }

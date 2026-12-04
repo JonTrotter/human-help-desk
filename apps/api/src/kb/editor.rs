@@ -653,6 +653,7 @@ struct RevisionRow {
     status: String,
     live: bool,
     author_name: String,
+    author_subject: String,
     submitted_at: Option<String>,
     reviewed_by: Option<String>,
     reviewed_at: Option<String>,
@@ -660,14 +661,18 @@ struct RevisionRow {
     content_deleted: bool,
 }
 
-fn revision_json(r: &RevisionRow) -> Value {
+/// Names follow AC-009-30 (AC-001-47 as modified by CHG-032): the author's name only for the author, Moderators and
+/// Admins; the reviewer's only for Moderators and Admins.
+fn revision_json(r: &RevisionRow, user: &CurrentUser) -> Value {
+    let author_name = crate::auth::shows_author_name(Some(user), &r.author_subject).then_some(&r.author_name);
+    let reviewed_by = if user.sees_unpublished() { r.reviewed_by.as_ref() } else { None };
     json!({
         "revision": r.revision,
         "status": r.status,
         "live": r.live,
-        "authorName": r.author_name,
+        "authorName": author_name,
         "submittedAt": r.submitted_at,
-        "reviewedBy": r.reviewed_by,
+        "reviewedBy": reviewed_by,
         "reviewedAt": r.reviewed_at,
         "contentDeleted": r.content_deleted,
     })
@@ -679,7 +684,7 @@ const VISIBLE: &str = "r.article_id = $1 AND r.status <> 'draft' \
 
 fn revision_select() -> String {
     format!(
-        "SELECT r.revision, r.status, (a.live_revision_id IS NOT DISTINCT FROM r.id) AS live, r.author_name, \
+        "SELECT r.revision, r.status, (a.live_revision_id IS NOT DISTINCT FROM r.id) AS live, r.author_name, r.author_subject, \
                 to_char(r.submitted_at AT TIME ZONE 'UTC', {ISO}) AS submitted_at, d.moderator_name AS reviewed_by, \
                 to_char(d.created_at AT TIME ZONE 'UTC', {ISO}) AS reviewed_at, {deleted} AS content_deleted \
          FROM kb_revision r JOIN kb_article a ON a.id = r.article_id \
@@ -726,7 +731,7 @@ async fn list_revisions(
             .await;
     match (total, rows) {
         (Ok(total), Ok(rows)) => {
-            let items: Vec<Value> = rows.iter().map(revision_json).collect();
+            let items: Vec<Value> = rows.iter().map(|r| revision_json(r, &user)).collect();
             ok(StatusCode::OK, json!({ "items": items, "total": total, "page": page }))
         }
         (Err(e), _) | (_, Err(e)) => unavailable(e),
@@ -796,7 +801,7 @@ async fn load_revision(pool: &PgPool, a: &ArticleRef, user: &CurrentUser, rev: i
         }
         fields.note = None;
     }
-    let mut v = revision_json(&row);
+    let mut v = revision_json(&row, user);
     let category = fields.category.as_deref().map(|slug| {
         let name = CATEGORIES.iter().find(|(s, _)| *s == slug).map_or("", |(_, n)| n);
         json!({ "slug": slug, "name": name })

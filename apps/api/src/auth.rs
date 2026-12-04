@@ -219,12 +219,15 @@ impl Auth {
     /// The signed-in visitor for a session ID, if the session exists and hasn't expired. Touches `last_seen_at`.
     pub async fn session_user(&self, session_id: &str) -> Option<CurrentUser> {
         let pool = self.pool.as_ref()?;
-        let row: Option<(String, String, String, Vec<String>)> = sqlx::query_as(
-            "UPDATE auth_session SET last_seen_at = now() \
+        // The account type is read in the same query, so a change applies to every session's next request
+        // (AC-003-30).
+        let row: Option<(String, String, String, Vec<String>, Option<String>)> = sqlx::query_as(
+            "UPDATE auth_session s SET last_seen_at = now() \
              WHERE id_hash = $1 \
                AND created_at > now() - make_interval(secs => $2) \
                AND last_seen_at > now() - make_interval(secs => $3) \
-             RETURNING subject, name, email, roles",
+             RETURNING s.subject, s.name, s.email, s.roles, \
+                       (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject)",
         )
         .bind(hash(session_id))
         .bind(SESSION_ABSOLUTE_SECS as f64)
@@ -233,7 +236,14 @@ impl Auth {
         .await
         .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
         .ok()?;
-        row.map(|(subject, name, email, roles)| CurrentUser { subject, name, email, roles })
+        row.map(|(subject, name, email, token_roles, chosen)| CurrentUser {
+            subject,
+            name,
+            email,
+            roles: account_type::effective_roles(&token_roles, chosen.as_deref()),
+            account_type_locked: account_type::locked(&token_roles),
+            account_type: chosen,
+        })
     }
 
     /// The signed-in visitor for a request's session cookie, if any. The `CurrentUser` extractor uses this.
@@ -296,14 +306,20 @@ fn not_signed_in() -> Response {
 
 /// The signed-in visitor. Every authenticated route takes this extractor, and it denies by default: no valid
 /// session, no request (`401` with the JSON error body).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CurrentUser {
     /// The identity provider's `sub`. Never sent to the browser.
     #[serde(skip)]
     pub subject: String,
     pub name: String,
     pub email: String,
+    /// The effective roles (AC-003-30): the ID token's, plus the chosen account type's.
     pub roles: Vec<String>,
+    /// `"user"`, `"employee"`, or `null` when none is chosen (AC-003-7).
+    pub account_type: Option<String>,
+    /// True when the ID token carried `employee`, so the choice can't be changed here (AC-003-7, AC-003-33).
+    pub account_type_locked: bool,
 }
 
 impl<S> FromRequestParts<S> for CurrentUser
@@ -381,10 +397,10 @@ pub fn can_read(viewer: Option<&CurrentUser>, author_subject: &str, moderation_s
         })
 }
 
-/// Whether a reader sees an item's author name (AC-009-30, Q258): only its author and help desk staff. Everyone
-/// else, signed out or another User, reads a public item without it.
+/// Whether a reader sees an item's author name (AC-009-30 as modified by CHG-032, Q258, Q378): only its author,
+/// Moderators and Admins. Everyone else, signed out, a User or an Agent, reads it without the name.
 pub fn shows_author_name(viewer: Option<&CurrentUser>, author_subject: &str) -> bool {
-    viewer.is_some_and(|u| u.subject == author_subject || u.is_staff())
+    viewer.is_some_and(|u| u.subject == author_subject || u.sees_unpublished())
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {
@@ -393,6 +409,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/auth/callback", get(callback))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
+        .route("/api/me/account-type", post(account_type::set_account_type))
         .with_state(auth)
 }
 
@@ -478,7 +495,7 @@ pub struct CallbackQuery {
     error: Option<String>,
 }
 
-/// `GET /api/auth/callback` (AC-003-4, AC-003-5).
+/// `GET /api/auth/callback` (AC-003-4, AC-003-5, AC-003-31).
 async fn callback(State(auth): State<Arc<Auth>>, headers: HeaderMap, Query(q): Query<CallbackQuery>) -> Response {
     let secure = auth.secure();
     match complete_sign_in(&auth, cookie(&headers, LOGIN_COOKIE), q).await {
@@ -563,10 +580,11 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
         .map(|n| n.as_str().to_owned())
         .or_else(|| claims.preferred_username().map(|u| u.as_str().to_owned()))
         .unwrap_or_else(|| email.clone());
+    let subject = claims.subject().as_str();
     let session_id = random_id();
     sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(hash(&session_id))
-        .bind(claims.subject().as_str())
+        .bind(subject)
         .bind(&name)
         .bind(&email)
         .bind(&roles)
@@ -575,7 +593,26 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
         .await
         .map_err(|e| format!("couldn't store the session: {e}"))?;
     tracing::info!("signed in");
-    Ok((session_id, return_to.unwrap_or_else(|| "/".into())))
+    let return_to = return_to.unwrap_or_else(|| "/".into());
+    // A first-time account chooses its type before going on (AC-003-31). `return_to` was checked by AC-003-3.
+    let needs_choice = account_type::needs_choice(pool, subject, &roles)
+        .await
+        .map_err(|e| format!("couldn't read the account type: {e}"))?;
+    if needs_choice {
+        return Ok((session_id, format!("/account-type?returnTo={}", percent_encode(&return_to))));
+    }
+    Ok((session_id, return_to))
+}
+
+/// Percent-encodes every byte but RFC 3986's unreserved characters, for a query value (AC-003-31).
+pub fn percent_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// The kind of token-call failure, without the response body, which could echo the code.
@@ -653,6 +690,8 @@ pub fn end_session_url(endpoint: &str, id_token: &str, s: &OidcSettings) -> Stri
         .append_pair("post_logout_redirect_uri", &s.home_url());
     url.to_string()
 }
+
+pub mod account_type;
 
 #[cfg(test)]
 mod tests;
