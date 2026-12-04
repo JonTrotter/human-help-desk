@@ -41,28 +41,8 @@ pub const ALIASES: [&str; 3] = ["jev-latest", "jev-preview", "omni-moderation-la
 /// The three question names, in rubric order (AC-009-57).
 pub const QUESTIONS: [&str; 3] = ["spiciness", "real_person_harassment", "personal_data"];
 
-/// An API key. `Debug` redacts it, and it has no `Display` or `Serialize` (AC-009-64).
-#[derive(Clone)]
-pub struct ApiKey(String);
-
-impl ApiKey {
-    pub fn new(key: impl Into<String>) -> Self {
-        Self(key.into())
-    }
-
-    /// The `Authorization` header value, marked sensitive so it never appears in `Debug` output.
-    fn bearer(&self) -> Result<header::HeaderValue, ClassifyError> {
-        let mut v = header::HeaderValue::from_str(&format!("Bearer {}", self.0)).map_err(|_| ClassifyError::Unavailable)?;
-        v.set_sensitive(true);
-        Ok(v)
-    }
-}
-
-impl fmt::Debug for ApiKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ApiKey(<redacted>)")
-    }
-}
+/// Moved to `crate::api_key` so chat shares it (AC-010-32).
+pub use crate::api_key::ApiKey;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -237,7 +217,7 @@ pub struct Failure {
 }
 
 impl Failure {
-    fn unavailable(cause: &'static str) -> Self {
+    pub(crate) fn unavailable(cause: &'static str) -> Self {
         Self { error: ClassifyError::Unavailable, cause }
     }
 }
@@ -287,7 +267,7 @@ impl fmt::Debug for JevClassifier {
     }
 }
 
-fn build_client(timeout: Duration, https_only: bool) -> Result<Client, String> {
+pub(crate) fn build_client(timeout: Duration, https_only: bool) -> Result<Client, String> {
     Client::builder()
         .use_rustls_tls()
         .https_only(https_only)
@@ -301,7 +281,7 @@ fn build_client(timeout: Duration, https_only: bool) -> Result<Client, String> {
 
 /// A base URL tests may use: `https`, or `http` on loopback only (AC-009-62).
 #[cfg_attr(not(test), allow(dead_code))] // used by tests
-fn allowed_test_base(base: &str) -> bool {
+pub(crate) fn allowed_test_base(base: &str) -> bool {
     base.starts_with("https://") || base.starts_with("http://127.0.0.1:") || base == "http://127.0.0.1"
 }
 
@@ -386,7 +366,7 @@ impl JevClassifier {
     }
 
     async fn send(&self, vendor: Vendor, url: &str, key: &ApiKey, body: &Value) -> Result<(u16, Value), (Option<u16>, Failure)> {
-        let auth = key.bearer().map_err(|_| (None, Failure::unavailable("auth")))?;
+        let auth = key.bearer().ok_or((None, Failure::unavailable("auth")))?;
         let res = self
             .client
             .post(url)
@@ -408,7 +388,7 @@ impl JevClassifier {
     }
 }
 
-fn transport_failure(e: &reqwest::Error) -> Failure {
+pub(crate) fn transport_failure(e: &reqwest::Error) -> Failure {
     if e.is_timeout() {
         Failure { error: ClassifyError::Timeout, cause: "timeout" }
     } else if e.is_redirect() {
@@ -419,7 +399,7 @@ fn transport_failure(e: &reqwest::Error) -> Failure {
 }
 
 /// Reads a body up to `MAX_BODY_BYTES`; a longer one is a bad response (AC-009-62).
-async fn read_limited(mut res: reqwest::Response) -> Result<Vec<u8>, Failure> {
+pub(crate) async fn read_limited(mut res: reqwest::Response) -> Result<Vec<u8>, Failure> {
     if res.content_length().is_some_and(|n| n > MAX_BODY_BYTES as u64) {
         return Err(Failure::unavailable("bad_response"));
     }

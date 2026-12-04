@@ -1,7 +1,7 @@
 /** Chat API client (SPEC-010, AC-010-7 to AC-010-12, AC-010-21). */
 
 export type ChatStatus = 'complete' | 'streaming' | 'stopped' | 'failed' | 'refused'
-export type Refusal = 'user_daily' | 'paused' | null
+export type Refusal = 'user_daily' | 'paused' | 'screened' | 'withheld' | null
 
 export type ChatMessage = {
   id: string
@@ -46,6 +46,8 @@ export const CHAT_MESSAGES = {
   aiGenerated: 'AI-generated',
   userDaily: "You've used today's chat allowance. It resets at 00:00 UTC.",
   paused: "Chat is paused because this month's AI budget is used up. Submit a ticket instead.",
+  screened: 'This message wasn’t sent to the agent because it may break the Content Policy.',
+  withheld: 'The agent’s reply was removed because it may break the Content Policy.',
   signedOutSend: "You're signed out. Sign in to continue.",
   sendError: "We couldn't send your message. Check your connection and try again.",
   clearConfirm: "Clear this chat? This can't be undone.",

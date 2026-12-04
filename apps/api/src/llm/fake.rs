@@ -64,12 +64,13 @@ enum Marker {
     Cut,
     Long,
     Slow,
+    FlagOut,
     None,
 }
 
 fn marker(last_user: &str) -> Marker {
     let t = last_user.to_lowercase();
-    [("llm-down", Marker::Down), ("llm-429", Marker::RateLimited), ("llm-cut", Marker::Cut), ("llm-long", Marker::Long), ("llm-slow", Marker::Slow)]
+    [("llm-down", Marker::Down), ("llm-429", Marker::RateLimited), ("llm-cut", Marker::Cut), ("llm-long", Marker::Long), ("llm-slow", Marker::Slow), ("llm-flag-out", Marker::FlagOut)]
         .into_iter()
         .find(|(m, _)| t.contains(m))
         .map_or(Marker::None, |(_, m)| m)
@@ -114,6 +115,11 @@ impl LlmProvider for FakeProvider {
                     }
                     Some((item, it))
                 }));
+            }
+            // The normal reply plus one fixed delta the fake screen flags, so the reply is withheld (AC-010-2).
+            Marker::FlagOut => {
+                let n = words.len() + 1;
+                words.into_iter().chain([" screen-flag".to_owned()]).map(|w| Ok(Chunk::Delta(w))).chain([usage(n, Finish::Stop)]).collect()
             }
             Marker::None => {
                 let n = words.len();
@@ -195,6 +201,13 @@ mod tests {
         // Precedence: the first row that matches wins.
         assert_eq!(run(req(0, &[(Role::User, "llm-slow llm-cut llm-429 llm-down")])).await, vec![Err(LlmError::Unavailable)]);
         assert_eq!(run(req(0, &[(Role::User, "llm-long llm-cut")])).await.len(), 4);
+        // llm-flag-out: the normal reply plus " screen-flag", after llm-slow in precedence.
+        let flag = run(req(0, &[(Role::User, "LLM-Flag-Out")])).await;
+        assert_eq!(flag, run(req(0, &[(Role::User, "LLM-Flag-Out")])).await, "deterministic");
+        assert!(text(&flag).ends_with(" screen-flag"));
+        assert_eq!(text(&flag).trim_end_matches(" screen-flag"), FakeProvider::reply_line(&req(0, &[(Role::User, "LLM-Flag-Out")])));
+        assert!(matches!(flag.last(), Some(Ok(Chunk::Usage { finish: Finish::Stop, .. }))));
+        assert_eq!(run(req(0, &[(Role::User, "llm-flag-out llm-down")])).await, vec![Err(LlmError::Unavailable)]);
         // Only the last user turn counts.
         let earlier = run(req(0, &[(Role::User, "llm-down"), (Role::Agent, "llm-down"), (Role::User, "fine")])).await;
         assert!(matches!(earlier.last(), Some(Ok(Chunk::Usage { .. }))));

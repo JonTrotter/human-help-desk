@@ -28,7 +28,8 @@ services:
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
       OPENAI_MODERATION_API_KEY: ${OPENAI_MODERATION_API_KEY:-}
       # The chat LLM backend (SPEC-010, AC-010-3). fake is deterministic and needs no keys.
-      LLM_BACKEND: fake
+      LLM_BACKEND: ${LLM_BACKEND:-fake}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       # Demo tickets (SPEC-006, AC-006-51, Q272): 12 public tickets from tickets/demo.rs, seeded once per database.
       DEMO_CONTENT: seed
     depends_on:
