@@ -79,4 +79,8 @@ run "ac_012_36_budget_action_stops_the_instance" {
     condition     = one([for s in data.aws_iam_policy_document.budget_action.statement : s.resources if s.sid == "StopOnlyThisInstance"]) == toset(["arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0"])
     error_message = "AC-012-36: the role can only stop that instance."
   }
+  assert {
+    condition     = one(data.aws_iam_policy_document.assume_budgets.statement[0].condition).variable == "aws:SourceAccount" && one(data.aws_iam_policy_document.assume_budgets.statement[0].condition).values == tolist(["111122223333"])
+    error_message = "AC-012-36: only this account's budgets can assume the kill-switch role."
+  }
 }

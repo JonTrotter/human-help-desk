@@ -6,6 +6,12 @@ data "aws_iam_policy_document" "assume_budgets" {
       type        = "Service"
       identifiers = ["budgets.amazonaws.com"]
     }
+    # Only this account's budgets may use the role (confused deputy).
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
   }
 }
 

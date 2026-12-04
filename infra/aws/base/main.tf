@@ -204,8 +204,8 @@ resource "cloudflare_ruleset" "rate_limit" {
   kind    = "zone"
   phase   = "http_ratelimit"
   rules = [{
-    description = "POST /api/* per IP"
-    expression  = "(http.request.method eq \"POST\" and starts_with(http.request.uri.path, \"/api/\"))"
+    description = "POST /api/* and Keycloak's login form, per IP"
+    expression  = "(http.request.method eq \"POST\" and (starts_with(http.request.uri.path, \"/api/\") or starts_with(http.request.uri.path, \"/realms/hhd/login-actions/\")))"
     action      = "block"
     ratelimit = {
       characteristics     = ["ip.src", "cf.colo.id"]

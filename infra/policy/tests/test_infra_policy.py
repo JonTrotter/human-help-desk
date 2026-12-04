@@ -96,6 +96,15 @@ def test_ac_012_14_prod_realm_has_no_users_or_secrets():
         assert client.get("secret") in (None, "${HHD_OIDC_CLIENT_SECRET}")
 
 
+def test_ac_012_14_prod_realm_limits_password_guessing():
+    # Temporary lockout after 10 failures in 12 hours, up to 15 minutes, and a password policy (PR #72 review).
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "hhd-realm.prod.json").read_text())
+    assert realm["bruteForceProtected"] is True and realm["permanentLockout"] is False
+    assert realm["failureFactor"] <= 10 and realm["maxFailureWaitSeconds"] >= 900
+    for rule in ["length(12)", "notUsername", "notEmail"]:
+        assert rule in realm["passwordPolicy"], rule
+
+
 def test_ac_012_14_keycloak_target_from_mirror_digest():
     docker = (ROOT / "Dockerfile").read_text()
     lock = json.loads((AWS / "images.lock.json").read_text())["keycloak"]
