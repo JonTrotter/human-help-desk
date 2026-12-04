@@ -34,7 +34,7 @@ let me: Me | null | 'hang'
 type TicketsMode = 'ok' | 'fail' | 'hang' | 'empty' | 'signed-out'
 let ticketsMode: TicketsMode
 
-const ADA: Me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: ['user'] }
+const ADA: Me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: ['user'], accountType: null, accountTypeLocked: false }
 
 function item(n: number, overrides: Partial<QueueItem> = {}): QueueItem {
   return {

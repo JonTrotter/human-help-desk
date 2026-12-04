@@ -447,3 +447,13 @@ SPEC-006 is `trust-boundary: true`. This change adds no route and no input: the 
 The Postgres tests run in their own schemas (`db.rs`), where `DEMO_CONTENT` doesn't apply, so no existing test sees demo tickets unless it calls the seeder.
 
 **Implementation (CHG-024):** `apps/api/src/tickets/demo.rs` (`DEMO_TICKETS`, `seed_demo_tickets`), `apps/api/src/main.rs` (`demo_content`, the seeding step after migration), `apps/api/migrations/20261209000001_demo_tickets.sql`, `compose.yaml` (`DEMO_CONTENT: seed`). Tests: `apps/api/src/tickets/demo.rs` tests, `apps/api/src/tickets/tests/demo.rs`, `apps/api/src/main.rs` tests, `apps/web/src/test/identity-config.test.ts`, `apps/web/e2e/demo-tickets.spec.ts`, `apps/web/e2e/a11y.spec.ts`.
+
+## Modified by CHG-032 (onboarding account type)
+
+- **AC-006-41** (modified): the criterion splits which replies a reader gets from whether they see names. It reads: "When a client requests `GET /api/tickets/:number` for a ticket that is public, the API shall return it to anyone, signed in or not, under the AC-009-30 rule.
+  - For a reader for whom `shows_author_name` is false (signed out, a User who isn't the author, or an Agent who isn't the author), the ticket's `authorName` is `null`.
+  - For a reader who is neither the ticket's author nor `is_staff()` (signed out, or a User who isn't the author), `replies` contains only the ticket's public replies (`is_public`). The ticket's author and staff (Agents included) get the replies AC-006-23 and AC-009-30 give them, unchanged.
+  - Each reply's `authorName` is `null` unless the reader is that reply's author, a Moderator or an Admin. `authorRole` (`requester` or `agent`) is still returned.
+  - `canReply` is `false` signed out, and otherwise follows AC-006-20 unchanged."
+
+  The same name rule applies to a published ticket that isn't public: an Agent who isn't its author gets `authorName` `null` for the ticket and for other people's replies, and AC-006-45's rendering applies. The replies an Agent gets don't change on any ticket.

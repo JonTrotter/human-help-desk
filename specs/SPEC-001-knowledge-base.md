@@ -209,3 +209,8 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-004 (archived in `changes/archive/CHG-004-kb-article/`): added AC-001-21 to AC-001-31 (the article API, view counts, feedback, seed bodies and the `/kb/:number` page) and set `trust-boundary: true`.
 - CHG-005 (archived in `changes/archive/CHG-005-api-hardening/`): added AC-001-32 to AC-001-36 (feedback content type, `HEAD` without a view and `no-store`, the request timeout, JSON 404 for bad path encoding, and a not-found page that doesn't echo malformed numbers). Still `trust-boundary: true`.
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): extended AC-001-9 so the `/kb` search is driven by `q` in the URL, and added AC-001-37 and AC-001-38 (cleaning and capping that `q`, from the PR #38 security review).
+
+## Modified by CHG-032 (onboarding account type)
+
+- **AC-001-47** (modified): who may read revision history doesn't change (`can_edit_kb()` or `sees_unpublished()`). Each item's `authorName` is `null` unless the reader is that revision's author or `sees_unpublished()` (a Moderator or an Admin), and `reviewedBy` is `null` unless the reader `sees_unpublished()`. So an Agent reads the history of an article, with every status, time and field, but sees only their own name on it (Q378).
+- **AC-001-53 and AC-001-55** (modified): when `authorName` is `null`, the KB Editor's Revision history entry and the revision page's meta caption leave the name and its middle dot out, rendering no "Unknown" or placeholder, like AC-006-45. When `reviewedBy` is `null`, the revision page shows "Reviewed · time" instead of "Reviewed by Name · time".
