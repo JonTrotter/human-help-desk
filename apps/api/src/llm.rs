@@ -1,5 +1,6 @@
 //! The one LLM interface (AC-010-1), backend selection (AC-010-3) and the model, price and budget config
-//! (AC-010-4). Only the `fake` backend exists so far; the real one plugs in behind `LlmProvider` (Q156).
+//! (AC-010-4). Two backends: the deterministic `fake` and `openrouter` (CHG-029, AC-010-25), each paired with
+//! the chat screen it uses (AC-010-34).
 
 use std::{pin::Pin, sync::Arc};
 
@@ -7,8 +8,14 @@ use futures_util::Stream;
 use serde::Deserialize;
 
 pub mod fake;
+pub mod openrouter;
 
 pub use fake::FakeProvider;
+
+use crate::{
+    api_key::ApiKey,
+    chat::screen::{ChatScreen, FakeScreen, OpenAiScreen},
+};
 
 /// `config/llm.json`, compiled in (AC-010-4).
 pub const CONFIG_JSON: &str = include_str!("../../../config/llm.json");
@@ -69,13 +76,63 @@ pub trait LlmProvider: Send + Sync {
     fn backend(&self) -> &'static str;
 }
 
-/// `LLM_BACKEND` (AC-010-3): `fake`, or unset or empty for no backend. Anything else is a startup error.
-pub fn provider_from_env(value: Option<&str>) -> Result<Option<Arc<dyn LlmProvider>>, String> {
-    match value.map(str::trim) {
+/// What the chat task knows about the call it's making, set around the provider's stream so a backend's own log
+/// line can name the agent message (AC-010-33) and report the vendor's charge for the reply line (AC-010-16).
+#[derive(Debug, Default)]
+pub struct CallContext {
+    pub message_id: i64,
+    pub vendor_cost_micros: std::cell::Cell<Option<i64>>,
+}
+
+tokio::task_local! {
+    pub static CALL: CallContext;
+}
+
+/// The agent message id of the call being made, or 0 outside a chat task.
+pub fn call_message_id() -> i64 {
+    CALL.try_with(|c| c.message_id).unwrap_or_default()
+}
+
+/// Records the vendor's own charge for this call, if a chat task is listening.
+pub fn report_vendor_cost(micros: i64) {
+    let _ = CALL.try_with(|c| c.vendor_cost_micros.set(Some(micros)));
+}
+
+/// What `provider_from_env` builds: the provider and the screen chat uses with it (AC-010-25, AC-010-34).
+pub type ProviderAndScreen = (Arc<dyn LlmProvider>, Arc<dyn ChatScreen>);
+
+/// `LLM_BACKEND` (AC-010-3, AC-010-25): `fake`, `openrouter`, or unset or empty for no backend. Anything else is a
+/// startup error, and so is `openrouter` without both keys. `get` reads one environment variable.
+pub fn provider_from_env(get: impl Fn(&str) -> Option<String>) -> Result<Option<ProviderAndScreen>, String> {
+    let value = get("LLM_BACKEND");
+    match value.as_deref().map(str::trim) {
         None | Some("") => Ok(None),
-        Some("fake") => Ok(Some(Arc::new(FakeProvider))),
+        Some("fake") => Ok(Some((Arc::new(FakeProvider), Arc::new(FakeScreen)))),
+        Some("openrouter") => {
+            let key = |name: &str| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+            let (router_key, openai_key) = (key("OPENROUTER_API_KEY"), key("OPENAI_MODERATION_API_KEY"));
+            let missing: Vec<&str> = [("OPENROUTER_API_KEY", router_key.is_none()), ("OPENAI_MODERATION_API_KEY", openai_key.is_none())]
+                .into_iter()
+                .filter_map(|(name, gone)| gone.then_some(name))
+                .collect();
+            let (Some(router_key), Some(openai_key)) = (router_key, openai_key) else {
+                return Err(format!("LLM_BACKEND is openrouter, but {} isn't set. Set it, or set LLM_BACKEND to fake.", missing.join(" and ")));
+            };
+            let cfg = ChatConfig::load(CONFIG_JSON, openrouter::BACKEND)?;
+            let provider = openrouter::OpenRouterProvider::new(ApiKey::new(router_key), openrouter::OpenRouterSettings::from_config(&cfg))?;
+            let screen = OpenAiScreen::new(ApiKey::new(openai_key))?;
+            tracing::info!(
+                backend = openrouter::BACKEND,
+                model = %cfg.model,
+                hosts = %cfg.hosts.join(","),
+                reasoning_effort = cfg.reasoning_effort.as_deref().unwrap_or("none"),
+                screen_model = %screen.model(),
+                "chat backend ready"
+            );
+            Ok(Some((Arc::new(provider), Arc::new(screen))))
+        }
         Some(other) => Err(format!(
-            "LLM_BACKEND is {other:?}, which isn't a known backend. Set it to fake, or leave it unset to turn chat off."
+            "LLM_BACKEND is {other:?}, which isn't a known backend. Set it to fake or openrouter, or leave it unset to turn chat off."
         )),
     }
 }
@@ -125,6 +182,41 @@ struct RawModel {
     input: Option<f64>,
     #[serde(rename = "outputUsdPerMTok")]
     output: Option<f64>,
+    /// The next three are only allowed on the `openrouter` chat entry (AC-010-26).
+    #[serde(rename = "reasoningEffort")]
+    reasoning_effort: Option<String>,
+    #[serde(rename = "reasoningAllowanceTokens")]
+    reasoning_allowance_tokens: Option<u32>,
+    hosts: Option<Vec<String>>,
+}
+
+/// The `openrouter` entry's extra checks (AC-010-26): a pinned `vendor/name` slug, the reasoning fields and hosts.
+fn openrouter_fields(model: &RawModel) -> Result<(String, u32, Vec<String>), String> {
+    let slug = model.model.trim();
+    let pinned = slug.matches('/').count() == 1
+        && !slug.contains(':')
+        && !slug.starts_with("openrouter/")
+        && slug.split('/').all(|p| !p.is_empty() && !p.chars().any(char::is_whitespace));
+    if !pinned {
+        return Err(format!(
+            "config/llm.json: backends.openrouter.chat.model {slug:?} must be a pinned vendor/name slug, not a router or a :variant"
+        ));
+    }
+    let effort = match model.reasoning_effort.as_deref() {
+        Some(e @ ("low" | "minimal")) => e.to_owned(),
+        _ => return Err("config/llm.json: backends.openrouter.chat.reasoningEffort must be low or minimal".into()),
+    };
+    let allowance = match model.reasoning_allowance_tokens {
+        Some(n) if n <= 2000 => n,
+        _ => return Err("config/llm.json: backends.openrouter.chat.reasoningAllowanceTokens must be 0 to 2000".into()),
+    };
+    let hosts = model.hosts.clone().unwrap_or_default();
+    let slug_ok = |h: &String| !h.is_empty() && h.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    let unique = hosts.iter().collect::<std::collections::BTreeSet<_>>().len() == hosts.len();
+    if !(1..=8).contains(&hosts.len()) || !hosts.iter().all(slug_ok) || !unique {
+        return Err("config/llm.json: backends.openrouter.chat.hosts must be 1 to 8 unique slugs of a-z, 0-9 and -".into());
+    }
+    Ok((effort, allowance, hosts))
 }
 
 /// The moderation use case (AC-010-4, AC-009-66): the classifier backend's price and its budgets, in integer
@@ -192,6 +284,10 @@ pub struct ChatConfig {
     /// Price per token in pico-dollars (millionths of a micro-dollar): USD per million tokens × 10⁶.
     pub input_pico_per_token: i64,
     pub output_pico_per_token: i64,
+    /// `openrouter` only (AC-010-26); `None`, 0 and empty on `fake`.
+    pub reasoning_effort: Option<String>,
+    pub reasoning_allowance_tokens: u32,
+    pub hosts: Vec<String>,
 }
 
 fn micros(usd: f64) -> i64 {
@@ -230,6 +326,14 @@ impl ChatConfig {
         }
         let input = positive("inputUsdPerMTok", model.input.unwrap_or(0.0))?;
         let output = positive("outputUsdPerMTok", model.output.unwrap_or(0.0))?;
+        let (reasoning_effort, reasoning_allowance_tokens, hosts) = if backend == openrouter::BACKEND {
+            let (e, a, h) = openrouter_fields(model)?;
+            (Some(e), a, h)
+        } else if model.reasoning_effort.is_some() || model.reasoning_allowance_tokens.is_some() || model.hosts.is_some() {
+            return Err(format!("config/llm.json: backends.{backend}.chat can't set reasoningEffort, reasoningAllowanceTokens or hosts"));
+        } else {
+            (None, 0, vec![])
+        };
         Ok(Self {
             model: model.model.clone(),
             monthly_cap_micros: micros(cap),
@@ -239,6 +343,9 @@ impl ChatConfig {
             history_turns: chat.history_turns,
             input_pico_per_token: micros(input),
             output_pico_per_token: micros(output),
+            reasoning_effort,
+            reasoning_allowance_tokens,
+            hosts,
         })
     }
 
@@ -253,11 +360,19 @@ impl ChatConfig {
         ((pico + 999_999) / 1_000_000) as i64
     }
 
-    /// The worst case for a request (AC-010-13): `ceil(chars / 3)` input tokens and `maxOutputTokens` output tokens.
+    /// The worst case for a request (AC-010-13, AC-010-26): `ceil(chars / 3)` input tokens, and `maxOutputTokens`
+    /// plus the reasoning allowance as output tokens.
     pub fn reserve_micros(&self, req: &ChatRequest) -> i64 {
-        self.cost_micros(req.chars().div_ceil(3), u64::from(self.max_output_tokens))
+        self.cost_micros(req.chars().div_ceil(3), u64::from(self.max_output_tokens) + u64::from(self.reasoning_allowance_tokens))
     }
 }
+
+#[cfg(test)]
+#[path = "llm/tests/mock.rs"]
+pub mod mock;
+#[cfg(test)]
+#[path = "llm/tests/openrouter.rs"]
+mod openrouter_tests;
 
 #[cfg(test)]
 mod tests {
@@ -285,16 +400,124 @@ mod tests {
         drop(s);
     }
 
+    fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: std::collections::BTreeMap<String, String> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        move |name| map.get(name).cloned()
+    }
+
     #[test]
     fn ac_010_3_backend_selection_from_env() {
-        assert!(provider_from_env(None).unwrap().is_none());
-        assert!(provider_from_env(Some("")).unwrap().is_none());
-        assert!(provider_from_env(Some("  ")).unwrap().is_none());
-        assert_eq!(provider_from_env(Some("fake")).unwrap().unwrap().backend(), "fake");
-        for bad in ["openrouter", "FAKE", "mock", "fake2"] {
-            let err = provider_from_env(Some(bad)).err().unwrap();
-            assert!(err.contains("LLM_BACKEND"), "{err}");
+        assert!(provider_from_env(env(&[])).unwrap().is_none());
+        assert!(provider_from_env(env(&[("LLM_BACKEND", "")])).unwrap().is_none());
+        assert!(provider_from_env(env(&[("LLM_BACKEND", "  ")])).unwrap().is_none());
+        assert_eq!(provider_from_env(env(&[("LLM_BACKEND", "fake")])).unwrap().unwrap().0.backend(), "fake");
+        for bad in ["FAKE", "mock", "fake2", "OpenRouter"] {
+            let err = provider_from_env(env(&[("LLM_BACKEND", bad)])).err().unwrap();
+            assert!(err.contains("LLM_BACKEND") && err.contains("fake") && err.contains("openrouter"), "{err}");
         }
+    }
+
+    #[test]
+    fn ac_010_25_backend_selection_with_a_getter() {
+        let (p, s) = provider_from_env(env(&[("LLM_BACKEND", "fake")])).unwrap().unwrap();
+        assert_eq!((p.backend(), s.name()), ("fake", "fake"));
+        let keys = [("LLM_BACKEND", "openrouter"), ("OPENROUTER_API_KEY", "sk-or-test-local-only"), ("OPENAI_MODERATION_API_KEY", "sk-openai-test-local-only")];
+        let (p, s) = provider_from_env(env(&keys)).unwrap().unwrap();
+        assert_eq!((p.backend(), s.name()), ("openrouter", "openai"));
+    }
+
+    #[test]
+    fn ac_010_25_openrouter_needs_both_keys() {
+        for vars in [
+            &[("LLM_BACKEND", "openrouter")][..],
+            &[("LLM_BACKEND", "openrouter"), ("OPENROUTER_API_KEY", "sk-or-x")],
+            &[("LLM_BACKEND", "openrouter"), ("OPENAI_MODERATION_API_KEY", "sk-x")],
+            &[("LLM_BACKEND", "openrouter"), ("OPENROUTER_API_KEY", "  "), ("OPENAI_MODERATION_API_KEY", "sk-x")],
+        ] {
+            assert!(provider_from_env(env(vars)).is_err(), "{vars:?}");
+        }
+    }
+
+    #[test]
+    fn ac_010_25_missing_keys_name_variables_not_values() {
+        let err = provider_from_env(env(&[("LLM_BACKEND", "openrouter"), ("OPENAI_MODERATION_API_KEY", "sk-secret-value-local-only")])).err().unwrap();
+        assert!(err.contains("OPENROUTER_API_KEY") && !err.contains("OPENAI_MODERATION_API_KEY"), "{err}");
+        assert!(!err.contains("sk-secret-value"), "{err}");
+        let err = provider_from_env(env(&[("LLM_BACKEND", "openrouter")])).err().unwrap();
+        assert!(err.contains("OPENROUTER_API_KEY") && err.contains("OPENAI_MODERATION_API_KEY"), "{err}");
+    }
+
+    #[test]
+    fn ac_010_39_ci_has_no_keys_so_openrouter_fails_closed_at_startup() {
+        // CI sets no key: the real environment can only fail here, never reach a vendor.
+        let real = |name: &str| if name == "LLM_BACKEND" { Some("openrouter".to_owned()) } else { std::env::var(name).ok() };
+        if std::env::var("OPENROUTER_API_KEY").is_err() || std::env::var("OPENAI_MODERATION_API_KEY").is_err() {
+            assert!(provider_from_env(real).is_err());
+        }
+    }
+
+    #[test]
+    fn ac_010_26_openrouter_entry_loads() {
+        let c = ChatConfig::load(CONFIG_JSON, "openrouter").unwrap();
+        assert_eq!(c.model, "openai/gpt-oss-120b");
+        assert_eq!((c.input_pico_per_token, c.output_pico_per_token), (100_000, 500_000));
+        assert_eq!((c.reasoning_effort.as_deref(), c.reasoning_allowance_tokens), (Some("low"), 500));
+        assert_eq!(c.hosts, ["deepinfra", "crusoe", "coreweave", "baseten"]);
+        let f = ChatConfig::load(CONFIG_JSON, "fake").unwrap();
+        assert_eq!((f.reasoning_effort, f.reasoning_allowance_tokens, f.hosts.len()), (None, 0, 0));
+    }
+
+    fn with(path: &str, value: serde_json::Value) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        match v.pointer_mut(path) {
+            Some(slot) => *slot = value,
+            None => {
+                let (parent, key) = path.rsplit_once('/').unwrap();
+                v.pointer_mut(parent).unwrap().as_object_mut().unwrap().insert(key.into(), value);
+            }
+        }
+        v.to_string()
+    }
+
+    #[test]
+    fn ac_010_26_aliases_and_variants_are_rejected() {
+        for model in ["openrouter/auto", "openai/gpt-oss-120b:free", "openai/gpt-oss-120b:nitro", "openai/gpt-oss-120b:floor", "gpt-oss-120b", "a/b/c", "/x", "openai/"] {
+            assert!(ChatConfig::load(&with("/backends/openrouter/chat/model", model.into()), "openrouter").is_err(), "{model}");
+        }
+        assert!(ChatConfig::load(&with("/backends/openrouter/chat/model", "openai/gpt-oss-20b".into()), "openrouter").is_ok());
+    }
+
+    #[test]
+    fn ac_010_26_reasoning_fields_are_checked() {
+        let p = "/backends/openrouter/chat";
+        for (field, value, ok) in [
+            ("reasoningEffort", serde_json::json!("minimal"), true),
+            ("reasoningEffort", serde_json::json!("high"), false),
+            ("reasoningEffort", serde_json::json!(null), false),
+            ("reasoningAllowanceTokens", serde_json::json!(0), true),
+            ("reasoningAllowanceTokens", serde_json::json!(2000), true),
+            ("reasoningAllowanceTokens", serde_json::json!(2001), false),
+            ("hosts", serde_json::json!([]), false),
+            ("hosts", serde_json::json!(["a", "a"]), false),
+            ("hosts", serde_json::json!(["Upper"]), false),
+            ("hosts", serde_json::json!([""]), false),
+            ("hosts", serde_json::json!(["a", "b", "c", "d", "e", "f", "g", "h", "i"]), false),
+            ("hosts", serde_json::json!(["deepinfra", "x-1"]), true),
+        ] {
+            assert_eq!(ChatConfig::load(&with(&format!("{p}/{field}"), value.clone()), "openrouter").is_ok(), ok, "{field} = {value}");
+        }
+        for (field, value) in [("reasoningEffort", serde_json::json!("low")), ("reasoningAllowanceTokens", 0.into()), ("hosts", serde_json::json!(["x"]))] {
+            assert!(ChatConfig::load(&with(&format!("/backends/fake/chat/{field}"), value), "fake").is_err(), "{field} on fake");
+        }
+    }
+
+    #[test]
+    fn ac_010_26_reservation_includes_the_reasoning_allowance() {
+        let c = ChatConfig::load(CONFIG_JSON, "openrouter").unwrap();
+        let req = ChatRequest { model: "m".into(), system: "a".repeat(10), turns: vec![Turn { role: Role::User, text: "b".repeat(20) }], max_tokens: 300 };
+        // ceil(30 / 3) = 10 input tokens → 1; (300 + 500) output tokens at 0.5 → 400.
+        assert_eq!(c.reserve_micros(&req), 401);
+        assert_eq!(ChatConfig::load(CONFIG_JSON, "fake").unwrap().reserve_micros(&req), 151, "fake is unchanged");
     }
 
     #[test]
@@ -312,7 +535,8 @@ mod tests {
     #[test]
     fn ac_010_4_config_is_validated_at_startup() {
         let good: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
-        assert!(ChatConfig::load(CONFIG_JSON, "openrouter").is_err(), "no entry for the chosen backend");
+        assert!(ChatConfig::load(CONFIG_JSON, "groq").is_err(), "no entry for the chosen backend");
+        assert!(ChatConfig::load(CONFIG_JSON, "openrouter").is_ok(), "the openrouter entry is valid");
         let cases: [(&str, serde_json::Value); 9] = [
             ("/monthlyCapUsd", 0.into()),
             ("/monthlyCapUsd", (-1).into()),

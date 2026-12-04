@@ -32,7 +32,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or take down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified) | Shipped |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Shipped |
-| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-42; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
+| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
@@ -345,17 +345,18 @@ Shipped. `MODERATION_BACKEND=jev` needs `TYPESAFE_API_KEY` and `OPENAI_MODERATIO
 
 ## CHG-029: Real chat backend
 
-Specced, not built, and built after CHG-028. Until it's built, the paths below are the proposal's plan, not code on `main`. Running it against the real model needs `OPENROUTER_API_KEY` plus CHG-028's `OPENAI_MODERATION_API_KEY` (Q340); building and testing it needs none.
+Shipped. Running it against the real model needs `OPENROUTER_API_KEY` plus CHG-028's `OPENAI_MODERATION_API_KEY` (Q340); building and testing it needs none.
 
-- **Spec:** SPEC-010, AC-010-25 to AC-010-42, and AC-010-2, -3, -4, -5, -7, -10, -13, -16, -20, -21 and -23 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
-- **Change:** `changes/CHG-029-real-chat-llm-backend/`
-- **API (planned):** no new route. `LLM_BACKEND=openrouter` streams `POST https://openrouter.ai/api/v1/chat/completions` (`openai/gpt-oss-120b`, four ZDR hosts) from the chat reply task, and screens each message and reply with `POST https://api.openai.com/v1/moderations`
-- **Backend (planned):** `llm/openrouter.rs` (`OpenRouterProvider`, request builder, SSE reader and mapper), `chat/screen.rs` (`ChatScreen`, `OpenAiScreen`, `FakeScreen`), `chat.rs` (screens, `screened` and `withheld` refusals), `chat/prompt.rs` (`chat-2026-12-04`), `chat/ledger.rs` (`none` settlement), `api_key.rs` (moved from CHG-028), `llm.rs` (`provider_from_env` with a getter, the `openrouter` config)
-- **Config (planned):** `config/llm.json` (`backends.openrouter.chat`), `compose.yaml` (`fake` by default, `OPENROUTER_API_KEY` passed through empty)
-- **Frontend (planned):** `lib/chat-api.ts` and `components/app/ChatPanel.tsx` (two refusal captions, `end` replaces streamed text), `lib/legal-content.ts` (Privacy Policy and Terms of Use)
-- **Data (planned):** a migration widening `chat_message.refusal` (`screened`, `withheld`) and `llm_usage.usage_source` (`none`)
-- **Tests (planned):** `llm/tests/openrouter.rs` against a mock vendor server with SSE fixtures in `llm/tests/fixtures/` (AC-010-25 to AC-010-33, AC-010-39), `chat/screen.rs` and `chat/tests.rs` (AC-010-34 to AC-010-37), opt-in live `ac_010_41_live_smoke` and `ac_010_42_live_eval` over `chat/tests/eval-seed.jsonl`, `ChatPanel.test.tsx` (AC-010-38), `e2e/chat.spec.ts` (AC-010-40), `lib/legal-content.test.ts` (AC-011-5, AC-011-6)
+- **Spec:** SPEC-010, AC-010-25 to AC-010-43, and AC-010-2, -3, -4, -5, -7, -10, -13, -16, -20, -21 and -23 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
+- **Change:** `changes/archive/CHG-029-real-chat-llm-backend/`
+- **API:** no new route. `LLM_BACKEND=openrouter` streams `POST https://openrouter.ai/api/v1/chat/completions` (`openai/gpt-oss-120b`, four ZDR hosts) from the chat reply task, and screens each message and reply with `POST https://api.openai.com/v1/moderations`
+- **Backend:** `llm/openrouter.rs` (`OpenRouterProvider`, request builder, SSE reader and mapper), `chat/screen.rs` (`ChatScreen`, `OpenAiScreen`, `FakeScreen`), `chat.rs` (screens, `screened` and `withheld` refusals), `chat/prompt.rs` (`chat-2026-12-04`), `chat/ledger.rs` (`none` settlement), `api_key.rs` (moved from CHG-028), `llm.rs` (`provider_from_env` with a getter, the `openrouter` config)
+- **Config:** `config/llm.json` (`backends.openrouter.chat`), `compose.yaml` (`fake` by default, `OPENROUTER_API_KEY` passed through empty)
+- **Frontend:** `lib/chat-api.ts` and `components/app/ChatPanel.tsx` (two refusal captions, `end` replaces streamed text), `lib/legal-content.ts` (Privacy Policy and Terms of Use)
+- **Data:** a migration widening `chat_message.refusal` (`screened`, `withheld`) and `llm_usage.usage_source` (`none`); `20261213000002_chat_screen_in_passed.sql` adds `chat_message.screen_in_passed`, set when the provider was called, so only screened user text goes back into history (AC-010-37)
+- **Tests:** `llm/tests/openrouter.rs` against a mock vendor server with SSE fixtures in `llm/tests/fixtures/` (AC-010-25 to AC-010-33, AC-010-39), `chat/screen.rs` and `chat/tests.rs` (AC-010-34 to AC-010-37), opt-in live `ac_010_41_live_smoke` and `ac_010_42_live_eval` over `chat/tests/eval-seed.jsonl`, `ChatPanel.test.tsx` (AC-010-38), `e2e/chat.spec.ts` (AC-010-40), `lib/legal-content.test.ts` (AC-011-5, AC-011-6)
 - **Decisions:** Q22, Q44, Q109, Q156, Q157, Q238, Q239, Q266, Q293, Q303, Q305, Q333 (this feature next), Q334 (transport), Q335 (model and hosts), Q336 (reasoning), Q337 (the screens), Q338 (what's sent), Q339 (timeouts and errors), Q340 (spend), Q341 (legal text), Q342 (tests and eval), Q343 (what's left out)
+- **Shipped notes:** migration `20261213000001_chat_real_backend.sql`; pure-function tests in `llm/openrouter/tests.rs`, the mock in `llm/tests/mock.rs`, screen tests in `chat/screen/tests.rs`, eval in `chat/tests/eval.rs`. Running it for real: `docs/running-the-real-chat.md`.
 
 ## CHG-031: Production sign-in
 

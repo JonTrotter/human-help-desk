@@ -175,7 +175,8 @@ describe('CHG-028 the real classifier in the legal text', () => {
     expect(other).toContain('TypeSafe AI, in the United States')
     expect(other).toContain('We don’t send your name, email address, or account ID')
     expect(other).toContain('isn’t sent to TypeSafe')
-    expect(other).toContain('no chat text is sent to another company')
+    // CHG-029 replaced this sentence (AC-011-5, modified).
+    expect(other).not.toContain('no chat text is sent to another company')
     expect(other).toContain('We don’t sell your information or share it for advertising')
     expect(doc.summary.join(' ')).toContain('pass our automatic check are public')
     expect(sectionText(doc, 'who-can-see-it')).toContain('once one passes the automatic check')
@@ -189,5 +190,21 @@ describe('CHG-028 the real classifier in the legal text', () => {
   })
   it('AC-011-7: the Content Policy public section says checked content is public right away', () => {
     expect(sectionText(LEGAL_DOCUMENTS['content-policy'], 'public')).toContain('are public right away')
+  })
+})
+
+describe('CHG-029 the real chat backend in the legal text', () => {
+  it('AC-011-5: the Privacy Policy names OpenRouter, the hosts, and what chat sends', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const other = sectionText(doc, 'other-companies')
+    expect(other).toContain('OpenRouter, in the United States')
+    expect(other).toContain('keeping no prompts or replies')
+    expect(other).toContain('We don’t send your name, email address, or account ID')
+    expect(other).not.toContain('no chat text is sent to another company')
+    expect(doc.summary.join(' ')).toContain('An AI model at another company writes')
+  })
+
+  it('AC-011-6: the Terms say chat replies are written by an AI model', () => {
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('written by an AI model')
   })
 })
