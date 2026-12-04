@@ -94,6 +94,109 @@ Every remaining page needs to know who is signed in. Sign-in works fully locally
 
   axe shall pass on `/account-type` for a first choice and for a change, in both themes at both viewports.
 
+**What the site stores about an account (Q382)**
+- **AC-003-39**: Every database column that holds an account's subject shall be listed in one registry, `account::registry::SUBJECT_COLUMNS`, with how export (AC-003-41) and erasure (AC-003-46) treat it. Today that is: `auth_session.subject`, `account_type.subject`, `account_type_change.subject`, `account_export.subject`, `account_deletion.subject`, `ticket.author_subject`, `ticket_reply.author_subject`, `moderation_appeal.author_subject`, `moderation_decision.moderator_subject`, `kb_revision.author_subject`, `kb_article.created_by_subject`, `chat_conversation.owner_sub`, `chat_message.owner_sub`, `chat_cleared_send.owner_sub` and `llm_usage.owner_sub`. A test shall read `information_schema.columns` in the migrated test database and fail if any column named `subject`, `owner_sub` or ending in `_subject` is missing from the registry, or if the registry names a column that doesn't exist, so a future table can't hold an account ID that export and deletion don't know about.
+
+**Export (Q388, Q389)**
+- **AC-003-40**: When a signed-in visitor sends `POST /api/me/export` with a same-origin `Origin` header, the API shall return `200` with the JSON document AC-003-41 describes, built in one `REPEATABLE READ READ ONLY` transaction, with `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="human-help-desk-data-<YYYY-MM-DD>.json"` (the UTC date), `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Any request body is ignored. It shall record one `account_export` row (`id`, `subject`, `created_at`), delete every `account_export` row older than 1 hour in the same transaction as the insert, and write one `info` log line, `data exported`, with the row's `id` and never the account's name, email or subject. It shall refuse, store nothing and write no log line, when:
+  - there's no valid session: `401` with the JSON error body
+  - the `Origin` header is missing or isn't the app's own origin: `403` ("Download your data from Human Help Desk itself.")
+  - the body is over 1 KiB: `413`
+  - the account already has 3 `account_export` rows in the last hour: `429` ("You can download your data 3 times an hour. Try again later.") with `Retry-After` set to the whole seconds until the oldest of those 3 is an hour old
+
+  The checks run in this order, the first match wins, and every error body is the existing JSON error shape with `Cache-Control: no-store`.
+- **AC-003-41**: The export shall be one JSON object, field names in camelCase and times in RFC 3339 UTC, holding every row about the account and nothing else:
+  - `format` (`"hhd-export/1"`) and `exportedAt`
+  - `account`: `subject`, `name`, `email`, `roles` (effective, AC-003-30), `accountType`, `accountTypeLocked` and `authenticatedAt`, from the current session
+  - `sessions`: each of the account's sessions that hasn't expired: `createdAt`, `lastSeenAt`, `current` (true for the one making the request)
+  - `accountTypeChanges`: `from`, `to`, `changedAt`
+  - `tickets`: each ticket the account filed: `number`, `type`, `summary`, `description`, `affectedName`, `affectedRole`, `affectedTenureYears`, `impact`, `urgency`, `priority`, `state`, `moderationStatus`, `isPublic`, `contentDeleted`, `createdAt`, `moderationDecidedAt`, and `moderation`
+  - `replies`: each reply the account wrote: `id`, `ticketNumber`, `body`, `authorRole`, `moderationStatus`, `isPublic`, `contentDeleted`, `createdAt`, and `moderation`
+  - `moderation` (on each ticket, reply and KB revision above): `checks` (`outcome`, `reasons`, `createdAt` of each verdict) and `decisions` (`decision`, `createdAt` of each decision)
+  - `appeals`: each appeal the account filed: `itemKind`, `ticketNumber` or `replyId`, `reason` (`""` once purged), `status`, `createdAt`, `decidedAt`
+  - `kbRevisions`: each KB revision the account wrote, drafts included: `article` (`KB` number), `revision`, `status`, `title`, `category`, `summary`, `appliesTo`, `symptoms`, `cause`, `resolution`, `note`, `contentDeleted`, `createdAt`, `updatedAt`, `submittedAt`, `publishedAt`, and `moderation`
+  - `kbArticlesCreated`: the `KB` numbers of articles the account created
+  - `chat`: `null`, or `persona`, `createdAt`, `lastMessageAt` and `messages` (`role`, `body`, `status`, `refusal`, `createdAt`, `completedAt`), in order
+  - `chatUsage`: the account's `llm_usage` rows: `useCase`, `model`, `tokensIn`, `tokensOut`, `costMicros`, `createdAt`
+  - `chatClearedSends`: `createdAt` of each `chat_cleared_send` row
+  - `moderatorDecisions`: decisions the account made as a Moderator: `itemKind`, `ticketNumber`, `replyId` or `kbRevisionId`, `decision`, `note`, `createdAt`
+  - `notIncluded`: fixed strings naming what isn't in the file and where it is: the sign-in service's own record of the account (its account console), other people's replies and edits, and Moderators' names and notes on the account's content
+
+  Text already deleted (CHG-026) is exported as `""` with `contentDeleted: true`.
+- **AC-003-42**: The export shall contain no other account's data: no other subject, name or email; no reply, KB revision or appeal written by another account, even on the account's own ticket or article; no Moderator's subject, name or note on the account's own content (`moderation.decisions` carries only the decision and time); no `reviewedBy`; and nothing the server keeps for its own use: session ID hashes, ID tokens, login attempts, content hashes, raw classifier scores, `backend` or `model` of a verdict, or ledger reservation details.
+
+**Re-authentication (Q384)**
+- **AC-003-43**: `GET /api/auth/login?reauth=1` shall add `prompt=login` and `max_age=0` to the authorization request and store `reauth = true` on the login attempt, so Keycloak asks the person to sign in again even with a live Keycloak session (for staff, with their passkey, CHG-031). The callback shall store the ID token's `auth_time` claim as the new session's `authenticated_at` (`NULL` when the token has none). For a `reauth` attempt, it shall create no session and redirect to `/sign-in?error=1` (AC-003-5) unless `auth_time` is present and no earlier than 60 seconds before the attempt was created. A session's sign-in is **recent** while `authenticated_at` is within the last 10 minutes.
+
+**Deletion (Q383, Q385, Q386)**
+- **AC-003-44**: When a signed-in visitor sends `POST /api/me/deletion` with `Content-Type: application/json` and the body `{ "confirm": "delete my account" }`, the API shall, in one transaction under the account's advisory lock (the one AC-003-32 takes):
+  - if the account has an open `account_deletion` row (a second session racing the first), return that row as below and change nothing else
+  - otherwise insert an `account_deletion` row (`id`, `subject`, `requested_at`, `completed_at` `NULL`) and erase the account's data (AC-003-45)
+
+  and then return `200` with `{ "requestId": <id>, "endSessionUrl": <url> }`, where `endSessionUrl` is the Keycloak end-session URL AC-003-8 builds from the current session's ID token, a `Set-Cookie` that clears `hhd_session`, and `Cache-Control: no-store`. It shall write one `info` log line, `account deleted`, with the request's `id` and the number of rows deleted, purged and anonymized per table, and never the account's name, email or subject. It shall refuse, change nothing and write no log line, when:
+  - there's no valid session: `401` with the JSON error body
+  - the `Origin` header is missing or isn't the app's own origin: `403` ("Delete your account from Human Help Desk itself.")
+  - the content type isn't JSON: `415`; the body is over 1 KiB: `413`; the body isn't JSON with exactly the one field `confirm` whose value is exactly `delete my account`: `400` ("Type delete my account to confirm.")
+  - the ID token carried `moderator` or `admin`: `409` ("Moderator and Admin accounts are removed by an administrator.")
+  - the session's sign-in isn't recent (AC-003-43): `403` with `code: "reauth_required"` ("Sign in again to delete your account.")
+
+  The checks run in this order and the first match wins.
+- **AC-003-45**: Erasing an account's data (`account::erase`, used by AC-003-44 and AC-003-48) shall, for the subject, in the calling transaction:
+  - `auth_session`: delete every row, so every session ends at its next request
+  - `account_type`: delete the row. `account_type_change`: keep (its trigger keeps rows 90 days, AC-003-34)
+  - `chat_conversation`: delete (its `chat_message` rows go with it). `chat_cleared_send`: delete. `llm_usage`: set `owner_sub` to `NULL` and keep (400 days, Q240)
+  - `account_export`: delete
+  - `moderation_appeal` by the account: an open appeal is deleted and its item's `appeal_open` cleared; a decided appeal has its reason purged (`reason = ''`, `reason_purged_at = now()`) if it isn't already
+  - `ticket` and `ticket_reply` by the account: `pending` or `held` rows are deleted (with what cascades from them: verdicts, decisions, appeals, and replies on a deleted ticket); `rejected` rows have their text purged now exactly as CHG-026's purge does (AC-009-36), whatever their age; `published` rows keep their text
+  - `kb_revision` by the account: `draft`, `pending` and `held` rows are deleted; `rejected` rows have their text purged now (AC-009-36); `published` rows keep their text
+  - `kb_article`: `created_by_subject` is set to `NULL`; an article that was never published (`live_revision_id IS NULL`) and has no revision left is deleted
+  - every remaining ticket, reply, appeal and KB revision the account wrote: `author_subject` becomes `system:deleted` and `author_name` becomes `''`
+  - `moderation_decision` made by the account: `moderator_subject` becomes `system:deleted` and `moderator_name` `''`; the decision and its note are kept
+  - `moderation_verdict`: no subject; it goes only with an item deleted above
+  - `account_deletion`: keep (AC-003-47)
+
+  `system:deleted` (`account::DELETED_SUBJECT`) is one constant shared by every deleted account, so nothing links two of a deleted account's rows to each other beyond what the content itself says.
+- **AC-003-46**: For a row whose `author_subject` or `moderator_subject` is `system:deleted`, every API shall return no name to any reader, Moderators and Admins included: `authorName` is `null` on tickets, replies, the moderation queue and appeals, and on KB revision history; `reviewedBy` and an appeal's original Moderator name are `null`. No reader is ever that row's author: `shows_author_name`, the reply query's author test and `canReply`'s author test are false for it. The web already renders a `null` name without a placeholder (AC-006-45, AC-001-53, AC-001-55).
+
+**Finishing in Keycloak (Q381, Q387)**
+- **AC-003-47**: While an account has an open `account_deletion` row, the callback (AC-003-4) shall verify the ID token as usual and then create no session and redirect to `/sign-in?error=deleted`, logging the reason `account deletion pending` without the subject. It shall likewise refuse, with `/sign-in?error=1`, any ID token whose `sub` starts with `system:`, so no identity can ever claim `system:deleted` or the seed's `system:seed`. A partial unique index shall allow at most one open `account_deletion` row per subject.
+- **AC-003-48**: The API binary shall take two subcommands, run by an Admin inside the app's container and never reachable over HTTP:
+  - `hhd-api account-deletions list` prints one line per open request, oldest first: `id`, `requested_at`, days waiting and `subject` (the account's Keycloak user ID, which the Admin needs to find it), and exits `0`
+  - `hhd-api account-deletions complete <id>`, in one transaction under the account's advisory lock: runs AC-003-45's erase for the request's subject again (catching anything a request already in flight wrote after the first erase), sets `completed_at = now()` and `subject = NULL`, deletes completed rows whose `completed_at` is over 90 days old, prints the per-table counts, and exits `0`. An unknown or already completed `id` exits non-zero with a message and changes nothing.
+
+  Neither contacts Keycloak. With no arguments the binary serves as today; any other argument exits non-zero with a usage line. The existing hourly retention task shall also write one `warn` log line, `account deletions waiting`, with the count and the oldest request's age in days, whenever an open request is more than 7 days old.
+- **AC-003-49**: `docs/account-deletion.md` shall give exact steps for completing a deletion: locally (the admin console at `http://localhost:8081` with the bootstrap admin, Users, search by ID, Delete; then `docker compose exec app /app/hhd-api account-deletions complete <id>`), and in production under CHG-030 and CHG-031 (Q355, Q364: the admin console through SSM port forwarding, delete the user by ID, then `account-deletions complete <id>` in the app container through an SSM session), plus: checking the list weekly, the 30-day promise, why a deleted user must be deleted in Keycloak *before* `complete` (completing lifts the sign-in block), and that deleting a Keycloak user also removes its identity-provider links, passkeys and sessions.
+
+**Web (Q390)**
+- **AC-003-50**: `/account` shall show, to a signed-in visitor, the H1 "Your account", the account's name and email, its account type linking to `/account-type`, and two sections:
+  - "Download your data": "Get a copy of everything Human Help Desk stores about you, as a JSON file." and a button "Download your data". Pressing it sends AC-003-40's request; while in flight the button is disabled and reads "Preparing…"; on `200` the browser saves the file under the response's file name and a `role="status"` region says "Your data is downloading."; on any failure a `role="alert"` region shows the API's message, or "We couldn't prepare your data. Try again." without one.
+  - "Delete your account": for an account whose roles include `moderator` or `admin`, "Moderator and Admin accounts are removed by an administrator." and nothing else; otherwise "Delete your account and everything that hasn't been published." and a link "Delete your account" to `/account/delete`.
+
+  A signed-out visitor is sent to `/sign-in?returnTo=%2Faccount`.
+- **AC-003-51**: `/account/delete` shall show the H1 "Delete your account" and this list:
+  - "Your chat, your account type, your drafts, and anything you wrote that hasn’t been published are deleted now."
+  - "Rejected content has its text deleted now. Open appeals are withdrawn."
+  - "Published tickets, replies, and Knowledge Base edits stay on the site, without your name."
+  - "You’re signed out everywhere, and you can’t sign in to this account again. Your sign-in details are removed within 30 days."
+  - "This can’t be undone. Download your data first if you want a copy." ("Download your data" links to `/account`)
+
+  Then:
+  - when `GET /api/me`'s `signedInRecently` is false: "For your security, sign in again before you delete your account." and a primary button "Sign in again" that goes to `/api/auth/login?reauth=1&returnTo=%2Faccount%2Fdelete`
+  - otherwise: a text field labelled "To confirm, type delete my account", and a button "Delete account" (the destructive style, its label says what it does). Submitting with any other value shows "Type delete my account to confirm." under the field, tied by `aria-describedby`, marks it `aria-invalid`, moves focus to it and sends nothing. While in flight the button is disabled and reads "Deleting…". On `200` the page goes to `/account/deleted`, passing `endSessionUrl` in navigation state. On `403` `reauth_required` it shows the sign-in-again state. On `409` it shows the API's message in place of the form. On any other failure a `role="alert"` region shows the API's message, or "We couldn't delete your account. Try again." without one.
+  - for an account whose roles include `moderator` or `admin`: "Moderator and Admin accounts are removed by an administrator." in place of everything after the list
+
+  A signed-out visitor is sent to `/sign-in?returnTo=%2Faccount%2Fdelete`. The text is plain, with no jokes (style guide §3: auth).
+- **AC-003-52**: `/account/deleted` shall show, signed out, the H1 "Your account is deleted", "We’ve deleted your data. Published tickets, replies, and Knowledge Base edits stay on the site without your name. Your sign-in details are removed within 30 days.", and, when navigation state holds an `endSessionUrl`, a primary button "Finish signing out" that goes there (Keycloak then returns to Home, AC-003-8); otherwise a link "Go to Home".
+- **AC-003-53**: `/account`, `/account/delete` (both states), `/account/deleted` and `/sign-in?error=deleted` shall meet WCAG 2.2 AA in both themes at mobile and desktop widths: keyboard operable with a visible focus ring, every status and error announced (`role="status"` or `role="alert"`), targets at least 24 by 24 CSS pixels, the destructive button identified by its text and not only by color, and colors and spacing from tokens only.
+- **AC-003-54** (E2E): The Playwright suite shall create a fresh account through the local Keycloak's admin API (CHG-032's `e2e/keycloak-admin.ts`), sign in, choose User, file a ticket and send a chat message, then:
+  - from `/account`, download the data, parse it, and find the ticket's summary, the chat message and the account's email, and none of the seeded accounts' names or emails
+  - open `/account/delete`, see the sign-in-again state, sign in again through Keycloak's form (which `prompt=login` shows even with a live Keycloak session), type the phrase, delete, land on `/account/deleted`, finish signing out, and see `/api/me` return `401`
+  - sign in again through Keycloak's form and land on `/sign-in?error=deleted`; as the seeded `moderator`, open the ticket and see no author name
+  - play the Admin: delete the Keycloak user through the admin API, run `docker compose exec -T app /app/hhd-api account-deletions list` and `complete <id>`, and see the request gone from the list
+  - as the seeded `moderator`, see on `/account` the staff message and no delete link, and get `409` from `POST /api/me/deletion` (the staff check runs before the recent-sign-in check)
+
+  axe shall pass on every page in AC-003-53, in both themes at both viewports.
+
 ## Design
 
 ### Account type (CHG-032)
@@ -120,10 +223,29 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 | AC-003-10 | `AppShell.test.tsx` (AC-003-10) |
 | AC-003-11 | `SignInPage.test.tsx` (AC-003-11 ×2), `e2e/sign-in.spec.ts` (AC-003-11) |
 | AC-003-12 | `e2e/sign-in.spec.ts` (AC-003-12), `e2e/a11y.spec.ts` (AC-003-12: `/sign-in` and `/sign-in?error=1`, 2 themes × 2 viewports) |
+| AC-003-39 | `auth::tests::account::ac_003_39_registry_matches_every_subject_column` |
+| AC-003-40 | `ac_003_40_export_returns_an_attachment_and_records_a_row`, `ac_003_40_export_refusals_run_in_order` |
+| AC-003-41, AC-003-42 | `ac_003_41_ac_003_42_export_holds_the_account_rows_and_nothing_else` |
+| AC-003-43 | `ac_003_43_reauth_login_asks_for_credentials_again`, `ac_003_43_reauth_needs_a_fresh_auth_time`, `ac_003_7_signed_in_recently_is_false_without_or_after_ten_minutes` |
+| AC-003-44 | `ac_003_44_deletion_refusals_run_in_order`, `ac_003_44_deletion_ends_every_session_and_returns_the_end_session_url`, `ac_003_44_a_second_request_returns_the_open_one` |
+| AC-003-45 | `ac_003_45_erase_deletes_purges_and_anonymizes` |
+| AC-003-46 | `ac_003_46_no_reader_sees_or_is_a_deleted_author` |
+| AC-003-47 | `ac_003_47_pending_deletion_and_reserved_subjects_get_no_session` |
+| AC-003-48 | `ac_003_48_cli_parses_only_its_two_subcommands`, `ac_003_48_list_and_complete` |
+| AC-003-49 | `docs/account-deletion.md` (no automated test) |
+| AC-003-50 to AC-003-53 | `AccountPages.test.tsx` (AC-003-50 ×4, AC-003-51 ×4, AC-003-52, AC-003-11), axe in each |
+| AC-003-54 | Not built yet: the `account` E2E suite is outstanding (see the CHG-033 PR) |
 
 **Implementation (CHG-023):** The Sign in page links the Terms of Use and Privacy Policy (SPEC-011, AC-011-10).
 
 ## History
 
+- CHG-033 (2026-12-04): account deletion and data export. Added AC-003-39 to AC-003-54. Modified:
+  - **AC-003-3** (modified): `GET /api/auth/login` also accepts `reauth=1` (AC-003-43). Any other value of `reauth` is ignored.
+  - **AC-003-4** (modified): the callback also stores `auth_time` as `authenticated_at` (AC-003-43) and, after verifying the ID token, refuses as AC-003-47 says. The redirect steps are otherwise unchanged.
+  - **AC-003-6** (modified): a session also stores `authenticated_at`; it is never sent to the browser except as `GET /api/me`'s `signedInRecently` and the export's `authenticatedAt`.
+  - **AC-003-7** (modified): `GET /api/me` also returns `signedInRecently` (AC-003-43's rule).
+  - **AC-003-10** (modified): the account's display name in the top bar is a link to `/account`, with the accessible name "Your account: <name>".
+  - **AC-003-11** (modified): with `error=deleted`, `/sign-in` shows "This account is being deleted" and "You deleted this account. Its sign-in details are removed within 30 days. After that, you can sign in again to start a new account.", with a link to Home and no "Try again" button.
 - CHG-032 (2026-12-04): onboarding account type. Added AC-003-29 to AC-003-38; modified AC-003-4, AC-003-7 and AC-003-10. Scope: the onboarding role choice moved from Out to In.
 - CHG-006 (2026-12-01): added.
