@@ -1,0 +1,10 @@
+version: 0.1
+projects:
+  - path: infra/aws/base
+    name: base
+    usage_file: infra/aws/infracost-usage.yml
+    terraform_vars: { budget_email: "unused@example.com" }
+  - path: infra/aws/stack
+    name: stack
+    usage_file: infra/aws/infracost-usage.yml
+    terraform_vars: { cloudflare_account_id: "unused" }

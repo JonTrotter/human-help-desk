@@ -24,8 +24,8 @@ variables {
 run "ac_012_12_ecr_repositories" {
   command = plan
   assert {
-    condition     = toset(keys(aws_ecr_repository.this)) == toset(["hhd/app", "hhd/checker", "hhd/keycloak", "mirror/postgres", "mirror/cloudflared"])
-    error_message = "AC-012-12: the five repositories."
+    condition     = toset(keys(aws_ecr_repository.this)) == toset(["hhd/app", "hhd/checker", "hhd/keycloak", "mirror/keycloak", "mirror/postgres", "mirror/cloudflared"])
+    error_message = "AC-012-12: the six repositories (mirror/keycloak is the base the keycloak target builds FROM, AC-012-14)."
   }
   assert {
     condition     = alltrue([for r in aws_ecr_repository.this : r.image_tag_mutability == "IMMUTABLE" && one(r.image_scanning_configuration).scan_on_push && one(r.encryption_configuration).encryption_type == "AES256"])

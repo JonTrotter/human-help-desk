@@ -1,0 +1,27 @@
+# Checkov (AC-012-9). Skips are deliberate and explained.
+skip-check:
+  - CKV_AWS_144   # cross-region replication: one region, the dumps are the copy (Q52)
+  - CKV_AWS_18    # S3 access logging: costs money; CloudTrail event history is enough (ADR-0003)
+  - CKV2_AWS_62   # S3 event notifications: not used
+  - CKV_AWS_145   # backup bucket uses SSE-S3 by design (AC-012-26)
+  - CKV_AWS_136   # ECR uses AES-256 by design (AC-012-12)
+  - CKV_AWS_158   # log groups use the default key; no secrets are logged (AC-012-31)
+  - CKV_AWS_337   # SSM parameters use alias/aws/ssm by design (AC-012-29)
+  - CKV_AWS_126   # detailed monitoring is off by design (AC-012-18)
+  - CKV_AWS_88    # the instance needs a public IPv4 address: no NAT (AC-012-18)
+  - CKV2_AWS_11   # VPC flow logs: cost; no ingress at all (AC-012-17)
+  - CKV2_AWS_12   # default SG is managed with no rules (AC-012-16)
+  - CKV_AWS_336   # db and cloudflared need a writable root (AC-012-23)
+  - CKV_AWS_97    # transit encryption for EFS volumes: no EFS
+  - CKV2_GHA_1    # top-level permissions are read-only; jobs widen only what they need
+  - CKV_DOCKER_2  # healthchecks are in the ECS task definitions
+  - CKV_DOCKER_3  # keycloak's image already runs as a non-root user
+  - CKV_AWS_356   # policies on "*" only for actions that don't support resource scoping
+  - CKV_AWS_111   # same
+  - CKV_AWS_290   # hhd-tofu needs write access for base and stack, capped by its boundary (AC-012-8)
+  - CKV_AWS_355   # same
+  - CKV_AWS_109   # same
+  - CKV_AWS_108   # same
+  - CKV2_AWS_5    # security group is attached in a module
+  - CKV2_AWS_57   # SecureStrings are rotated by the runbook, not Secrets Manager
+  - CKV2_AWS_34   # SSM parameters: image digests are plain strings by design

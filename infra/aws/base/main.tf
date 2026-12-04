@@ -2,7 +2,7 @@ data "aws_caller_identity" "current" {}
 
 locals {
   services = ["db", "keycloak", "web"]
-  repos    = ["hhd/app", "hhd/checker", "hhd/keycloak", "mirror/postgres", "mirror/cloudflared"]
+  repos    = ["hhd/app", "hhd/checker", "hhd/keycloak", "mirror/keycloak", "mirror/postgres", "mirror/cloudflared"]
   internal_secrets = {
     "db/password"             = "Postgres superuser"
     "db/keycloak-password"    = "Keycloak's database login"

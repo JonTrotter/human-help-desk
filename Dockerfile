@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# ECR registry for the keycloak target (release.yml); unused by the other targets.
+ARG REGISTRY=local
 # One container: the Axum API serves /api/* and the built SPA (Q8, Q66, Q67).
 
 # ---- Web: tokens -> CSS check, type-check, Vite build ----
@@ -75,3 +77,11 @@ ENV PORT=8080 STATIC_DIR=/app/static RUST_LOG=info
 EXPOSE 8080
 USER nonroot
 ENTRYPOINT ["/app/hhd-api"]
+
+# ---- Keycloak for AWS (SPEC-012, AC-012-14): from the ECR mirror by digest, built for Postgres ----
+# REGISTRY is the account's ECR registry (release.yml). The digest matches infra/aws/images.lock.json.
+FROM ${REGISTRY}/mirror/keycloak@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 AS keycloak
+ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_METRICS_ENABLED=true
+RUN /opt/keycloak/bin/kc.sh build
+COPY deploy/keycloak/hhd-realm.prod.json /opt/keycloak/data/import/hhd-realm.json
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

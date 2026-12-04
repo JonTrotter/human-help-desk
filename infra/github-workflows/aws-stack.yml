@@ -1,0 +1,109 @@
+# Jon's stack controls (SPEC-012, AC-012-27, AC-012-28, AC-012-30, AC-012-37). Manual only, aws-infra only, Jon only.
+name: stack
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [plan, apply-base, start, stop]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: aws-stack
+  cancel-in-progress: false
+env:
+  AWS_REGION: us-east-1
+  TOFU_VERSION: 1.13.0
+  TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+  TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+jobs:
+  stack:
+    name: stack (${{ inputs.action }})
+    if: github.actor == 'JonTrotter'
+    runs-on: ubuntu-24.04
+    environment: aws-infra
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: opentofu/setup-opentofu@v1
+        with: { tofu_version: "${{ env.TOFU_VERSION }}", tofu_wrapper: false }
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+
+      # ---- plan and apply-base: print the plan before any apply ----
+      - name: plan base and stack
+        if: inputs.action == 'plan' || inputs.action == 'apply-base'
+        run: |
+          for l in base stack; do
+            tofu -chdir=infra/aws/$l init -input=false
+            tofu -chdir=infra/aws/$l plan -input=false -out=$l.tfplan
+            tofu -chdir=infra/aws/$l show $l.tfplan
+          done
+      - name: apply base
+        if: inputs.action == 'apply-base'
+        run: tofu -chdir=infra/aws/base apply -input=false base.tfplan
+
+      # ---- start (AC-012-28, AC-012-30) ----
+      - name: check outside keys
+        if: inputs.action == 'start'
+        run: infra/aws/scripts/stack.sh check-outside-keys
+      - name: plan stack
+        if: inputs.action == 'start'
+        run: |
+          tofu -chdir=infra/aws/stack init -input=false
+          tofu -chdir=infra/aws/stack plan -input=false -out=stack.tfplan
+          tofu -chdir=infra/aws/stack show stack.tfplan
+      - name: apply stack
+        if: inputs.action == 'start'
+        run: tofu -chdir=infra/aws/stack apply -input=false stack.tfplan
+      - name: start the instance if a budget action stopped it, and wait for db
+        if: inputs.action == 'start'
+        run: infra/aws/scripts/stack.sh wait-ready
+      - name: restore into empty databases
+        if: inputs.action == 'start'
+        run: infra/aws/scripts/stack.sh restore
+      - name: scale keycloak and web to one
+        if: inputs.action == 'start'
+        run: infra/aws/scripts/stack.sh scale 1
+      - name: wait for health
+        if: inputs.action == 'start'
+        run: curl --fail --silent --show-error --retry 60 --retry-delay 10 --retry-all-errors --max-time 10 https://aws.humanhelpdesk.com/api/health
+
+      # ---- stop (AC-012-27) ----
+      - name: start the instance if stopped, and wait for agents
+        if: inputs.action == 'stop'
+        run: infra/aws/scripts/stack.sh wait-ready
+      - name: drain keycloak and web
+        if: inputs.action == 'stop'
+        run: infra/aws/scripts/stack.sh scale 0
+      - name: shutdown dump
+        if: inputs.action == 'stop'
+        run: infra/aws/scripts/stack.sh backup shutdown
+      - name: check dumps
+        if: inputs.action == 'stop'
+        run: infra/aws/scripts/stack.sh backup check
+      - name: destroy stack
+        if: inputs.action == 'stop'
+        run: |
+          tofu -chdir=infra/aws/stack init -input=false
+          tofu -chdir=infra/aws/stack plan -destroy -input=false -out=destroy.tfplan
+          tofu -chdir=infra/aws/stack show destroy.tfplan
+          tofu -chdir=infra/aws/stack apply -input=false destroy.tfplan
+      - name: how to recover
+        if: failure() && inputs.action == 'stop'
+        run: |
+          echo "::error::stop failed before destroying anything. Nothing was destroyed."
+          echo "To bring web and keycloak back: run this workflow with 'start', or:"
+          echo "  aws ecs update-service --cluster hhd --service keycloak --desired-count 1"
+          echo "  aws ecs update-service --cluster hhd --service web --desired-count 1"

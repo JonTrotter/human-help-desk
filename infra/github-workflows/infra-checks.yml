@@ -1,0 +1,115 @@
+# Infra checks for pull requests (SPEC-012, AC-012-9 to AC-012-11). No cloud credentials, nothing applies.
+name: infra-checks
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/**", "Dockerfile", "deploy/keycloak/**"]
+permissions:
+  contents: read
+concurrency:
+  group: infra-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  TOFU_VERSION: 1.13.0
+jobs:
+  tofu:
+    name: tofu (${{ matrix.layer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        layer: [bootstrap, base, stack]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: opentofu/setup-opentofu@v1
+        with: { tofu_version: "${{ env.TOFU_VERSION }}", tofu_wrapper: false }
+      - run: tofu fmt -check -recursive infra/aws
+      - run: tofu -chdir=infra/aws/${{ matrix.layer }} init -backend=false -lockfile=readonly
+      - run: tofu -chdir=infra/aws/${{ matrix.layer }} validate
+      - run: tofu -chdir=infra/aws/${{ matrix.layer }} test
+
+  scan:
+    name: scan (tflint, checkov, trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: terraform-linters/setup-tflint@v4
+      - name: tflint
+        run: |
+          tflint --init --config "$PWD/infra/aws/.tflint.hcl"
+          tflint --recursive --config "$PWD/infra/aws/.tflint.hcl" --chdir infra/aws
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - name: checkov
+        run: |
+          pip install --quiet checkov==3.2.*
+          checkov --quiet --compact --framework terraform github_actions dockerfile \
+            --external-checks-dir infra/policy/checkov --config-file infra/policy/checkov.yml \
+            -d infra/aws -d .github/workflows -f Dockerfile
+      - name: trivy
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: config
+          scan-ref: infra/aws
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: infra/policy/.trivyignore
+
+  policy:
+    name: policy tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install --quiet pytest==8.* pyyaml==6.*
+      - run: pytest -q infra/policy/tests
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+      - name: bats (hhd-backup)
+        run: |
+          sudo apt-get install -y --no-install-recommends bats
+          bats infra/aws/scripts/tests/hhd-backup.bats
+
+  infracost:
+    name: infracost (limit $34)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      LIMIT_USD: "34"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: "${{ github.event.pull_request.base.sha }}", path: base }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, path: pr }
+      - uses: infracost/actions/setup@v3
+        with: { api-key: "${{ secrets.INFRACOST_API_KEY }}" }
+      - name: estimate from HCL (no plan, no credentials)
+        run: |
+          set -euo pipefail
+          if [ -f base/infra/aws/infracost.yml ]; then
+            infracost breakdown --config-file base/infra/aws/infracost.yml --format json --out-file /tmp/base.json
+          else
+            echo '{"projects":[],"totalMonthlyCost":"0"}' > /tmp/base.json
+          fi
+          infracost diff --config-file pr/infra/aws/infracost.yml --compare-to /tmp/base.json --format json --out-file /tmp/diff.json
+          total=$(jq -r '.totalMonthlyCost // "0"' /tmp/diff.json)
+          echo "Estimated monthly cost (base + stack): \$${total}"
+          echo "total=$total" >> "$GITHUB_ENV"
+      - name: comment
+        run: infracost comment github --path /tmp/diff.json --repo "$GITHUB_REPOSITORY" --pull-request "${{ github.event.pull_request.number }}" --github-token "${{ github.token }}" --behavior update
+      - name: fail over the limit
+        run: |
+          awk -v t="$total" -v l="$LIMIT_USD" 'BEGIN { if (t + 0 > l + 0) { print "Over budget: $" t " > $" l; exit 1 } }'
