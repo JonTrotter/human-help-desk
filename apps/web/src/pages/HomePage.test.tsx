@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
+import { HomeTicketRow } from '@/pages/home/HomeTicketRow'
 import type { Me } from '@/lib/auth-api'
 import type { KbArticle, KbCategory } from '@/lib/kb-api'
 import type { QueueItem } from '@/lib/tickets-api'
@@ -494,5 +495,32 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
     const signedOut = renderAt('/')
     await within(region('Trending articles')).findAllByRole('listitem')
     await waitFor(async () => expect((await axe(signedOut.container)).violations).toEqual([]))
+  })
+})
+
+describe('Home ticket rows with deleted text (CHG-026)', () => {
+  const row: QueueItem = {
+    number: 'INC0000009',
+    type: 'incident',
+    summary: '',
+    priority: 'P3',
+    state: 'new',
+    createdAt: '2026-12-01T09:14:05Z',
+    affectedHuman: '',
+    contentDeleted: true,
+  }
+
+  it('AC-009-38: a deleted row in My open tickets reads Ticket text deleted', async () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ul aria-label="My open tickets">
+          <HomeTicketRow ticket={row} />
+        </ul>
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole('link', { name: 'Ticket text deleted' })
+    expect(link).toHaveAttribute('href', '/tickets/INC0000009')
+    expect(within(link).getByText('Ticket text deleted')).toHaveClass('text-muted-foreground')
+    expect((await axe(container)).violations).toEqual([])
   })
 })

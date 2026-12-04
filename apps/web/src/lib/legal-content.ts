@@ -120,7 +120,8 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Sessions: until they end, as described under Cookies.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
-            'Tickets, replies, Knowledge Base edits, and moderation records: for as long as the site runs. This includes rejected and taken-down text.',
+            'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. We keep a record that the item existed, who wrote it and when, and its moderation record.',
+            'Other tickets, replies, and Knowledge Base edits, and all moderation records: for as long as the site runs. Moderation records hold the check’s scores, a fingerprint of the text, and each Moderator’s decision and note, never the text itself.',
           ),
         ],
       },
@@ -321,7 +322,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Appeals',
         blocks: [
           p(
-            'There’s no way to appeal a decision yet. Rejected and taken-down content stays visible to you, with the note “Not approved”.',
+            'There’s no way to appeal a decision yet. Rejected and taken-down content stays visible to you, with the note “Not approved”, for 30 days after the decision. Then its text is deleted.',
           ),
         ],
       },

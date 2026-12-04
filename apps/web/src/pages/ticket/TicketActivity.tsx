@@ -3,7 +3,7 @@ import { useLocation } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
-import { MODERATION_LABEL } from '@/lib/tickets-api'
+import { DELETED_TEXT, MODERATION_LABEL } from '@/lib/tickets-api'
 import {
   isoDateTime,
   ReplyFieldError,
@@ -75,11 +75,16 @@ function ActivityEntry({
         )}
       </p>
       <div className="mt-2 flex flex-col gap-2">
-        {paragraphs(reply.body).map((p, i) => (
-          <p key={i} className="whitespace-pre-line text-body">
-            {p}
-          </p>
-        ))}
+        {reply.contentDeleted === true ? (
+          // Its text was deleted 30 days after the rejection (AC-009-38).
+          <p className="text-body text-muted-foreground">{DELETED_TEXT.reply}</p>
+        ) : (
+          paragraphs(reply.body).map((p, i) => (
+            <p key={i} className="whitespace-pre-line text-body">
+              {p}
+            </p>
+          ))
+        )}
       </div>
       {moderate && (
         <div className="mt-3 border-t pt-3">

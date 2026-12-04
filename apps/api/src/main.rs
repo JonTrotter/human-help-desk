@@ -268,6 +268,8 @@ async fn main() -> ExitCode {
     moderation::spawn_worker(pool.clone(), classifier);
     // Chat retention runs once now and then hourly (AC-010-15).
     chat::spawn_pruner(pool.clone());
+    // Rejected text is deleted 30 days after the decision; the purge runs once now and then hourly (AC-009-35).
+    moderation::retention::spawn_purger(pool.clone());
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "./static".into());
@@ -582,6 +584,16 @@ Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
             let err = demo_content(Some(bad)).unwrap_err();
             assert!(err.contains("DEMO_CONTENT"), "{err}");
         }
+    }
+
+    #[test]
+    fn ac_009_35_main_spawns_the_purger() {
+        let main = include_str!("main.rs");
+        let body = &main[main.find("async fn main()").unwrap()..];
+        let pruner = body.find("chat::spawn_pruner(pool.clone());").unwrap();
+        let purger = body.find("moderation::retention::spawn_purger(pool.clone());").expect("main spawns the purger");
+        let migrated = body.find("\"database migrated\"").unwrap();
+        assert!(migrated < purger && pruner < purger, "the purger starts after migrations, next to the chat pruner");
     }
 
     #[test]

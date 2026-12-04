@@ -656,6 +656,8 @@ struct RevisionRow {
     submitted_at: Option<String>,
     reviewed_by: Option<String>,
     reviewed_at: Option<String>,
+    /// Whether its text was deleted, 30 days after a rejection (AC-009-37).
+    content_deleted: bool,
 }
 
 fn revision_json(r: &RevisionRow) -> Value {
@@ -667,6 +669,7 @@ fn revision_json(r: &RevisionRow) -> Value {
         "submittedAt": r.submitted_at,
         "reviewedBy": r.reviewed_by,
         "reviewedAt": r.reviewed_at,
+        "contentDeleted": r.content_deleted,
     })
 }
 
@@ -678,11 +681,12 @@ fn revision_select() -> String {
     format!(
         "SELECT r.revision, r.status, (a.live_revision_id IS NOT DISTINCT FROM r.id) AS live, r.author_name, \
                 to_char(r.submitted_at AT TIME ZONE 'UTC', {ISO}) AS submitted_at, d.moderator_name AS reviewed_by, \
-                to_char(d.created_at AT TIME ZONE 'UTC', {ISO}) AS reviewed_at \
+                to_char(d.created_at AT TIME ZONE 'UTC', {ISO}) AS reviewed_at, {deleted} AS content_deleted \
          FROM kb_revision r JOIN kb_article a ON a.id = r.article_id \
          LEFT JOIN LATERAL (SELECT moderator_name, created_at FROM moderation_decision md \
                             WHERE md.kb_revision_id = r.id ORDER BY md.created_at DESC, md.id DESC LIMIT 1) d ON true \
-         WHERE {VISIBLE}"
+         WHERE {VISIBLE}",
+        deleted = crate::moderation::retention::content_deleted_sql("r.status")
     )
 }
 
@@ -765,7 +769,7 @@ async fn load_revision(pool: &PgPool, a: &ArticleRef, user: &CurrentUser, rev: i
         .fetch_optional(pool)
         .await?;
     let Some(row) = row else { return Ok(None) };
-    let (fields, base): (Fields, Option<i32>) = {
+    let (mut fields, base): (Fields, Option<i32>) = {
         let r: RevFields = sqlx::query_as(
             "SELECT r.title, r.category, r.summary, r.applies_to, r.symptoms, r.cause, r.resolution, r.note, \
                     b.revision AS base_revision \
@@ -778,6 +782,20 @@ async fn load_revision(pool: &PgPool, a: &ArticleRef, user: &CurrentUser, rev: i
         .await?;
         (r.f, r.base_revision)
     };
+    // Deleted text is blanked here too, so it's masked from day 30 even before the purge runs (AC-009-37).
+    if row.content_deleted {
+        for f in [
+            &mut fields.title,
+            &mut fields.summary,
+            &mut fields.applies_to,
+            &mut fields.symptoms,
+            &mut fields.cause,
+            &mut fields.resolution,
+        ] {
+            f.clear();
+        }
+        fields.note = None;
+    }
     let mut v = revision_json(&row);
     let category = fields.category.as_deref().map(|slug| {
         let name = CATEGORIES.iter().find(|(s, _)| *s == slug).map_or("", |(_, n)| n);

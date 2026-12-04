@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { ArticleBody } from '@/components/app/ArticleBody'
-import { fetchRevision, NotFoundError, REVISION_LABEL, type Revision } from '@/lib/kb-editor-api'
+import { DELETED_REVISION, fetchRevision, NotFoundError, REVISION_LABEL, type Revision } from '@/lib/kb-editor-api'
 import { isoDateTime } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { LoadError, SignInPrompt } from '@/pages/KbEditorPage'
@@ -38,6 +38,8 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
   if (load.status === 'error') return <LoadError onRetry={() => setAttempt((a) => a + 1)} />
   if (load.status !== 'ok') return <RevisionNotFound number={/^KB\d{7}$/.test(number) ? number : ''} />
   const r = load.data
+  // A rejected revision's text is deleted after 30 days; only the record is shown (AC-009-38).
+  const deleted = r.contentDeleted === true
   return (
     <article className="flex flex-col gap-3">
       <p aria-live="polite" className="sr-only">
@@ -62,7 +64,11 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
           </li>
         </ol>
       </nav>
-      <h1 className="text-h1">{r.title}</h1>
+      {deleted ? (
+        <h1 className="text-h1 text-muted-foreground">{DELETED_REVISION.title}</h1>
+      ) : (
+        <h1 className="text-h1">{r.title}</h1>
+      )}
       <p data-testid="kb-revision-meta" className="text-caption text-muted-foreground">
         <span className="text-mono">v{r.revision}</span> · {REVISION_LABEL[r.status]} · {r.authorName}
         {r.submittedAt && (
@@ -84,9 +90,10 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
         )}
       </p>
       {r.live && <p className="text-small font-semibold">Live</p>}
-      <p className="text-body">{r.summary}</p>
+      {deleted && <p className="text-body text-muted-foreground">{DELETED_REVISION.body}</p>}
+      {!deleted && <p className="text-body">{r.summary}</p>}
       {r.category && <p className="text-small">Category: {r.category.name}</p>}
-      <ArticleBody body={r} />
+      {!deleted && <ArticleBody body={r} />}
       <Link to={`/kb/${r.number}/edit`} className="text-primary underline">
         Edit Article
       </Link>

@@ -1,7 +1,7 @@
 # CHG-026: Rejected text retention: delete rejected and taken-down text after 30 days
 
 - Spec: SPEC-009 (Moderation), `trust-boundary: true` (already set). Adds AC-009-31 to AC-009-39. Modifies AC-009-5, AC-009-8, AC-009-13 and AC-009-18 in SPEC-009, and AC-011-5 and AC-011-7 in SPEC-011 (Legal), because the Privacy Policy and Content Policy must change in the same PR (Q266).
-- Status: approved
+- Status: implemented
 - Depends on: CHG-019 (moderation statuses, verdicts and decisions), CHG-021 (`kb_revision`), CHG-022 (Take Down) and CHG-023 (the legal pages), all merged. Independent of CHG-024 (demo tickets) and CHG-025 (error and offline states), which are building now: it touches none of their files apart from the shared docs, and one test below applies only once CHG-024's seeder exists. One migration, one new background task in the API process, no new route, no new service, no new crate, no new design token, no external keys and no gated paths.
 - Decisions: Q90 and Q228 (what moderation stores; deletion after 30 days left as a follow-up), Q229, Q231 (author labels), Q240 (chat retention, the pattern this follows), Q259 (Take Down), Q262 (deletion and appeals left out of CHG-022), Q266 and Q270 (the legal text says only what the code does, and changes with it), Q276 (retention deletion next in line), and Q280 to Q284 (this change)
 

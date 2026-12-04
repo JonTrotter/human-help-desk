@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { PRIORITY_BADGE, isoDateTime, stateLabel, type QueueItem } from '@/lib/tickets-api'
+import { DELETED_TEXT, PRIORITY_BADGE, isoDateTime, stateLabel, type QueueItem } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
 
 /**
@@ -19,7 +19,12 @@ export function HomeTicketRow({ ticket: t }: { ticket: QueueItem }) {
         <span className="text-mono">{t.priority}</span>
       </span>
       <Link to={`/tickets/${t.number}`} className="flex-1 text-body hover:underline">
-        {t.summary}
+        {t.contentDeleted === true ? (
+          // Its text was deleted 30 days after the rejection (AC-009-38).
+          <span className="text-muted-foreground">{DELETED_TEXT.ticketTitle}</span>
+        ) : (
+          t.summary
+        )}
       </Link>
       <span className="text-small md:shrink-0">{stateLabel(t.state)}</span>
       <span className="text-caption tabular-nums text-muted-foreground md:shrink-0">{isoDateTime(t.createdAt)}</span>

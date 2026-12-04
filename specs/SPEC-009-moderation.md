@@ -3,7 +3,7 @@ id: SPEC-009
 title: Moderation
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223, Q224, Q225, Q226, Q227, Q228, Q229, Q230, Q231, Q232]
+decisions: [Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223, Q224, Q225, Q226, Q227, Q228, Q229, Q230, Q231, Q232, Q280, Q281, Q282, Q283, Q284]
 ---
 
 # SPEC-009: Moderation
@@ -158,7 +158,15 @@ This change builds the whole pipeline with only the `fake` backend, so it needs 
 | Information disclosure | Pending, held or rejected content leaks to Employees, other Users or signed-out visitors through Ticket Detail, replies, the queue, counts or `q` | One rule in `auth.rs` (AC-009-9), applied in SQL for the queue's rows and counts and after the read check for replies. Unreadable tickets get the AC-006-6 `404`. | `ac_009_9_unpublished_tickets_are_404_for_employees_and_others`, `ac_009_9_queue_rows_and_counts_hide_unpublished_tickets_from_employees`, `ac_009_9_unpublished_replies_are_hidden_from_other_readers` |
 | Information disclosure | A shared cache or the back button shows the Spicy box or a decision to another account | `Cache-Control: no-store` and `Vary: Cookie` on every moderation response. | `ac_009_11_every_queue_response_is_private`, `ac_009_12_every_decision_response_is_private` |
 | Information disclosure | Logs or the API expose content, subjects or raw text to the wrong place | Logs carry kind, id, outcome, reasons and latency only. Subjects are never serialized. Notes are returned to no one in this change. | `ac_009_6_worker_logs_never_include_content`, `ac_009_11_queue_items_never_include_subjects` |
-| Information disclosure | **Accepted for now.** Rejected text stays in the database indefinitely, not the research's 30 days | It's visible only to its author, Moderators and Admins. Deletion after 30 days is a follow-up, logged in Q228. | None (no in-app behavior) |
+| Tampering | A bug in the purge deletes text that isn't rejected (published, held, pending content or drafts) | Every update is guarded by the rejected status, `content_purged_at IS NULL` and the 30-day condition (AC-009-34), and a database check refuses `content_purged_at` on any row that isn't rejected (AC-009-36). | `ac_009_31_purge_never_touches_published_held_pending_or_drafts`, `ac_009_36_only_rejected_rows_can_be_purged` |
+| Tampering | Text is deleted early, or for an item whose decision time is missing | One constant, compared with the database clock; rejected rows without `moderation_decided_at` get the migration time, which only starts the clock late (AC-009-31, AC-009-36). | `ac_009_31_purge_keeps_items_decided_less_than_30_days_ago`, `ac_009_36_rejected_rows_without_a_decision_time_get_one` |
+| Repudiation | The purge erases the evidence of what was rejected and by whom | Rows are redacted, never deleted, so cascades never fire; verdicts and decisions are never written by the purge, and `content_purged_at` records when the text went (AC-009-32). | `ac_009_32_purge_keeps_verdict_and_decision_rows`, `ac_009_32_purge_keeps_item_rows_and_their_fields` |
+| Information disclosure | Rejected text outlives the 30 days the Privacy Policy promises, because the purge is late, failing, or hasn't run | Reads treat text as deleted from the moment it's due (AC-009-37). The purge runs at startup and hourly, logs failures, and resumes where it stopped. | `ac_009_37_ticket_detail_masks_text_at_30_days_before_the_purge`, `ac_009_37_replies_and_revisions_mask_text_before_the_purge`, `ac_009_34_failed_batches_resume_on_the_next_run` |
+| Information disclosure | Rejected text survives in the unpublished article's title, the queue's `q` search, or logs | The article title is blanked once nothing is open (AC-009-33); `q` never matches deleted summaries (AC-009-37); purge logs carry counts only (AC-009-35). | `ac_009_33_never_published_article_title_is_blanked_when_every_revision_is_purged`, `ac_009_37_q_never_matches_deleted_text`, `ac_009_35_purge_logs_counts_never_text` |
+| Information disclosure | **Accepted.** A Moderator's note may quote the rejected text, and the content hash can confirm a guessed text | Notes are staff-written, at most 280 characters, returned to no one, and kept as the eval label; hashes are never serialized (Q228, Q284). | None (by design) |
+| Information disclosure | **Accepted.** Deleted text lingers in Postgres dead tuples until autovacuum, and in any future backups | Autovacuum reclaims the space; no backups exist yet, and the change that adds them must state their window (Q266). | None (by design) |
+| Denial of service | A large first purge locks the ticket tables or stalls the request path | Batches of 500 per transaction with `FOR UPDATE SKIP LOCKED`, partial indexes on the due rows, and its own task off the request path and the classification loop (AC-009-34, AC-009-35). | `ac_009_34_purge_works_in_batches`, `ac_009_34_concurrent_purges_purge_each_item_once` |
+| Elevation of privilege | Someone triggers the purge, or changes the period | No route, no input, no environment setting: the period and interval are constants, and the purge runs only from `main` (AC-009-31, AC-009-35). | `ac_009_31_retention_is_30_days`, `ac_009_35_main_spawns_the_purger` |
 | Denial of service | The classifier is down or slow, so items pile up or the API stalls | Classification runs off the request path. Each call has a 5-second timeout. Failures back off and, after 5 attempts, the item is held for a human, never published (AC-009-7). | `ac_009_7_unavailable_classifier_retries_with_backoff_then_holds`, `ac_009_7_timeouts_count_as_failures`, `ac_009_4_no_backend_holds_everything` |
 | Denial of service | Many replicas or a crashed run classify the same item twice, or never | `FOR UPDATE SKIP LOCKED` claims with a 60-second lease. A guarded status update makes a second write a no-op. | `ac_009_6_concurrent_runs_never_classify_an_item_twice`, `ac_009_6_an_expired_lease_is_retried` |
 | Denial of service | Oversized or malformed decision bodies, or deep queue pages | 4 KiB body limit (`413`), strict shape, 280-scalar note; 20 items per page with partial indexes on held items. | `ac_009_12_bodies_over_4_kib_get_413_and_invalid_bodies_get_400`, `ac_009_11_page_validation` |
@@ -229,3 +237,60 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 - **AC-009-15** (modified): the caption becomes "Held by the Spicy box, oldest first. Approved items become public. Rejected items stay visible only to their author and moderators."
 - **AC-009-18** (modified): `GET /api/tickets/:number` adds `isPublic` to the ticket and to each reply. For a `published` ticket, Ticket Detail shows the caption "Public. Anyone can see this ticket." when `isPublic`, and keeps "Visible to its author and help desk staff." when it isn't. On a public ticket, a published reply that isn't public shows the neutral text badge "Not public" after its time, like the other reply badges. The `rejected` note is unchanged, and it also covers a taken-down item.
 
+## Rejected text retention (CHG-026)
+
+Built by CHG-026 (changes/archive/CHG-026-rejected-text-retention).
+
+### Delta (ADDED: SPEC-009 Moderation)
+
+#### What's deleted and when
+- **AC-009-31**: The API shall keep rejected text for exactly one period, `REJECTED_TEXT_RETENTION_DAYS = 30`, a constant in `apps/api/src/moderation/retention.rs` (not an environment setting). An item's text is due for deletion when its status is `rejected` and its `moderation_decided_at` is 30 days or more before the database's `now()`. That covers every way an item becomes `rejected`: the worker's `reject` verdict (AC-009-6), a Moderator's `reject` (AC-009-12) and `take_down` (AC-009-28), for tickets, replies and KB revisions alike. `pending`, `held`, `published` and `draft` items are never due, however old.
+- **AC-009-32**: When it purges an item, the API shall delete its text in place, in one guarded update per batch, and set `content_purged_at = now()`:
+  - a ticket: `summary`, `description`, `affected_name` and `affected_role` become `''`
+  - a reply: `body` becomes `''`
+  - a KB revision: `title`, `summary`, `applies_to`, `symptoms`, `cause` and `resolution` become `''`, and `note` becomes `NULL`
+
+  Everything else on the row is kept: the number or id, `type`, `impact`, `urgency`, `priority`, `state`, `affected_tenure_years`, the author's subject and name, the role, the article and revision numbers, the category, the base revision, `moderation_status`, `is_public` (always `false` for a rejected item) and every timestamp. The purge never deletes a row, so the `ON DELETE CASCADE` links from `moderation_verdict` and `moderation_decision` never fire, and it never writes `moderation_verdict` or `moderation_decision`: every verdict (content hash, backend, model, versions, raw scores, outcome, reasons) and every decision (content hash, verdict seen, Moderator subject and name, decision, note, time) stays as it was. Replies by other authors on a purged ticket aren't touched.
+- **AC-009-33**: When a KB article has never been published (`live_revision_id IS NULL`) and every one of its revisions has been purged (none is `draft`, `pending`, `held` or unpurged), the purge shall also set that `kb_article` row's `title` to `''`, since the first draft's title is copied there at creation (AC-001-42). An article with any draft or open revision keeps its title, because the author is still working on it.
+
+#### How the purge runs
+- **AC-009-34**: The API shall run the purge as one public function, `moderation::retention::purge_rejected(pool) -> Result<PurgeCounts, sqlx::Error>`, returning how many tickets, replies, KB revisions and articles it changed. It is idempotent and safe to run concurrently:
+  - each update is guarded by `moderation_status = 'rejected'` (`status = 'rejected'` for KB revisions), `content_purged_at IS NULL` and the 30-day condition in its `WHERE` clause, so a second run, or a second replica running at the same moment, changes nothing that's already purged and counts each item once
+  - it works in batches of at most 500 rows per table, each its own transaction, claimed oldest decision first with `FOR UPDATE SKIP LOCKED`, until a batch comes back short, so one run never holds long locks on the tables readers use
+  - a failure in one batch returns the error; the next run picks up where it stopped
+- **AC-009-35**: `main` shall spawn the purger after migrations, next to the moderation worker and the chat pruner (`moderation::retention::spawn_purger(pool)`). It runs once at startup and then every hour (`PURGE_INTERVAL = 3600 s`), as its own task: it never runs inside the 5-second classification loop (AC-009-6), so a slow or failing purge can't delay classification, and the reverse. Each run logs one `info` line, "rejected text purge", with the four counts, or one `error` line with the error. Logs never carry text, ticket numbers, ids or subjects.
+
+#### Storage
+- **AC-009-36**: A migration shall, safe to replay (AC-001-18):
+  - add `content_purged_at TIMESTAMPTZ` (nullable) to `ticket`, `ticket_reply` and `kb_revision`, each with a check that only rejected rows can be purged (`content_purged_at IS NULL OR moderation_status = 'rejected'`; `status` for `kb_revision`), so a bug that targets a published, held or pending item fails in the database instead of deleting it
+  - replace the reply body check (`ticket_reply_body_check`, dropped by name if present) with `char_length(body) BETWEEN 1 AND 2000 OR (content_purged_at IS NOT NULL AND body = '')`, so an empty body exists only on a purged reply
+  - add partial indexes on `moderation_decided_at` for each of the three tables `WHERE <status> = 'rejected' AND content_purged_at IS NULL`, for the purge's claim
+  - set `moderation_decided_at = now()` on any `rejected` row where it's `NULL`, so every rejected item has a clock. That only ever starts the clock late, never early.
+
+#### What readers see
+- **AC-009-37**: The API shall treat an item's text as deleted from the moment it's due (AC-009-31), even if the hourly purge hasn't run yet (as chat does, Q240). One SQL expression, built in `retention.rs` and used by every read below, computes it: `content_purged_at IS NOT NULL OR (<status> = 'rejected' AND moderation_decided_at <= now() - make_interval(days => 30))`. For such an item:
+  - `GET /api/tickets/:number` returns `contentDeleted: true` on the ticket, with `summary`, `description`, `affectedHuman.name` and `affectedHuman.role` as `""`; each reply carries `contentDeleted`, and a deleted reply's `body` is `""`
+  - `GET /api/tickets` (the Ticket Queue and Home) returns `contentDeleted: true` on the item, with `summary` and `affectedHuman` as `""`, and `q` never matches its summary (it can still match its number)
+  - `GET /api/kb/articles/:number/revisions/:rev` returns `contentDeleted: true`, with the text fields as `""` and `note` as `null`
+  - every other item carries `contentDeleted: false` and is unchanged
+
+  Who can read an item doesn't change (AC-009-30): a rejected item stays visible only to its author, Moderators and Admins. A rejected item is never in the Spicy box queue, so AC-009-11 is unchanged.
+- **AC-009-38**: When `contentDeleted` is true, the web shall show what's left of the item in place of its text, in plain words, as muted text (tokens only), never an empty heading or an empty card:
+  - Ticket Detail: the H1 "Ticket text deleted"; the "Not approved" note's text becomes "This ticket wasn't approved in review, and its text was deleted 30 days later. Only its author and moderators can see this record."; the description isn't rendered; the affected human reads "Deleted"
+  - the Ticket Queue (both layouts) and Home's ticket rows: the summary reads "Ticket text deleted" and the affected human reads "Deleted"
+  - a reply on Ticket Detail: the "Not approved" badge stays, and the body is the line "This reply wasn't approved, and its text was deleted 30 days later."
+  - the revision page (`/kb/:number/revisions/:rev`): the H1 "Revision text deleted", the line "This revision wasn't approved, and its text was deleted 30 days later.", and the category; the other fields aren't rendered
+
+  No placeholder is ever stored in the database, so a later wording change needs no migration.
+- **AC-009-39** (axe): axe shall report no violations (the AC-002-2 tags) in the light and dark themes on Ticket Detail with a deleted ticket and a deleted reply, the Ticket Queue with a deleted row, and the revision page with a deleted revision. These run in the existing component tests that already run axe (see the Test map), not in Playwright, because a deleted item needs a 30-day-old decision that E2E can't create.
+
+### Delta (MODIFIED: SPEC-009 Moderation)
+- **AC-009-5** (modified): add, after the transitions table: "A `rejected` item's text is deleted 30 days after its decision (AC-009-31). That changes no status, flag or other field."
+- **AC-009-8** (modified): "Rows are never updated or deleted by the app" stays true and now also covers the purge (AC-009-32): it deletes the item's text, never a verdict.
+- **AC-009-13** (modified): the same for decision rows. A decision's note is the Moderator's text, not the author's, and is kept (Q284).
+- **AC-009-18** (modified): the `rejected` note's text for a ticket whose text was deleted is AC-009-38's. The labels don't change.
+
+### Implementation (CHG-026)
+- API: `apps/api/src/moderation/retention.rs` (`REJECTED_TEXT_RETENTION_DAYS`, `PURGE_INTERVAL`, `PURGE_BATCH`, `PurgeCounts`, `purge_rejected`, `run_and_log`, `spawn_purger`, `content_deleted_sql`), spawned from `apps/api/src/main.rs` after `chat::spawn_pruner`. The migration is `apps/api/migrations/20261210000001_rejected_text_retention.sql`. Reads that mask text: `tickets.rs` (`ticket_sql`, `queue_columns`, `list_where`), `tickets/replies.rs` (`fetch_replies`) and `kb/editor.rs` (`revision_select`, `load_revision`). `content_deleted_sql` is wrapped in `coalesce(…, false)`, so a rejected item without a decision time reads as not deleted (its clock starts late).
+- Web: `lib/tickets-api.ts` (`contentDeleted` on `Ticket`, `Reply` and `QueueItem`; `DELETED_TEXT`), `lib/kb-editor-api.ts` (`contentDeleted` on revisions; `DELETED_REVISION`), `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx`, `pages/TicketQueuePage.tsx`, `pages/home/HomeTicketRow.tsx` and `pages/KbRevisionPage.tsx`. `contentDeleted` is optional in the web types, like `isPublic`, and only `true` changes rendering.
+- Tests: `apps/api/src/moderation/tests/retention.rs` (AC-009-31 to AC-009-37), `main.rs` (`ac_009_35_main_spawns_the_purger`); web: `NewTicketPage.test.tsx`, `ticket/TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `HomePage.test.tsx`, `KbEditorPage.test.tsx` (AC-009-38, AC-009-39).

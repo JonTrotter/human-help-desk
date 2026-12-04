@@ -20,6 +20,7 @@ use serde_json::Value;
 use sqlx::postgres::PgPool;
 
 use crate::auth::{can_read, shows_author_name, Auth, CurrentUser};
+use crate::moderation::retention;
 
 /// Ticket bodies over this many bytes get `413` (AC-006-2). A 4000-scalar description of 4-byte characters is
 /// 16,000 bytes, so this leaves room for it and every other field.
@@ -293,18 +294,25 @@ struct TicketRow {
     author_subject: String,
     author_name: String,
     is_public: bool,
+    content_deleted: bool,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
 }
 
 /// The ticket read, with the creation time and the database clock in the same query (AC-006-33).
-const TICKET_SQL: &str = "SELECT number, type, summary, description, affected_name, affected_role, \
+fn ticket_sql() -> String {
+    format!(
+        "SELECT number, type, summary, description, affected_name, affected_role, \
         affected_tenure_years, impact, urgency, priority, state, moderation_status, author_subject, author_name, is_public, \
+        {} AS content_deleted, \
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch \
-     FROM ticket WHERE number = $1";
+     FROM ticket WHERE number = $1",
+        retention::content_deleted_sql("moderation_status")
+    )
+}
 
 /// One scripted event (AC-006-33).
 #[derive(Serialize)]
@@ -350,6 +358,8 @@ struct TicketDto {
     moderation: String,
     /// Whether anyone, signed in or not, may read it (AC-009-18).
     is_public: bool,
+    /// Whether its text was deleted, 30 days after a rejection (AC-009-37). The text fields are then `""`.
+    content_deleted: bool,
     /// ISO 8601, UTC.
     created_at: String,
     /// `null` for readers `shows_author_name` rejects (AC-006-41, Q258).
@@ -379,7 +389,7 @@ async fn get_ticket(
     let Ok(pool) = auth.pool() else {
         return not_found();
     };
-    let row = sqlx::query_as::<_, TicketRow>(TICKET_SQL).bind(&number).fetch_optional(pool).await;
+    let row = sqlx::query_as::<_, TicketRow>(&ticket_sql()).bind(&number).fetch_optional(pool).await;
     let row = match row {
         Ok(Some(row)) if can_read(viewer, &row.author_subject, &row.moderation_status, row.is_public) => row,
         Ok(_) => return not_found(),
@@ -399,15 +409,18 @@ async fn get_ticket(
         .collect();
     let sla = script::sla_at(&s, row.now_epoch);
     let state = script::effective_state(&row.state, &s, row.now_epoch).to_owned();
+    // Deleted text is blanked here too, so it's masked from day 30 even before the purge runs (AC-009-37).
+    let deleted = row.content_deleted;
+    let blank = |t: String| if deleted { String::new() } else { t };
     no_store(
         Json(TicketDto {
             number: row.number,
             ticket_type: row.ticket_type,
-            summary: row.summary,
-            description: row.description,
+            summary: blank(row.summary),
+            description: blank(row.description),
             affected_human: AffectedHuman {
-                name: row.affected_name,
-                role: row.affected_role,
+                name: blank(row.affected_name),
+                role: blank(row.affected_role),
                 tenure_years: row.affected_tenure_years,
             },
             impact: row.impact,
@@ -416,6 +429,7 @@ async fn get_ticket(
             state,
             moderation: row.moderation_status,
             is_public: row.is_public,
+            content_deleted: deleted,
             created_at: row.created_at,
             author_name: full_reader.then_some(row.author_name),
             replies,
@@ -577,9 +591,15 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
 /// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope, `$3` whether published
 /// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter). Every
 /// value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
-const LIST_WHERE: &str = "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
+fn list_where() -> String {
+    format!(
+        "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
-     AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' OR summary ILIKE $5 ESCAPE '\\')";
+     AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
+          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {}))",
+        retention::content_deleted_sql("moderation_status")
+    )
+}
 
 /// `$6` is the tab. `resolved` and `rejected` states are the Resolved tab.
 const TAB_WHERE: &str = "($6 = 'all' OR ($6 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
@@ -595,6 +615,7 @@ struct QueueRow {
     affected_tenure_years: i16,
     priority: String,
     state: String,
+    content_deleted: bool,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -602,10 +623,15 @@ struct QueueRow {
 
 /// The queue row's columns. The creation time and the database clock come in the same query, so a row's state
 /// agrees with Ticket Detail at the same moment (AC-006-34).
-const QUEUE_COLUMNS: &str = "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
-        priority, state, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+fn queue_columns() -> String {
+    format!(
+        "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
+        priority, state, {} AS content_deleted, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
-        floor(extract(epoch FROM now()))::bigint AS now_epoch";
+        floor(extract(epoch FROM now()))::bigint AS now_epoch",
+        retention::content_deleted_sql("moderation_status")
+    )
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -617,8 +643,10 @@ struct QueueItem {
     priority: String,
     state: String,
     created_at: String,
-    /// "Name (Role, N yrs)", as on Ticket Detail (AC-006-9).
+    /// "Name (Role, N yrs)", as on Ticket Detail (AC-006-9). `""` once the text is deleted (AC-009-37).
     affected_human: String,
+    /// Whether its text was deleted (AC-009-37). `summary` and `affectedHuman` are then `""`.
+    content_deleted: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -679,7 +707,8 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
         "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'resolved_disputed', 'rejected')) AS open, \
                 count(*) FILTER (WHERE state IN ('resolved', 'resolved_disputed', 'rejected')) AS resolved, \
                 count(*) AS all \
-         FROM ticket WHERE {LIST_WHERE}"
+         FROM ticket WHERE {}",
+        list_where()
     ))
     .bind(all)
     .bind(author)
@@ -695,9 +724,11 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     };
     let offset = i64::from(query.page - 1) * PAGE_SIZE;
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
-        "{QUEUE_COLUMNS} \
-         FROM ticket WHERE {LIST_WHERE} AND {TAB_WHERE} \
-         ORDER BY created_at DESC, number DESC LIMIT $7 OFFSET $8"
+        "{} \
+         FROM ticket WHERE {} AND {TAB_WHERE} \
+         ORDER BY created_at DESC, number DESC LIMIT $7 OFFSET $8",
+        queue_columns(),
+        list_where()
     ))
     .bind(all)
     .bind(author)
@@ -715,10 +746,15 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
             // The scripted state (AC-006-34). Tabs, counts and `q` still filter on the stored column.
             state: script::effective_state(&r.state, &script::script(&r.number, &r.priority, r.created_epoch), r.now_epoch)
                 .to_owned(),
-            affected_human: affected_display(&r.affected_name, &r.affected_role, r.affected_tenure_years),
+            affected_human: if r.content_deleted {
+                String::new()
+            } else {
+                affected_display(&r.affected_name, &r.affected_role, r.affected_tenure_years)
+            },
             number: r.number,
             ticket_type: r.ticket_type,
-            summary: r.summary,
+            summary: if r.content_deleted { String::new() } else { r.summary },
+            content_deleted: r.content_deleted,
             priority: r.priority,
             created_at: r.created_at,
         })

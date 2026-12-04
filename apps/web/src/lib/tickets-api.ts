@@ -44,6 +44,8 @@ export type Ticket = {
   authorName: string | null
   /** Whether anyone, signed in or not, can read it (AC-009-18). */
   isPublic?: boolean
+  /** Its text was deleted 30 days after a rejection; the text fields are then `""` (AC-009-37). */
+  contentDeleted?: boolean
   /** Oldest first (AC-006-23). */
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
@@ -98,6 +100,8 @@ export type Reply = {
   authorRole: 'requester' | 'agent'
   /** Whether anyone can read it (AC-009-18). */
   isPublic?: boolean
+  /** Its text was deleted 30 days after a rejection; `body` is then `""` (AC-009-37). */
+  contentDeleted?: boolean
   createdAt: string
   /** The moderation status (AC-009-18). */
   moderation: Moderation
@@ -268,7 +272,18 @@ export type QueueItem = {
   createdAt: string
   /** "Name (Role, N yrs)". */
   affectedHuman: string
+  /** Its text was deleted 30 days after a rejection; `summary` and `affectedHuman` are then `""` (AC-009-37). */
+  contentDeleted?: boolean
 }
+
+/** What's shown in place of deleted text (AC-009-38). Never stored, so the words can change without a migration. */
+export const DELETED_TEXT = {
+  ticketTitle: 'Ticket text deleted',
+  ticketNote:
+    "This ticket wasn't approved in review, and its text was deleted 30 days later. Only its author and moderators can see this record.",
+  affectedHuman: 'Deleted',
+  reply: "This reply wasn't approved, and its text was deleted 30 days later.",
+} as const
 
 export type QueuePage = {
   tickets: QueueItem[]

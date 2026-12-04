@@ -29,7 +29,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-023](#chg-023-legal-pages) | Legal pages: Privacy Policy, Terms of Use and Content Policy, with a site footer | SPEC-011 (new), AC-011-1 to AC-011-14 | Shipped |
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
-| [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Specced |
+| [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or Take Down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-42; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
@@ -236,10 +236,10 @@ Shipped.
 
 - **Spec:** `specs/SPEC-009-moderation.md`, AC-009-1 to AC-009-20; SPEC-006, AC-006-5, AC-006-6, AC-006-9, AC-006-12, AC-006-18, AC-006-22, AC-006-23, AC-006-26 and AC-006-29 (modified)
 - **Change:** `changes/archive/CHG-019-moderation-pipeline/`
-- **API:** `GET /api/moderation/queue?page=` and `POST /api/moderation/items/{kind}/{id}/decision` (Moderators only). `GET /api/tickets/:number` and its replies report `moderation` (`pending`, `published`, `held`, `rejected`) in place of `visibility`. Unpublished content is visible only to its author, Moderators and Admins; Employees see published tickets. Public visibility is a follow-up (Q229).
+- **API:** `GET /api/moderation/queue?page=` and `POST /api/moderation/items/{kind}/{id}/decision` (Moderators only). `GET /api/tickets/:number` and its replies report `moderation` (`pending`, `published`, `held`, `rejected`) in place of `visibility`. Unpublished content is visible only to its author, Moderators and Admins; Employees see published tickets. Public visibility is a follow-up (Q229). CHG-026 adds `contentDeleted` to tickets, replies and queue items.
 - **Backend:** `moderation.rs` with `moderation/classifier.rs` (`Classifier`, `FakeClassifier`), `moderation/policy.rs` (`decide`, `THRESHOLDS_VERSION`), `moderation/worker.rs` (`run_once`, `spawn_worker`), the worker spawned in `main.rs`, `MODERATION_BACKEND` (`fake` in `compose.yaml`), and `CurrentUser::sees_unpublished` and `can_moderate` in `auth.rs`
 - **Frontend:** `/moderation` route, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, the Moderators-only nav item in `components/app/AppShell.tsx`, moderation notes in `pages/TicketPage.tsx`, reply badges in `pages/ticket/TicketActivity.tsx`
-- **Data:** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision`
+- **Data:** `apps/api/migrations/20261205000001_moderation.sql`: `moderation_status` and retry columns on `ticket` and `ticket_reply` (backfilled from `visibility`, which is dropped), `moderation_verdict`, `moderation_decision` CHG-026 adds `content_purged_at` (`20261210000001_rejected_text_retention.sql`).
 - **Tests:** `moderation/tests.rs` (`ac_009_1` to `ac_009_13`, `ac_009_18`), `pages/ModerationPage.test.tsx` (AC-009-15 to AC-009-17), `components/app/AppShell.test.tsx` (AC-009-14). E2E: `e2e/moderation.spec.ts` (AC-009-19), and `e2e/a11y.spec.ts` (AC-009-20).
 - **Decisions:** Q65, Q88, Q89, Q90, Q141, Q188, Q203, Q223 (this feature next), Q224 (SPEC-009), Q225 (trait and fake), Q226 (states and policy), Q227 (in-process worker, fail closed), Q228 (what's stored), Q229 (who sees unpublished content; public later), Q230 (the Spicy box page), Q231 (author-facing labels), Q232 (backfill)
 
@@ -317,15 +317,13 @@ Shipped.
 
 ## CHG-026: Rejected text retention
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`.
-
 - **Spec:** SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified)
-- **Change:** `changes/CHG-026-rejected-text-retention/`
-- **API (planned):** none new. Ticket, reply, queue and revision responses add `contentDeleted`, with empty text for rejected items 30 days after their decision.
-- **Backend (planned):** `moderation/retention.rs` (`REJECTED_TEXT_RETENTION_DAYS`, `purge_rejected`, `spawn_purger`, the `content_deleted` SQL helper), spawned in `main.rs` next to the chat pruner
-- **Frontend (planned):** deleted-text states in `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx`, `pages/TicketQueuePage.tsx`, `pages/home/HomeTicketRow.tsx` and `pages/KbRevisionPage.tsx`; the retention and appeals text in `lib/legal-content.ts`
-- **Data (planned):** a migration adding `content_purged_at` to `ticket`, `ticket_reply` and `kb_revision`, with checks and partial indexes
-- **Tests (planned):** `moderation/tests/retention.rs` (AC-009-31 to AC-009-36), ticket and KB editor tests (AC-009-37), `main.rs` tests (AC-009-35), the web page tests (AC-009-38, AC-009-39), `lib/legal-content.test.ts` (AC-011-5, AC-011-7)
+- **Change:** `changes/archive/CHG-026-rejected-text-retention/`
+- **API:** no new route. `GET /api/tickets/:number` (ticket and each reply), `GET /api/tickets` items and `GET /api/kb/articles/:number/revisions[/:rev]` add `contentDeleted`; when it's true the text fields are `""` (`note` is `null`), from day 30 even before the purge runs. `q` never matches a deleted summary.
+- **Backend:** `apps/api/src/moderation/retention.rs` (`REJECTED_TEXT_RETENTION_DAYS = 30`, `PURGE_INTERVAL` 1 hour, `PURGE_BATCH = 500`, `PurgeCounts`, `purge_rejected`, `run_and_log`, `spawn_purger`, `content_deleted_sql`), spawned in `main.rs` after `chat::spawn_pruner`. Masking in `tickets.rs` (`ticket_sql`, `queue_columns`, `list_where`), `tickets/replies.rs` (`fetch_replies`) and `kb/editor.rs` (`revision_select`, `load_revision`).
+- **Frontend:** `DELETED_TEXT` in `lib/tickets-api.ts` and `DELETED_REVISION` in `lib/kb-editor-api.ts`; deleted states in `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx`, `pages/TicketQueuePage.tsx`, `pages/home/HomeTicketRow.tsx` and `pages/KbRevisionPage.tsx`; retention and appeals text in `lib/legal-content.ts`.
+- **Data:** `apps/api/migrations/20261210000001_rejected_text_retention.sql`: `content_purged_at` on `ticket`, `ticket_reply` and `kb_revision`, checks that only rejected rows can be purged, the reply body check allowing `''` only when purged, partial indexes on due rows, and a decision time for rejected rows that had none.
+- **Tests:** `apps/api/src/moderation/tests/retention.rs` (AC-009-31 to AC-009-37), `main.rs` (`ac_009_35_main_spawns_the_purger`), `NewTicketPage.test.tsx`, `ticket/TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `HomePage.test.tsx`, `KbEditorPage.test.tsx` (AC-009-38, AC-009-39), `lib/legal-content.test.ts` (AC-011-5, AC-011-7)
 - **Decisions:** Q228, Q240, Q262, Q266, Q270, Q280 (this feature next), Q281 (what's deleted and kept), Q282 (30 days from the decision), Q283 (the hourly purger), Q284 (what readers see; accepted risks)
 
 ## CHG-027: Moderation appeals

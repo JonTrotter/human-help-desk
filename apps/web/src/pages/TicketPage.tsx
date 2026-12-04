@@ -7,7 +7,7 @@ import { SlaMeter } from './ticket/SlaMeter'
 import { TicketActivity } from './ticket/TicketActivity'
 import { ModerationPanel } from './ticket/ModerationPanel'
 import { useMe } from '@/lib/use-me'
-import type { Moderation } from '@/lib/tickets-api'
+import { DELETED_TEXT, type Moderation } from '@/lib/tickets-api'
 import {
   fetchTicket,
   isoDateTime,
@@ -56,6 +56,8 @@ function TicketView({ ticket }: { ticket: Ticket }) {
   // Moderators get Make Public and Take Down, never on their own items (AC-006-46). The API still decides.
   const moderator = me?.roles.includes('moderator') === true
   const ownTicket = ticket.authorName !== null && ticket.authorName === me?.name
+  // A rejected ticket's text is deleted after 30 days; only the record is shown (AC-009-38).
+  const deleted = ticket.contentDeleted === true
   return (
     <>
       <nav aria-label="Breadcrumb">
@@ -77,8 +79,8 @@ function TicketView({ ticket }: { ticket: Ticket }) {
       <p data-testid="ticket-number" className="mt-3 text-mono text-muted-foreground">
         {ticket.number}
       </p>
-      <h1 id={titleId} className="mt-1 text-h1">
-        {ticket.summary}
+      <h1 id={titleId} className={deleted ? 'mt-1 text-h1 text-muted-foreground' : 'mt-1 text-h1'}>
+        {deleted ? DELETED_TEXT.ticketTitle : ticket.summary}
       </h1>
       <div className="mt-3 flex flex-wrap gap-2">
         <Badge testId="ticket-type-badge" className="bg-accent text-accent-foreground">
@@ -92,21 +94,23 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         </Badge>
       </div>
 
-      <ModerationNote moderation={ticket.moderation} isPublic={ticket.isPublic === true} />
+      <ModerationNote moderation={ticket.moderation} isPublic={ticket.isPublic === true} contentDeleted={deleted} />
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
         {ticket.sla && <SlaMeter sla={ticket.sla} className="xl:col-start-2 xl:row-start-1" />}
-        <article aria-labelledby={titleId} className="min-w-0 xl:col-start-1 xl:row-start-1">
-          <h2 className="text-h2">Description</h2>
-          <div data-testid="ticket-description" className="mt-3 flex flex-col gap-3">
-            {paragraphs(ticket.description).map((p, i) => (
-              <p key={i} className="whitespace-pre-line text-body">
-                {p}
-              </p>
-            ))}
-          </div>
-        </article>
+        {!deleted && (
+          <article aria-labelledby={titleId} className="min-w-0 xl:col-start-1 xl:row-start-1">
+            <h2 className="text-h2">Description</h2>
+            <div data-testid="ticket-description" className="mt-3 flex flex-col gap-3">
+              {paragraphs(ticket.description).map((p, i) => (
+                <p key={i} className="whitespace-pre-line text-body">
+                  {p}
+                </p>
+              ))}
+            </div>
+          </article>
+        )}
         <aside
           aria-labelledby={detailsId}
           className={
@@ -120,7 +124,13 @@ function TicketView({ ticket }: { ticket: Ticket }) {
           </h2>
           <dl data-testid="ticket-details" className="mt-3 divide-y">
             <DetailRow label="Affected human">
-              {human.name} ({human.role}, {human.tenureYears} {human.tenureYears === 1 ? 'yr' : 'yrs'})
+              {deleted ? (
+                <span className="text-muted-foreground">{DELETED_TEXT.affectedHuman}</span>
+              ) : (
+                <>
+                  {human.name} ({human.role}, {human.tenureYears} {human.tenureYears === 1 ? 'yr' : 'yrs'})
+                </>
+              )}
             </DetailRow>
             <DetailRow label="Priority">
               <span className="text-mono">{ticket.priority}</span> {PRIORITY_LABELS[ticket.priority]}
@@ -227,7 +237,15 @@ const MODERATION_NOTES: Record<Exclude<Moderation, 'published'>, { title: string
 }
 
 /** The ticket's moderation note, or the published caption: public or staff only (AC-009-18). */
-export function ModerationNote({ moderation, isPublic = false }: { moderation: Moderation; isPublic?: boolean }) {
+export function ModerationNote({
+  moderation,
+  isPublic = false,
+  contentDeleted = false,
+}: {
+  moderation: Moderation
+  isPublic?: boolean
+  contentDeleted?: boolean
+}) {
   if (moderation === 'published') {
     return (
       <p className="mt-3 text-caption text-muted-foreground">
@@ -241,7 +259,9 @@ export function ModerationNote({ moderation, isPublic = false }: { moderation: M
       <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
       <div>
         <p className="text-label">{note.title}</p>
-        <p className="mt-1 text-small">{note.body}</p>
+        <p className="mt-1 text-small">
+          {contentDeleted && moderation === 'rejected' ? DELETED_TEXT.ticketNote : note.body}
+        </p>
       </div>
     </div>
   )
