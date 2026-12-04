@@ -48,14 +48,14 @@ pub enum Appealability {
 }
 
 /// The one appealability rule (AC-009-40), used by filing and by Ticket Detail. Only a `rejected` ticket or reply
-/// that was never appealed qualifies; its text must not be deleted yet, and its latest verdict must not score
-/// `sexual/minors` at or above `REJECT_CATEGORY`.
+/// that was never appealed qualifies; its text must not be deleted yet, and no verdict on it may score
+/// `sexual/minors` at or above `HOLD_CATEGORY`. Any such signal fails closed, whatever rejected the item.
 pub fn appealability(kind: Kind, status: &str, content_deleted: bool, has_appeal: bool, minors: Option<f64>) -> Appealability {
     if kind == Kind::KbRevision || status != "rejected" || has_appeal {
         Appealability::NotAppealable
     } else if content_deleted {
         Appealability::Closed
-    } else if minors.is_some_and(|s| s >= policy::REJECT_CATEGORY) {
+    } else if minors.is_some_and(|s| s >= policy::HOLD_CATEGORY) {
         Appealability::NotAppealable
     } else {
         Appealability::Available
@@ -115,8 +115,8 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
         "SELECT {alias}.author_subject, {alias}.moderation_status, {alias}.is_public, \
                 {parent} AS parent, {deleted} AS content_deleted, \
                 EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match}) AS has_appeal, \
-                (SELECT (mv.scores -> 'categories' ->> '{NOT_APPEALABLE_CATEGORY}')::float8 FROM moderation_verdict mv \
-                 WHERE {verdict_match} ORDER BY mv.created_at DESC, mv.id DESC LIMIT 1) AS minors, \
+                (SELECT max((mv.scores -> 'categories' ->> '{NOT_APPEALABLE_CATEGORY}')::float8) \
+                 FROM moderation_verdict mv WHERE {verdict_match}) AS minors, \
                 {text} AS text \
          FROM {table} {alias} {join} WHERE {key} AND ($1::text IS NOT NULL OR $2::bigint IS NOT NULL){}",
         if lock { format!(" FOR UPDATE OF {alias}") } else { String::new() }
@@ -566,7 +566,7 @@ pub async fn decide_appeal(
     let kind = if kind == "ticket" { Kind::Ticket } else { Kind::Reply };
     let outcome = if overturn { "overturned" } else { "upheld" };
     match write_appeal_decision(pool, appeal, kind, ticket.as_deref(), reply, &user, overturn, note.as_deref()).await {
-        Ok(true) => {
+        Ok(Written::Done) => {
             let id = ticket.unwrap_or_else(|| reply.unwrap_or_default().to_string());
             tracing::info!(appeal_id = appeal, kind = kind.as_str(), id, outcome, "moderation appeal decided");
             no_store(
@@ -581,13 +581,23 @@ pub async fn decide_appeal(
                 .into_response(),
             )
         }
-        Ok(false) => error(StatusCode::CONFLICT, ALREADY_DECIDED),
+        Ok(Written::Gone) => error(StatusCode::CONFLICT, ALREADY_DECIDED),
+        Ok(Written::Refused) => conflict("not_appealable", NOT_APPEALABLE),
         Err(e) => unavailable(e),
     }
 }
 
+/// What `write_appeal_decision` did. Nothing is written unless it's `Done`.
+#[derive(Debug, PartialEq, Eq)]
+enum Written {
+    Done,
+    /// A guard matched nothing: the appeal was already decided, or the item moved on.
+    Gone,
+    /// An overturn of an item with a `sexual/minors` signal on any verdict.
+    Refused,
+}
+
 /// The guarded item update, the decision row and the appeal's guarded update, in one transaction (AC-009-46).
-/// `false` when either guard matched nothing; nothing is written then.
 #[allow(clippy::too_many_arguments)]
 async fn write_appeal_decision(
     pool: &PgPool,
@@ -598,12 +608,18 @@ async fn write_appeal_decision(
     user: &CurrentUser,
     overturn: bool,
     note: Option<&str>,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Written, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let Some(item) = facts(&mut *tx, kind, ticket, reply, true).await? else {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(Written::Gone);
     };
+    // Re-checked under the row lock: a `sexual/minors` signal on any verdict, even one recorded after the appeal was
+    // filed, means an overturn never publishes the item.
+    if overturn && item.minors.is_some_and(|s| s >= policy::HOLD_CATEGORY) {
+        tx.rollback().await?;
+        return Ok(Written::Refused);
+    }
     let (table, key) = item_table(kind);
     let set = if overturn {
         "moderation_status = 'published', is_public = true, appeal_open = false, moderation_decided_at = now()"
@@ -620,7 +636,7 @@ async fn write_appeal_decision(
     .rows_affected();
     if moved == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(Written::Gone);
     }
     let decision = if overturn { "appeal_overturn" } else { "appeal_uphold" };
     let decision_id = insert_decision(&mut tx, kind, ticket, reply, &item.text, user, decision, note).await?;
@@ -635,10 +651,10 @@ async fn write_appeal_decision(
     .rows_affected();
     if updated == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(Written::Gone);
     }
     tx.commit().await?;
-    Ok(true)
+    Ok(Written::Done)
 }
 
 // ---- What the author sees (AC-009-48) ----

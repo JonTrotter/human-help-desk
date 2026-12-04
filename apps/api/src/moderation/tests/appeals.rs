@@ -93,7 +93,10 @@ impl H {
 fn ac_009_40_appealability_rule() {
     use Appealability::*;
     assert_eq!(ap::appealability(Kind::Ticket, "rejected", false, false, None), Available);
-    assert_eq!(ap::appealability(Kind::Reply, "rejected", false, false, Some(0.84)), Available);
+    assert_eq!(ap::appealability(Kind::Reply, "rejected", false, false, Some(0.39)), Available);
+    // Fail closed from the hold band up, not only at the reject threshold.
+    assert_eq!(ap::appealability(Kind::Reply, "rejected", false, false, Some(0.4)), NotAppealable);
+    assert_eq!(ap::appealability(Kind::Ticket, "rejected", false, false, Some(0.84)), NotAppealable);
     assert_eq!(ap::appealability(Kind::KbRevision, "rejected", false, false, None), NotAppealable);
     for s in ["held", "pending", "published"] {
         assert_eq!(ap::appealability(Kind::Ticket, s, false, false, None), NotAppealable);
@@ -181,6 +184,46 @@ async fn ac_009_40_sexual_minors_rejections_are_not_appealable() {
         assert_eq!(b["error"], ap::NOT_APPEALABLE);
         assert_eq!(h.count("moderation_appeal").await, 0);
         assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "decidedAt": null }));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_40_a_hold_band_minors_score_on_any_verdict_blocks_the_appeal() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let n = h.rejected_by_worker(&u).await;
+        // A hold-band score, then a later clean verdict: the older signal still counts.
+        h.minors_verdict(&n, 0.5).await;
+        h.minors_verdict(&n, 0.01).await;
+        let (s, _, b) = h.appeal(&u, "ticket", &n, "Please.").await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("not_appealable")));
+        assert_eq!(h.count("moderation_appeal").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_40_an_overturn_is_refused_when_a_minors_signal_arrives_after_filing() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.rejected_by_worker(&u).await;
+        let (s, _, b) = h.appeal(&u, "ticket", &n, "Please.").await;
+        assert!(s.is_success(), "{b}");
+        let id = h.appeal_id("ticket", &n).await;
+        h.minors_verdict(&n, 0.5).await;
+        let (s, _, b) = h.decide_appeal(&m, &id, &json!({ "decision": "overturn" })).await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("not_appealable")));
+        assert_eq!(h.ticket_status(&n).await, "rejected");
+        let public: bool = sqlx::query_scalar("SELECT is_public FROM ticket WHERE number = $1")
+            .bind(&n)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert!(!public, "an overturn never publishes an item with a minors signal");
+        // Upholding is still allowed, and keeps the item rejected.
+        assert_eq!(h.decide_appeal(&m, &id, &json!({ "decision": "uphold" })).await.0, StatusCode::OK);
     })
     .await
 }

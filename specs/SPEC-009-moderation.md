@@ -305,7 +305,7 @@ Built by CHG-026 (changes/archive/CHG-026-rejected-text-retention).
   - its `moderation_status` is `rejected`, however it got there: the worker's `reject` (AC-009-6), a Moderator's `reject` (AC-009-12) or `take_down` (AC-009-28)
   - its text isn't deleted (AC-009-37's expression is false), so appeals close at day 30
   - it has never been appealed: one `moderation_appeal` row per item, ever, whatever that appeal's outcome (Q313)
-  - its latest verdict doesn't score `sexual/minors` at or above `REJECT_CATEGORY` (0.85). Such an item is `NotAppealable` (research, "Appeals"; Q313)
+  - no verdict on it scores `sexual/minors` at or above `HOLD_CATEGORY` (0.4), and an overturn re-checks this under the row lock and is refused if a verdict now does. Such an item is `NotAppealable`, failing closed whatever rejected it (research, "Appeals"; Q313)
 
   `held` and `pending` items aren't appealable: they're already waiting for a check or a Moderator.
 
