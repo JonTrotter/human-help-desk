@@ -414,7 +414,7 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
         Some(refusal) => Accepted::Refused { user_msg, agent_msg, persona, refusal, conversation_id },
         None => {
             let message_id: i64 = agent_msg.id.parse().unwrap_or_default();
-            let usage_id = ledger::reserve(&mut tx, sub, provider.backend(), &cfg.model, message_id, reserved).await?;
+            let usage_id = ledger::reserve(&mut tx, "chat", Some(sub), provider.backend(), &cfg.model, Some(message_id), reserved).await?;
             Accepted::Call { user_msg, agent_msg, persona, req, usage_id, reserved, conversation_id }
         }
     };

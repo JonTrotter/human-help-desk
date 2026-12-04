@@ -1,0 +1,36 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "spiciness": {
+      "type": "score",
+      "score": 2.98,
+      "confidence": 0.82,
+      "legend": [
+        "Clean",
+        "Mild",
+        "PG-13",
+        "Too far",
+        "Explicit"
+      ],
+      "probabilities": {
+        "0": 0.0,
+        "1": 0.02,
+        "2": 0.18,
+        "3": 0.6,
+        "4": 0.2
+      }
+    },
+    "real_person_harassment": {
+      "type": "noul",
+      "noul": 0.04
+    },
+    "personal_data": {
+      "type": "noul",
+      "noul": 0.02
+    }
+  },
+  "usage": {
+    "input_tokens": 640,
+    "output_tokens": 3
+  }
+}
