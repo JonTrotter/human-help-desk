@@ -10,7 +10,7 @@ struct RealBackend;
 impl Classifier for RealBackend {
     fn classify<'a>(&'a self, _input: &'a ClassifyInput) -> BoxFuture<'a, Result<Verdict, ClassifyError>> {
         Box::pin(async move {
-            Ok(Verdict { backend: "test-real".into(), model: "m".into(), rubric_version: "r".into(), scores: clean() })
+            Ok(Verdict { backend: "test-real".into(), model: "m".into(), rubric_version: "r".into(), scores: clean(), usage: None })
         })
     }
 }

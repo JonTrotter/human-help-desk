@@ -113,3 +113,11 @@ Wording changes from the proposal, to keep each statement true of the code: the 
 - **AC-011-5** (modified): the Privacy Policy also says what an appeal stores, who sees it, and how long it's kept (the text below). Its `updated` date becomes the build's date.
 - **AC-011-6** (modified): the Terms of Use's `moderation` section says an appeal is possible, linking the Content Policy, instead of "There's no appeal process yet." Its `updated` date becomes the build's date.
 - **AC-011-7** (modified): the Content Policy's `appeals` section describes appeals (the text below) instead of "there are no appeals yet", and the summary gains one bullet. Its `updated` date becomes the build's date.
+
+## Modified by CHG-028 (the real classifier)
+
+- **AC-011-5** (modified): the Privacy Policy names TypeSafe AI and OpenAI, says what each receives, what it's for and what each says about training and retention, and says that tickets and replies that pass the automatic check are public at once (the text below). Its `updated` date becomes the build's date.
+- **AC-011-6** (modified): the Terms of Use's `moderation` section says the automatic check uses outside services named in the Privacy Policy. Its `updated` date becomes the build's date.
+- **AC-011-7** (modified): the Content Policy's `public` section says that content that passes the automatic check is public at once. Its `updated` date becomes the build's date.
+
+The text is CHG-028's "Legal text", applied in `apps/web/src/lib/legal-content.ts`; it replaces AC-011-5's "no text a visitor writes is sent to another company today". Tests: the `CHG-028 the real classifier in the legal text` block in `lib/legal-content.test.ts`. The Security row on false policy statements now also covers CHG-028: the processors and the public-at-once wording are pinned by tests.

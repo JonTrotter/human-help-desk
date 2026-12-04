@@ -247,3 +247,10 @@ Living spec. Created by CHG-020 (`changes/archive/CHG-020-llm-chat/`).
 - API: `apps/api/src/llm.rs`, `llm/fake.rs`, `chat.rs`, `chat/{prompt,personas,ledger,tests}.rs`, migration `20261206000001_chat.sql`, `config/llm.json`.
 - Web: `src/lib/chat-api.ts`, `src/components/app/ChatPanel.tsx`, `chat-panel-context.tsx`, `src/pages/home/ChatBanner.tsx`; `e2e/chat.spec.ts`.
 - `AppShell` mounts the panel only while it's open, so a closed panel makes no requests.
+
+## Modified by CHG-028 (moderation spend)
+
+- **AC-010-4** (modified): `config/llm.json` gains `useCases.moderation: { "monthlyEnvelopeUsd": 1 }` and `backends.jev.moderation: { "model": "jev-1.14.0", "inputUsdPerMTok": 0.042, "outputUsdPerMTok": 0 }`. A moderation price's output may be `0` (Jev's output is free); its input must be positive. Chat's loader ignores the moderation entries, and a test asserts `ChatConfig::load` still succeeds for `fake`. The `jev` entry's model must equal `config/moderation.json`'s `jevModel` (a startup check).
+- **AC-010-13** (modified): `llm_usage.use_case` may be `chat` or `moderation`. A migration drops the check `llm_usage_use_case_check` if present and adds it, named, with both values, safe to replay (AC-001-18). Chat's budget sums (AC-010-14) already count every use case in the global cap and daily budget, so moderation spend lowers what chat may spend, and the reverse.
+
+Delta: CHG-028 adds the `moderation` use case to the ledger and to `config/llm.json`; implemented in `llm.rs` (`ModerationBudget`), `chat/ledger.rs` and migration `20261212000001_moderation_ledger.sql`. Tests: `ac_010_4_moderation_entries_load_and_chat_still_loads`, `ac_010_4_jev_model_matches_moderation_config`, `ac_010_13_use_case_check_allows_moderation`, `ac_009_66_moderation_spend_counts_toward_chat_budgets`.

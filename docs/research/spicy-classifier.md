@@ -120,6 +120,8 @@ Keep the raw scores so that changing a threshold can be replayed without re-call
 
 ## Recommendation
 
+- 2026-12-04: built as CHG-028 (`changes/archive/CHG-028-real-moderation-classifier/`). That proposal's "Vendor APIs" section, checked 2026-12-03, confirms Jev's REST shape and supersedes "the REST shape wasn't confirmed" below.
+
 - **Default: Jev (spicy rubric) plus OpenAI Moderation (hard-harm backstop).** This is what the owner asked for. Jev's custom rubric with confidence is the best hosted fit for satire, both calls are plain HTTPS, so they work the same locally and in every cloud, and the cost is about $0.
 - **Runner-up: IBM Granite Guardian 2B (or Llama Guard 3 1B) on an Ollama CPU sidecar**, with a custom risk definition. It is fully self-hosted with no vendor, fits in a container on a small VM, and Apache-2.0 for Granite. It is slower (~1 s on CPU), but that is fine for async moderation. Use it as the fallback if Jev's eval misses the targets or TypeSafe changes its terms. Keep the `fake` backend for offline dev and CI.
 

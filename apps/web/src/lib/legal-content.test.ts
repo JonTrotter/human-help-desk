@@ -92,7 +92,8 @@ describe('legal content', () => {
     expect(retention).toContain('never the text itself')
     expect(sectionText(doc, 'what-we-store')).toContain('uses your email address as your name')
     expect(sectionText(doc, 'who-can-see-it')).toContain('they don’t see your name')
-    expect(sectionText(doc, 'other-companies')).toContain('no text you write is sent to another company')
+    // CHG-028 replaced the "no text you write is sent to another company" pin: the checks now use two companies.
+    expect(sectionText(doc, 'other-companies')).not.toContain('no text you write is sent to another company')
     expect(sectionText(doc, 'your-choices')).toContain('there’s no way to request either yet')
   })
 
@@ -163,5 +164,30 @@ describe('CHG-027 appeals in the legal text', () => {
     expect(appeals).toContain('you can appeal once')
     expect(appeals).toContain('can’t be appealed')
     expect(LEGAL_DOCUMENTS['content-policy'].summary).toHaveLength(5)
+  })
+})
+
+describe('CHG-028 the real classifier in the legal text', () => {
+  it('AC-011-5: the Privacy Policy names both companies, what they receive, and that checked content is public', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const other = sectionText(doc, 'other-companies')
+    expect(other).toContain('OpenAI, in the United States')
+    expect(other).toContain('TypeSafe AI, in the United States')
+    expect(other).toContain('We don’t send your name, email address, or account ID')
+    expect(other).toContain('isn’t sent to TypeSafe')
+    expect(other).toContain('no chat text is sent to another company')
+    expect(other).toContain('We don’t sell your information or share it for advertising')
+    expect(doc.summary.join(' ')).toContain('pass our automatic check are public')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('once one passes the automatic check')
+    expect(sectionText(doc, 'moderation')).toContain('named under Other companies')
+  })
+  it('AC-011-6: the Terms moderation section links the Privacy Policy for the outside services', () => {
+    const terms = LEGAL_DOCUMENTS.terms
+    expect(sectionText(terms, 'moderation')).toContain('using the outside services named in the')
+    const section = terms.sections.find((s) => s.id === 'moderation')!
+    expect(links({ ...terms, sections: [section] })).toContainEqual({ text: 'Privacy Policy', to: '/legal/privacy' })
+  })
+  it('AC-011-7: the Content Policy public section says checked content is public right away', () => {
+    expect(sectionText(LEGAL_DOCUMENTS['content-policy'], 'public')).toContain('are public right away')
   })
 })

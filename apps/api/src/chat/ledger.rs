@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 
-use crate::llm::ChatConfig;
+use crate::llm::{ChatConfig, ModerationBudget};
 
 /// Serializes every budget check, across accounts (AC-010-14).
 const BUDGET_LOCK: &str = "llm-budget";
@@ -71,17 +71,64 @@ pub async fn check_budgets(tx: &mut PgConnection, owner_sub: &str, reserve: i64,
     Ok(decide(Spend { month_all, day_all, month_chat, day_user }, reserve, c))
 }
 
-/// Inserts the `reserved` row before a call. Returns its id.
-pub async fn reserve(tx: &mut PgConnection, owner_sub: &str, backend: &str, model: &str, message_id: i64, reserved_micros: i64) -> Result<i64, sqlx::Error> {
+/// The pure moderation budget rule (AC-009-66): the global monthly cap, the global daily budget and the
+/// moderation envelope. Spend plus the reservation may reach a limit but not pass it. `true` means over budget.
+pub fn moderation_over(month_all: i64, day_all: i64, month_moderation: i64, reserve: i64, b: &ModerationBudget) -> bool {
+    let over = |spent: i64, limit: i64| spent + reserve > limit;
+    over(month_all, b.monthly_cap_micros) || over(day_all, b.global_daily_micros()) || over(month_moderation, b.envelope_micros)
+}
+
+/// Takes the same global budget lock as chat for the rest of the transaction, then checks the moderation budgets
+/// (AC-009-66). Returns `true` when this reservation would go over any of them.
+pub async fn moderation_budget(tx: &mut PgConnection, reserve: i64, b: &ModerationBudget) -> Result<bool, sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").bind(BUDGET_LOCK).execute(&mut *tx).await?;
+    let (month_all, day_all, month_moderation): (i64, i64, i64) = sqlx::query_as(
+        "WITH w AS (SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS month_start, \
+                           date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day_start), \
+              u AS (SELECT l.*, CASE WHEN l.status = 'settled' THEN l.cost_micros ELSE l.reserved_micros END AS spent \
+                    FROM llm_usage l, w WHERE l.created_at >= w.month_start) \
+         SELECT COALESCE(sum(spent), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE created_at >= (SELECT day_start FROM w)), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE use_case = 'moderation'), 0)::bigint \
+         FROM u",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(moderation_over(month_all, day_all, month_moderation, reserve, b))
+}
+
+/// Settles, at their reserved amounts, `moderation` rows still `reserved` after 2 minutes: a crashed run
+/// (AC-009-66). Returns how many it settled.
+pub async fn settle_stale_moderation(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE llm_usage SET status = 'settled', settled_at = now(), cost_micros = reserved_micros, usage_source = 'reserved' \
+         WHERE use_case = 'moderation' AND status = 'reserved' AND created_at < now() - interval '2 minutes'",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+/// Inserts the `reserved` row before a call, for `use_case` (`chat` or `moderation`). Returns its id.
+pub async fn reserve(
+    tx: &mut PgConnection,
+    use_case: &str,
+    owner_sub: Option<&str>,
+    backend: &str,
+    model: &str,
+    message_id: Option<i64>,
+    reserved_micros: i64,
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         "INSERT INTO llm_usage (owner_sub, use_case, backend, model, message_id, status, reserved_micros) \
-         VALUES ($1, 'chat', $2, $3, $4, 'reserved', $5) RETURNING id",
+         VALUES ($1, $6, $2, $3, $4, 'reserved', $5) RETURNING id",
     )
     .bind(owner_sub)
     .bind(backend)
     .bind(model)
     .bind(message_id)
     .bind(reserved_micros)
+    .bind(use_case)
     .fetch_one(tx)
     .await
 }
