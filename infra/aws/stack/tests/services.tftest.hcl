@@ -213,3 +213,12 @@ run "ac_012_34_log_groups" {
     error_message = "AC-012-34: Container Insights is off."
   }
 }
+
+run "ac_012_15_rejects_an_image_outside_ecr_or_without_a_digest" {
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.image
+    values = { insecure_value = "docker.io/attacker/app:latest" }
+  }
+  expect_failures = [data.aws_ssm_parameter.image]
+}

@@ -238,7 +238,7 @@ resource "cloudflare_ruleset" "auth_paths" {
   phase   = "http_request_firewall_custom"
   rules = [{
     description = "Keycloak: only /realms/hhd and /resources, no path tricks"
-    expression  = "(http.host eq \"${var.auth_hostname}\" and (not ${local.auth_allowed_path} or ${local.auth_raw_tricks}))"
+    expression  = "(lower(http.host) eq \"${var.auth_hostname}\" and (not ${local.auth_allowed_path} or ${local.auth_raw_tricks}))"
     action      = "block"
   }]
 }

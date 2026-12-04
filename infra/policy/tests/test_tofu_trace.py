@@ -22,6 +22,7 @@ TOFU_RUNS = {
         "bootstrap/tests/identity.tftest.hcl::ac_012_8_boundary_covers_workload_roles",
     ],
     "AC-012-12": ["base/tests/ecr.tftest.hcl::ac_012_12_ecr_repositories"],
+    "AC-012-15": ["stack/tests/services.tftest.hcl::ac_012_15_rejects_an_image_outside_ecr_or_without_a_digest"],
     "AC-012-16": ["stack/tests/network.tftest.hcl::ac_012_16_one_public_subnet_no_nat"],
     "AC-012-17": ["stack/tests/network.tftest.hcl::ac_012_17_no_ingress"],
     "AC-012-18": [
@@ -91,7 +92,9 @@ def test_every_listed_run_exists_and_asserts():
         for r in runs:
             assert r in blocks, f"{ac}: {r} is missing"
             assert "command = plan" in blocks[r], f"{ac}: {r} must be plan-only"
-            assert re.search(r"\n  assert \{\n    condition\s*=", blocks[r]), f"{ac}: {r} asserts nothing"
+            asserts = re.search(r"\n  assert \{\n    condition\s*=", blocks[r])
+            expects = re.search(r"\n  expect_failures = \[\S", blocks[r])
+            assert asserts or expects, f"{ac}: {r} asserts nothing"
             n = ac.split("-")[-1]
             assert r.split("::")[1].startswith(f"ac_012_{n}_"), f"{r} is listed under {ac}"
 

@@ -111,7 +111,10 @@ jobs:
           echo "Estimated monthly cost (base + stack): \$${total}"
           echo "total=$total" >> "$GITHUB_ENV"
       - name: comment
-        run: infracost comment github --path /tmp/diff.json --repo "$GITHUB_REPOSITORY" --pull-request "${{ github.event.pull_request.number }}" --github-token "${{ github.token }}" --behavior update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: infracost comment github --path /tmp/diff.json --repo "$GITHUB_REPOSITORY" --pull-request "$PR_NUMBER" --github-token "$GITHUB_TOKEN" --behavior update
       - name: fail over the limit
         run: |
           awk -v t="$total" -v l="$LIMIT_USD" 'BEGIN { if (t + 0 > l + 0) { print "Over budget: $" t " > $" l; exit 1 } }'

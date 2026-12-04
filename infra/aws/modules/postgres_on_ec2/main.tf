@@ -85,7 +85,7 @@ resource "aws_ecs_task_definition" "db" {
       readonlyRootFilesystem = true
       links                  = ["db"]
       dependsOn              = [{ containerName = "db", condition = "HEALTHY" }]
-      environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "postgres" }, { name = "INIT_SQL", value = local.init_sql }]
+      environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "postgres" }, { name = "INIT_SQL", value = local.init_sql }, { name = "PGOPTIONS", value = "-c log_min_error_statement=panic" }]
       secrets = [
         { name = "PGPASSWORD", valueFrom = var.secret_arns["db/password"] },
         { name = "KEYCLOAK_PASSWORD", valueFrom = var.secret_arns["db/keycloak-password"] },

@@ -156,6 +156,18 @@ def test_ac_012_15_images_are_pinned_by_digest():
     assert "upstream" in script and "raise RuntimeError" in script  # a mismatch fails the job
 
 
+def test_ac_012_15_every_base_image_is_pinned_by_digest():
+    # release signs and deploys runtime, checker and keycloak on merge; every layer under them is pinned by digest.
+    docker = (ROOT / "Dockerfile").read_text()
+    stages = set(re.findall(r"^FROM .* AS (\S+)$", docker, re.M))
+    for ref in re.findall(r"^FROM (\S+)", docker, re.M):
+        if ref in stages:
+            continue
+        assert re.search(r"@sha256:[0-9a-f]{64}$", ref), f"{ref} isn't pinned by digest"
+    renovate = json.loads((ROOT / "renovate.json").read_text())
+    assert "docker:pinDigests" in renovate["extends"]
+
+
 def test_ac_012_18_no_key_pair():
     for tf in AWS.rglob("*.tf"):
         assert "key_name" not in tf.read_text(), tf

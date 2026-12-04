@@ -28,6 +28,13 @@ locals {
 data "aws_ssm_parameter" "image" {
   for_each = local.base.image_parameter_names
   name     = each.value
+  lifecycle {
+    # Only this account's hhd/ or mirror/ ECR repositories, by digest: a bad value never reaches a task definition.
+    postcondition {
+      condition     = can(regex("^${data.aws_caller_identity.current.account_id}\\.dkr\\.ecr\\.us-east-1\\.amazonaws\\.com/(hhd|mirror)/[a-z0-9/_-]+@sha256:[0-9a-f]{64}$", self.insecure_value))
+      error_message = "${self.name} must be an hhd/ or mirror/ ECR image in this account, by digest."
+    }
+  }
 }
 
 resource "aws_ecs_cluster" "hhd" {
