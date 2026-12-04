@@ -57,6 +57,10 @@ jobs:
       max-rounds: 3
     secrets: inherit
 
-  # The telemetry job (factory v0.6.4) stays off until the telemetry App exists. The App, its environment
-  # secrets and its ruleset bypass come first (SoftwareFactory docs/setup/github-apps.md, step 6a). Without
-  # them, the scheduled collector would fail every 3 hours. Copy the job from the v0.6.5 template to turn it on.
+  telemetry:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.6
+    permissions:
+      contents: read
+      actions: read     # read run logs
+    # No secrets here: the collector reads the telemetry App's key from the `telemetry` environment (main only).
