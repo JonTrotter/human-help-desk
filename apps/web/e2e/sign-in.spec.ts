@@ -21,13 +21,14 @@ test('AC-003-12: signs in as the seeded user through Keycloak, then signs out', 
   // Back where the visitor started, signed in.
   await expect(page).toHaveURL(/\/kb$/)
   await expect(banner.getByText(USER.name)).toBeVisible()
-  await expect(banner.getByText('User', { exact: true })).toBeVisible()
+  await expect(banner.getByRole('link', { name: 'Account type: User. Change it.' })).toBeVisible()
   await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
 
   const me = await page.request.get('/api/me')
   expect(me.status()).toBe(200)
   expect(me.headers()['cache-control']).toBe('no-store')
-  expect(await me.json()).toEqual({ name: USER.name, email: 'user@hhd.local', roles: ['user'] })
+  // CHG-032: the global setup chose User for this account (AC-003-7 as modified).
+  expect(await me.json()).toEqual({ name: USER.name, email: 'user@hhd.local', roles: ['user'], accountType: 'user', accountTypeLocked: false })
   const cookies = await page.context().cookies()
   const session = cookies.find((c) => c.name === 'hhd_session')
   expect(session?.httpOnly).toBe(true)

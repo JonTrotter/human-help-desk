@@ -249,3 +249,20 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-003-37 (CHG-032): /account-type, first choice and change, 2 themes x 2 viewports. `/api/me` is stubbed so the
+// page renders without a Keycloak sign-in; the real flow is in account-type.spec.ts.
+for (const [label, accountType] of [['first choice', null], ['change', 'user']] as const) {
+  for (const theme of THEMES) {
+    test(`AC-003-37: /account-type has no WCAG 2.2 AA axe violations (${label}) in the ${theme} theme`, async ({ page }) => {
+      await page.route('**/api/me', (route) =>
+        route.fulfill({ json: { name: 'Test User', email: 'user@hhd.local', roles: ['user'], accountType, accountTypeLocked: false } }),
+      )
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/account-type?returnTo=%2Fkb')
+      await expect(page.getByRole('group', { name: 'Account type' })).toBeVisible()
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    })
+  }
+}
