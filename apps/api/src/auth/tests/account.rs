@@ -383,6 +383,28 @@ async fn ac_003_47_pending_deletion_and_reserved_subjects_get_no_session() {
     .await
 }
 
+/// A callback racing a deletion: the pending check and the session insert run under the account's lock, so the
+/// callback waits for the deletion to commit, then sees the open row and makes no session (AC-003-47, AC-003-44).
+#[tokio::test]
+async fn ac_003_47_callback_racing_a_deletion_gets_no_session() {
+    with_harness(ORIGIN, |h| async move {
+        let mut tx = h.pool.begin().await.unwrap();
+        account::lock(&mut tx, "user-1").await.unwrap();
+        let sign_in = h.sign_in_with(None, None, GOOD_CODE);
+        tokio::pin!(sign_in);
+        let early = tokio::time::timeout(Duration::from_secs(2), &mut sign_in).await;
+        assert!(early.is_err(), "the callback must wait for the account's lock");
+        sqlx::query("INSERT INTO account_deletion (subject) VALUES ('user-1')").execute(&mut *tx).await.unwrap();
+        sqlx::query("DELETE FROM auth_session WHERE subject = 'user-1'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let res = sign_in.await;
+        assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=deleted");
+        assert!(session_cookie(&res).is_none());
+        assert_eq!(h.sessions().await, 0);
+    })
+    .await
+}
+
 #[test]
 fn ac_003_48_cli_parses_only_its_two_subcommands() {
     let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();

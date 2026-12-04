@@ -230,7 +230,7 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 | AC-003-44 | `ac_003_44_deletion_refusals_run_in_order`, `ac_003_44_deletion_ends_every_session_and_returns_the_end_session_url`, `ac_003_44_a_second_request_returns_the_open_one` |
 | AC-003-45 | `ac_003_45_erase_deletes_purges_and_anonymizes` |
 | AC-003-46 | `ac_003_46_no_reader_sees_or_is_a_deleted_author` |
-| AC-003-47 | `ac_003_47_pending_deletion_and_reserved_subjects_get_no_session` |
+| AC-003-47 | `ac_003_47_pending_deletion_and_reserved_subjects_get_no_session`, `ac_003_47_callback_racing_a_deletion_gets_no_session` |
 | AC-003-48 | `ac_003_48_cli_parses_only_its_two_subcommands`, `ac_003_48_list_and_complete` |
 | AC-003-49 | `src/test/account-deletion-runbook.test.ts` pins the runbook's steps |
 | AC-003-50 to AC-003-53 | `AccountPages.test.tsx` (AC-003-50 ×4, AC-003-51 ×4, AC-003-52, AC-003-11), axe in each; `e2e/account.spec.ts` (AC-003-53: axe on every account page in both themes at both viewports) |

@@ -637,10 +637,14 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
     if reauth && !auth_time.is_some_and(|t| t >= attempt_at - REAUTH_SKEW_SECS) {
         return Err("re-authentication not fresh".into());
     }
+    // The pending check and the session insert run in one transaction under the account's lock, the lock a
+    // deletion takes: a deletion either sees this session and erases it, or this sees its open row (AC-003-47).
+    let mut tx = pool.begin().await.map_err(|e| format!("couldn't start the sign-in: {e}"))?;
+    crate::account::lock(&mut tx, subject).await.map_err(|e| format!("account lock failed: {e}"))?;
     let pending: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM account_deletion WHERE subject = $1 AND completed_at IS NULL)")
             .bind(subject)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(|e| format!("deletion lookup failed: {e}"))?;
     if pending {
@@ -658,9 +662,10 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
         .bind(&roles)
         .bind(&raw)
         .bind(auth_time.map(|t| t as f64))
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| format!("couldn't store the session: {e}"))?;
+    tx.commit().await.map_err(|e| format!("couldn't store the session: {e}"))?;
     tracing::info!("signed in");
     let return_to = return_to.unwrap_or_else(|| "/".into());
     // A first-time account chooses its type before going on (AC-003-31). `return_to` was checked by AC-003-3.
