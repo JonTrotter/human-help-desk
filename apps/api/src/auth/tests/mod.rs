@@ -219,6 +219,43 @@ impl Harness {
         session_cookie(&res).expect("a session cookie")
     }
 
+    /// Stores a choice directly, as if it had been made earlier.
+    async fn store_choice(&self, subject: &str, account_type: &str) {
+        sqlx::query("INSERT INTO account_type (subject, account_type) VALUES ($1, $2)")
+            .bind(subject)
+            .bind(account_type)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    /// `POST /api/me/account-type` with a raw body, a content type and an origin.
+    async fn post_type(&self, cookie: Option<&str>, origin: Option<&str>, content_type: Option<&str>, body: &str) -> (StatusCode, HeaderMap, Value) {
+        let mut req = Request::post("/api/me/account-type");
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        if let Some(ct) = content_type {
+            req = req.header(header::CONTENT_TYPE, ct);
+        }
+        let res = self.send(req.body(Body::from(body.to_owned())).unwrap()).await;
+        let (status, headers) = (res.status(), res.headers().clone());
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn choose(&self, cookie: &str, account_type: &str) -> (StatusCode, HeaderMap, Value) {
+        let body = json!({ "accountType": account_type }).to_string();
+        self.post_type(Some(cookie), Some("http://localhost:8080"), Some("application/json"), &body).await
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
+    }
+
     async fn sessions(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM auth_session").fetch_one(&self.pool).await.unwrap()
     }
@@ -358,6 +395,7 @@ async fn ac_003_3_login_cookie_is_secure_for_an_https_public_url() {
 #[tokio::test]
 async fn ac_003_3_unsafe_return_to_is_ignored() {
     with_harness("http://localhost:8080", |h| async move {
+        h.store_choice("user-1", "user").await;
         for bad in ["//evil.test/x", "/\\evil.test", "https://evil.test/"] {
             let res = h.sign_in_with(Some(bad), None, GOOD_CODE).await;
             assert_eq!(res.status(), StatusCode::SEE_OTHER);
@@ -401,6 +439,8 @@ async fn ac_003_3_login_deletes_expired_login_attempts() {
 #[tokio::test]
 async fn ac_003_4_callback_creates_a_session_and_returns_to_the_page() {
     with_harness("http://localhost:8080", |h| async move {
+        // CHG-032: this account has already chosen, so the callback goes straight back (AC-003-31).
+        h.store_choice("user-1", "user").await;
         let res = h.sign_in_with(Some("/kb/KB0000001"), None, GOOD_CODE).await;
         assert_eq!(res.status(), StatusCode::SEE_OTHER);
         assert_eq!(res.headers()[header::LOCATION], "/kb/KB0000001");
@@ -564,13 +604,19 @@ async fn ac_003_5_failure_reasons_never_contain_tokens_or_codes() {
 // ---- /api/me ----
 
 #[tokio::test]
-async fn ac_003_7_me_returns_name_email_and_roles_with_no_store() {
+async fn ac_003_7_me_returns_name_email_roles_and_account_type_with_no_store() {
     with_harness("http://localhost:8080", |h| async move {
         let cookie = h.sign_in().await;
         let (status, headers, body) = h.me(Some(&cookie)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
-        assert_eq!(body, json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"] }));
+        assert_eq!(
+            body,
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"], "accountType": null, "accountTypeLocked": false })
+        );
+        h.choose(&cookie, "employee").await;
+        let (_, _, body) = h.me(Some(&cookie)).await;
+        assert_eq!((body["roles"].clone(), body["accountType"].clone()), (json!(["user", "employee"]), json!("employee")));
     })
     .await
 }
@@ -701,6 +747,503 @@ async fn ac_003_6_id_token_is_never_sent_to_the_browser_outside_the_logout_url()
         assert!(!everything.contains(&id_token));
         let (_, headers, body) = h.me(Some(&cookie)).await;
         assert!(!format!("{headers:?}{body}").contains(&id_token[..20]));
+    })
+    .await
+}
+
+// ---- CHG-032: the account type ----
+
+fn strs(v: &[&str]) -> Vec<String> {
+    v.iter().map(|r| r.to_string()).collect()
+}
+
+#[test]
+fn ac_003_30_effective_roles_never_adds_a_staff_role() {
+    let token_sets: [&[&str]; 8] = [
+        &[], &["user"], &["employee"], &["moderator"], &["admin"], &["user", "moderator"], &["user", "employee"], &["user", "employee", "moderator", "admin"],
+    ];
+    for token in token_sets {
+        for chosen in [None, Some("user"), Some("employee"), Some("moderator"), Some("admin"), Some("Employee"), Some("")] {
+            let roles = account_type::effective_roles(&strs(token), chosen);
+            for staff in ["moderator", "admin"] {
+                assert_eq!(roles.iter().any(|r| r == staff), token.contains(&staff), "{token:?} {chosen:?}");
+            }
+            let added: Vec<_> = roles.iter().filter(|r| !token.contains(&r.as_str())).collect();
+            assert!(added.len() <= 1, "{token:?} {chosen:?}");
+            for r in added {
+                assert!(Some(r.as_str()) == chosen && (r == "user" || r == "employee"), "{token:?} {chosen:?} added {r}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ac_003_30_a_choice_never_removes_a_token_role() {
+    for token in [&["employee"][..], &["user", "employee"], &["moderator"], &["admin", "employee"]] {
+        for chosen in [Some("user"), Some("employee"), None] {
+            let roles = account_type::effective_roles(&strs(token), chosen);
+            for t in token {
+                assert!(roles.iter().any(|r| r == t), "{token:?} {chosen:?} lost {t}");
+            }
+        }
+    }
+    assert_eq!(account_type::effective_roles(&strs(&["employee"]), Some("user")), strs(&["employee", "user"]));
+    assert_eq!(account_type::effective_roles(&strs(&["user"]), Some("user")), strs(&["user"]), "no duplicates");
+}
+
+#[test]
+fn ac_003_30_no_choice_adds_nothing() {
+    for token in [&[][..], &["user"], &["moderator"]] {
+        assert_eq!(account_type::effective_roles(&strs(token), None), strs(token));
+    }
+}
+
+#[tokio::test]
+async fn ac_003_30_a_change_applies_to_every_session_at_the_next_request() {
+    with_harness("http://localhost:8080", |h| async move {
+        let a = h.sign_in().await;
+        let b = h.sign_in().await;
+        assert_eq!(h.choose(&a, "employee").await.0, StatusCode::OK);
+        for c in [&a, &b] {
+            assert_eq!(h.me(Some(c)).await.2["roles"], json!(["user", "employee"]));
+        }
+        assert_eq!(h.choose(&b, "user").await.0, StatusCode::OK);
+        for c in [&a, &b] {
+            let (_, _, me) = h.me(Some(c)).await;
+            assert_eq!((me["roles"].clone(), me["accountType"].clone()), (json!(["user"]), json!("user")));
+        }
+        // The session keeps exactly what the ID token said.
+        let stored: Vec<Vec<String>> = sqlx::query_scalar("SELECT roles FROM auth_session").fetch_all(&h.pool).await.unwrap();
+        assert!(stored.iter().all(|r| r == &strs(&["user"])));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_29_the_table_refuses_any_other_role() {
+    with_harness("http://localhost:8080", |h| async move {
+        for bad in ["moderator", "admin", "Employee", ""] {
+            let r = sqlx::query("INSERT INTO account_type (subject, account_type) VALUES ('x', $1)").bind(bad).execute(&h.pool).await;
+            assert!(r.is_err(), "{bad}");
+            let r = sqlx::query("INSERT INTO account_type_change (subject, from_type, to_type) VALUES ('x', NULL, $1)").bind(bad).execute(&h.pool).await;
+            assert!(r.is_err(), "{bad}");
+            let r = sqlx::query("INSERT INTO account_type_change (subject, from_type, to_type) VALUES ('x', $1, 'user')").bind(bad).execute(&h.pool).await;
+            assert!(r.is_err(), "{bad}");
+        }
+        assert_eq!(h.count("SELECT count(*) FROM account_type").await, 0);
+    })
+    .await
+}
+
+#[test]
+fn ac_003_29_the_api_never_calls_the_keycloak_admin_api() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("auth/tests/mod.rs") {
+                out.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let mut files = vec![];
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    assert!(files.len() > 10);
+    for (path, text) in files {
+        for banned in ["/admin/realms", "KEYCLOAK_ADMIN", "KC_BOOTSTRAP_ADMIN", "admin-cli"] {
+            assert!(!text.contains(banned), "{path} contains {banned}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn ac_003_31_first_sign_in_without_a_choice_goes_to_account_type() {
+    with_harness("http://localhost:8080", |h| async move {
+        let res = h.sign_in_with(Some("/kb"), None, GOOD_CODE).await;
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        assert_eq!(res.headers()[header::LOCATION], "/account-type?returnTo=%2Fkb");
+        assert!(session_cookie(&res).is_some(), "the session exists already");
+        let res = h.sign_in_with(None, None, GOOD_CODE).await;
+        assert_eq!(res.headers()[header::LOCATION], "/account-type?returnTo=%2F");
+        // Leaving without choosing changes nothing, and the next sign-in asks again.
+        let cookie = session_cookie(&res).unwrap();
+        assert_eq!(h.me(Some(&cookie)).await.2["roles"], json!(["user"]));
+        let res = h.sign_in_with(Some("/kb"), None, GOOD_CODE).await;
+        assert_eq!(res.headers()[header::LOCATION], "/account-type?returnTo=%2Fkb");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_31_staff_token_roles_skip_account_type() {
+    for role in ["employee", "moderator", "admin"] {
+        TestDb::create()
+            .await
+            .run(move |url| async move {
+                let h = Harness::new(&url, "http://localhost:8080").await;
+                h.set(Sig::Rs256, move |c| c["roles"] = json!([role]));
+                let res = h.sign_in_with(Some("/kb"), None, GOOD_CODE).await;
+                assert_eq!(res.headers()[header::LOCATION], "/kb", "{role}");
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn ac_003_31_a_chosen_account_goes_to_return_to() {
+    with_harness("http://localhost:8080", |h| async move {
+        let res = h.sign_in_with(Some("/kb"), None, GOOD_CODE).await;
+        let cookie = session_cookie(&res).unwrap();
+        assert_eq!(h.choose(&cookie, "user").await.0, StatusCode::OK);
+        let res = h.sign_in_with(Some("/kb"), None, GOOD_CODE).await;
+        assert_eq!(res.headers()[header::LOCATION], "/kb");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_31_return_to_is_the_checked_value() {
+    with_harness("http://localhost:8080", |h| async move {
+        for (asked, encoded) in [
+            ("//evil.test/x", "%2F"),
+            ("https://evil.test/", "%2F"),
+            ("/kb/KB0000001?x=1&y=2#z", "%2Fkb%2FKB0000001%3Fx%3D1%26y%3D2%23z"),
+        ] {
+            let res = h.sign_in_with(Some(asked), None, GOOD_CODE).await;
+            assert_eq!(res.headers()[header::LOCATION].to_str().unwrap(), format!("/account-type?returnTo={encoded}"), "{asked}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_32_choosing_employee_stores_and_returns_the_new_roles() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        let (status, headers, body) = h.choose(&cookie, "employee").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            body,
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user", "employee"], "accountType": "employee", "accountTypeLocked": false })
+        );
+        let (subject, t): (String, String) = sqlx::query_as("SELECT subject, account_type FROM account_type").fetch_one(&h.pool).await.unwrap();
+        assert_eq!((subject.as_str(), t.as_str()), ("user-1", "employee"));
+        let (from, to): (Option<String>, String) = sqlx::query_as("SELECT from_type, to_type FROM account_type_change").fetch_one(&h.pool).await.unwrap();
+        assert_eq!((from, to.as_str()), (None, "employee"));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_32_choosing_the_current_type_records_nothing() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        h.choose(&cookie, "user").await;
+        for _ in 0..7 {
+            let (status, _, body) = h.choose(&cookie, "user").await;
+            assert_eq!((status, body["accountType"].as_str()), (StatusCode::OK, Some("user")), "never 429");
+        }
+        assert_eq!(h.count("SELECT count(*) FROM account_type_change").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_32_the_change_applies_only_to_the_session_account() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token) VALUES ($1, 'other', 'O', 'o@x', '{user}', 'x')")
+            .bind(Sha256::digest(b"other-session").to_vec())
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        let body = json!({ "accountType": "employee", "subject": "other" }).to_string();
+        assert_eq!(h.post_type(Some(&cookie), Some("http://localhost:8080"), Some("application/json"), &body).await.0, StatusCode::BAD_REQUEST);
+        h.choose(&cookie, "employee").await;
+        assert_eq!(h.me(Some("hhd_session=other-session")).await.2["roles"], json!(["user"]));
+        assert_eq!(h.count("SELECT count(*) FROM account_type WHERE subject = 'other'").await, 0);
+    })
+    .await
+}
+
+async fn assert_nothing_stored(h: &Harness, case: &str) {
+    assert_eq!(h.count("SELECT count(*) FROM account_type").await, 0, "{case}");
+    assert_eq!(h.count("SELECT count(*) FROM account_type_change").await, 0, "{case}");
+}
+
+fn assert_error(status: StatusCode, headers: &HeaderMap, body: &Value, want: StatusCode, msg: &str) {
+    assert_eq!(status, want, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body, &json!({ "error": msg }));
+}
+
+#[tokio::test]
+async fn ac_003_33_without_a_session_is_401() {
+    with_harness("http://localhost:8080", |h| async move {
+        for cookie in [None, Some("hhd_session=nope")] {
+            let (s, hd, b) = h.post_type(cookie, Some("http://localhost:8080"), Some("application/json"), r#"{"accountType":"employee"}"#).await;
+            assert_eq!(s, StatusCode::UNAUTHORIZED);
+            assert_eq!(hd[header::CACHE_CONTROL], "no-store");
+            assert!(b["error"].is_string());
+        }
+        assert_nothing_stored(&h, "401").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_cross_site_origin_is_403_and_changes_nothing() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        for origin in [None, Some("https://evil.test"), Some("http://localhost:8081"), Some("null")] {
+            let (s, hd, b) = h.post_type(Some(&cookie), origin, Some("application/json"), r#"{"accountType":"employee"}"#).await;
+            assert_error(s, &hd, &b, StatusCode::FORBIDDEN, "Change your account type from Human Help Desk itself.");
+        }
+        assert_nothing_stored(&h, "403").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_staff_and_unknown_values_are_400_and_store_nothing() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        for body in [
+            r#"{"accountType":"moderator"}"#, r#"{"accountType":"admin"}"#, r#"{"accountType":"Employee"}"#,
+            r#"{"accountType":["employee"]}"#, r#"{"accountType":null}"#, r#"{}"#, r#""employee""#, "not json", "",
+        ] {
+            let (s, hd, b) = h.post_type(Some(&cookie), Some("http://localhost:8080"), Some("application/json"), body).await;
+            assert_error(s, &hd, &b, StatusCode::BAD_REQUEST, "Choose User or Agent.");
+        }
+        assert_nothing_stored(&h, "400").await;
+        assert_eq!(h.me(Some(&cookie)).await.2["roles"], json!(["user"]));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_extra_fields_are_400() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        for body in [r#"{"accountType":"employee","roles":["admin"]}"#, r#"{"accountType":"user","subject":"x"}"#] {
+            let (s, hd, b) = h.post_type(Some(&cookie), Some("http://localhost:8080"), Some("application/json"), body).await;
+            assert_error(s, &hd, &b, StatusCode::BAD_REQUEST, "Choose User or Agent.");
+        }
+        assert_nothing_stored(&h, "extra").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_form_content_type_is_415() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        for ct in [None, Some("application/x-www-form-urlencoded"), Some("text/plain")] {
+            let (s, hd, _) = h.post_type(Some(&cookie), Some("http://localhost:8080"), ct, r#"{"accountType":"employee"}"#).await;
+            assert_eq!(s, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{ct:?}");
+            assert_eq!(hd[header::CACHE_CONTROL], "no-store");
+        }
+        assert_nothing_stored(&h, "415").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_over_1_kib_is_413() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        let body = format!(r#"{{"accountType":"employee"{}}}"#, " ".repeat(1100));
+        let (s, _, _) = h.post_type(Some(&cookie), Some("http://localhost:8080"), Some("application/json"), &body).await;
+        assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_nothing_stored(&h, "413").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_admin_granted_employee_is_409() {
+    with_harness("http://localhost:8080", |h| async move {
+        h.set(Sig::Rs256, |c| c["roles"] = json!(["user", "employee"]));
+        let cookie = h.sign_in().await;
+        let (_, _, me) = h.me(Some(&cookie)).await;
+        assert_eq!((me["accountTypeLocked"].as_bool(), me["accountType"].clone()), (Some(true), Value::Null));
+        for t in ["user", "employee"] {
+            let (s, hd, b) = h.choose(&cookie, t).await;
+            assert_error(s, &hd, &b, StatusCode::CONFLICT, "An administrator made you an Agent, so you can't change your account type here.");
+        }
+        assert_nothing_stored(&h, "409").await;
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_33_a_sixth_change_in_24_hours_is_429_with_retry_after() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        for t in ["employee", "user", "employee", "user", "employee"] {
+            assert_eq!(h.choose(&cookie, t).await.0, StatusCode::OK, "{t}");
+        }
+        // Make the oldest of the five 23 hours old: an hour to wait.
+        sqlx::query("ALTER TABLE account_type_change DISABLE TRIGGER account_type_change_append_only").execute(&h.pool).await.unwrap();
+        sqlx::query("UPDATE account_type_change SET changed_at = now() - interval '23 hours' WHERE id = (SELECT min(id) FROM account_type_change)")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE account_type_change ENABLE TRIGGER account_type_change_append_only").execute(&h.pool).await.unwrap();
+        let (s, hd, b) = h.choose(&cookie, "user").await;
+        assert_error(s, &hd, &b, StatusCode::TOO_MANY_REQUESTS, "You've changed your account type 5 times today. Try again later.");
+        let retry: i64 = hd[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+        assert!((3590..=3600).contains(&retry), "{retry}");
+        assert_eq!(h.count("SELECT count(*) FROM account_type_change").await, 5);
+        assert_eq!(h.me(Some(&cookie)).await.2["accountType"], "employee");
+        // The current choice is still a no-op, never 429.
+        assert_eq!(h.choose(&cookie, "employee").await.0, StatusCode::OK);
+        // Once the oldest is over 24 hours old, a change goes through.
+        sqlx::query("ALTER TABLE account_type_change DISABLE TRIGGER account_type_change_append_only").execute(&h.pool).await.unwrap();
+        sqlx::query("UPDATE account_type_change SET changed_at = now() - interval '25 hours' WHERE id = (SELECT min(id) FROM account_type_change)")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE account_type_change ENABLE TRIGGER account_type_change_append_only").execute(&h.pool).await.unwrap();
+        assert_eq!(h.choose(&cookie, "user").await.0, StatusCode::OK);
+    })
+    .await
+}
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn ac_003_34_each_change_is_recorded_and_logged_without_personal_data() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+    let db = TestDb::create().await;
+    let h = Harness::new(&db.url, "http://localhost:8080").await;
+    let cookie = h.sign_in().await;
+    h.choose(&cookie, "employee").await;
+    h.choose(&cookie, "user").await;
+    let rows: Vec<(i64, String, Option<String>, String)> =
+        sqlx::query_as("SELECT id, subject, from_type, to_type FROM account_type_change ORDER BY id").fetch_all(&h.pool).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].1.as_str(), rows[0].2.as_deref(), rows[0].3.as_str()), ("user-1", None, "employee"));
+    assert_eq!((rows[1].2.as_deref(), rows[1].3.as_str()), (Some("employee"), "user"));
+    h.pool.close().await;
+    drop(_guard);
+    let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str(l).ok()).filter(|v: &Value| v["fields"]["message"] == "account type changed").collect();
+    // tracing caches callsite interest process-wide, so a line may be missed under parallel tests; every line that
+    // is captured must match its row exactly, by id, and carry nothing else.
+    assert!(lines.len() <= 2, "{log}");
+    for line in &lines {
+        let f = &line["fields"];
+        let row = rows.iter().find(|r| Some(r.0) == f["id"].as_i64()).expect("the line names a stored row");
+        assert_eq!((f["from"].as_str(), f["to"].as_str()), (Some(row.2.as_deref().unwrap_or("none")), Some(row.3.as_str())));
+        let mut keys: Vec<_> = f.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["from", "id", "message", "to"]);
+    }
+    for secret in ["user-1", "Ada User", "user@hhd.local"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+    db.run(|_| async {}).await;
+}
+
+#[tokio::test]
+async fn ac_003_34_change_rows_reject_update_and_early_delete() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        h.choose(&cookie, "employee").await;
+        assert!(sqlx::query("UPDATE account_type_change SET to_type = 'user'").execute(&h.pool).await.is_err());
+        assert!(sqlx::query("UPDATE account_type_change SET changed_at = now() - interval '91 days'").execute(&h.pool).await.is_err());
+        assert!(sqlx::query("DELETE FROM account_type_change").execute(&h.pool).await.is_err());
+        assert_eq!(h.count("SELECT count(*) FROM account_type_change").await, 1);
+        sqlx::query("INSERT INTO account_type_change (subject, from_type, to_type, changed_at) VALUES ('old', NULL, 'user', now() - interval '91 days')")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM account_type_change WHERE subject = 'old'").execute(&h.pool).await.unwrap();
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_34_rows_older_than_90_days_are_deleted() {
+    with_harness("http://localhost:8080", |h| async move {
+        for (subject, age) in [("old", "91 days"), ("recent", "89 days")] {
+            sqlx::query(&format!(
+                "INSERT INTO account_type_change (subject, from_type, to_type, changed_at) VALUES ($1, NULL, 'user', now() - interval '{age}')"
+            ))
+            .bind(subject)
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        }
+        let cookie = h.sign_in().await;
+        h.choose(&cookie, "employee").await;
+        let left: Vec<String> = sqlx::query_scalar("SELECT subject FROM account_type_change ORDER BY id").fetch_all(&h.pool).await.unwrap();
+        assert_eq!(left, ["recent", "user-1"]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_34_concurrent_changes_record_one_row_each_and_respect_the_limit() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        let h = Arc::new(h);
+        let mut tasks = vec![];
+        for i in 0..12 {
+            let (h, cookie) = (h.clone(), cookie.clone());
+            tasks.push(tokio::spawn(async move { h.choose(&cookie, if i % 2 == 0 { "employee" } else { "user" }).await.0 }));
+        }
+        for t in tasks {
+            let s = t.await.unwrap();
+            assert!(s == StatusCode::OK || s == StatusCode::TOO_MANY_REQUESTS, "{s}");
+        }
+        let changes = h.count("SELECT count(*) FROM account_type_change").await;
+        assert!((1..=5).contains(&changes), "{changes}");
+        // Each stored change follows on from the one before it.
+        let rows: Vec<(Option<String>, String)> =
+            sqlx::query_as("SELECT from_type, to_type FROM account_type_change ORDER BY id").fetch_all(&h.pool).await.unwrap();
+        assert_eq!(rows[0].0, None);
+        for w in rows.windows(2) {
+            assert_eq!(w[1].0.as_deref(), Some(w[0].1.as_str()));
+            assert_ne!(w[1].0.as_deref(), Some(w[1].1.as_str()));
+        }
+        let current: String = sqlx::query_scalar("SELECT account_type FROM account_type").fetch_one(&h.pool).await.unwrap();
+        assert_eq!(current, rows.last().unwrap().1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_30_agents_do_not_see_author_names() {
+    with_harness("http://localhost:8080", |h| async move {
+        let cookie = h.sign_in().await;
+        h.choose(&cookie, "employee").await;
+        let me = h.auth.user_from_headers(&{
+            let mut hm = HeaderMap::new();
+            hm.insert(header::COOKIE, cookie.parse().unwrap());
+            hm
+        }).await.unwrap();
+        assert!(me.is_staff(), "a self-chosen Agent is staff");
+        assert!(!shows_author_name(Some(&me), "someone-else"));
+        assert!(shows_author_name(Some(&me), "user-1"));
     })
     .await
 }

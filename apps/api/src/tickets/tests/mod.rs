@@ -462,7 +462,9 @@ async fn ac_006_6_author_and_staff_can_read_the_ticket() {
             assert_eq!(body["state"], "new");
             assert_eq!(body["moderation"], "published");
             assert!(body.get("visibility").is_none());
-            assert_eq!(body["authorName"], "Ada Bot");
+            // CHG-032: an Agent who isn't the author reads it without the name (AC-009-30, Q378).
+            let name = if *cookie == employee { Value::Null } else { json!("Ada Bot") };
+            assert_eq!(body["authorName"], name);
             let created_at = body["createdAt"].as_str().unwrap();
             assert!(
                 created_at.len() == 20 && created_at.ends_with('Z') && created_at.as_bytes()[10] == b'T',
@@ -545,6 +547,7 @@ fn user_with(roles: &[&str]) -> crate::auth::CurrentUser {
         name: "Bot".into(),
         email: "bot@hhd.local".into(),
         roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Default::default()
     }
 }
 

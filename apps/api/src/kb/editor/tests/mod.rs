@@ -201,6 +201,7 @@ fn ac_001_39_can_edit_kb_covers_every_role() {
         name: "n".into(),
         email: "e".into(),
         roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Default::default()
     };
     assert!(user(&["employee"]).can_edit_kb());
     assert!(user(&["moderator"]).can_edit_kb());
@@ -929,13 +930,55 @@ async fn ac_001_47_history_records_author_and_reviewer() {
     with_db(|h| async move {
         let r = roles(&h).await;
         let number = h.published(&r.emp, &r.modr, "Reviewed").await;
-        let (_, _, b) = h.get(Some(&r.emp2), &format!("/api/kb/articles/{number}/revisions/1")).await;
+        let (_, _, b) = h.get(Some(&r.admin), &format!("/api/kb/articles/{number}/revisions/1")).await;
         assert_eq!((b["authorName"].as_str(), b["reviewedBy"].as_str(), b["live"].as_bool()), (Some("Ada Employee"), Some("Eve Moderator"), Some(true)));
         assert_eq!(b["number"].as_str(), Some(number.as_str()));
         assert_eq!(b["category"], json!({ "slug": "peripherals", "name": "Peripherals" }));
         assert!(b["baseRevision"].is_null());
-        let (_, _, seed) = h.get(Some(&r.emp), "/api/kb/articles/KB0000001/revisions/1").await;
+        let (_, _, seed) = h.get(Some(&r.modr), "/api/kb/articles/KB0000001/revisions/1").await;
         assert_eq!((seed["authorName"].as_str(), seed["reviewedBy"].clone()), (Some("Help desk"), Value::Null));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_001_47_an_agent_reads_revision_history_without_other_names() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let number = h.published(&r.emp, &r.modr, "Nameless").await;
+        let (s, _, list) = h.get(Some(&r.emp2), &format!("/api/kb/articles/{number}/revisions")).await;
+        assert_eq!(s, StatusCode::OK);
+        let item = &list["items"][0];
+        assert_eq!((item["authorName"].clone(), item["reviewedBy"].clone()), (Value::Null, Value::Null));
+        assert_eq!((item["status"].as_str(), item["live"].as_bool()), (Some("published"), Some(true)));
+        assert!(item["submittedAt"].is_string() && item["reviewedAt"].is_string());
+        let (_, _, one) = h.get(Some(&r.emp2), &format!("/api/kb/articles/{number}/revisions/1")).await;
+        assert_eq!((one["authorName"].clone(), one["reviewedBy"].clone()), (Value::Null, Value::Null));
+        assert_eq!(one["title"], "Nameless");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_001_47_a_moderator_sees_author_and_reviewer_names() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let number = h.published(&r.emp, &r.modr, "Named").await;
+        for c in [&r.modr2, &r.admin] {
+            let (_, _, list) = h.get(Some(c), &format!("/api/kb/articles/{number}/revisions")).await;
+            assert_eq!((list["items"][0]["authorName"].as_str(), list["items"][0]["reviewedBy"].as_str()), (Some("Ada Employee"), Some("Eve Moderator")));
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_001_47_an_author_sees_their_own_name() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let number = h.published(&r.emp, &r.modr, "Mine").await;
+        let (_, _, one) = h.get(Some(&r.emp), &format!("/api/kb/articles/{number}/revisions/1")).await;
+        assert_eq!((one["authorName"].as_str(), one["reviewedBy"].clone()), (Some("Ada Employee"), Value::Null));
     })
     .await
 }

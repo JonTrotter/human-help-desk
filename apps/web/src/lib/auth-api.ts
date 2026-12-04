@@ -1,9 +1,16 @@
 /** Client for sign-in (SPEC-003). The browser only holds the session cookie; tokens never reach it (ADR 0002). */
 
+export type AccountType = 'user' | 'employee'
+
 export type Me = {
   name: string
   email: string
+  /** The effective roles: the ID token's plus the chosen account type's (AC-003-30). */
   roles: string[]
+  /** `null` when none is chosen (AC-003-7). */
+  accountType: AccountType | null
+  /** True when an administrator made the account an Agent in Keycloak, so the choice can't be changed here. */
+  accountTypeLocked: boolean
 }
 
 /** Highest role first. The top bar shows the account's highest role (AC-003-10). */
@@ -11,7 +18,8 @@ const ROLE_ORDER = ['admin', 'moderator', 'employee', 'user'] as const
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
   moderator: 'Moderator',
-  employee: 'Employee',
+  // Employees are "Agent" in the UI (style guide §6, AC-003-10).
+  employee: 'Agent',
   user: 'User',
 }
 
@@ -26,14 +34,52 @@ export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
   if (res.status === 401) return null
   if (!res.ok) throw new Error(`GET /api/me failed with ${res.status}`)
   const body: unknown = await res.json()
-  if (!isMe(body)) throw new Error('GET /api/me returned an unexpected body')
-  return body
+  const me = toMe(body)
+  if (!me) throw new Error('GET /api/me returned an unexpected body')
+  return me
 }
 
-function isMe(body: unknown): body is Me {
-  if (typeof body !== 'object' || body === null) return false
-  const { name, email, roles } = body as Record<string, unknown>
-  return typeof name === 'string' && typeof email === 'string' && Array.isArray(roles) && roles.every((r) => typeof r === 'string')
+/** Reads a `GET /api/me` body (AC-003-7). An unknown `accountType` reads as `null`. */
+export function toMe(body: unknown): Me | null {
+  if (typeof body !== 'object' || body === null) return null
+  const { name, email, roles, accountType, accountTypeLocked } = body as Record<string, unknown>
+  if (typeof name !== 'string' || typeof email !== 'string' || !Array.isArray(roles) || !roles.every((r) => typeof r === 'string')) {
+    return null
+  }
+  return {
+    name,
+    email,
+    roles,
+    accountType: accountType === 'user' || accountType === 'employee' ? accountType : null,
+    accountTypeLocked: accountTypeLocked === true,
+  }
+}
+
+/** Tells every `useMe` to read the signed-in account again, for example after a change of account type. */
+export const ME_CHANGED_EVENT = 'hhd:me-changed'
+
+export type SetAccountTypeResult = { ok: true; me: Me } | { ok: false; status: number; message: string | null }
+
+/** `POST /api/me/account-type` (AC-003-32, AC-003-33). Never throws: a network failure is status `0`. */
+export async function setAccountType(accountType: AccountType): Promise<SetAccountTypeResult> {
+  let res: Response
+  try {
+    res = await fetch('/api/me/account-type', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ accountType }),
+    })
+  } catch {
+    return { ok: false, status: 0, message: null }
+  }
+  const body: unknown = await res.json().catch(() => null)
+  if (res.ok) {
+    const me = toMe(body)
+    return me ? { ok: true, me } : { ok: false, status: res.status, message: null }
+  }
+  const error = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined
+  return { ok: false, status: res.status, message: typeof error === 'string' && error ? error : null }
 }
 
 /**

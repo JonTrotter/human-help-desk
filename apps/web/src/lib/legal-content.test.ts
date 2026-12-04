@@ -208,3 +208,17 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('written by an AI model')
   })
 })
+
+describe('CHG-032 the account type in the legal text', () => {
+  it('CHG-032 the Privacy Policy covers the account type, its record and Agents', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    expect(sectionText(doc, 'what-we-store')).toContain('you choose whether you’re a User or an Agent')
+    expect(sectionText(doc, 'what-we-store')).toContain('a record of each time you change it')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('Agents see it without your name')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent.')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
+    expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
+    expect(sectionText(doc, 'retention')).toContain('Your account type: for as long as the site runs. The record of each change: 90 days.')
+    expect(doc.updated).toBe('2026-12-04')
+  })
+})

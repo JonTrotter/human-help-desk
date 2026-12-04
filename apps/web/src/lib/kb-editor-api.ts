@@ -25,7 +25,8 @@ export type RevisionSummary = {
   revision: number
   status: RevisionStatus
   live: boolean
-  authorName: string
+  /** `null` unless the reader is the author, a Moderator or an Admin (AC-001-47 as modified by CHG-032). */
+  authorName: string | null
   submittedAt: string | null
   reviewedBy: string | null
   reviewedAt: string | null

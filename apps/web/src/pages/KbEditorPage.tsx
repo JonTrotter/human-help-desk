@@ -138,7 +138,8 @@ export function RevisionHistory({ number, page }: { number: string; page: Revisi
                 v{r.revision}
               </Link>{' '}
               {REVISION_LABEL[r.status]}
-              {r.live && ' · Live'} · {r.authorName}
+              {r.live && ' · Live'}
+              {r.authorName !== null && ` · ${r.authorName}`}
               {r.submittedAt && (
                 <>
                   {' · '}

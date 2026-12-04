@@ -168,7 +168,7 @@ impl LlmProvider for Hang {
 
 #[test]
 fn ac_010_7_can_chat_covers_every_role() {
-    let user = |roles: &[&str]| CurrentUser { subject: "s".into(), name: "n".into(), email: "e".into(), roles: roles.iter().map(|r| r.to_string()).collect() };
+    let user = |roles: &[&str]| CurrentUser { subject: "s".into(), name: "n".into(), email: "e".into(), roles: roles.iter().map(|r| r.to_string()).collect(), ..Default::default() };
     for (roles, want) in [
         (&["user"][..], true),
         (&["employee"], true),
