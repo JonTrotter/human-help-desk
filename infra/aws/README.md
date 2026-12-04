@@ -50,6 +50,9 @@ My Profile → API Tokens → Create Custom Token: Account › Cloudflare Tunnel
 Zone › Zone WAF › Edit; zone resources: `humanhelpdesk.com` only. Save it as the `aws-infra` secret
 `CLOUDFLARE_API_TOKEN` and the account ID as the `aws-infra` variable `CLOUDFLARE_ACCOUNT_ID`.
 
+Leave the zone's Rules → Settings → "Normalize incoming URLs" on (the default). The tunnel's `aws-auth.` route
+exposes only `/realms/hhd` and `/resources`, and that relies on Cloudflare resolving `..` before matching.
+
 ## Infracost
 Sign up at infracost.io, copy the API key, save it as the repository secret `INFRACOST_API_KEY`.
 

@@ -39,6 +39,7 @@ override_data {
         "db/password"                 = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/password"
         "db/keycloak-password"        = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/keycloak-password"
         "db/checker-password"         = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/checker-password"
+        "db/app-password"             = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/app-password"
         "db/app-url"                  = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/app-url"
         "db/checker-url"              = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/checker-url"
         "keycloak/admin-password"     = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/keycloak/admin-password"
@@ -112,8 +113,8 @@ run "ac_012_22_service_definitions" {
     error_message = "AC-012-22: web's environment."
   }
   assert {
-    condition     = contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].command, "--optimized") && jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].memory == 900 && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_HOSTNAME", value = "https://aws-auth.humanhelpdesk.com" })
-    error_message = "AC-012-22: keycloak start --optimized, public hostname, 900 MiB hard limit."
+    condition     = contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].command, "--optimized") && jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].memory == 900 && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_HOSTNAME", value = "https://aws-auth.humanhelpdesk.com" }) && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_PROXY_TRUSTED_ADDRESSES", value = "172.17.0.0/16" })
+    error_message = "AC-012-22: keycloak start --optimized, public hostname, 900 MiB hard limit, forwarded headers trusted only from the Docker bridge."
   }
   assert {
     condition     = !jsondecode(module.db.task_definition.container_definitions)[1].essential && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "CREATE DATABASE keycloak")
@@ -178,6 +179,22 @@ run "ac_012_31_secrets_only_by_value_from" {
   assert {
     condition     = alltrue(flatten([for t in concat(values(module.services.task_definitions), [module.db.task_definition]) : [for c in jsondecode(t.container_definitions) : [for s in try(c.secrets, []) : startswith(s.valueFrom, "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/")]]]))
     error_message = "AC-012-31: secrets come from /hhd/prod/ parameters by ARN."
+  }
+}
+
+run "ac_012_31_app_login_is_not_the_superuser" {
+  command = plan
+  assert {
+    condition     = contains(jsondecode(module.services.task_definitions["web"].container_definitions)[0].secrets, { name = "DATABASE_URL", valueFrom = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/app-url" })
+    error_message = "AC-012-31: the app's DATABASE_URL is db/app-url (the hhd_app login)."
+  }
+  assert {
+    condition     = strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER DATABASE hhd OWNER TO hhd_app;") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;")
+    error_message = "AC-012-31: db-init makes hhd_app a non-superuser owner of hhd with no access to keycloak."
+  }
+  assert {
+    condition     = contains(jsondecode(module.db.task_definition.container_definitions)[1].secrets, { name = "APP_PASSWORD", valueFrom = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/app-password" })
+    error_message = "AC-012-31: db-init sets hhd_app's password from db/app-password."
   }
 }
 

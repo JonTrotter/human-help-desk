@@ -20,9 +20,9 @@ jobs:
       matrix:
         layer: [bootstrap, base, stack]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1.0.8
         with: { tofu_version: "${{ env.TOFU_VERSION }}", tofu_wrapper: false }
       - run: tofu fmt -check -recursive infra/aws
       - run: tofu -chdir=infra/aws/${{ matrix.layer }} init -backend=false -lockfile=readonly
@@ -34,16 +34,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
       - name: tflint
         run: |
           tflint --init --config "$PWD/infra/aws/.tflint.hcl"
           tflint --recursive --config "$PWD/infra/aws/.tflint.hcl" --chdir infra/aws
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with: { python-version: "3.12" }
       - name: checkov
         run: |
@@ -52,7 +52,7 @@ jobs:
             --external-checks-dir infra/policy/checkov --config-file infra/policy/checkov.yml \
             -d infra/aws -d .github/workflows -f Dockerfile
       - name: trivy
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: infra/aws
@@ -65,15 +65,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with: { python-version: "3.12" }
       - run: pip install --quiet pytest==8.* pyyaml==6.*
       - run: pytest -q infra/policy/tests
       - name: actionlint
         run: |
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          curl -sSfLo actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
           ./actionlint -color
       - name: bats (hhd-backup)
         run: |
@@ -90,11 +92,11 @@ jobs:
     env:
       LIMIT_USD: "34"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: "${{ github.event.pull_request.base.sha }}", path: base }
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: pr }
-      - uses: infracost/actions/setup@v3
+      - uses: infracost/actions/setup@e9d6e6cd65e168e76b0de50ff9957d2fe8bb1832 # v3.0.1
         with: { api-key: "${{ secrets.INFRACOST_API_KEY }}" }
       - name: estimate from HCL (no plan, no credentials)
         run: |

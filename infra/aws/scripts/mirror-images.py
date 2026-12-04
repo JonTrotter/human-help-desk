@@ -18,7 +18,7 @@ def main(argv):
     if argv[0] == "--ref":
         lock = json.load(open(argv[1]))[argv[2]]
         print(f"{argv[3]}/{lock['mirror']}@{lock['digest']}")
-        return 0
+        return
     lock, registry = json.load(open(argv[0])), argv[1]
     for name, img in lock.items():
         target = f"{registry}/{img['mirror']}@{img['digest']}"
@@ -31,13 +31,12 @@ def main(argv):
         upstream = digest_of(img["upstream"])
         if upstream != img["digest"]:
             print(f"::error::{name}: upstream {img['upstream']} is {upstream}, lock says {img['digest']}")
-            return 1
+            raise RuntimeError(f"{name}: upstream digest doesn't match images.lock.json")
         tag = img["upstream"].rsplit(":", 1)[1]
         subprocess.run(["docker", "buildx", "imagetools", "create", "--tag", f"{registry}/{img['mirror']}:{tag}",
                         f"{img['upstream'].rsplit(':', 1)[0]}@{img['digest']}"], check=True)
         print(f"{name}: mirrored {img['digest']}")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(sys.argv[1:])  # an uncaught error exits non-zero

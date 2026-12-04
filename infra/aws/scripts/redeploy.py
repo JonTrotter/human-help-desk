@@ -25,8 +25,7 @@ def main(argv):
     arn = aws("ecs", "register-task-definition", "--cli-input-json", json.dumps(new))["taskDefinition"]["taskDefinitionArn"]
     aws("ecs", "update-service", "--cluster", "hhd", "--service", service, "--task-definition", arn)
     print(f"{service}: {arn}")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(sys.argv[1:])  # an uncaught error exits non-zero

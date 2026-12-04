@@ -28,13 +28,22 @@ resource "aws_volume_attachment" "data" {
 
 locals {
   logs = { logDriver = "awslogs", options = { "awslogs-group" = var.log_group, "awslogs-region" = "us-east-1", "awslogs-stream-prefix" = "db" } }
-  # Idempotent: logins for keycloak and hhd_checker, and the keycloak database (AC-012-22).
+  # Idempotent: logins for keycloak, hhd_app and hhd_checker, and the keycloak database (AC-012-22, AC-012-31).
+  # hhd_app is the app's login and owns the hhd database, so its migrations run, but it isn't a superuser: no
+  # COPY ... PROGRAM, no access to keycloak. CREATEROLE is only there because migration 20261201000003 runs
+  # CREATE ROLE hhd_checker, and Postgres checks that privilege before it sees the role already exists. On
+  # Postgres 16+ CREATEROLE can't grant SUPERUSER, CREATEDB or membership of roles it didn't create, so it can't
+  # touch keycloak, hhd or hhd_checker.
   init_sql = <<-SQL
     SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
     ALTER ROLE keycloak WITH LOGIN PASSWORD :'kc_pw';
+    SELECT 'CREATE ROLE hhd_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_app') \gexec
+    ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
+    ALTER DATABASE hhd OWNER TO hhd_app;
     SELECT 'CREATE ROLE hhd_checker LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_checker') \gexec
     ALTER ROLE hhd_checker WITH LOGIN PASSWORD :'checker_pw';
     SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
+    REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
   SQL
 }
 
@@ -78,11 +87,12 @@ resource "aws_ecs_task_definition" "db" {
       secrets = [
         { name = "PGPASSWORD", valueFrom = var.secret_arns["db/password"] },
         { name = "KEYCLOAK_PASSWORD", valueFrom = var.secret_arns["db/keycloak-password"] },
+        { name = "APP_PASSWORD", valueFrom = var.secret_arns["db/app-password"] },
         { name = "CHECKER_PASSWORD", valueFrom = var.secret_arns["db/checker-password"] },
       ]
       mountPoints      = [{ sourceVolume = "init-tmp", containerPath = "/tmp" }]
       entryPoint       = ["sh", "-c"]
-      command          = ["printf '%s' \"$INIT_SQL\" | psql -v ON_ERROR_STOP=1 -v kc_pw=\"$KEYCLOAK_PASSWORD\" -v checker_pw=\"$CHECKER_PASSWORD\" -f -"]
+      command          = ["printf '%s' \"$INIT_SQL\" | psql -v ON_ERROR_STOP=1 -v kc_pw=\"$KEYCLOAK_PASSWORD\" -v app_pw=\"$APP_PASSWORD\" -v checker_pw=\"$CHECKER_PASSWORD\" -f -"]
       logConfiguration = local.logs
     },
   ])

@@ -114,7 +114,7 @@ def test_ac_012_15_images_are_pinned_by_digest():
     text = wf_path("release.yml").read_text()
     assert "mirror-images.py infra/aws/images.lock.json" in text
     script = (AWS / "scripts" / "mirror-images.py").read_text()
-    assert "upstream" in script and "return 1" in script
+    assert "upstream" in script and "raise RuntimeError" in script  # a mismatch fails the job
 
 
 def test_ac_012_18_no_key_pair():
@@ -190,6 +190,35 @@ def test_ac_012_37_deploy_verifies_signatures():
     assert ".github/workflows/release.yml@refs/heads/main" in str(deploy)
     assert run.index("cosign verify") < run.index("put-parameter") < run.index("redeploy.py")
     assert "pushed and recorded only" in run and "services-stable" in run
+
+
+SHA_PIN = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+SPEC_012_WORKFLOWS = ["infra-checks.yml", "release.yml", "aws-stack.yml"]
+
+
+def test_ac_012_37_credentialed_jobs_pin_every_action():
+    # A job that can mint a cloud token runs only code pinned by commit SHA (a moved tag can't reach AWS).
+    for wf in all_workflows():
+        doc = yaml.safe_load(wf.read_text())
+        for name, job in doc.get("jobs", {}).items():
+            if (job.get("permissions") or {}).get("id-token") != "write":
+                continue
+            for s in job.get("steps", []):
+                if "uses" in s and not s["uses"].startswith("./"):
+                    assert SHA_PIN.match(s["uses"]), f"{wf.name} {name}: {s['uses']} isn't pinned by SHA"
+
+
+def test_ac_012_37_spec_workflows_pin_actions_and_never_pipe_to_a_shell():
+    for name in SPEC_012_WORKFLOWS:
+        doc = load(name)
+        for job_name, job in doc["jobs"].items():
+            for s in job["steps"]:
+                if "uses" in s:
+                    assert SHA_PIN.match(s["uses"]), f"{name} {job_name}: {s['uses']} isn't pinned by SHA"
+                run = s.get("run", "")
+                assert not re.search(r"\|\s*(sudo\s+)?(ba)?sh\b|(ba)?sh\s+<\(", run), f"{name} {job_name}: pipes a download to a shell"
+                if "curl" in run and "-o" in run:
+                    assert "sha256sum -c" in run, f"{name} {job_name}: a downloaded tool isn't checked against a pinned hash"
 
 
 def test_ac_012_38_runbook_sections():

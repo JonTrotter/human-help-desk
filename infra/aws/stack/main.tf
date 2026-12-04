@@ -160,6 +160,8 @@ locals {
           { name = "KC_HOSTNAME_ADMIN", value = "http://127.0.0.1:8081" },
           { name = "KC_HOSTNAME_BACKCHANNEL_DYNAMIC", value = "true" },
           { name = "KC_PROXY_HEADERS", value = "xforwarded" },
+          # Only cloudflared, on the Docker bridge, may set X-Forwarded-For (brute-force detection sees real IPs).
+          { name = "KC_PROXY_TRUSTED_ADDRESSES", value = "172.17.0.0/16" },
           { name = "KC_HTTP_ENABLED", value = "true" },
           { name = "KC_BOOTSTRAP_ADMIN_USERNAME", value = "admin" },
           { name = "JAVA_OPTS_KC_HEAP", value = "-XX:MaxHeapFreeRatio=30 -XX:MaxRAMPercentage=65" },

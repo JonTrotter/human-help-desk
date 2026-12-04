@@ -5,6 +5,7 @@ locals {
   repos    = ["hhd/app", "hhd/checker", "hhd/keycloak", "mirror/keycloak", "mirror/postgres", "mirror/cloudflared"]
   internal_secrets = {
     "db/password"             = "Postgres superuser"
+    "db/app-password"         = "the app's database login"
     "db/keycloak-password"    = "Keycloak's database login"
     "db/checker-password"     = "the checker's database login"
     "keycloak/admin-password" = "Keycloak's bootstrap admin"
@@ -52,9 +53,11 @@ resource "aws_ssm_parameter" "internal" {
 }
 
 # Connection strings carry a password, so they're secrets too. Written in the same apply as the passwords.
+# The app connects as hhd_app, never as the superuser hhd (db-init creates the login; see modules/postgres_on_ec2).
 resource "aws_ssm_parameter" "database_url" {
-  for_each         = { "db/app-url" = ["hhd", "db/password"], "db/checker-url" = ["hhd_checker", "db/checker-password"] }
+  for_each         = { "db/app-url" = ["hhd_app", "db/app-password"], "db/checker-url" = ["hhd_checker", "db/checker-password"] }
   name             = "/hhd/prod/${each.key}"
+  description      = "Connection string for the ${each.value[0]} login"
   type             = "SecureString"
   tier             = "Standard"
   key_id           = "alias/aws/ssm"
