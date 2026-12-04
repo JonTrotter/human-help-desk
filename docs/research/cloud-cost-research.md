@@ -1,5 +1,7 @@
 # Research spike: the cheapest way to run one HHD stack per cloud (Q287, Q295–Q304)
 
+> **AWS first (Q320, 2026-12-04).** Jon chose to build AWS first and defer GCP and Azure. The AWS options here are superseded by a deeper, AWS-only study with prices from AWS's own Price List API: [aws-hosting.md](aws-hosting.md). See "AWS first (Q320)" at the end of this file for the summary. The GCP and Azure sections still stand for when those stacks are built.
+
 Status: draft for decision · Researched 2026-12-03 · Prices are on-demand US East list prices in USD, at 730 hours a month. Figures from vendor pages are marked with the page. Figures from third-party trackers are marked "(3p)". Figures I couldn't confirm on a live page this time, because the page didn't render its tables, are marked "(unverified)" and should be rechecked in the Infracost estimate on the first IaC PR (Q308).
 
 ## Context
@@ -196,3 +198,15 @@ All accessed 2026-12-03.
 - Cloudflare Tunnel free: https://blog.cloudflare.com/tunnel-for-everyone ; Zero Trust plans (3p summary): https://tech-insider.org/cloudflare-tunnel-setup-2026-homelab/
 - OpenTofu state encryption key providers (docs v1.13): https://opentofu.org/docs/language/state/encryption/
 - Keycloak memory and CPU sizing: https://www.keycloak.org/26.7/high-availability/multi-cluster/concepts-memory-and-cpu-sizing
+
+## AWS first (Q320)
+
+Added 2026-12-04. Jon (Round 17): "for now, lets just focus on building out AWS first. We want to research the most cost effective way to do this. Remember - this will be low traffic for now. We can make sure we do it with scaling in mind, but it will likely never be scaled up."
+
+The full study is [aws-hosting.md](aws-hosting.md). In short:
+
+- **Recommended:** ECS on one standalone EC2 t4g.small (Graviton, bridge networking), with Postgres 17 as its own ECS service on an encrypted gp3 volume and daily dumps to S3, behind a Cloudflare Tunnel, in a public subnet with no inbound rules and no NAT. **About $20.24 a month on-demand**, about $16.81 with a 1-year Compute Savings Plan, and about $8 in December 2026 while the t4g.small free trial lasts. About $1.13 a month while the stack is stopped.
+- **Why ECS on EC2 rather than plain Compose (A1 above):** the same price, but the task definitions are what moves to Fargate later, ECS injects secrets from Parameter Store and ships logs, and deploys are an API call. RDS and Fargate become module swaps with no app change.
+- **Corrections to the AWS figures above,** now from AWS's Price List API: gp3 is $0.08/GB-month (confirmed), the ECS-optimized root volume is 30 GiB ($2.40), RDS db.t4g.micro is $0.016/h ($11.68) with storage at $0.115/GB-month, and KMS is $1.00 a key a month. App Runner (A5) closed to new customers on 30 April 2026. The t4g.small free trial runs to 31 December 2026 for existing accounts.
+- **Upgrade path:** t4g.medium (~$32.51), then RDS (~$33.42), then Fargate (~$36–48), each a change in `infra/aws/stack` only.
+- **GCP and Azure are deferred, not cancelled.** Their Round 16 rows (Q297–Q300) stand for when they're built.
