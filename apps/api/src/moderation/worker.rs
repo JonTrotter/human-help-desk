@@ -10,6 +10,11 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPool;
 use tokio::sync::Notify;
 
+use crate::{
+    chat::ledger,
+    llm::{ModerationBudget, CONFIG_JSON},
+};
+
 use super::{
     classifier::{Classifier, ClassifyError, ClassifyInput, Kind},
     policy::{decide, THRESHOLDS_VERSION},
@@ -286,9 +291,40 @@ async fn fail(pool: &PgPool, item: &Item) -> Result<&'static str, sqlx::Error> {
     Ok("pending")
 }
 
+/// The moderation backend's budgets (AC-009-66), from the compiled-in `config/llm.json`. Only paid backends
+/// reserve, and `jev` is the only one; startup has already checked this entry (AC-010-4).
+fn moderation_budget() -> Result<ModerationBudget, String> {
+    ModerationBudget::load(CONFIG_JSON, "jev")
+}
+
+/// Checks the budgets and inserts the `reserved` row in one transaction under the global lock. `None` means a
+/// budget would be passed, so no call may be made.
+async fn reserve_budget(pool: &PgPool, reserve: i64) -> Result<Option<i64>, sqlx::Error> {
+    let budget = moderation_budget().map_err(|e| sqlx::Error::Protocol(e))?;
+    let mut tx = pool.begin().await?;
+    if ledger::moderation_budget(&mut tx, reserve, &budget).await? {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let id = ledger::reserve(&mut tx, "moderation", None, &budget.backend, &budget.model, None, reserve).await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+async fn settle(pool: &PgPool, row: i64, usage: Option<(u32, u32, i64)>) -> Result<Option<i64>, sqlx::Error> {
+    let mut conn = pool.acquire().await?;
+    ledger::settle(&mut conn, row, usage).await
+}
+
 /// One worker run: claims up to 10 due items and classifies each. Returns how many it claimed. With no
 /// classifier, every claimed item is held for review (AC-009-4).
 pub async fn run_once(pool: &PgPool, classifier: Option<&dyn Classifier>, timeout: Duration) -> usize {
+    // A crashed run can leave moderation reservations open; settle them so they can't hold budget (AC-009-66).
+    if classifier.is_some() {
+        if let Err(e) = ledger::settle_stale_moderation(pool).await {
+            tracing::error!(error = %e, "moderation ledger sweep failed");
+        }
+    }
     let items = match claim(pool).await {
         Ok(items) => items,
         Err(e) => {
@@ -309,18 +345,62 @@ pub async fn run_once(pool: &PgPool, classifier: Option<&dyn Classifier>, timeou
             }
             continue;
         };
-        let input = ClassifyInput { kind: item.kind, text: item.text.clone() };
+        let input = ClassifyInput { kind: item.kind, id: id.clone(), text: item.text.clone() };
+        // Budget first (AC-009-66): a paid backend reserves under the global lock, or no call is made.
+        let reserved = classifier.reservation(&input);
+        let mut usage_id = None;
+        if let Some(reserve) = reserved {
+            match reserve_budget(pool, reserve).await {
+                Ok(Some(row)) => usage_id = Some(row),
+                Ok(None) => {
+                    match fail(pool, item).await {
+                        Ok(status) => tracing::warn!(
+                            kind,
+                            id,
+                            error = ClassifyError::OverBudget.as_str(),
+                            cause = "over_budget",
+                            outcome = status,
+                            attempts = item.attempts + 1,
+                            reserved_micros = reserve,
+                            "moderation classify failed"
+                        ),
+                        Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    tracing::error!(kind, id, error = %e, "moderation budget check failed");
+                    continue;
+                }
+            }
+        }
         let started = Instant::now();
         let result = match tokio::time::timeout(timeout, classifier.classify(&input)).await {
             Ok(r) => r,
             Err(_) => Err(ClassifyError::Timeout),
         };
         let latency_ms = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
+        // Settle once: from the verdict's usage, or at the reserved amount on any error (AC-009-66).
+        let mut cost_micros = None;
+        if let Some(row) = usage_id {
+            let usage = result.as_ref().ok().and_then(|v| v.usage).map(|u| (u.tokens_in, 0, u.cost_micros));
+            match settle(pool, row, usage).await {
+                Ok(cost) => cost_micros = cost,
+                Err(e) => tracing::error!(kind, id, error = %e, "moderation ledger settle failed"),
+            }
+        }
         match result {
             Ok(verdict) => match record_verdict(pool, item, &verdict, latency_ms).await {
-                Ok(Some((status, codes))) => {
-                    tracing::info!(kind, id, outcome = status, reasons = ?codes, latency_ms, "moderation verdict")
-                }
+                Ok(Some((status, codes))) => tracing::info!(
+                    kind,
+                    id,
+                    outcome = status,
+                    reasons = ?codes,
+                    latency_ms,
+                    reserved_micros = reserved,
+                    cost_micros,
+                    "moderation verdict"
+                ),
                 Ok(None) => tracing::info!(kind, id, "moderation item already moved"),
                 Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),
             },
@@ -332,6 +412,8 @@ pub async fn run_once(pool: &PgPool, classifier: Option<&dyn Classifier>, timeou
                     outcome = status,
                     attempts = item.attempts + 1,
                     latency_ms,
+                    reserved_micros = reserved,
+                    cost_micros,
                     "moderation classify failed"
                 ),
                 Err(e) => tracing::error!(kind, id, error = %e, "moderation write failed"),

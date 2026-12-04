@@ -154,7 +154,7 @@ fn assert_private(headers: &HeaderMap) {
 }
 
 fn verdict(scores: Scores) -> Verdict {
-    Verdict { backend: "test".into(), model: "m".into(), rubric_version: "r".into(), scores }
+    Verdict { backend: "test".into(), model: "m".into(), rubric_version: "r".into(), scores, usage: None }
 }
 
 fn clean() -> Scores {
@@ -180,11 +180,35 @@ impl Classifier for Broken {
 #[tokio::test]
 async fn ac_009_1_classifier_is_object_safe_and_returns_raw_scores() {
     let c: Arc<dyn Classifier> = Arc::new(FakeClassifier);
-    let input = ClassifyInput { kind: Kind::Ticket, text: "hello".into() };
+    let input = ClassifyInput { kind: Kind::Ticket, id: "INC0000001".into(), text: "hello".into() };
     let v = c.classify(&input).await.unwrap();
     assert_eq!(v.scores, clean(), "raw scores only, no outcome");
     let broken: Arc<dyn Classifier> = Arc::new(Broken(Some(ClassifyError::Unavailable)));
     assert_eq!(broken.classify(&input).await, Err(ClassifyError::Unavailable));
+    assert_eq!(c.reservation(&input), None, "reservation defaults to None");
+    assert_eq!(broken.reservation(&input), None);
+    assert_eq!(v.usage, None);
+}
+
+#[test]
+fn ac_009_61_advisory_is_ignored_by_decide() {
+    let base = decide(&verdict(clean()));
+    let mut s = clean();
+    s.advisory.insert("openai/harassment".into(), 0.99);
+    s.advisory.insert("jev/spiciness/p4".into(), 1.0);
+    s.advisory.insert("bogus".into(), f64::NAN);
+    assert_eq!(decide(&verdict(s)), base);
+}
+
+#[test]
+fn ac_009_61_fake_scores_json_is_unchanged() {
+    let json = serde_json::to_value(clean()).unwrap();
+    assert!(json.get("advisory").is_none(), "empty advisory isn't stored: {json}");
+    let old = json!({ "spiciness": 0.5, "confidence": 0.95, "categories": {}, "real_person_harassment": 0.01, "personal_data": 0.01 });
+    assert!(serde_json::from_value::<Scores>(old).unwrap().advisory.is_empty(), "older rows still load");
+    let mut s = clean();
+    s.advisory.insert("openai/hate".into(), 0.2);
+    assert_eq!(serde_json::to_value(&s).unwrap()["advisory"], json!({ "openai/hate": 0.2 }));
 }
 
 #[test]
@@ -314,11 +338,16 @@ fn ac_009_3_every_reason_is_reported() {
 
 #[test]
 fn ac_009_4_backend_selection_from_env() {
-    assert!(classifier_from_env(None).unwrap().is_none(), "unset: no classifier");
-    assert!(classifier_from_env(Some("")).unwrap().is_none(), "empty: no classifier");
-    assert!(classifier_from_env(Some("fake")).unwrap().is_some());
+    let backend = |v: Option<&str>| {
+        let v = v.map(str::to_owned);
+        classifier_from_env(move |name| if name == "MODERATION_BACKEND" { v.clone() } else { None })
+    };
+    assert!(backend(None).unwrap().is_none(), "unset: no classifier");
+    assert!(backend(Some("")).unwrap().is_none(), "empty: no classifier");
+    assert!(backend(Some("fake")).unwrap().is_some());
+    // jev without its keys is a startup error (AC-009-56).
     for bad in ["jev", "openai_moderation", "FAKE", "fake2"] {
-        let err = classifier_from_env(Some(bad)).err().unwrap();
+        let err = backend(Some(bad)).err().unwrap();
         assert!(err.contains("MODERATION_BACKEND"), "{err}");
     }
 }
@@ -326,7 +355,9 @@ fn ac_009_4_backend_selection_from_env() {
 #[test]
 fn ac_009_4_compose_sets_the_fake_backend() {
     let compose = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../compose.yaml")).unwrap();
-    assert!(compose.contains("MODERATION_BACKEND: fake"), "compose.yaml runs the fake");
+    assert!(compose.contains("MODERATION_BACKEND: ${MODERATION_BACKEND:-fake}"), "compose.yaml runs the fake by default");
+    assert!(compose.contains("TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}"), "the keys pass through from the host, empty by default");
+    assert!(compose.contains("OPENAI_MODERATION_API_KEY: ${OPENAI_MODERATION_API_KEY:-}"));
 }
 
 #[tokio::test]
@@ -637,6 +668,7 @@ async fn ac_009_8_every_verdict_is_stored_with_versions_and_raw_scores() {
         let scores: Scores = serde_json::from_value(row.7).unwrap();
         assert_eq!(scores.spiciness, Some(3.0));
         assert_eq!(scores.categories.len(), 6);
+        assert!(scores.advisory.is_empty(), "the fake fills no advisory scores; jev's are kept (ac_009_68_worker_stores_the_jev_verdict)");
         assert_eq!((row.8.as_str(), row.9.as_str()), (THRESHOLDS_VERSION, "hold"));
         assert_eq!(row.10, json!(["spiciness"]));
         assert!(row.11 >= 0);
@@ -1178,5 +1210,6 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
 }
 
 mod appeals;
+mod jev;
 mod public;
 mod retention;

@@ -199,7 +199,7 @@ async fn main() -> ExitCode {
     }
 
     // The Spicy classifier backend (AC-009-4). An unknown value is a startup error, like half-configured OIDC.
-    let classifier = match moderation::classifier_from_env(std::env::var("MODERATION_BACKEND").ok().as_deref()) {
+    let classifier = match moderation::classifier_from_env(|name| std::env::var(name).ok()) {
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "startup failed, not serving requests");

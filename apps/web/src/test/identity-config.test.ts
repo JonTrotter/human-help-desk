@@ -113,6 +113,15 @@ describe('hhd realm', () => {
   })
 })
 
+describe('SPEC-009 moderation backend', () => {
+  it('AC-009-4: compose defaults MODERATION_BACKEND to fake and passes both keys through empty', () => {
+    const app = service('app')
+    expect(app).toContain('MODERATION_BACKEND: ${MODERATION_BACKEND:-fake}')
+    expect(app).toContain('TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}')
+    expect(app).toContain('OPENAI_MODERATION_API_KEY: ${OPENAI_MODERATION_API_KEY:-}')
+  })
+})
+
 describe('SPEC-010 chat backend', () => {
   it('AC-010-3: compose sets LLM_BACKEND: fake for the app service', () => {
     expect(read('compose.yaml')).toMatch(/\n {6}LLM_BACKEND: fake\n/)

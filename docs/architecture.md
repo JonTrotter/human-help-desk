@@ -122,6 +122,10 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Retention:** rejected text (tickets, replies, KB revisions) is redacted in place 30 days after the decision; the row, its author and times, and every verdict and decision are kept. Reads mask it from day 30 through `retention::content_deleted_sql`, whether or not the purge has run, and return `contentDeleted`.
 
 
+### Real moderation classifier (CHG-028)
+
+`MODERATION_BACKEND` picks `fake` (compose and CI) or `jev` (`moderation/jev.rs`). `jev` reads `TYPESAFE_API_KEY` and `OPENAI_MODERATION_API_KEY` at startup (in the cloud, from the stack's secret store into a `0600` env file; locally, from the shell) and refuses to start without both. Its only outbound calls are `https://api.openai.com/v1/moderations` (the backstop, free) and `https://api.typesafe.ai/v1/systemone` (Jev, skipped when the backstop already rejects): compiled-in base URLs, `https_only`, no redirects, 1 s connect and 2 s per call, bodies capped at 64 KiB, no in-call retries. Models and the versioned rubric come from `config/moderation.json`. Each Jev call is reserved and settled in `llm_usage` under use case `moderation`, behind the same `llm-budget` lock as chat, so moderation and chat share the $15 cap and the daily budget; moderation also has a $1 envelope. Over budget, no call is made and the item takes the normal failure path.
+
 ### Moderation appeals (CHG-027)
 
 `moderation/appeals.rs` adds `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals` and `POST /api/moderation/appeals/{appealId}/decision`. `CurrentUser::can_decide_appeals()` (Moderator or Admin) gates only these; the held queue keeps `can_moderate()`. An open appeal (`appeal_open`) pauses the rejected-text purge and masking.
