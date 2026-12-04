@@ -4,6 +4,10 @@
 set -euo pipefail
 mode="${1:?usage: hhd-backup daily|shutdown|check|restore}"
 bucket="${BACKUP_BUCKET:?BACKUP_BUCKET is not set}"
+# pg_dump and pg_restore errors can quote rows (password hashes, client secrets), so they go to a root-only file on
+# the instance, never to stdout or stderr, which SSM hands to the workflow log (AC-012-31).
+errlog="${HHD_BACKUP_ERRLOG:-/var/log/hhd-backup.err}"
+( umask 077; touch "$errlog" )
 dbs=(hhd keycloak)
 # Each database is restored by its owner, never the superuser: a dump's constraints, defaults and index
 # expressions run during the restore, and the app's login controls what's in hhd's dump (Q394).
@@ -17,7 +21,7 @@ psql_q() { docker exec -i -e "PGOPTIONS=-c search_path=pg_catalog" "$(cid)" psql
 dump() {
   local prefix="$1"
   for d in "${dbs[@]}"; do
-    docker exec "$(cid)" pg_dump -Fc -U hhd -d "$d" | aws s3 cp - "s3://$bucket/$prefix/$d.dump"
+    docker exec "$(cid)" pg_dump -Fc -U "${owner[$d]}" -d "$d" 2>>"$errlog" | aws s3 cp - "s3://$bucket/$prefix/$d.dump"
   done
   echo "hhd-backup: wrote s3://$bucket/$prefix/"
 }
@@ -29,7 +33,7 @@ check() {
     if ! aws s3 cp "s3://$bucket/shutdown/latest/$d.dump" "$tmp/$d.dump" >/dev/null || [ ! -s "$tmp/$d.dump" ]; then
       echo "HHD_DUMP_MISSING: shutdown/latest/$d.dump is missing or empty" >&2; exit 5
     fi
-    if ! docker exec -i "$(cid)" pg_restore --list < "$tmp/$d.dump" > /dev/null; then
+    if ! docker exec -i "$(cid)" pg_restore --list < "$tmp/$d.dump" > /dev/null 2>>"$errlog"; then
       echo "HHD_DUMP_UNREADABLE: shutdown/latest/$d.dump" >&2; exit 5
     fi
   done
@@ -80,8 +84,8 @@ restore() {
   prefix="${set% *}"; when="${set#* }"
   echo "hhd-backup: restoring $prefix from $when"
   for d in "${dbs[@]}"; do
-    if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U "${owner[$d]}" -d "$d"; then
-      echo "HHD_RESTORE_FAILED: $prefix/$d.dump; resetting both databases" >&2
+    if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U "${owner[$d]}" -d "$d" 2>>"$errlog"; then
+      echo "HHD_RESTORE_FAILED: $prefix/$d.dump; resetting both databases (details: $errlog on the instance)" >&2
       reset_both
       exit 4
     fi

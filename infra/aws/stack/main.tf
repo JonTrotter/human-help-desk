@@ -160,7 +160,8 @@ locals {
           { name = "KC_HOSTNAME_ADMIN", value = "http://127.0.0.1:8081" },
           { name = "KC_HOSTNAME_BACKCHANNEL_DYNAMIC", value = "true" },
           { name = "KC_PROXY_HEADERS", value = "xforwarded" },
-          # Only cloudflared, on the Docker bridge, may set X-Forwarded-For (brute-force detection sees real IPs).
+          # Only containers on the Docker bridge (cloudflared) are trusted to set X-Forwarded-For. Cloudflare appends to
+          # a client-sent value, so event IPs can still be client-chosen; lockout counts per user (accepted, SPEC-012).
           { name = "KC_PROXY_TRUSTED_ADDRESSES", value = "172.17.0.0/16" },
           { name = "KC_HTTP_ENABLED", value = "true" },
           { name = "KC_BOOTSTRAP_ADMIN_USERNAME", value = "admin" },

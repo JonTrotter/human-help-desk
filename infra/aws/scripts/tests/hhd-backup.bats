@@ -2,7 +2,7 @@
 # AC-012-27, AC-012-28: hhd-backup with docker and aws stubbed on PATH. State lives in $STUB.
 
 setup() {
-  STUB="$(mktemp -d)"; export STUB BACKUP_BUCKET=b
+  STUB="$(mktemp -d)"; export STUB BACKUP_BUCKET=b HHD_BACKUP_ERRLOG="$STUB/err"
   mkdir -p "$STUB/bin"
   cat > "$STUB/bin/docker" <<'SH'
 #!/bin/bash
@@ -13,7 +13,7 @@ case "$*" in
   *"_sqlx_migrations"*) cat "$STUB/hhd_empty" ;;
   *"pg_tables"*) cat "$STUB/kc_tables" ;;
   *"pg_restore --list"*) cat > /dev/null; [ -f "$STUB/unreadable" ] && exit 1; exit 0 ;;
-  *"pg_restore"*"-d keycloak"*) cat > /dev/null; [ -f "$STUB/fail_keycloak" ] && exit 1; exit 0 ;;
+  *"pg_restore"*"-d keycloak"*) cat > /dev/null; [ -f "$STUB/fail_keycloak" ] && { echo 'DETAIL:  Failing row contains (zebra-secret-hash)' >&2; exit 1; }; exit 0 ;;
   *"pg_restore"*) cat > /dev/null; exit 0 ;;
   *"-d postgres"*) cat >> "$STUB/reset" ;;
   *"pg_dump"*) echo dumpdata ;;
@@ -117,4 +117,48 @@ teardown() { rm -rf "$STUB"; }
   grep -q -- "-e PGOPTIONS=-c search_path=pg_catalog cid psql -U hhd_app -d hhd -tAc SELECT pg_catalog.to_regclass" "$STUB/log"
   grep -q -- "-e PGOPTIONS=-c search_path=pg_catalog cid psql -U keycloak -d keycloak -tAc SELECT pg_catalog.count(\*) FROM pg_catalog.pg_tables" "$STUB/log"
   ! grep -E -- "psql -U hhd -d (hhd|keycloak)" "$STUB/log"
+}
+
+@test "ac_012_31_restore_errors_stay_off_the_log" {
+  echo 2026-12-04T08:00:00+00:00 > "$STUB/shutdown_time"
+  touch "$STUB/fail_keycloak"
+  run "$SCRIPT" restore
+  [ "$status" -eq 4 ]
+  [[ "$output" != *zebra-secret-hash* ]]
+  grep -q zebra-secret-hash "$STUB/err"
+  [ "$(stat -c %a "$STUB/err")" = 600 ]
+}
+
+@test "ac_012_31_stack_prints_only_backup_status_lines" {
+  cat > "$STUB/bin/aws" <<'SH'
+#!/bin/bash
+case "$*" in
+  "ec2 describe-instances"*) echo i-0123456789abcdef0 ;;
+  "ssm send-command"*) echo cmd-1 ;;
+  "ssm wait"*) exit 1 ;;
+  *"--query StandardOutputContent"*) printf 'hhd-backup: restoring shutdown/latest from 2026-12-04
+' ;;
+  *"--query StandardErrorContent"*) printf 'pg_restore: error: COPY failed
+DETAIL:  Failing row contains (zebra-secret-hash)
+HHD_RESTORE_FAILED: shutdown/latest/keycloak.dump; resetting both databases
+' ;;
+  *"--query Status"*) echo Failed ;;
+esac
+SH
+  chmod +x "$STUB/bin/aws"
+  run "$BATS_TEST_DIRNAME/../stack.sh" restore
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"hhd-backup: restoring shutdown/latest"* ]]
+  [[ "$output" == *"HHD_RESTORE_FAILED: shutdown/latest/keycloak.dump"* ]]
+  [[ "$output" == *"HHD_HHD-RESTORE_FAILED"* ]]
+  [[ "$output" != *zebra-secret-hash* ]]
+  [[ "$output" != *"COPY failed"* ]]
+}
+
+@test "ac_012_31_dumps_run_as_owner" {
+  run "$SCRIPT" shutdown
+  [ "$status" -eq 0 ]
+  grep -q -- "pg_dump -Fc -U hhd_app -d hhd" "$STUB/log"
+  grep -q -- "pg_dump -Fc -U keycloak -d keycloak" "$STUB/log"
+  ! grep -q -- "pg_dump -Fc -U hhd -d" "$STUB/log"
 }

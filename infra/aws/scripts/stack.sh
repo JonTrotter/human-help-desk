@@ -48,8 +48,10 @@ case "${1:?}" in
     if [ "$1" = restore ]; then doc=hhd-restore; params='{}'; else doc=hhd-backup; params="{\"mode\":[\"${2:?}\"]}"; fi
     cmd=$(aws ssm send-command --instance-ids "$id" --document-name "$doc" --parameters "$params" --query 'Command.CommandId' --output text)
     aws ssm wait command-executed --command-id "$cmd" --instance-id "$id" || true
-    out=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --output json)
-    echo "$out" | jq -r '.StandardOutputContent, .StandardErrorContent'
-    [ "$(echo "$out" | jq -r .Status)" = Success ] || { echo "::error::HHD_${doc^^}_FAILED: see the output above"; exit 1; } ;;
+    inv() { aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query "$1" --output text; }
+    # Only hhd-backup's own status lines reach the log; anything else (a database error quoting a row) stays on the
+    # instance in /var/log/hhd-backup.err (AC-012-31).
+    { inv StandardOutputContent; inv StandardErrorContent; } | grep -E '^(HHD_[A-Z_]+:|hhd-backup:|no dump found)' || true
+    [ "$(inv Status)" = Success ] || { echo "::error::HHD_${doc^^}_FAILED: see the lines above; details in /var/log/hhd-backup.err on the instance"; exit 1; } ;;
   *) echo "unknown step: $1" >&2; exit 2 ;;
 esac
