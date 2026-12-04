@@ -1,0 +1,103 @@
+#!/usr/bin/env bats
+# AC-012-27, AC-012-28: hhd-backup with docker and aws stubbed on PATH. State lives in $STUB.
+
+setup() {
+  STUB="$(mktemp -d)"; export STUB BACKUP_BUCKET=b
+  mkdir -p "$STUB/bin"
+  cat > "$STUB/bin/docker" <<'SH'
+#!/bin/bash
+echo "docker $*" >> "$STUB/log"
+[ "$1" = ps ] && { echo cid; exit 0; }
+shift 2
+case "$*" in
+  *"_sqlx_migrations"*) cat "$STUB/hhd_empty" ;;
+  *"pg_tables"*) cat "$STUB/kc_tables" ;;
+  *"pg_restore --list"*) cat > /dev/null; [ -f "$STUB/unreadable" ] && exit 1; exit 0 ;;
+  *"pg_restore"*"-d keycloak"*) cat > /dev/null; [ -f "$STUB/fail_keycloak" ] && exit 1; exit 0 ;;
+  *"pg_restore"*) cat > /dev/null; exit 0 ;;
+  *"-d postgres"*) cat >> "$STUB/reset" ;;
+  *"pg_dump"*) echo dumpdata ;;
+esac
+SH
+  cat > "$STUB/bin/aws" <<'SH'
+#!/bin/bash
+echo "aws $*" >> "$STUB/log"
+case "$*" in
+  *"--prefix shutdown/latest/hhd.dump"*) cat "$STUB/shutdown_time" 2>/dev/null || echo None ;;
+  *"--prefix daily/ --delimiter"*) cat "$STUB/daily_prefixes" 2>/dev/null || echo None ;;
+  *"--prefix daily/"*"hhd.dump"*) cat "$STUB/daily_time" ;;
+  "s3 cp s3://"*" -") echo dump ;;
+  "s3 cp s3://"*) echo dump > "${@: -1}" ;;
+  "s3 cp - "*) cat > /dev/null ;;
+esac
+SH
+  chmod +x "$STUB/bin/"*
+  export PATH="$STUB/bin:$PATH"
+  echo t > "$STUB/hhd_empty"; echo 0 > "$STUB/kc_tables"
+  SCRIPT="$BATS_TEST_DIRNAME/../hhd-backup.sh"
+}
+
+teardown() { rm -rf "$STUB"; }
+
+@test "ac_012_27_unreadable_dump_fails" {
+  touch "$STUB/unreadable"
+  run "$SCRIPT" check
+  [ "$status" -eq 5 ]
+  [[ "$output" == *HHD_DUMP_UNREADABLE* ]]
+}
+
+@test "ac_012_27_readable_dumps_pass_the_check" {
+  run "$SCRIPT" check
+  [ "$status" -eq 0 ]
+}
+
+@test "ac_012_28_non_empty_database_is_not_restored" {
+  echo f > "$STUB/hhd_empty"; echo 12 > "$STUB/kc_tables"
+  run "$SCRIPT" restore
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"restoring nothing"* ]]
+  ! grep -q "pg_restore" "$STUB/log"
+}
+
+@test "ac_012_28_one_database_with_data_stops" {
+  echo f > "$STUB/hhd_empty"
+  run "$SCRIPT" restore
+  [ "$status" -eq 3 ]
+  [[ "$output" == *HHD_PARTIAL_DATA* ]]
+  ! grep -q "pg_restore" "$STUB/log"
+}
+
+@test "ac_012_28_newest_dump_wins" {
+  echo 2026-12-01T08:00:00+00:00 > "$STUB/shutdown_time"
+  printf 'daily/2026-12-02/\tdaily/2026-12-03/\n' > "$STUB/daily_prefixes"
+  echo 2026-12-03T07:00:05+00:00 > "$STUB/daily_time"
+  run "$SCRIPT" restore
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"restoring daily/2026-12-03 from 2026-12-03T07:00:05"* ]]
+  echo 2026-12-04T08:00:00+00:00 > "$STUB/shutdown_time"
+  run "$SCRIPT" restore
+  [[ "$output" == *"restoring shutdown/latest from 2026-12-04"* ]]
+}
+
+@test "ac_012_28_no_dump_starts_empty" {
+  run "$SCRIPT" restore
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no dump found; starting with an empty database"* ]]
+}
+
+@test "ac_012_28_failed_restore_leaves_database_empty" {
+  echo 2026-12-04T08:00:00+00:00 > "$STUB/shutdown_time"
+  touch "$STUB/fail_keycloak"
+  run "$SCRIPT" restore
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"HHD_RESTORE_FAILED: shutdown/latest/keycloak.dump"* ]]
+  grep -q -- "--exit-on-error --single-transaction" "$STUB/log"
+}
+
+@test "ac_012_28_second_database_failure_resets_first" {
+  echo 2026-12-04T08:00:00+00:00 > "$STUB/shutdown_time"
+  touch "$STUB/fail_keycloak"
+  run "$SCRIPT" restore
+  grep -q "DROP DATABASE IF EXISTS hhd" "$STUB/reset"
+  grep -q "CREATE DATABASE keycloak" "$STUB/reset"
+}

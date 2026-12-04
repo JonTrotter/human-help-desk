@@ -1,0 +1,92 @@
+#!/bin/bash
+# hhd-backup daily|shutdown|check|restore (AC-012-26 to AC-012-28). Runs on the instance, as the instance role.
+# Needs BACKUP_BUCKET. Exit codes: 3 one database has data, 4 restore failed, 5 dump missing or unreadable.
+set -euo pipefail
+mode="${1:?usage: hhd-backup daily|shutdown|check|restore}"
+bucket="${BACKUP_BUCKET:?BACKUP_BUCKET is not set}"
+dbs=(hhd keycloak)
+
+cid() { docker ps -q --filter "label=com.amazonaws.ecs.container-name=db" | head -n1; }
+psql_q() { docker exec -i "$(cid)" psql -U hhd -d "$1" -tAc "$2"; }
+
+dump() {
+  local prefix="$1"
+  for d in "${dbs[@]}"; do
+    docker exec "$(cid)" pg_dump -Fc -U hhd -d "$d" | aws s3 cp - "s3://$bucket/$prefix/$d.dump"
+  done
+  echo "hhd-backup: wrote s3://$bucket/$prefix/"
+}
+
+check() {
+  local tmp
+  tmp="$(mktemp -d)"
+  for d in "${dbs[@]}"; do
+    if ! aws s3 cp "s3://$bucket/shutdown/latest/$d.dump" "$tmp/$d.dump" >/dev/null || [ ! -s "$tmp/$d.dump" ]; then
+      echo "HHD_DUMP_MISSING: shutdown/latest/$d.dump is missing or empty" >&2; exit 5
+    fi
+    if ! docker exec -i "$(cid)" pg_restore --list < "$tmp/$d.dump" > /dev/null; then
+      echo "HHD_DUMP_UNREADABLE: shutdown/latest/$d.dump" >&2; exit 5
+    fi
+  done
+  rm -rf "$tmp"
+  echo "hhd-backup: both shutdown dumps are readable"
+}
+
+hhd_empty() { [ "$(psql_q hhd "SELECT to_regclass('public._sqlx_migrations') IS NULL")" = "t" ]; }
+kc_empty() { [ "$(psql_q keycloak "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = "0" ]; }
+
+# Prints "<prefix> <LastModified>" for the newest complete dump set, or nothing.
+newest() {
+  local shut daily_prefix daily
+  shut="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix shutdown/latest/hhd.dump --query 'Contents[0].LastModified' --output text 2>/dev/null || true)"
+  daily_prefix="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix daily/ --delimiter / --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null | tr '\t' '\n' | grep -v '^None$' | sort | tail -n1 || true)"
+  daily=""
+  if [ -n "$daily_prefix" ]; then
+    daily="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "${daily_prefix}hhd.dump" --query 'Contents[0].LastModified' --output text 2>/dev/null || true)"
+  fi
+  [ "$shut" = "None" ] && shut=""
+  [ "$daily" = "None" ] && daily=""
+  if [ -n "$shut" ] && { [ -z "$daily" ] || [[ "$shut" > "$daily" ]]; }; then
+    echo "shutdown/latest $shut"
+  elif [ -n "$daily" ]; then
+    echo "${daily_prefix%/} $daily"
+  fi
+}
+
+reset_both() {
+  docker exec -i "$(cid)" psql -U hhd -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+DROP DATABASE IF EXISTS keycloak WITH (FORCE);
+CREATE DATABASE keycloak OWNER keycloak;
+DROP DATABASE IF EXISTS hhd WITH (FORCE);
+CREATE DATABASE hhd OWNER hhd;
+SQL
+}
+
+restore() {
+  local he=0 ke=0
+  hhd_empty && he=1
+  kc_empty && ke=1
+  if [ "$he" = 0 ] && [ "$ke" = 0 ]; then echo "hhd-backup: both databases have data; restoring nothing"; return 0; fi
+  if [ "$he" != "$ke" ]; then echo "HHD_PARTIAL_DATA: exactly one database has data; restoring nothing" >&2; exit 3; fi
+  local set prefix when
+  set="$(newest)"
+  if [ -z "$set" ]; then echo "no dump found; starting with an empty database"; return 0; fi
+  prefix="${set% *}"; when="${set#* }"
+  echo "hhd-backup: restoring $prefix from $when"
+  for d in "${dbs[@]}"; do
+    if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U hhd -d "$d"; then
+      echo "HHD_RESTORE_FAILED: $prefix/$d.dump; resetting both databases" >&2
+      reset_both
+      exit 4
+    fi
+  done
+  echo "hhd-backup: restored $prefix"
+}
+
+case "$mode" in
+  daily) dump "daily/$(date -u +%F)" ;;
+  shutdown) dump "shutdown/latest" ;;
+  check) check ;;
+  restore) restore ;;
+  *) echo "unknown mode: $mode" >&2; exit 2 ;;
+esac

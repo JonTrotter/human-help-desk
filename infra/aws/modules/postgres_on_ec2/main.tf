@@ -1,0 +1,112 @@
+# Postgres 17 as the ECS service db on its own volume (AC-012-22, AC-012-25). A future rds module replaces this.
+variable "availability_zone" { type = string }
+variable "instance_id" { type = string }
+variable "cluster_id" { type = string }
+variable "image" { type = string }
+variable "execution_role_arn" { type = string }
+variable "task_role_arn" { type = string }
+variable "log_group" { type = string }
+variable "secret_arns" { type = map(string) }
+variable "volume_size_gib" {
+  type    = number
+  default = 10
+}
+
+resource "aws_ebs_volume" "data" {
+  availability_zone = var.availability_zone
+  size              = var.volume_size_gib
+  type              = "gp3"
+  encrypted         = true
+  tags              = { Name = "hhd-postgres-data" }
+}
+
+resource "aws_volume_attachment" "data" {
+  device_name = "/dev/sdf"
+  volume_id   = aws_ebs_volume.data.id
+  instance_id = var.instance_id
+}
+
+locals {
+  logs = { logDriver = "awslogs", options = { "awslogs-group" = var.log_group, "awslogs-region" = "us-east-1", "awslogs-stream-prefix" = "db" } }
+  # Idempotent: logins for keycloak and hhd_checker, and the keycloak database (AC-012-22).
+  init_sql = <<-SQL
+    SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
+    ALTER ROLE keycloak WITH LOGIN PASSWORD :'kc_pw';
+    SELECT 'CREATE ROLE hhd_checker LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_checker') \gexec
+    ALTER ROLE hhd_checker WITH LOGIN PASSWORD :'checker_pw';
+    SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
+  SQL
+}
+
+resource "aws_ecs_task_definition" "db" {
+  family                   = "hhd-db"
+  network_mode             = "bridge"
+  requires_compatibilities = ["EC2"]
+  execution_role_arn       = var.execution_role_arn
+  task_role_arn            = var.task_role_arn
+
+  volume {
+    name      = "pgdata"
+    host_path = "/data/postgres"
+  }
+  volume {
+    name = "init-tmp"
+  }
+
+  container_definitions = jsonencode([
+    {
+      name             = "db"
+      image            = var.image
+      essential        = true
+      memory           = 384
+      portMappings     = [{ containerPort = 5432, hostPort = 5432, protocol = "tcp" }]
+      environment      = [{ name = "POSTGRES_USER", value = "hhd" }, { name = "POSTGRES_DB", value = "hhd" }, { name = "PGDATA", value = "/var/lib/postgresql/data/pgdata" }]
+      secrets          = [{ name = "POSTGRES_PASSWORD", valueFrom = var.secret_arns["db/password"] }]
+      mountPoints      = [{ sourceVolume = "pgdata", containerPath = "/var/lib/postgresql/data" }]
+      healthCheck      = { command = ["CMD-SHELL", "pg_isready -U hhd -d hhd"], interval = 10, timeout = 5, retries = 10, startPeriod = 30 }
+      logConfiguration = local.logs
+    },
+    {
+      name                   = "db-init"
+      image                  = var.image
+      essential              = false
+      memory                 = 64
+      readonlyRootFilesystem = true
+      links                  = ["db"]
+      dependsOn              = [{ containerName = "db", condition = "HEALTHY" }]
+      environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "hhd" }, { name = "INIT_SQL", value = local.init_sql }]
+      secrets = [
+        { name = "PGPASSWORD", valueFrom = var.secret_arns["db/password"] },
+        { name = "KEYCLOAK_PASSWORD", valueFrom = var.secret_arns["db/keycloak-password"] },
+        { name = "CHECKER_PASSWORD", valueFrom = var.secret_arns["db/checker-password"] },
+      ]
+      mountPoints      = [{ sourceVolume = "init-tmp", containerPath = "/tmp" }]
+      entryPoint       = ["sh", "-c"]
+      command          = ["printf '%s' \"$INIT_SQL\" | psql -v ON_ERROR_STOP=1 -v kc_pw=\"$KEYCLOAK_PASSWORD\" -v checker_pw=\"$CHECKER_PASSWORD\" -f -"]
+      logConfiguration = local.logs
+    },
+  ])
+}
+
+resource "aws_ecs_service" "db" {
+  name                               = "db"
+  cluster                            = var.cluster_id
+  task_definition                    = aws_ecs_task_definition.db.arn
+  desired_count                      = 1
+  launch_type                        = "EC2"
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  depends_on = [aws_volume_attachment.data]
+}
+
+output "volume_id" { value = aws_ebs_volume.data.id }
+output "service_name" { value = aws_ecs_service.db.name }
+output "container_definitions" { value = aws_ecs_task_definition.db.container_definitions }
+output "service" { value = aws_ecs_service.db }
+output "task_definition" { value = aws_ecs_task_definition.db }
+output "volume" { value = aws_ebs_volume.data }
+output "attachment" { value = aws_volume_attachment.data }
