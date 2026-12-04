@@ -58,7 +58,7 @@ jobs:
     secrets: inherit
 
   telemetry:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.6
     permissions:
       contents: read
