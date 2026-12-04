@@ -1,9 +1,14 @@
-# CHG-030: The AWS stack: OpenTofu, ECS on one EC2 t4g.small, Postgres in a container, Cloudflare Tunnel
+---
+id: SPEC-012
+title: AWS stack
+status: implemented
+owner-role: spec-writer
+touches: [infra, ci]
+trust-boundary: true
+decisions: [Q14, Q42, Q52, Q61, Q62, Q63, Q64, Q69, Q77, Q82, Q86, Q91, Q97, Q98, Q100, Q107, Q166, Q174, Q285, Q286, Q287, Q288, Q289, Q290, Q291, Q292, Q293, Q294, Q295, Q296, Q301, Q302, Q303, Q304, Q305, Q306, Q307, Q308, Q309, Q310, Q320, Q344, Q345, Q346, Q347, Q348, Q349, Q350, Q351, Q352, Q353, Q354, Q355, Q356, Q357, Q358]
+---
 
-- Spec: SPEC-012 (new: AWS stack), `touches: [infra, ci]`, `trust-boundary: true`. Adds AC-012-1 to AC-012-38.
-- Status: proposed. **Needs Jon's approval** (Q73: Jon approves specs that touch IaC). The build PR touches gated paths (`infra/`, `.github/`), so Jon also merges it (Q77, Q166).
-- Depends on: nothing to build or test. **Before the first `start` of the stack layer** (a Jon-run workflow, not the build): D2's pre-deploy list (humanhelpdesk.com bought, Q285; Q269's operator details, governing law and legal review; the real moderation and chat backends, CHG-028 and CHG-029, Q293), and the manual steps in "Needs Jon".
-- Decisions: Q14 (same app, different infrastructure), Q42 (only the active stack runs), Q52 and Q304 (dumps at shutdown and daily), Q61 and Q62 (environments, one account each), Q63 (OIDC federation), Q64 and Q69 (deploy on merge), Q77, Q166 and Q174 (gates), Q82 (merge gates, IaC scan), Q86, Q91 and Q302 (OpenTofu, state per cloud, encrypted with the cloud's key), Q97 (CIS), Q98 and Q303 (secrets), Q100 and Q287 (Cloudflare Tunnel), Q107 (k6), Q285, Q286, Q288–Q296 and Q301 (Round 16), Q305–Q310 (budget, kill switch, Infracost, start and stop), Q320 (AWS first), and Q344 to Q358 (this change). ADR: `docs/adr/0003-aws-hosting-ecs-on-one-ec2-instance.md`. Research: `docs/research/aws-hosting.md`.
+# SPEC-012: AWS stack
 
 ## Why
 The local site is nearly done (D1), and Jon chose to build AWS first (Q320): "We want to research the most cost effective way to do this. Remember - this will be low traffic for now. We can make sure we do it with scaling in mind, but it will likely never be scaled up." The research's answer is ECS on one EC2 t4g.small, with Postgres 17 as an ECS service on its own volume, behind a Cloudflare Tunnel: about **$20.24 a month** on-demand (Q345, Q346).
@@ -18,28 +23,12 @@ The build PR doesn't start anything. Running costs begin only when Jon runs `sta
 
 **Trust boundary.** This change creates the cloud account's whole attack surface: identities that can change infrastructure or ship code, a public endpoint, the production database, every runtime secret, and the money.
 
-## Layout
+## Scope
+- In: OpenTofu root modules `bootstrap`, `base` and `stack` in `infra/aws/`; the `infra-checks`, `release` and `stack` workflows; the `keycloak` Dockerfile target and the production realm file; the runbook.
+- Out: app code, migrations, other clouds (Q320), anything that applies in CI.
 
-```
-infra/aws/
-  bootstrap/        state bucket, state KMS key, GitHub OIDC provider, roles hhd-tofu and hhd-deploy (local state first, then migrated to S3)
-  base/             ECR repositories, SSM parameter slots, backup bucket, budget, SNS topic, log groups, Cloudflare zone rule
-  stack/            VPC, subnet, instance, data volume, ECS cluster, task definitions and services, tunnel, DNS records, State Manager backup
-  modules/
-    network/        one VPC, one public subnet, internet gateway, no NAT
-    ecs_host/       the standalone EC2 instance, its role, IMDS and firewall settings, user data
-    postgres_on_ec2/  the `db` service and its volume (swappable for a future `rds` module)
-    ecs_services/   task definitions and services for keycloak and web (capacity and network mode are inputs, so Fargate is a variable change)
-    tunnel/         Cloudflare tunnel, its config and DNS records
-  (stack also holds the budget action, because it targets the current instance ID)
-  images.lock.json  third-party images mirrored to ECR, pinned by digest (Keycloak, Postgres, cloudflared)
-  README.md         runbook: bootstrap, outside keys, start, stop, restore, rotate
-infra/policy/       Checkov custom checks and the workflow policy tests
-```
-
-Every root module pins OpenTofu (`>= 1.13, < 1.14`) and its providers (`hashicorp/aws`, `cloudflare/cloudflare`, `hashicorp/random`) with a committed `.terraform.lock.hcl` for `linux_amd64`, `linux_arm64`, `darwin_arm64` and `windows_amd64`. Renovate updates them through a spec when the major changes (Q101).
-
-## Delta (ADDED: SPEC-012 AWS stack)
+## Acceptance criteria (EARS)
+Every criterion needs at least one test tagged with its ID. Built by CHG-030 (`changes/archive/CHG-030-aws-stack/`).
 
 **State and layers (Q86, Q91, Q301, Q302)**
 - **AC-012-1**: Each of `bootstrap`, `base` and `stack` shall be its own OpenTofu root module with its own state object in the bootstrap's S3 bucket (`bootstrap/terraform.tfstate`, `base/terraform.tfstate`, `stack/terraform.tfstate`), using the S3 backend with `use_lockfile = true` and no DynamoDB table.
@@ -122,34 +111,13 @@ Every root module pins OpenTofu (`>= 1.13, < 1.14`) and its providers (`hashicor
 - **AC-012-38**: `infra/aws/README.md` shall give exact, copy-paste steps for everything in "Needs Jon" below, plus restore from a daily dump, rotating an internal secret, and replacing the instance.
 
 ## Design
+See `changes/archive/CHG-030-aws-stack/proposal.md` (Design), ADR-0003 and `docs/architecture.md` ("Running in AWS").
 
-```mermaid
-flowchart LR
-  visitor[Visitor] -- HTTPS --> cf[Cloudflare: WAF, rate limit, TLS]
-  cf -- "tunnel (outbound from the instance)" --> cloudflared
-  subgraph ec2[EC2 t4g.small, no inbound, IMDSv2 hop 1]
-    subgraph web[ECS service web]
-      cloudflared --> app[app :8080]
-      checker
-    end
-    keycloak[ECS service keycloak :8081]
-    db[(ECS service db: Postgres 17 on /data/postgres)]
-    app -- "172.17.0.1:5432" --> db
-    app -- "172.17.0.1:8081" --> keycloak
-    keycloak --> db
-    checker -- "https://aws.humanhelpdesk.com" --> cf
-  end
-  ssm[(Parameter Store)] -. "secrets via execution role" .-> web
-  ecr[(ECR, signed digests)] -. pull .-> ec2
-  ec2 -- "daily pg_dump (instance role)" --> s3[(Backup bucket)]
-  budget[Budget $34] -- "100%: stop instance" --> ec2
-```
-
-- **Inter-service addresses.** In bridge mode the services reach each other through the Docker bridge gateway (`172.17.0.1`) on host ports `5432` (db) and `8081` (keycloak), which `ecs_services` publishes. The security group has no ingress, so these ports are unreachable from outside. `web`'s containers share a task and use container links. `OIDC_ISSUER` is the public `https://aws-auth.humanhelpdesk.com/realms/hhd`, and `OIDC_INTERNAL_URL` is `http://172.17.0.1:8081/realms/hhd`, as in Compose (ADR-0002).
-- **Bootstrap order.** The `aws_kms` key provider needs its key at `tofu init`, and the bootstrap is what manages that key. So the runbook has Jon create the key first, with one command (`aws kms create-key` with rotation on, then `aws kms create-alias --alias-name alias/hhd-tofu-state`). The bootstrap's encryption block refers to the key by that alias, and an `import` block adopts the key into the bootstrap's state on its first apply. That first apply runs with a local backend, already encrypted. Once the bucket exists, `tofu init -migrate-state` moves the encrypted state into it. No state is ever unencrypted, and nothing needs a fallback (AC-012-2). The bootstrap's outputs (account ID, role ARNs, bucket, key ARN) become GitHub environment variables, not secrets.
-- **Deploy versus apply.** OpenTofu owns task definitions, but reads each image digest from `/hhd/prod/images/*`, which only the release workflow writes. So an apply after a deploy registers the same images and never rolls code back.
-- **Costs** (`docs/research/aws-hosting.md`): stack plus base about $20.24 a month on-demand; base alone about $1.13. Infracost's estimate replaces these on the build PR (AC-012-10).
-- **What doesn't change:** no app code, no migration, no new API or page. `compose.yaml` and the local realm stay as they are. The new Dockerfile target (`keycloak`) and the production realm file are the only files outside `infra/` and `.github/`.
+As built:
+- Database URLs carry a password, so `base` also writes `/hhd/prod/db/app-url` and `/hhd/prod/db/checker-url` with `value_wo`, from the same ephemeral passwords (AC-012-29, AC-012-31).
+- `base` creates a sixth repository, `mirror/keycloak`, the mirrored base the `keycloak` target builds `FROM` (AC-012-12, AC-012-14).
+- Workload role actions live in one file, `infra/aws/workload-actions.json`, which both the boundary and the roles read (AC-012-8).
+- The three workflows are staged in `infra/github-workflows/` until Jon moves them into `.github/workflows/`: the builder App has no `workflows` permission.
 
 ## Security
 `trust-boundary: true`. STRIDE for the identities, the public edge, the instance, the data, the secrets and the money.
@@ -210,25 +178,3 @@ Plan-level only. **No CI job holds cloud credentials, and nothing in CI applies.
 | AC-012-37 | `test_ac_012_37_stack_workflow_is_jon_only`, `test_ac_012_37_deploy_verifies_signatures` |
 | AC-012-38 | `test_ac_012_38_runbook_sections` (the README has each "Needs Jon" heading) |
 
-## Delta notes
-- **New living spec `specs/SPEC-012-aws-stack.md`** from `specs/_template.md`, with `touches: [infra, ci]`, `trust-boundary: true`, `decisions: [Q320, Q344, …, Q358]`, these criteria, the Security table and the test map.
-- **New:** `infra/aws/**`, `infra/policy/**`, `.github/workflows/infra-checks.yml`, `.github/workflows/release.yml`, `.github/workflows/aws-stack.yml`, `deploy/keycloak/hhd-realm.prod.json`, a `keycloak` target in `Dockerfile`, and Renovate config for the OpenTofu providers, the Keycloak, Postgres and cloudflared digests and the GitHub Actions used.
-- **`.github/workflows/ci.yml`:** add `infra/` to the paths that aren't docs-only (it already counts as code by the allowlist; no change expected, but the builder confirms).
-- **`docs/architecture.md`:** a "Running in AWS" section with the diagram above, the three services, where secrets and logs live, and the start and stop flow. **`docs/features.md`:** CHG-030 under Shipped.
-- **`docs/build-journal.md`:** the milestone.
-- **ADR-0003** moves from `proposed` to `accepted` when this spec is approved.
-
-## Needs Jon
-Building and testing this change needs nothing from Jon except approving this spec and merging the build PR. **Running it** needs his accounts and hands. The README (AC-012-38) will carry the exact commands; this is the list.
-
-1. **Approve this spec** (merge this PR) and later the build PR (gated, Q77).
-2. **Buy humanhelpdesk.com** at Cloudflare Registrar (Q285, about $10 a year). That creates the Cloudflare zone.
-3. **AWS Organization and account** (Q347): in the existing account, AWS Organizations → Create organization. Then Add an AWS account → Create, name `hhd-prod`, with a new email address for its root user (a `+hhd-prod` alias of his own address works). Turn on MFA for the new account's root user. Jon works in `hhd-prod` by switching to the `OrganizationAccountAccessRole` role from the management account.
-4. **Bootstrap** (once, from his machine, as `hhd-prod` admin): install OpenTofu 1.13; create the state key with the two `aws kms` commands in the README; then `cd infra/aws/bootstrap && tofu init && tofu apply`, followed by `tofu init -migrate-state` to move the (already encrypted) state into the new bucket. About 5 minutes; costs $1 a month (the key).
-5. **GitHub repository settings** (gated, Q77): create environments `aws-infra` (required reviewer: Jon; deployment branches: `main` only) and `aws-deploy` (`main` only). Add the bootstrap's outputs as environment variables (`AWS_ACCOUNT_ID`, `AWS_ROLE_ARN`, `TF_STATE_BUCKET`, `TF_STATE_KMS_KEY_ARN`).
-6. **Cloudflare API token** (dashboard → My Profile → API Tokens → Create Custom Token): Account › Cloudflare Tunnel › Edit; Zone › DNS › Edit and Zone › Zone WAF › Edit, limited to humanhelpdesk.com. Save it as the `aws-infra` environment secret `CLOUDFLARE_API_TOKEN`, with the account ID as variable `CLOUDFLARE_ACCOUNT_ID`.
-7. **Infracost**: sign up free at infracost.io, copy the API key, and save it as the repository secret `INFRACOST_API_KEY` (free tier: 1,000 runs a month).
-8. **Budget email**: save the address for budget alerts as the `aws-infra` environment secret `BUDGET_EMAIL`, and click the SNS confirmation email after `apply-base`.
-9. **Outside keys**: after `apply-base`, paste each key once into its slot (`aws ssm put-parameter --name /hhd/prod/llm/openrouter-api-key --type SecureString --overwrite --value …`, and the same for the two moderation keys; Q328, Q340).
-10. **Start** the stack from the `stack` workflow when D2's list is done, and approve the run. **Stop** it the same way.
-11. **Later (optional):** after a month of stable running, buy a 1-year, no-upfront Compute Savings Plan for $0.0121/h in Billing → Savings Plans (Q348). About $3.43 a month saved.
