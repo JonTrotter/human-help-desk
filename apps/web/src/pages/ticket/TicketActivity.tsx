@@ -1,3 +1,4 @@
+import { AppealForm } from './AppealForm'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { CircleAlert } from 'lucide-react'
@@ -86,6 +87,9 @@ function ActivityEntry({
           ))
         )}
       </div>
+      {reply.appeal && reply.moderation === 'rejected' && (
+        <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} />
+      )}
       {moderate && (
         <div className="mt-3 border-t pt-3">
           <ModerationControl

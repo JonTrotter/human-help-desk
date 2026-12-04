@@ -120,3 +120,8 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 - **Tasks in `main`:** after migrations (and demo seeding), `main` spawns three background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly) and the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly). Each is its own task, so one can't delay another.
 - **Retention:** rejected text (tickets, replies, KB revisions) is redacted in place 30 days after the decision; the row, its author and times, and every verdict and decision are kept. Reads mask it from day 30 through `retention::content_deleted_sql`, whether or not the purge has run, and return `contentDeleted`.
+
+
+### Moderation appeals (CHG-027)
+
+`moderation/appeals.rs` adds `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals` and `POST /api/moderation/appeals/{appealId}/decision`. `CurrentUser::can_decide_appeals()` (Moderator or Admin) gates only these; the held queue keeps `can_moderate()`. An open appeal (`appeal_open`) pauses the rejected-text purge and masking.

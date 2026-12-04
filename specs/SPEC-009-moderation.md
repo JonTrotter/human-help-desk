@@ -294,3 +294,126 @@ Built by CHG-026 (changes/archive/CHG-026-rejected-text-retention).
 - API: `apps/api/src/moderation/retention.rs` (`REJECTED_TEXT_RETENTION_DAYS`, `PURGE_INTERVAL`, `PURGE_BATCH`, `PurgeCounts`, `purge_rejected`, `run_and_log`, `spawn_purger`, `content_deleted_sql`), spawned from `apps/api/src/main.rs` after `chat::spawn_pruner`. The migration is `apps/api/migrations/20261210000001_rejected_text_retention.sql`. Reads that mask text: `tickets.rs` (`ticket_sql`, `queue_columns`, `list_where`), `tickets/replies.rs` (`fetch_replies`) and `kb/editor.rs` (`revision_select`, `load_revision`). `content_deleted_sql` is wrapped in `coalesce(…, false)`, so a rejected item without a decision time reads as not deleted (its clock starts late).
 - Web: `lib/tickets-api.ts` (`contentDeleted` on `Ticket`, `Reply` and `QueueItem`; `DELETED_TEXT`), `lib/kb-editor-api.ts` (`contentDeleted` on revisions; `DELETED_REVISION`), `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx`, `pages/TicketQueuePage.tsx`, `pages/home/HomeTicketRow.tsx` and `pages/KbRevisionPage.tsx`. `contentDeleted` is optional in the web types, like `isPublic`, and only `true` changes rendering.
 - Tests: `apps/api/src/moderation/tests/retention.rs` (AC-009-31 to AC-009-37), `main.rs` (`ac_009_35_main_spawns_the_purger`); web: `NewTicketPage.test.tsx`, `ticket/TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `HomePage.test.tsx`, `KbEditorPage.test.tsx` (AC-009-38, AC-009-39).
+
+
+## Appeals (CHG-027)
+
+
+**What can be appealed**
+- **AC-009-40**: An item shall be appealable by its author only when all of these hold, decided by one function, `moderation::appeals::appealability(...) -> Appealability` (`Available`, `NotAppealable`, `Closed`), used by both the filing route and Ticket Detail:
+  - its kind is `ticket` or `reply` (a KB revision is never appealable: its author submits a new revision instead, Q313)
+  - its `moderation_status` is `rejected`, however it got there: the worker's `reject` (AC-009-6), a Moderator's `reject` (AC-009-12) or `take_down` (AC-009-28)
+  - its text isn't deleted (AC-009-37's expression is false), so appeals close at day 30
+  - it has never been appealed: one `moderation_appeal` row per item, ever, whatever that appeal's outcome (Q313)
+  - no verdict on it scores `sexual/minors` at or above `HOLD_CATEGORY` (0.4), and an overturn re-checks this under the row lock and is refused if a verdict now does. Such an item is `NotAppealable`, failing closed whatever rejected it (research, "Appeals"; Q313)
+
+  `held` and `pending` items aren't appealable: they're already waiting for a check or a Moderator.
+
+**Filing an appeal**
+- **AC-009-41**: When an author sends `POST /api/moderation/items/{kind}/{id}/appeal` with `{ "reason": "…" }`, the API shall open an appeal and return `201` with `{ kind, id, appeal: { status: "open", createdAt } }`. It runs its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. `kind` isn't `ticket` or `reply`, `id` is malformed (AC-009-12's patterns), the item doesn't exist, or the caller can't read it (`can_read`, AC-009-30; for a reply, also its ticket): `404`
+  4. the caller isn't the item's author: `403` with "Only its author can appeal this."
+  5. body over 4 KiB: `413`
+  6. not a JSON object with exactly one key, `reason`, a string: `400`
+  7. `reason`, trimmed, is empty or over 280 Unicode scalars, or holds a control character other than a line break or a bidi override (as AC-001-44): `400` with `"field": "reason"` and "Tell the moderators why, in 280 characters or fewer."
+  8. AC-009-40 says it isn't appealable: `409` with a `code` and message: `not_rejected` "Only content that wasn't approved can be appealed.", `already_appealed` "You've already appealed this.", `closed` "Appeals close when the text is deleted, 30 days after the decision.", `not_appealable` "This decision can't be appealed."
+
+  Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
+- **AC-009-42**: Filing shall be one transaction: lock the item row (`FOR UPDATE`), re-check AC-009-40 under the lock, insert one `moderation_appeal` row (the item; the author's subject and display name from the session; the trimmed reason; `appealed_decision_id`, the item's latest `moderation_decision` with `decision IN ('reject', 'take_down')` or `null` when the worker rejected it; `status = 'open'`; the database time), and set the item's `appeal_open = true` in an update guarded by `moderation_status = 'rejected' AND NOT appeal_open AND content_purged_at IS NULL`. Two filings at once give one `201` and one `409` `already_appealed`, and exactly one row. The log line carries the kind and id, never the reason or the content.
+
+**Storage**
+- **AC-009-43**: A migration shall, safe to replay (AC-001-18):
+  - create `moderation_appeal`: `id BIGSERIAL`, `item_kind` (`ticket` or `reply`), `ticket_number` and `reply_id` (exactly one set, matching the kind, as `moderation_decision`; `ON DELETE CASCADE`), `author_subject`, `author_name`, `reason TEXT`, `reason_purged_at TIMESTAMPTZ`, `appealed_decision_id BIGINT NULL REFERENCES moderation_decision`, `status` (`open`, `upheld` or `overturned`), `created_at`, and the outcome: `decided_at`, `decision_id BIGINT NULL REFERENCES moderation_decision` (set exactly when `status <> 'open'`)
+  - a check `char_length(reason) BETWEEN 1 AND 280 OR (reason = '' AND reason_purged_at IS NOT NULL)`, so an empty reason exists only once purged (AC-009-47)
+  - unique indexes on `ticket_number WHERE item_kind = 'ticket'` and on `reply_id WHERE item_kind = 'reply'`, so the database enforces "once per item", and a partial index on `(created_at, id) WHERE status = 'open'` for the list
+  - add `appeal_open BOOLEAN NOT NULL DEFAULT false` to `ticket` and `ticket_reply`, with a check `NOT appeal_open OR (moderation_status = 'rejected' AND content_purged_at IS NULL)`, so an open appeal can only sit on rejected text that still exists
+  - widen `moderation_decision`'s `decision` check (dropped by name, then added) to `approve`, `reject`, `make_public`, `take_down`, `appeal_overturn` and `appeal_uphold`
+
+**Deciding an appeal**
+- **AC-009-44**: `auth.rs` shall gain `CurrentUser::can_decide_appeals()`: holds `moderator` or `admin` (Q315). When such an account requests `GET /api/moderation/appeals?page=N`, the API shall return the open appeals, oldest first (`created_at`, then id), 20 per page, with `total` and `page`. Each item has:
+  - `appealId` (string), `kind`, `id` and `ticketNumber` as AC-009-11, `authorName`, `appealedAt`, `reason`
+  - `content` as AC-009-11 (`{ type, summary, description, affectedHuman }` or `{ body, ticketSummary }`), and `verdict` and `reasons` from the item's latest verdict, as AC-009-11
+  - `original`: `{ by: "classifier" | "moderator", decision: "reject" | "take_down", moderatorName, note, decidedAt }` (`moderatorName` and `note` are `null` for the classifier)
+  - `isOwn` (the caller wrote the item) and `isOwnDecision` (the caller made the appealed decision), computed on the server, so the page needs no subjects
+
+  Check order: no session `401`, not `can_decide_appeals()` `403`, then `page` as AC-009-11. Every response carries `Cache-Control: no-store` and `Vary: Cookie`. Subjects are never serialized.
+- **AC-009-45**: When an account sends `POST /api/moderation/appeals/{appealId}/decision` with `{ "decision": "overturn" | "uphold", "note": "…" }` (`note` optional), the API shall decide the appeal and return `200` with `{ appealId, status, kind, id, moderation, isPublic }`. Checks, first failure wins:
+  1. `Origin` isn't same-origin: `403`
+  2. no session: `401`
+  3. not `can_decide_appeals()`: `403` with "Appeals need the Moderator or Admin role."
+  4. `appealId` isn't all digits and a positive `i64`, or no such appeal: `404`
+  5. the caller is the item's author: `403` with AC-009-12's "You can't review your own content."
+  6. the caller made the appealed decision (`appealed_decision_id`'s `moderator_subject`): `403` with "You made this decision. Another moderator or an admin needs to review the appeal."
+  7. body over 4 KiB: `413`
+  8. not a JSON object with `decision` and an optional `note`, both strings, and nothing else: `400`
+  9. `decision` isn't `overturn` or `uphold`, or the trimmed `note` is over 280: `400` with `field`
+  10. the appeal isn't `open`: `409` with "This appeal was already decided." and nothing is written
+
+  Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
+- **AC-009-46**: A decision shall be one transaction: lock the item row, then
+  - **overturn**: update the item `SET moderation_status = 'published', is_public = true, appeal_open = false, moderation_decided_at = now() WHERE moderation_status = 'rejected' AND appeal_open`, like a Moderator's approval (AC-009-27, Q316)
+  - **uphold**: update the item `SET appeal_open = false, moderation_decided_at = now() WHERE moderation_status = 'rejected' AND appeal_open`, so its 30 days restart from the appeal decision (Q317)
+  - then one `moderation_decision` row (AC-009-13: the item, its content hash, its latest verdict's id, the decider's subject and name from the session, `appeal_overturn` or `appeal_uphold`, the trimmed note, the database time), and the appeal row's guarded update `SET status, decided_at, decision_id WHERE id = $1 AND status = 'open'`
+
+  If either guarded update changes no row, the transaction rolls back and the response is AC-009-45's `409`. Two deciders at once get one `200` and one `409`, and exactly one decision row. The log line carries the appeal id, kind, id and outcome, never the reason, note or content.
+
+**Retention**
+- **AC-009-47**: The purge (AC-009-34) shall also, after the item batches, set `reason = '', reason_purged_at = now()` on every appeal whose item's `content_purged_at` is set and whose `reason_purged_at` is null, and `PurgeCounts` gains `appeals`. An upheld appeal's reason is deleted with the item's text; an overturned appeal's reason stays, because the item is published (Q314). `GET /api/moderation/appeals` never lists a purged item, since an open appeal can't be purged (AC-009-43).
+
+**What the author sees**
+- **AC-009-48**: `GET /api/tickets/:number` shall add `appeal` to the ticket and to each reply. It's `null` unless the caller is the item's author and the item is `rejected` or has an appeal row; then it's `{ status, decidedAt }`, where `status` is `available`, `not_appealable`, `closed` (AC-009-40's results, `closed` only while the text isn't yet masked), `open`, `upheld` or `overturned`, and `decidedAt` is the appeal's `decided_at` or `null`. Moderators, Admins and everyone else get `null`: they use the Appeals view. The reason and any note are never returned to the author (Q262 keeps notes from authors).
+- **AC-009-49**: Ticket Detail shall show, for a ticket whose `appeal` isn't `null`, inside the "Not approved" note (AC-009-18) after its text, and for a "Not approved" reply, directly under that reply's body:
+  - `available`: a secondary button "Appeal This Decision" (ticket) or "Appeal" (reply), with `aria-expanded`, that opens an inline form: a `textarea` labelled "Why should a moderator look again?" with the helper "Up to 280 characters. Only moderators and admins see this." and a live character count, then "Send Appeal" (primary) and "Cancel"
+  - `not_appealable`: the muted line "This decision can't be appealed."
+  - `open`: the line "Appeal sent. A different moderator will review it. The text won't be deleted while the appeal is open."
+  - `upheld`: the line "Appeal reviewed. The decision stands. The text will be deleted 30 days after the appeal was decided."
+  - `closed`: nothing (the deleted-text state, AC-009-38, follows on day 30)
+
+  An overturned item is published, so it shows the published caption (AC-009-18), and no appeal line. Copy is plain, with no jokes (design-spec §6.4, Q231).
+- **AC-009-50**: When the author sends an appeal, the page shall:
+  - check the reason on the client first: empty or over 280 characters gives "Tell the moderators why, in 280 characters or fewer." inline, tied with `aria-describedby` and `aria-invalid`, with focus on the field
+  - disable both buttons while the request runs, with "Sending…" on "Send Appeal"
+  - on `201`: replace the form with the `open` line, announce "Appeal sent." in a polite live region, and move focus to that line (`tabIndex={-1}`)
+  - on `409`: replace the form with the line for its `code` (`already_appealed` becomes the `open` line after a reload of the ticket; the others show the API's message)
+  - on `401`: keep the reason and show "You're signed out. Sign in to continue." with a sign-in link that returns here
+  - on any other failure: keep the reason and show "We couldn't send the appeal. Check your connection and try again." in an alert inside the form
+  - "Cancel" closes the form, clears it, and returns focus to the button that opened it
+
+**What Moderators and Admins see**
+- **AC-009-51**: The nav's "Moderation" item (AC-009-14) shall show for accounts with `moderator` or `admin`. `/moderation` gains a second view, `?view=appeals`, with a `nav` labelled "Moderation views" holding two links, "Held" (`/moderation`) and "Appeals" (`/moderation?view=appeals`), the current one with `aria-current="page"`. An account with `admin` and without `moderator` gets only the Appeals view: the "Held" link isn't rendered, `/moderation` shows the Appeals view, and the held queue is never requested. The Appeals view has the H1 "Appeals", the caption "Authors' appeals of rejected and taken-down content, oldest first. Overturning publishes the content and makes it public. Upholding keeps the decision, and the text is deleted 30 days later.", "N appeals waiting" ("1 appeal waiting"), numbered pagination with `page` in the URL, its own loading, empty ("No appeals to review." and "Appeals from authors appear here, oldest first.") and error states with Retry, and the signed-out and permission states of AC-009-17, where the permission text becomes "Moderation needs the Moderator or Admin role."
+- **AC-009-52**: Each appeal shall be an `article` card, as AC-009-15's, with:
+  - a flag badge "Appeal" (the `warning-subtle` background and `warning` tokens, with the Lucide `Flag` icon, `aria-hidden`), the kind badge, and the ticket number in Mono linking to `/tickets/:number`
+  - the H2 (the ticket's summary, or "Reply on INC0000123"), and the author's name, a middle dot and the appeal's time in `<time>`
+  - "Original decision": "Rejected by the Spicy box." with AC-009-15's reason lines, or "Rejected by Name." / "Taken down by Name." with that decision's time and, when present, "Note: …"
+  - "Author's appeal": the reason as paragraphs
+  - the content, as AC-009-15
+  - a `textarea` "Note (optional)" with "Only moderators and admins see notes.", then "Overturn and Publish" (primary) and "Uphold Decision" (secondary)
+  - when `isOwn`: AC-009-24's "You wrote this. Another moderator needs to review it." in place of the note and buttons; when `isOwnDecision`: "You made this decision. Another moderator or an admin needs to review the appeal." in their place
+
+  Every visitor-written string, the reason included, renders as React text only, never as HTML and never auto-linked.
+- **AC-009-53**: Deciding an appeal on the page shall follow AC-009-16, with "Overturning…" and "Upholding…", announcements "INC0000123 published on appeal." and "Appeal on reply on INC0000123 upheld.", `409` "This appeal was already decided." (the card leaves), and `403` showing the API's message in the card's alert.
+
+**E2E and accessibility**
+- **AC-009-54** (E2E): The Playwright suite (`e2e/appeals.spec.ts`) shall, finding its own items by ticket number:
+  - as `user`, file a ticket with `spicy-hold`. As `moderator`, reject it in the Spicy box with a note.
+  - as `user`, open it, see "Not approved" and "Appeal This Decision", send an empty appeal and see the inline error, then send a reason. "Appeal sent." is announced and the button is gone after a reload.
+  - as `moderator`, open Moderation → Appeals, find the card with the "Appeal" flag, the reason and "Rejected by", and see "You made this decision. Another moderator or an admin needs to review the appeal." and no buttons.
+  - as `admin`, see Moderation in the nav, land on Appeals with no "Held" link, and overturn it. As `user`, the ticket shows "Public. Anyone can see this ticket." Signed out, the URL shows the ticket.
+  - as `user`, file a ticket with `spicy-reject` (the worker rejects it), appeal it, and as `moderator2` uphold it. As `user`, the note reads "Appeal reviewed. The decision stands." with no appeal button.
+- **AC-009-55** (axe): axe shall report no violations (the AC-002-2 tags) in the light and dark themes at both viewports on: Ticket Detail with the open appeal form and a reason error showing, as the author; Ticket Detail with the `open` line; `/moderation?view=appeals` with a card as a Moderator; and the same view as an Admin without `moderator`. These run in `e2e/appeals.spec.ts` and `e2e/a11y.spec.ts`.
+
+### Modified by CHG-027
+
+- **AC-009-5** (modified): the transitions add `rejected` → `published` by an appeal's overturn (AC-009-46). `rejected` is final otherwise. `appeal_open` is true only on a `rejected` item with an open appeal.
+- **AC-009-9** (modified): an appeal's reason is visible only to Moderators and Admins (AC-009-44); its status only to the item's author (AC-009-48) and to them.
+- **AC-009-13** (modified): decision rows may record `appeal_overturn` and `appeal_uphold` (AC-009-46). They're eval labels like the others.
+- **AC-009-14** (modified): the nav item shows for `moderator` or `admin` (AC-009-51).
+- **AC-009-17** (modified): an Admin without `moderator` gets the Appeals view instead of the permission state (AC-009-51); everyone else without `moderator` still gets the permission state on the Held view.
+- **AC-009-31** (modified): an item with `appeal_open` is never due, however old its decision. An upheld appeal sets `moderation_decided_at` to the appeal decision's time (AC-009-46), so the 30 days count from then.
+- **AC-009-34** (modified): every purge update's guard adds `AND NOT appeal_open` for tickets and replies, and the run ends with AC-009-47's appeal step.
+- **AC-009-37** (modified): `content_deleted_sql` takes whether the table has `appeal_open`, and for tickets and replies adds `AND NOT appeal_open` to the time condition, so an open appeal's item is never masked.
+
+### Implementation (CHG-027)
+`apps/api/src/moderation/appeals.rs` (filing, list, decision, `appealability`, `author_appeal`), `apps/api/migrations/20261211000001_moderation_appeals.sql`, `moderation/retention.rs` (`appeal_open` guards, appeal reason purge), `auth.rs` (`can_decide_appeals`), `tickets.rs` (`appeal` on the ticket and replies); web `lib/moderation-api.ts`, `pages/ticket/AppealForm.tsx`, `pages/moderation/AppealCard.tsx`, `pages/ModerationPage.tsx`, `components/app/AppShell.tsx`. Tests: `moderation/tests/appeals.rs`, `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.appeals.test.tsx`, `e2e/appeals.spec.ts`. Decisions Q312 to Q319.

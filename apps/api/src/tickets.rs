@@ -310,7 +310,7 @@ fn ticket_sql() -> String {
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch \
      FROM ticket WHERE number = $1",
-        retention::content_deleted_sql("moderation_status")
+        retention::content_deleted_sql("moderation_status", true)
     )
 }
 
@@ -360,6 +360,8 @@ struct TicketDto {
     is_public: bool,
     /// Whether its text was deleted, 30 days after a rejection (AC-009-37). The text fields are then `""`.
     content_deleted: bool,
+    /// The appeal state, for the ticket's author only (AC-009-48). `null` for everyone else.
+    appeal: Option<crate::moderation::appeals::AuthorAppeal>,
     /// ISO 8601, UTC.
     created_at: String,
     /// `null` for readers `shows_author_name` rejects (AC-006-41, Q258).
@@ -397,8 +399,13 @@ async fn get_ticket(
     };
     // Replies are read only after the read check passes (AC-006-23).
     let full_reader = shows_author_name(viewer, &row.author_subject);
-    let replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
+    let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
         Ok(r) => r,
+        Err(e) => return unavailable(e),
+    };
+    // Appeal states go to the item's author only (AC-009-48).
+    let appeal = match author_appeals(pool, viewer, &row, &mut replies).await {
+        Ok(a) => a,
         Err(e) => return unavailable(e),
     };
     let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
@@ -430,6 +437,7 @@ async fn get_ticket(
             moderation: row.moderation_status,
             is_public: row.is_public,
             content_deleted: deleted,
+            appeal,
             created_at: row.created_at,
             author_name: full_reader.then_some(row.author_name),
             replies,
@@ -443,6 +451,33 @@ async fn get_ticket(
         })
         .into_response(),
     )
+}
+
+/// Fills `appeal` on the viewer's own replies and returns the ticket's, when the viewer wrote it (AC-009-48).
+async fn author_appeals(
+    pool: &PgPool,
+    viewer: Option<&CurrentUser>,
+    row: &TicketRow,
+    replies: &mut [replies::ReplyDto],
+) -> Result<Option<crate::moderation::appeals::AuthorAppeal>, sqlx::Error> {
+    use crate::moderation::{appeals::author_appeal, Kind};
+    let Some(user) = viewer else { return Ok(None) };
+    let own: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND r.author_subject = $2 \
+           AND (r.moderation_status = 'rejected' \
+                OR EXISTS (SELECT 1 FROM moderation_appeal a WHERE a.item_kind = 'reply' AND a.reply_id = r.id))",
+    )
+    .bind(&row.number)
+    .bind(&user.subject)
+    .fetch_all(pool)
+    .await?;
+    for reply in replies.iter_mut().filter(|r| own.contains(&r.id)) {
+        reply.appeal = author_appeal(pool, Kind::Reply, None, Some(reply.id)).await?;
+    }
+    if row.author_subject != user.subject {
+        return Ok(None);
+    }
+    author_appeal(pool, Kind::Ticket, Some(&row.number), None).await
 }
 
 /// Ticket Queue page size (AC-006-13).
@@ -597,7 +632,7 @@ fn list_where() -> String {
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
           OR (summary ILIKE $5 ESCAPE '\\' AND NOT {}))",
-        retention::content_deleted_sql("moderation_status")
+        retention::content_deleted_sql("moderation_status", true)
     )
 }
 
@@ -629,7 +664,7 @@ fn queue_columns() -> String {
         priority, state, {} AS content_deleted, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch",
-        retention::content_deleted_sql("moderation_status")
+        retention::content_deleted_sql("moderation_status", true)
     )
 }
 

@@ -21,33 +21,40 @@ pub struct PurgeCounts {
     pub replies: u64,
     pub kb_revisions: u64,
     pub kb_articles: u64,
+    /// Appeal reasons deleted with their item's text (AC-009-47).
+    pub appeals: u64,
 }
 
 /// Whether an item's text counts as deleted (AC-009-37): purged already, or rejected 30 or more days ago. Every
 /// read that masks text uses this one expression. A rejected item without a decision time isn't due (its clock
 /// starts late, never early; AC-009-36). `status_col` is the item's status column, optionally qualified.
-pub fn content_deleted_sql(status_col: &str) -> String {
+/// `has_appeal_open` is true for tickets and replies: an item with an open appeal is never masked (AC-009-37,
+/// CHG-027).
+pub fn content_deleted_sql(status_col: &str, has_appeal_open: bool) -> String {
     let prefix = status_col
         .rsplit_once('.')
         .map_or(String::new(), |(p, _)| format!("{p}."));
+    let appeal = if has_appeal_open { format!(" AND NOT {prefix}appeal_open") } else { String::new() };
     format!(
         "coalesce({prefix}content_purged_at IS NOT NULL OR ({status_col} = 'rejected' AND {prefix}moderation_decided_at <= \
-         now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS})), false)"
+         now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}){appeal}), false)"
     )
 }
 
-/// The rows a purge may touch (AC-009-31, AC-009-34): rejected, not yet purged, decided 30 or more days ago.
-fn due_sql(status_col: &str) -> String {
+/// The rows a purge may touch (AC-009-31, AC-009-34): rejected, not yet purged, decided 30 or more days ago, and,
+/// for tickets and replies, without an open appeal (CHG-027).
+fn due_sql(status_col: &str, has_appeal_open: bool) -> String {
+    let appeal = if has_appeal_open { " AND NOT appeal_open" } else { "" };
     format!(
         "{status_col} = 'rejected' AND content_purged_at IS NULL \
-         AND moderation_decided_at <= now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS})"
+         AND moderation_decided_at <= now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}){appeal}"
     )
 }
 
 /// One table's batch statement: claim up to `PURGE_BATCH` due rows, oldest decision first, skipping rows another
 /// purge holds, and blank them with the guard repeated (AC-009-32, AC-009-34).
 fn batch_sql(table: &str, key: &str, status_col: &str, set: &str) -> String {
-    let due = due_sql(status_col);
+    let due = due_sql(status_col, table != "kb_revision");
     format!(
         "UPDATE {table} SET {set}, content_purged_at = now() \
          WHERE {key} IN (SELECT {key} FROM {table} WHERE {due} \
@@ -109,11 +116,25 @@ pub async fn purge_rejected(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     .execute(pool)
     .await?
     .rows_affected();
+    // An appeal's reason goes with its item's text (AC-009-47). An overturned item is published, so never purged,
+    // and its reason stays.
+    let appeals = sqlx::query(
+        "UPDATE moderation_appeal a SET reason = '', reason_purged_at = now() \
+         WHERE a.reason_purged_at IS NULL \
+           AND ((a.item_kind = 'ticket' AND EXISTS (SELECT 1 FROM ticket t \
+                  WHERE t.number = a.ticket_number AND t.content_purged_at IS NOT NULL)) \
+             OR (a.item_kind = 'reply' AND EXISTS (SELECT 1 FROM ticket_reply r \
+                  WHERE r.id = a.reply_id AND r.content_purged_at IS NOT NULL)))",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
     Ok(PurgeCounts {
         tickets,
         replies,
         kb_revisions,
         kb_articles,
+        appeals,
     })
 }
 
@@ -126,6 +147,7 @@ pub async fn run_and_log(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
             replies = c.replies,
             kb_revisions = c.kb_revisions,
             kb_articles = c.kb_articles,
+            appeals = c.appeals,
             "rejected text purge"
         ),
         Err(e) => tracing::error!(error = %e, "rejected text purge failed"),

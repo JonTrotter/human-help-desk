@@ -1177,5 +1177,6 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
     .await
 }
 
+mod appeals;
 mod public;
 mod retention;
