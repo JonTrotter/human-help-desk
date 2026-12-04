@@ -232,9 +232,9 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 | AC-003-46 | `ac_003_46_no_reader_sees_or_is_a_deleted_author` |
 | AC-003-47 | `ac_003_47_pending_deletion_and_reserved_subjects_get_no_session` |
 | AC-003-48 | `ac_003_48_cli_parses_only_its_two_subcommands`, `ac_003_48_list_and_complete` |
-| AC-003-49 | `docs/account-deletion.md` (no automated test) |
-| AC-003-50 to AC-003-53 | `AccountPages.test.tsx` (AC-003-50 ×4, AC-003-51 ×4, AC-003-52, AC-003-11), axe in each |
-| AC-003-54 | Not built yet: the `account` E2E suite is outstanding (see the CHG-033 PR) |
+| AC-003-49 | `src/test/account-deletion-runbook.test.ts` pins the runbook's steps |
+| AC-003-50 to AC-003-53 | `AccountPages.test.tsx` (AC-003-50 ×4, AC-003-51 ×4, AC-003-52, AC-003-11), axe in each; `e2e/account.spec.ts` (AC-003-53: axe on every account page in both themes at both viewports) |
+| AC-003-54 | `e2e/account.spec.ts` |
 
 **Implementation (CHG-023):** The Sign in page links the Terms of Use and Privacy Policy (SPEC-011, AC-011-10).
 

@@ -390,7 +390,7 @@ Shipped. It touches no gated path and needs no keys or cloud.
 
 ## CHG-033: Account deletion and data export
 
-Shipped except its E2E suite (AC-003-54), which is still to come. It touches no gated path and needs no keys, cloud or Keycloak change. An Admin completes each deletion in Keycloak and then in the app (`docs/account-deletion.md`).
+Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no keys, cloud or Keycloak change. An Admin completes each deletion in Keycloak and then in the app (`docs/account-deletion.md`).
 
 - **Spec:** SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
 - **Change:** `changes/archive/CHG-033-account-deletion-and-export/`
@@ -399,7 +399,7 @@ Shipped except its E2E suite (AC-003-54), which is still to come. It touches no 
 - **Backend:** `account.rs` (routes, `DELETED_SUBJECT`, the shared advisory lock, `warn_waiting`), `account/registry.rs` (`SUBJECT_COLUMNS`), `account/export.rs` (one SQL `json_build_object`, `REPEATABLE READ READ ONLY`), `account/erase.rs` (ordered statements, per-table counts), `auth.rs` (`authenticated_at`, `signed_in_recently`, `is_author`, `shows_author_name` false for `system:deleted`, `end_session_url_for`), `moderation/retention.rs` (calls `warn_waiting` hourly); deleted authors show no name in `moderation.rs`, `moderation/appeals.rs`, `tickets/replies.rs` and `kb/editor.rs`
 - **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
 - **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
-- **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6)
+- **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
 
 ## How to keep this current
 
