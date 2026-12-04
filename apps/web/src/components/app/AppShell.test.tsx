@@ -201,7 +201,14 @@ describe('AppShell Moderation item', () => {
     expect(labels.indexOf('Moderation')).toBe(labels.indexOf('Ticket Queue') + 1)
   })
 
-  it.each([[['user']], [['employee']], [['admin']]])(
+  it('AC-009-51: shows Moderation for an admin without the moderator role', async () => {
+    vi.stubGlobal('fetch', async () => me(['admin']))
+    renderShell()
+    const sidebar = screen.getByRole('navigation', { name: 'Main' })
+    expect(await within(sidebar).findByRole('link', { name: 'Moderation' })).toHaveAttribute('href', '/moderation')
+  })
+
+  it.each([[['user']], [['employee']]])(
     'AC-009-14: no Moderation item for %j',
     async (roles) => {
       vi.stubGlobal('fetch', async () => me(roles))

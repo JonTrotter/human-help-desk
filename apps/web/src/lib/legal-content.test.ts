@@ -113,7 +113,7 @@ describe('legal content', () => {
       'no-warranty',
       'changes',
     ])
-    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('There’s no appeal process yet.')
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).not.toContain('no appeal process')
   })
 
   it('AC-011-7: the Content Policy has its sections in order, six rejected kinds, three held reasons and no appeals', () => {
@@ -126,12 +126,12 @@ describe('legal content', () => {
     }
     expect(list('not-allowed')).toHaveLength(6)
     expect(list('held')).toHaveLength(3)
-    expect(sectionText(doc, 'appeals')).toContain('There’s no way to appeal a decision yet.')
+    expect(sectionText(doc, 'appeals')).toContain('you can appeal once')
   })
 
   it('AC-011-7: the appeals section says rejected text is deleted 30 days after the decision', () => {
     const appeals = sectionText(LEGAL_DOCUMENTS['content-policy'], 'appeals')
-    expect(appeals).toContain('for 30 days after the decision. Then its text is deleted.')
+    expect(appeals).toContain('for 30 days after the decision.')
   })
 
   it('AC-011-8: no string has !, <, >, three dots or a straight double quote, and each summary has 3 to 5 bullets', () => {

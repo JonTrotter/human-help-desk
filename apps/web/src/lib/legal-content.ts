@@ -36,7 +36,7 @@ const TERMS = { text: 'Terms of Use', to: '/legal/terms' }
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    updated: '2026-12-03',
+    updated: '2026-12-04',
     summary: [
       'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
       'Tickets stay between you and help desk staff unless a Moderator makes them public. Public tickets never show your name.',
@@ -65,7 +65,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'We store that, with the sign-in token our sign-in service issues, in your session for as long as you’re signed in. Our sign-in service also keeps your account itself: your email address, display name, roles, and sign-in credentials.',
           ),
           p(
-            'We also store what you write and when: tickets, replies, Knowledge Base edits, and chat messages, each linked to your account ID and display name.',
+            'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
         ],
       },
@@ -90,6 +90,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           ul(
             'Tickets and replies: you and help desk staff (Agents, Moderators, and Admins). A Moderator can make a ticket or reply public. Then anyone can read it, including people who aren’t signed in, but they don’t see your name.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
+            'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history with your name.',
             'Chats: only you. Chats aren’t moderated, published, or shown to staff.',
           ),
@@ -107,7 +108,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'Before anyone else sees a ticket, reply, or Knowledge Base edit, the site checks it automatically and may hold it for a Moderator, as the ',
             CONTENT_POLICY,
-            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators.',
+            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators. For each appeal we keep your reason, the outcome, and who decided it.',
           ]),
         ],
       },
@@ -120,7 +121,8 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Sessions: until they end, as described under Cookies.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
-            'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. We keep a record that the item existed, who wrote it and when, and its moderation record.',
+            'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
+            'Appeal reasons: deleted with the item’s text if the decision stands. If the appeal publishes the item, kept for as long as the site runs.',
             'Other tickets, replies, and Knowledge Base edits, and all moderation records: for as long as the site runs. Moderation records hold the check’s scores, a fingerprint of the text, and each Moderator’s decision and note, never the text itself.',
           ),
         ],
@@ -167,7 +169,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   },
   terms: {
     title: 'Terms of Use',
-    updated: '2026-12-03',
+    updated: '2026-12-04',
     summary: [
       'Human Help Desk is satire. It doesn’t fix humans, computers, or anything else.',
       ['You’re responsible for what you post. The ', CONTENT_POLICY, ' says what isn’t allowed.'],
@@ -211,9 +213,11 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         id: 'moderation',
         heading: 'Moderation',
         blocks: [
-          p(
-            'We check content automatically and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. There’s no appeal process yet.',
-          ),
+          p([
+            'We check content automatically and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. You can appeal a rejection or takedown once, as the ',
+            CONTENT_POLICY,
+            ' describes.',
+          ]),
         ],
       },
       {
@@ -249,12 +253,13 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   },
   'content-policy': {
     title: 'Content Policy',
-    updated: '2026-12-03',
+    updated: '2026-12-04',
     summary: [
       'Make your humans up. No real people, no private details.',
       'Office frustration is fine. Harm isn’t.',
       'Every ticket, reply, and Knowledge Base edit is checked before anyone else sees it.',
       'Some things are rejected automatically. Others wait for a Moderator.',
+      'Think we got it wrong? You can appeal once.',
     ],
     sections: [
       {
@@ -322,7 +327,16 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Appeals',
         blocks: [
           p(
-            'There’s no way to appeal a decision yet. Rejected and taken-down content stays visible to you, with the note “Not approved”, for 30 days after the decision. Then its text is deleted.',
+            'If a ticket or reply you wrote wasn’t approved or was taken down, you can appeal once, from the ticket’s page, until its text is deleted 30 days after the decision. Tell us in up to 280 characters why it should be published.',
+          ),
+          p(
+            'A Moderator who didn’t make the decision, or an Admin, reviews your appeal. They either publish the content, which also makes it public, or keep the decision. Only Moderators and Admins see your reason.',
+          ),
+          p(
+            'Rejected and taken-down content stays visible to you, with the note “Not approved”, for 30 days after the decision. Its text isn’t deleted while an appeal is open. If the decision stands, its text is deleted 30 days after the appeal is decided.',
+          ),
+          p(
+            'Knowledge Base edits can’t be appealed. Submit a new edit instead. Content rejected as sexual content involving minors can’t be appealed.',
           ),
         ],
       },
