@@ -26,4 +26,15 @@ describe('readChatStream', () => {
     ])
     expect(await readChatStream(streamOf(['event: delta\ndata: {"text":"a"}\n\nevent: delta\ndata: {"te']), () => {})).toBe(false)
   })
+
+  it('AC-010-38: parses both new refusals', async () => {
+    const events: ChatEvent[] = []
+    await readChatStream(
+      streamOf([
+        'event: end\ndata: {"status":"refused","refusal":"screened","body":"a"}\n\nevent: end\ndata: {"status":"refused","refusal":"withheld","body":"b"}\n\n',
+      ]),
+      (e) => events.push(e),
+    )
+    expect(events.map((e) => (e.type === 'end' ? e.refusal : null))).toEqual(['screened', 'withheld'])
+  })
 })

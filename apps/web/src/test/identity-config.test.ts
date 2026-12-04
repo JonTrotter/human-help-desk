@@ -123,8 +123,9 @@ describe('SPEC-009 moderation backend', () => {
 })
 
 describe('SPEC-010 chat backend', () => {
-  it('AC-010-3: compose sets LLM_BACKEND: fake for the app service', () => {
-    expect(read('compose.yaml')).toMatch(/\n {6}LLM_BACKEND: fake\n/)
+  it('AC-010-3: compose defaults LLM_BACKEND to fake and passes OPENROUTER_API_KEY through empty', () => {
+    expect(read('compose.yaml')).toMatch(/\n {6}LLM_BACKEND: \$\{LLM_BACKEND:-fake\}\n/)
+    expect(read('compose.yaml')).toMatch(/\n {6}OPENROUTER_API_KEY: \$\{OPENROUTER_API_KEY:-\}\n/)
   })
 })
 

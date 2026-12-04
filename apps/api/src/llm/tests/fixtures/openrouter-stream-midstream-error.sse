@@ -1,0 +1,4 @@
+data: {"id":"gen-3","choices":[{"index":0,"delta":{"content":"Please hold"},"finish_reason":null}]}
+
+data: {"id":"gen-3","object":"chat.completion.chunk","error":{"code":"server_error","message":"Provider disconnected","metadata":{"error_type":"provider_error"}},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}
+

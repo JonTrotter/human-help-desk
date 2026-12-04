@@ -129,3 +129,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 ### Moderation appeals (CHG-027)
 
 `moderation/appeals.rs` adds `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals` and `POST /api/moderation/appeals/{appealId}/decision`. `CurrentUser::can_decide_appeals()` (Moderator or Admin) gates only these; the held queue keeps `can_moderate()`. An open appeal (`appeal_open`) pauses the rejected-text purge and masking.
+
+## Chat's real backend (CHG-029)
+
+`LLM_BACKEND=openrouter` streams `openai/gpt-oss-120b` from `https://openrouter.ai/api/v1/chat/completions` (`llm/openrouter.rs`), routed only to four US zero-data-retention hosts at or under the ledger's prices. Before the call, the reply task screens the bot's message with OpenAI's Moderation API (`chat/screen.rs`, CHG-028's request and mapper); before storing, it screens the reply. These are chat's only outbound calls. Keys: `OPENROUTER_API_KEY` and `OPENAI_MODERATION_API_KEY`, from the stack's secret store in the cloud and from the developer's shell locally; both are held in `api_key::ApiKey`. `fake` (with `FakeScreen`) stays the default in Compose and CI.
