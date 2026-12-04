@@ -65,7 +65,7 @@ flowchart LR
 
 | Kind | Where | Runs with |
 |---|---|---|
-| Rust unit and HTTP tests | `#[cfg(test)] mod tests` in `main.rs` and `kb.rs`, and `auth/tests.rs`, `status/tests.rs`, `tickets/tests.rs`, `apps/checker/src/tests.rs` | `docker build --target api-test`, then run the image with `DATABASE_URL` (`docs/running-api-tests.md`) |
+| Rust unit and HTTP tests | `#[cfg(test)] mod tests` in `main.rs` and `kb.rs`, and `auth/tests/mod.rs`, `status/tests.rs`, `tickets/tests.rs`, `apps/checker/src/tests.rs` | `docker build --target api-test`, then run the image with `DATABASE_URL` (`docs/running-api-tests.md`) |
 | Rust Postgres integration | Same files, through `db::test_db::TestDb`: a throwaway schema per test, dropped afterwards. Without `DATABASE_URL` they fail, never skip | Same, CI job `api` |
 | Startup (real binary) | `apps/api/tests/startup.rs` | Same |
 | Web unit and component | `apps/web/src/**/*.test.tsx` (Vitest, jsdom, Testing Library, `vitest-axe`), setup in `src/test/setup.ts`. Realm and compose checks are in `src/test/identity-config.test.ts` | `npm test`, CI job `web` |
@@ -91,7 +91,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 |---|---|
 | `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout and panic middleware, `/api/health`, `/api/version` |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
-| `auth.rs` (+ `auth/tests.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
+| `auth.rs` (+ `auth/tests/mod.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `auth/account_type.rs` | The account type (CHG-032): `effective_roles`, `POST /api/me/account-type`, the 5-a-day limit and the change record |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
 | `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |

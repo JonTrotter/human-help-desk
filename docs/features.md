@@ -102,7 +102,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 - **Backend:** `auth.rs` (`OidcSettings`, `Auth`, `CurrentUser`, `login`, `callback`, `complete_sign_in`, `logout`, `me`, `prune_expired`, `secure_cookies`, `safe_return_to`), the OIDC settings check in `main.rs`. Infra: the `keycloak` service in `compose.yaml`, `deploy/keycloak/hhd-realm.json` and `deploy/postgres/init/10-keycloak.sql`.
 - **Frontend:** `/sign-in` route, `pages/SignInPage.tsx`, the `Account` area in `components/app/AppShell.tsx`, `lib/auth-api.ts` (`fetchMe`, `signOut`, `loginUrl`, `safeReturnTo`, `roleLabel`)
 - **Data:** `apps/api/migrations/20261201000001_auth_sessions.sql` (`auth_login`, `auth_session`), `20261201000002_auth_expiry_indexes.sql`
-- **Tests:** `auth/tests.rs` (`ac_003_1`, `ac_003_3` to `ac_003_8`), `test/identity-config.test.ts` (AC-003-1, AC-003-2), `pages/SignInPage.test.tsx` (AC-003-9, AC-003-11), `components/app/AppShell.test.tsx` (AC-003-9, AC-003-10). E2E: `e2e/sign-in.spec.ts` (real Keycloak form), and `e2e/a11y.spec.ts` (AC-003-12).
+- **Tests:** `auth/tests/mod.rs` (`ac_003_1`, `ac_003_3` to `ac_003_8`), `test/identity-config.test.ts` (AC-003-1, AC-003-2), `pages/SignInPage.test.tsx` (AC-003-9, AC-003-11), `components/app/AppShell.test.tsx` (AC-003-9, AC-003-10). E2E: `e2e/sign-in.spec.ts` (real Keycloak form), and `e2e/a11y.spec.ts` (AC-003-12).
 - **Decisions:** Q35 and Q158 (Keycloak 26.x, self-hosted), Q43 (User and Employee accounts), Q89 (Moderator is invite-only), Q148 (GitHub, Google and passkeys later), Q184 (BFF sessions in Postgres), Q185 (local realm with seeded accounts first)
 
 ## CHG-007: Home portal
@@ -384,7 +384,7 @@ Shipped. It touches no gated path and needs no keys or cloud.
 - **Data:** `apps/api/migrations/20261214000001_account_type.sql` adds `account_type` and the append-only `account_type_change` (trigger, 90-day retention)
 - **E2E:** `e2e/account-type.spec.ts` (with `e2e/keycloak-admin.ts`, test-only), `e2e/global-setup.ts` (the seeded `user` chooses User once), `/account-type` in `e2e/a11y.spec.ts`
 - **Identity:** none. Neither Keycloak realm nor `compose.yaml` changes; the app holds no Keycloak admin credential.
-- **Tests:** `auth/tests.rs` (`ac_003_29` to `ac_003_34`, `ac_009_30`), the tickets tests (`ac_006_41`), `pages/AccountTypePage.test.tsx`, `AppShell.test.tsx`, `lib/auth-api.test.ts`, `lib/legal-content.test.ts`, `e2e/account-type.spec.ts` with `e2e/global-setup.ts`, and `/account-type` in `e2e/a11y.spec.ts`
+- **Tests:** `auth/tests/mod.rs` (`ac_003_29` to `ac_003_34`, `ac_009_30`), the tickets tests (`ac_006_41`), `pages/AccountTypePage.test.tsx`, `AppShell.test.tsx`, `lib/auth-api.test.ts`, `lib/legal-content.test.ts`, `e2e/account-type.spec.ts` with `e2e/global-setup.ts`, and `/account-type` in `e2e/a11y.spec.ts`
 - **Decisions:** Q43, Q45, Q89, Q204, Q229, Q258, Q290, Q362, Q369, Q370 (this change next), Q371 (Agent is self-serve), Q372 (stored in the app, not Keycloak), Q373 (when it's asked), Q374 (changes and limits), Q375 (every session at once), Q376 (audit), Q377 (the page and tests), Q378 (Agents don't see author names), Q379 (what's left out)
 
 ## How to keep this current

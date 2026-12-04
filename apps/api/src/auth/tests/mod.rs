@@ -842,7 +842,7 @@ fn ac_003_29_the_api_never_calls_the_keycloak_admin_api() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("auth/tests.rs") {
+            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("auth/tests/mod.rs") {
                 out.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
             }
         }
