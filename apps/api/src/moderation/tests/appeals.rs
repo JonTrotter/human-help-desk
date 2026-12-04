@@ -228,6 +228,21 @@ async fn ac_009_40_an_overturn_is_refused_when_a_minors_signal_arrives_after_fil
     .await
 }
 
+#[tokio::test]
+async fn ac_009_40_hold_band_minors_rejected_by_a_moderator_is_not_appealable() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.rejected_by(&u, &m).await;
+        h.minors_verdict(&n, 0.5).await;
+        let (s, _, b) = h.appeal(&u, "ticket", &n, "Please.").await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("not_appealable")));
+        assert_eq!(h.count("moderation_appeal").await, 0);
+        assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "decidedAt": null }));
+    })
+    .await
+}
+
 // ---- AC-009-41: filing ----
 
 #[tokio::test]
