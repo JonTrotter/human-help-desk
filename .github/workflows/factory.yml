@@ -63,4 +63,8 @@ jobs:
     permissions:
       contents: read
       actions: read     # read run logs
-    # No secrets here: the collector reads the telemetry App's key from the `telemetry` environment (main only).
+    # GitHub leaves a called workflow's `secrets` context empty unless the caller passes secrets, even for
+    # environment secrets on the called job. `inherit` fills it, so the collector can read the telemetry App's ID
+    # and key from the `telemetry` environment (main only). The other repository secrets are passed too, but no step
+    # in the pinned collector references them, and a step can't read a secret its workflow doesn't name.
+    secrets: inherit
