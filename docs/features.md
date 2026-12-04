@@ -32,7 +32,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or take down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified) | Shipped |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Shipped |
-| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-42; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
+| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -346,7 +346,7 @@ Shipped. `MODERATION_BACKEND=jev` needs `TYPESAFE_API_KEY` and `OPENAI_MODERATIO
 
 Shipped. Running it against the real model needs `OPENROUTER_API_KEY` plus CHG-028's `OPENAI_MODERATION_API_KEY` (Q340); building and testing it needs none.
 
-- **Spec:** SPEC-010, AC-010-25 to AC-010-42, and AC-010-2, -3, -4, -5, -7, -10, -13, -16, -20, -21 and -23 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
+- **Spec:** SPEC-010, AC-010-25 to AC-010-43, and AC-010-2, -3, -4, -5, -7, -10, -13, -16, -20, -21 and -23 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
 - **Change:** `changes/archive/CHG-029-real-chat-llm-backend/`
 - **API:** no new route. `LLM_BACKEND=openrouter` streams `POST https://openrouter.ai/api/v1/chat/completions` (`openai/gpt-oss-120b`, four ZDR hosts) from the chat reply task, and screens each message and reply with `POST https://api.openai.com/v1/moderations`
 - **Backend:** `llm/openrouter.rs` (`OpenRouterProvider`, request builder, SSE reader and mapper), `chat/screen.rs` (`ChatScreen`, `OpenAiScreen`, `FakeScreen`), `chat.rs` (screens, `screened` and `withheld` refusals), `chat/prompt.rs` (`chat-2026-12-04`), `chat/ledger.rs` (`none` settlement), `api_key.rs` (moved from CHG-028), `llm.rs` (`provider_from_env` with a getter, the `openrouter` config)

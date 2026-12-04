@@ -1059,6 +1059,43 @@ async fn agent_row(h: &H) -> (String, String, Option<String>) {
 }
 
 #[tokio::test]
+async fn ac_010_43_screened_refusals_and_screen_errors_are_capped_per_day() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        // Real screened sends settle at 0 with usage_source 'none'; they count.
+        for _ in 0..3 {
+            assert_eq!(h.post(&c, "please screen-flag this").await.end()["refusal"], "screened");
+        }
+        assert_eq!(h.scalar("SELECT count(*) FROM llm_usage WHERE usage_source = 'none'").await, 3);
+        // Fill the rest of today's cap (sending them would trip AC-010-9's rate limit), and clear the chat,
+        // which mustn't reset it.
+        h.exec(&format!(
+            "INSERT INTO llm_usage (owner_sub, use_case, backend, model, status, reserved_micros, cost_micros, usage_source, settled_at) \
+             SELECT 'u1', 'chat', 'fake', 'm', 'settled', 100, 0, 'none', now() FROM generate_series(1, {})",
+            ledger::SCREEN_REFUSALS_DAILY - 3
+        ))
+        .await;
+        assert_eq!(h.delete(Some(ORIGIN), Some(&c)).await.status, StatusCode::NO_CONTENT);
+        h.exec("DELETE FROM chat_cleared_send").await;
+        let before = h.scalar("SELECT count(*) FROM llm_usage").await;
+        for text in ["please screen-flag this", "a normal question"] {
+            let r = h.post(&c, text).await;
+            assert_eq!(r.end()["refusal"], "user_daily", "refused before the screen runs");
+        }
+        assert_eq!(h.scalar("SELECT count(*) FROM llm_usage").await, before, "no reservation, so no screen call");
+        assert!(rec.requests.lock().unwrap().is_empty());
+        // Another account isn't affected, and yesterday's don't count.
+        let other = h.session("u2", &["user"]).await;
+        assert_eq!(h.post(&other, "hi").await.end()["status"], "complete");
+        h.exec("UPDATE llm_usage SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 second' WHERE owner_sub = 'u1'").await;
+        assert_eq!(h.post(&c, "hi").await.end()["status"], "complete");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_010_35_flagged_input_is_never_sent() {
     with_db(|url| async move {
         let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
