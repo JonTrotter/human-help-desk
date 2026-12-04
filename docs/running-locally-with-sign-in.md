@@ -24,6 +24,10 @@ Keycloak imports the realm only when its database is empty, so an existing local
 
 They're in the committed realm, `deploy/keycloak/hhd-realm.json`. Keycloak imports it on start. Every committed secret ends in `-local-only` (AGENTS.md rule 7).
 
+## Seeing onboarding again (CHG-032)
+
+After its first sign-in, an account without a staff role is asked to choose User or Agent at `/account-type`. The seeded `user` is asked once (the E2E global setup answers User). To see it again, create an account in the admin console at `http://localhost:8081` (bootstrap admin `admin`, password `admin-local-only`) with the `user` realm role and no required actions, or reset everything with `docker compose down -v`. Anyone can change their type later from the role link in the top bar, up to 5 times a day; an account an Admin made an Employee in Keycloak can't.
+
 ## Two URLs for one Keycloak
 
 The browser reaches Keycloak at `http://localhost:8081`, but inside Compose the app reaches it at `http://keycloak:8080`. Keycloak's `KC_HOSTNAME` is the public URL with dynamic backchannel, so the issuer is `http://localhost:8081/realms/hhd` everywhere. The API gets both:

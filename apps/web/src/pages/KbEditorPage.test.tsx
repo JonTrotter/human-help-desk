@@ -152,6 +152,23 @@ describe('KbEditorPage', () => {
   })
 })
 
+describe('KbEditorPage revision history names (CHG-032)', () => {
+  it('AC-001-53: a null authorName renders no placeholder', async () => {
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith('/api/me')) return json(200, { name: 'Ada', email: 'a@hhd.local', roles: ['employee'] })
+      if (url.endsWith('/draft') && !init?.method?.startsWith('P')) return json(200, state)
+      if (url.endsWith('/revisions')) return json(200, { ...history, items: [{ ...history.items[0], authorName: null }] })
+      return json(500, {})
+    })
+    renderAt('/kb/KB0000003/edit')
+    const link = await screen.findByRole('link', { name: 'v4' })
+    const item = link.closest('li')!
+    expect(item.textContent).toMatch(/^v4 Published · Live · \S+/)
+    expect(item).not.toHaveTextContent(/Help desk|Unknown|null|Live · ·/)
+  })
+})
+
 describe('KbRevisionPage', () => {
   it('AC-001-55 shows the revision, meta and markup as text', async () => {
     stub(['employee'], () =>
@@ -161,6 +178,26 @@ describe('KbRevisionPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '<i>Title</i>' })).toBeInTheDocument()
     expect(screen.getByTestId('kb-revision-meta')).toHaveTextContent('v4 · Published · Help desk')
     expect(screen.getByText('Live')).toBeInTheDocument()
+  })
+
+  it('AC-001-55: a null authorName or reviewedBy renders no placeholder', async () => {
+    stub(['employee'], () =>
+      json(200, {
+        ...history.items[0],
+        ...live,
+        authorName: null,
+        reviewedBy: null,
+        reviewedAt: '2026-12-02T10:00:00Z',
+        number: 'KB0000003',
+        baseRevision: 3,
+        category: { slug: 'power-and-caffeine', name: 'Power & Caffeine' },
+      }),
+    )
+    renderAt('/kb/KB0000003/revisions/4')
+    await screen.findByRole('heading', { level: 1, name: 'Human will not boot' })
+    const meta = screen.getByTestId('kb-revision-meta')
+    expect(meta.textContent).toMatch(/^v4 · Published · [^·]+ · Reviewed · [^·]+$/)
+    expect(meta).not.toHaveTextContent(/Unknown|null|Reviewed by/)
   })
 
   it('AC-001-55 an invisible revision shows Revision not found', async () => {

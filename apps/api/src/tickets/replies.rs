@@ -104,8 +104,9 @@ const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_stat
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at";
 
 /// The ticket's replies the caller may see, oldest first (AC-006-23, AC-006-41). A full reader (the ticket's author
-/// or staff, `shows_author_name`) sees published replies, their own and, for Moderators and Admins, every reply.
-/// Everyone else sees only public replies, without names except their own. Applied in SQL, never after fetching.
+/// or `is_staff()`) sees published replies, their own and, for Moderators and Admins, every reply. Everyone else
+/// sees only public replies. A reply's name goes only to its author, Moderators and Admins (AC-009-30 as modified
+/// by CHG-032). Applied in SQL, never after fetching.
 pub async fn fetch_replies(
     pool: &PgPool,
     number: &str,
@@ -116,7 +117,7 @@ pub async fn fetch_replies(
     // Deleted text is blanked in the read, so it's masked from day 30 even before the purge runs (AC-009-37).
     sqlx::query_as::<_, ReplyDto>(&format!(
         "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \
-                CASE WHEN $4::bool OR author_subject = $2::text THEN author_name END AS author_name, \
+                CASE WHEN $3::bool OR author_subject = $2::text THEN author_name END AS author_name, \
                 author_role, moderation_status, is_public, {deleted} AS content_deleted, \
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
          FROM ticket_reply WHERE ticket_number = $1 \

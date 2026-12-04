@@ -141,3 +141,16 @@ In `apps/web/src/lib/legal-content.ts`, on top of CHG-028's text. The legal page
 **Terms of Use** (`terms`), `about`: after "The bots, help desk agents, and their stats are made up." add "The agents’ chat replies are written by an AI model. They can be wrong, and they aren’t advice."
 
 The Security row on false policy statements now also covers CHG-029: the Privacy Policy names OpenRouter and its hosts, and the Terms say chat replies are AI-written (`lib/legal-content.test.ts`).
+
+## Modified by CHG-032 (onboarding account type)
+
+- **AC-011-5** (modified): the Privacy Policy says that the site stores the account type you choose and a record of each change, for how long, that anyone can choose Agent, and that Agents don't see your name. Its `updated` date becomes the build's date.
+
+### Legal text
+In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-029 and CHG-031 have changed by then. Strings follow AC-011-8 (no `!`, `<`, `>`, straight double quotes or ellipses; curly apostrophes).
+
+**Privacy Policy** (`privacy`):
+- `what-we-store`, new paragraph after the one that begins "We store that, with the sign-in token": "When you first sign in, you choose whether you’re a User or an Agent. We store that choice with your account ID, and a record of each time you change it: when, and from what to what."
+- `who-can-see-it`, the first bullet's last sentence "Help desk staff (Agents, Moderators, and Admins) see it with your name." becomes "Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent."
+- `who-can-see-it`, the Knowledge Base bullet's last sentence "Then the article is public, and other editors can see the edit in its history with your name." becomes "Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it."
+- `retention`, new bullet after "Sessions: until they end, as described under Cookies.": "Your account type: for as long as the site runs. The record of each change: 90 days."

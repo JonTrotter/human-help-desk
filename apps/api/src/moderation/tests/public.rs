@@ -42,7 +42,7 @@ impl H {
 }
 
 fn who(subject: &str, roles: &[&str]) -> CurrentUser {
-    CurrentUser { subject: subject.into(), name: "N".into(), email: "n@x".into(), roles: roles.iter().map(|r| r.to_string()).collect() }
+    CurrentUser { subject: subject.into(), name: "N".into(), email: "n@x".into(), roles: roles.iter().map(|r| r.to_string()).collect(), ..Default::default() }
 }
 
 // ---- AC-009-25 ----
@@ -426,12 +426,14 @@ fn ac_009_30_can_read_covers_every_role_status_and_flag() {
 }
 
 #[test]
-fn ac_009_30_shows_author_name_only_to_author_and_staff() {
+fn ac_009_30_shows_author_name_only_to_author_moderators_and_admins() {
     assert!(!shows_author_name(None, "a"));
     for (roles, staff) in [
         (&[][..], false),
         (&["user"][..], false),
-        (&["employee"][..], true),
+        // CHG-032: Agents are open sign-up, so they no longer see names (Q378).
+        (&["employee"][..], false),
+        (&["user", "employee"][..], false),
         (&["moderator"][..], true),
         (&["admin"][..], true),
     ] {

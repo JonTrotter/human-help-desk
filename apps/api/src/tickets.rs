@@ -364,7 +364,7 @@ struct TicketDto {
     appeal: Option<crate::moderation::appeals::AuthorAppeal>,
     /// ISO 8601, UTC.
     created_at: String,
-    /// `null` for readers `shows_author_name` rejects (AC-006-41, Q258).
+    /// `null` for readers `shows_author_name` rejects (AC-006-41 as modified by CHG-032, Q258, Q378).
     author_name: Option<String>,
     /// Oldest first, only for the ticket's readers (AC-006-23).
     replies: Vec<replies::ReplyDto>,
@@ -398,7 +398,8 @@ async fn get_ticket(
         Err(e) => return unavailable(e),
     };
     // Replies are read only after the read check passes (AC-006-23).
-    let full_reader = shows_author_name(viewer, &row.author_subject);
+    // Which replies a reader gets is its own rule, apart from names (AC-006-41 as modified by CHG-032).
+    let full_reader = viewer.is_some_and(|u| u.subject == row.author_subject || u.is_staff());
     let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
         Ok(r) => r,
         Err(e) => return unavailable(e),
@@ -439,7 +440,7 @@ async fn get_ticket(
             content_deleted: deleted,
             appeal,
             created_at: row.created_at,
-            author_name: full_reader.then_some(row.author_name),
+            author_name: shows_author_name(viewer, &row.author_subject).then_some(row.author_name),
             replies,
             can_reply,
             events,

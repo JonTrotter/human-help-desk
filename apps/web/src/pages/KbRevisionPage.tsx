@@ -70,7 +70,8 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
         <h1 className="text-h1">{r.title}</h1>
       )}
       <p data-testid="kb-revision-meta" className="text-caption text-muted-foreground">
-        <span className="text-mono">v{r.revision}</span> · {REVISION_LABEL[r.status]} · {r.authorName}
+        <span className="text-mono">v{r.revision}</span> · {REVISION_LABEL[r.status]}
+        {r.authorName !== null && ` · ${r.authorName}`}
         {r.submittedAt && (
           <>
             {' · '}
@@ -79,10 +80,9 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
             </time>
           </>
         )}
-        {r.reviewedBy && r.reviewedAt && (
+        {r.reviewedAt && (
           <>
-            {' · Reviewed by '}
-            {r.reviewedBy} ·{' '}
+            {r.reviewedBy ? ` · Reviewed by ${r.reviewedBy} · ` : ' · Reviewed · '}
             <time dateTime={r.reviewedAt} className="text-mono">
               {isoDateTime(r.reviewedAt)}
             </time>

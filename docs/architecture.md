@@ -40,6 +40,7 @@ flowchart LR
 - **BFF sessions (ADR-0002, Q184):** the API is the confidential OIDC client (Authorization Code with PKCE S256). `GET /api/auth/login` stores the login attempt in `auth_login`. `GET /api/auth/callback` verifies the ID token and writes `auth_session`, keyed by the SHA-256 of a 256-bit random ID. The browser holds only the `HttpOnly`, `SameSite=Lax` `hhd_session` cookie. Tokens never reach it.
 - **Session lifetime:** 8 hours absolute or 1 hour idle. Each login prunes expired attempts and sessions.
 - **Who is signed in:** `Auth::user_from_headers` (used by tickets) or the `CurrentUser` extractor (used by `/api/me`), both in `apps/api/src/auth.rs`. The `roles` claim is filtered to the 4 known roles.
+- **Where roles come from (CHG-032):** the ID token's roles, stored as-is in `auth_session.roles`, plus the account type the person chose (`account_type` table). `Auth::session_user` reads both in one query and merges them with `effective_roles` (`auth/account_type.rs`), which can only add `user` or `employee`. `moderator` and `admin` come only from Keycloak. `POST /api/me/account-type` changes the choice; every change is recorded in the append-only `account_type_change`.
 - **Role checks live in one place:** `impl CurrentUser` in `auth.rs`, with `can_file_tickets` (`user` or `employee`) and `is_staff` (`employee`, `moderator` or `admin`). Queue scope is decided only by `scope_for` in `tickets.rs`.
 - **Scripted ticket events (CHG-017):** `apps/api/src/tickets/script.rs` is a pure module with no I/O. A ticket's events, scripted state and SLA are a function of its `number`, `priority` and `created_at`, with the database's `now()` read in the same query as the ticket (Q212). Nothing is stored: no table, job or migration.
 - **CSRF:** state-changing authenticated routes check `Auth::is_same_origin` (`Origin` equals `PUBLIC_URL`), and `logout` does the same check inline. Anonymous KB feedback instead requires `Content-Type: application/json`, which forces a CORS preflight (AC-001-32).
@@ -64,7 +65,7 @@ flowchart LR
 
 | Kind | Where | Runs with |
 |---|---|---|
-| Rust unit and HTTP tests | `#[cfg(test)] mod tests` in `main.rs` and `kb.rs`, and `auth/tests.rs`, `status/tests.rs`, `tickets/tests.rs`, `apps/checker/src/tests.rs` | `docker build --target api-test`, then run the image with `DATABASE_URL` (`docs/running-api-tests.md`) |
+| Rust unit and HTTP tests | `#[cfg(test)] mod tests` in `main.rs` and `kb.rs`, and `auth/tests/mod.rs`, `status/tests.rs`, `tickets/tests.rs`, `apps/checker/src/tests.rs` | `docker build --target api-test`, then run the image with `DATABASE_URL` (`docs/running-api-tests.md`) |
 | Rust Postgres integration | Same files, through `db::test_db::TestDb`: a throwaway schema per test, dropped afterwards. Without `DATABASE_URL` they fail, never skip | Same, CI job `api` |
 | Startup (real binary) | `apps/api/tests/startup.rs` | Same |
 | Web unit and component | `apps/web/src/**/*.test.tsx` (Vitest, jsdom, Testing Library, `vitest-axe`), setup in `src/test/setup.ts`. Realm and compose checks are in `src/test/identity-config.test.ts` | `npm test`, CI job `web` |
@@ -90,7 +91,8 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 |---|---|
 | `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout and panic middleware, `/api/health`, `/api/version` |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
-| `auth.rs` (+ `auth/tests.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
+| `auth.rs` (+ `auth/tests/mod.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
+| `auth/account_type.rs` | The account type (CHG-032): `effective_roles`, `POST /api/me/account-type`, the 5-a-day limit and the change record |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
 | `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |
 | `tickets.rs` (+ `tickets/tests.rs`) | Tickets: validation, priority matrix, numbers, create, detail, queue, `scope_for` |

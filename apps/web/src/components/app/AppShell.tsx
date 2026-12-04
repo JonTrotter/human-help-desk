@@ -161,7 +161,13 @@ function Account() {
     <div className="flex items-center gap-2">
       <div className="flex min-w-0 flex-col items-end">
         <span className="max-w-32 truncate text-label xl:max-w-60">{me.name}</span>
-        <span className="text-caption text-muted-foreground">{roleLabel(me.roles)}</span>
+        <Link
+          to="/account-type"
+          aria-label={`Account type: ${roleLabel(me.roles)}. Change it.`}
+          className="inline-flex min-h-6 items-center text-caption text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {roleLabel(me.roles)}
+        </Link>
       </div>
       <Button variant="ghost" onClick={onSignOut} disabled={signingOut}>
         Sign out

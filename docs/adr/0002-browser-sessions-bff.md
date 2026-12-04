@@ -40,4 +40,4 @@ Option 1.
 
 ### Confirmation
 
-Implemented by CHG-006 (SPEC-003, AC-003-1 to AC-003-12): `apps/api/src/auth.rs` (`SESSION_ABSOLUTE_SECS`, `SESSION_IDLE_SECS`, `complete_sign_in`, `session_user`, `logout`) and `apps/api/migrations/20261201000001_auth_sessions.sql` (`auth_session.id_token`). The session limits are tested under AC-003-6 in `apps/api/src/auth/tests.rs`.
+Implemented by CHG-006 (SPEC-003, AC-003-1 to AC-003-12): `apps/api/src/auth.rs` (`SESSION_ABSOLUTE_SECS`, `SESSION_IDLE_SECS`, `complete_sign_in`, `session_user`, `logout`) and `apps/api/migrations/20261201000001_auth_sessions.sql` (`auth_session.id_token`). The session limits are tested under AC-003-6 in `apps/api/src/auth/tests/mod.rs`.
