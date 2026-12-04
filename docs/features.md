@@ -31,9 +31,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or take down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified) | Shipped |
-| [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or Take Down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Shipped |
 | [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-42; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
+| [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -327,19 +327,6 @@ Shipped.
 - **Tests:** `apps/api/src/moderation/tests/retention.rs` (AC-009-31 to AC-009-37), `main.rs` (`ac_009_35_main_spawns_the_purger`), `NewTicketPage.test.tsx`, `ticket/TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `HomePage.test.tsx`, `KbEditorPage.test.tsx` (AC-009-38, AC-009-39), `lib/legal-content.test.ts` (AC-011-5, AC-011-7)
 - **Decisions:** Q228, Q240, Q262, Q266, Q270, Q280 (this feature next), Q281 (what's deleted and kept), Q282 (30 days from the decision), Q283 (the hourly purger), Q284 (what readers see; accepted risks)
 
-## CHG-027: Moderation appeals
-
-Specced, not built. Needs CHG-026 merged first. Until it's built, the paths below are the proposal's plan, not code on `main`.
-
-- **Spec:** SPEC-009, AC-009-40 to AC-009-55, and AC-009-5, -9, -13, -14, -17, -31, -34 and -37 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified)
-- **Change:** `changes/CHG-027-moderation-appeals/`
-- **API (planned):** `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals`, `POST /api/moderation/appeals/{appealId}/decision`; `appeal` on Ticket Detail's ticket and replies, for the author only
-- **Backend (planned):** `moderation/appeals.rs` (`appealability`, filing, list, decision), `auth.rs` (`can_decide_appeals`), the `appeal_open` guard and appeal-reason step in `moderation/retention.rs`
-- **Frontend (planned):** `pages/ticket/AppealForm.tsx` (in `TicketPage.tsx` and `ticket/TicketActivity.tsx`), the Appeals view and `pages/moderation/AppealCard.tsx` in `ModerationPage.tsx`, the nav rule in `AppShell.tsx`, and the appeals text in `lib/legal-content.ts`
-- **Data (planned):** a migration adding `moderation_appeal`, `appeal_open` on `ticket` and `ticket_reply`, and the `appeal_overturn` and `appeal_uphold` decisions
-- **Tests (planned):** `moderation/tests/appeals.rs` (AC-009-40 to AC-009-46), `moderation/tests/retention.rs` (AC-009-47), ticket tests (AC-009-48), `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.test.tsx`, `AppShell.test.tsx` (AC-009-49 to AC-009-53), `lib/legal-content.test.ts` (AC-011-5 to AC-011-7). E2E: `e2e/appeals.spec.ts` (AC-009-54) and `e2e/a11y.spec.ts` (AC-009-55).
-- **Decisions:** Q228, Q230, Q257, Q262, Q266, Q270, Q282, Q312 (this feature next), Q313 (what can be appealed), Q314 (the reason), Q315 (who decides), Q316 (overturn and uphold), Q317 (the paused clock), Q318 (where appeals happen), Q319 (what's left out)
-
 ## CHG-028: Real moderation classifier
 
 Shipped. `MODERATION_BACKEND=jev` needs `TYPESAFE_API_KEY` and `OPENAI_MODERATION_API_KEY` to run against the real vendors; building and testing need neither, and `compose.yaml` and CI keep `fake`.
@@ -368,6 +355,20 @@ Specced, not built, and built after CHG-028. Until it's built, the paths below a
 - **Data (planned):** a migration widening `chat_message.refusal` (`screened`, `withheld`) and `llm_usage.usage_source` (`none`)
 - **Tests (planned):** `llm/tests/openrouter.rs` against a mock vendor server with SSE fixtures in `llm/tests/fixtures/` (AC-010-25 to AC-010-33, AC-010-39), `chat/screen.rs` and `chat/tests.rs` (AC-010-34 to AC-010-37), opt-in live `ac_010_41_live_smoke` and `ac_010_42_live_eval` over `chat/tests/eval-seed.jsonl`, `ChatPanel.test.tsx` (AC-010-38), `e2e/chat.spec.ts` (AC-010-40), `lib/legal-content.test.ts` (AC-011-5, AC-011-6)
 - **Decisions:** Q22, Q44, Q109, Q156, Q157, Q238, Q239, Q266, Q293, Q303, Q305, Q333 (this feature next), Q334 (transport), Q335 (model and hosts), Q336 (reasoning), Q337 (the screens), Q338 (what's sent), Q339 (timeouts and errors), Q340 (spend), Q341 (legal text), Q342 (tests and eval), Q343 (what's left out)
+
+## CHG-031: Production sign-in
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. The build touches `.github/workflows/ci.yml` (and `infra/aws/` if CHG-030 is built first), so Jon merges it. Running it needs a GitHub App and a Google OAuth client that Jon registers; building and testing need neither.
+
+- **Spec:** SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified)
+- **Change:** `changes/CHG-031-production-sign-in/`
+- **API:** none. The app is unchanged; it already reads every host from `PUBLIC_URL`, `OIDC_ISSUER` and `OIDC_INTERNAL_URL`.
+- **Identity (planned):** `deploy/keycloak/hhd-realm.prod.json` (no users, no secrets, `$(env:…)` placeholders), `deploy/keycloak/config-entrypoint.sh`, Dockerfile targets `keycloak` (`start --optimized`) and `keycloak-config` (keycloak-config-cli), `docs/production-sign-in.md` (invites, first Admin, passkey recovery, secret rotation)
+- **Frontend (planned):** `lib/legal-content.ts` (Privacy Policy: GitHub, Google, passkeys, sign-in records)
+- **CI (planned):** `deploy/test/compose.prod-auth.yaml`, `deploy/test/edge-nginx.conf`, `deploy/test/upstream-realm.json`, the `prod-auth` job in `.github/workflows/ci.yml`
+- **Data:** none in the app. Keycloak's own database holds accounts, passkeys and 7 days of login events.
+- **Tests (planned):** `src/test/prod-realm.test.ts`, `e2e-prod-auth/` (`sign-in`, `sign-up`, `staff-passkey`, `edge`, `config`), `deploy/keycloak/tests/config-entrypoint.bats`, `lib/legal-content.test.ts` (AC-011-5)
+- **Decisions:** Q45, Q89, Q148, Q149, Q288, Q292, Q303, Q355, Q359 (this change next), Q360 (keycloak-config-cli), Q361 (a GitHub App), Q362 (sign-up and email), Q363 (staff passkeys), Q364 (Moderator invites), Q365 (relying-party ID), Q366 (production settings), Q367 (hostnames), Q368 (the CI proof), Q369 (what's left out)
 
 ## How to keep this current
 
