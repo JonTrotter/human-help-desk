@@ -35,6 +35,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -386,6 +387,19 @@ Shipped. It touches no gated path and needs no keys or cloud.
 - **Identity:** none. Neither Keycloak realm nor `compose.yaml` changes; the app holds no Keycloak admin credential.
 - **Tests:** `auth/tests/mod.rs` (`ac_003_29` to `ac_003_34`, `ac_009_30`), the tickets tests (`ac_006_41`), `pages/AccountTypePage.test.tsx`, `AppShell.test.tsx`, `lib/auth-api.test.ts`, `lib/legal-content.test.ts`, `e2e/account-type.spec.ts` with `e2e/global-setup.ts`, and `/account-type` in `e2e/a11y.spec.ts`
 - **Decisions:** Q43, Q45, Q89, Q204, Q229, Q258, Q290, Q362, Q369, Q370 (this change next), Q371 (Agent is self-serve), Q372 (stored in the app, not Keycloak), Q373 (when it's asked), Q374 (changes and limits), Q375 (every session at once), Q376 (audit), Q377 (the page and tests), Q378 (Agents don't see author names), Q379 (what's left out)
+
+## CHG-033: Account deletion and data export
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. After launch, an Admin completes each deletion in Keycloak (`docs/account-deletion.md`).
+
+- **Spec:** SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
+- **Change:** `changes/CHG-033-account-deletion-and-export/`
+- **API (planned):** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in), `GET /api/auth/login?reauth=1`, `signedInRecently` on `GET /api/me`; CLI `hhd-api account-deletions list` and `complete <id>`
+- **Backend (planned):** `account.rs` and `account/` (`registry.rs`, `export.rs`, `erase.rs`, `cli.rs`), `auth.rs` (`authenticated_at`, the callback's refusals), `moderation/retention.rs` (shared purge, waiting-deletions warning)
+- **Frontend (planned):** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPage.tsx`, `AccountDeletePage.tsx`, `AccountDeletedPage.tsx`), `lib/account-api.ts`, the display-name link in `components/app/AppShell.tsx`, `/sign-in?error=deleted`, `lib/legal-content.ts`
+- **Data (planned):** `account_deletion`, `account_export`, `auth_session.authenticated_at`, `auth_login.reauth`
+- **Tests (planned):** `account/tests/`, `auth/tests` (`ac_003_43`, `ac_003_47`), page tests, `lib/legal-content.test.ts`, `e2e/account.spec.ts`, the new pages in `e2e/a11y.spec.ts`
+- **Decisions:** Q228, Q240, Q269, Q270, Q281, Q290, Q314, Q319, Q355, Q364, Q369, Q372, Q376, Q380 (this change next), Q381 (an Admin completes the Keycloak step), Q382 (per-table rules), Q383 (published content stays), Q384 (re-authentication), Q385 (no grace period), Q386 (staff), Q387 (racing writes), Q388 (export contents), Q389 (export delivery), Q390 (pages), Q391 (legal text), Q392 (what's left out)
 
 ## How to keep this current
 
