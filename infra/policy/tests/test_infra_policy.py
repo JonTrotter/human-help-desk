@@ -111,8 +111,12 @@ def test_ac_012_14_prod_realm_flows_stay_locked_down():
     realm = json.loads((ROOT / "deploy" / "keycloak" / "hhd-realm.prod.json").read_text())
     assert realm["registrationAllowed"] is False and realm["resetPasswordAllowed"] is False
     assert realm["sslRequired"] == "external"
-    assert [c["clientId"] for c in realm["clients"]] == ["hhd-web"]
-    web = realm["clients"][0]
+    assert [c["clientId"] for c in realm["clients"]] == ["admin-cli", "hhd-web"]
+    # Keycloak creates admin-cli in every realm as a public client with password grants; the file overrides it.
+    cli = realm["clients"][0]
+    assert cli["enabled"] is False and cli["directAccessGrantsEnabled"] is False and cli["standardFlowEnabled"] is False
+    assert not any(c.get("directAccessGrantsEnabled", False) or c.get("implicitFlowEnabled", False) for c in realm["clients"])
+    web = realm["clients"][1]
     assert web["publicClient"] is False and web["standardFlowEnabled"] is True
     assert web["implicitFlowEnabled"] is False and web["directAccessGrantsEnabled"] is False
     assert web["serviceAccountsEnabled"] is False
@@ -208,7 +212,7 @@ def test_ac_012_37_stack_workflow_is_jon_only(stack_wf):
     assert set(stack_wf["on"]) == {"workflow_dispatch"}
     assert stack_wf["on"]["workflow_dispatch"]["inputs"]["action"]["options"] == ["plan", "apply-base", "start", "stop"]
     job = stack_wf["jobs"]["stack"]
-    assert job["environment"] == "aws-infra" and job["if"] == "github.actor == 'JonTrotter'"
+    assert job["environment"] == "aws-infra" and job["if"] == "github.actor == 'JonTrotter' && github.triggering_actor == 'JonTrotter'"
     assert "AWS_ROLE_ARN" in str(job["steps"])
     for s in job["steps"]:
         run = s.get("run", "")

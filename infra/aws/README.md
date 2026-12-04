@@ -88,6 +88,13 @@ aws ssm start-session --target "$(aws ec2 describe-instances --filters Name=tag-
 # then open http://127.0.0.1:8081/admin; the admin password is /hhd/prod/keycloak/admin-password
 ```
 
+The realm file is imported only when the `hhd` realm doesn't exist yet (`--import-realm` skips an existing realm),
+so a change to `deploy/keycloak/hhd-realm.prod.json` doesn't reach a realm that an earlier `start` created. Apply it
+by hand in the console. For the settings added in PR #72: in realm `hhd`, Clients → `admin-cli` → turn off Direct
+access grants and Enabled; Realm settings → Security defenses → Brute force detection (lockout temporarily, 10
+failures, wait increment 1 minute, max wait 15 minutes); Authentication → Policies → Password policy (length 12,
+maximum length 128, not username, not email, password history 3).
+
 ## Savings Plan
 After a month of stable running: Billing → Savings Plans → Purchase → Compute, 1 year, no upfront, $0.0121/hour.
 

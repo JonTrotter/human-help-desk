@@ -23,7 +23,8 @@ env:
 jobs:
   stack:
     name: stack (${{ inputs.action }})
-    if: github.actor == 'JonTrotter'
+    # triggering_actor too: a re-run keeps the original github.actor.
+    if: github.actor == 'JonTrotter' && github.triggering_actor == 'JonTrotter'
     runs-on: ubuntu-24.04
     environment: aws-infra
     timeout-minutes: 90

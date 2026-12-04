@@ -32,8 +32,8 @@ run "ac_012_33_rate_limit_rule" {
     error_message = "AC-012-33: block POST /api/*."
   }
   assert {
-    condition     = strcontains(cloudflare_ruleset.rate_limit.rules[0].expression, "starts_with(http.request.uri.path, \"/realms/hhd/login-actions/\")")
-    error_message = "AC-012-33: the same rule covers posts to Keycloak's login form."
+    condition     = strcontains(cloudflare_ruleset.rate_limit.rules[0].expression, "starts_with(http.request.uri.path, \"/realms/hhd/login-actions/\")") && strcontains(cloudflare_ruleset.rate_limit.rules[0].expression, "starts_with(http.request.uri.path, \"/realms/hhd/protocol/openid-connect/token\")")
+    error_message = "AC-012-33: the same rule covers posts to Keycloak's login form and token endpoint."
   }
   assert {
     condition     = cloudflare_ruleset.rate_limit.rules[0].ratelimit.period == 10 && cloudflare_ruleset.rate_limit.rules[0].ratelimit.mitigation_timeout == 10 && cloudflare_ruleset.rate_limit.rules[0].ratelimit.requests_per_period == 20 && contains(cloudflare_ruleset.rate_limit.rules[0].ratelimit.characteristics, "ip.src")

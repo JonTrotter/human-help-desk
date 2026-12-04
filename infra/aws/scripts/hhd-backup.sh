@@ -60,6 +60,7 @@ reset_both() {
   docker exec -i "$(cid)" psql -U hhd -d postgres -v ON_ERROR_STOP=1 <<'SQL'
 DROP DATABASE IF EXISTS keycloak WITH (FORCE);
 CREATE DATABASE keycloak OWNER keycloak;
+REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
 DROP DATABASE IF EXISTS hhd WITH (FORCE);
 CREATE DATABASE hhd OWNER hhd_app;
 SQL

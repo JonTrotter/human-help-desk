@@ -100,6 +100,7 @@ teardown() { rm -rf "$STUB"; }
   run "$SCRIPT" restore
   grep -q "DROP DATABASE IF EXISTS hhd" "$STUB/reset"
   grep -q "CREATE DATABASE keycloak" "$STUB/reset"
+  grep -q "REVOKE ALL ON DATABASE keycloak FROM PUBLIC" "$STUB/reset"
 }
 
 @test "ac_012_31_restore_runs_as_owner" {

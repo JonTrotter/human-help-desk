@@ -38,6 +38,15 @@
   },
   "clients": [
     {
+      "clientId": "admin-cli",
+      "enabled": false,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
       "clientId": "hhd-web",
       "name": "Human Help Desk",
       "enabled": true,
