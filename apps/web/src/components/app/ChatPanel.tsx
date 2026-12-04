@@ -13,6 +13,7 @@ import {
   readChatStream,
   sendChatMessage,
   type ChatMessage,
+  type Refusal,
 } from '@/lib/chat-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
@@ -30,10 +31,20 @@ function personaName(handle: string | null) {
   return (handle && personaByHandle(handle)?.name) || 'Agent'
 }
 
+/** The caption that replaces "AI-generated" for a refusal (AC-010-20, AC-010-38), or null. */
+function refusalCaption(r: Refusal): string | null {
+  if (r === 'user_daily') return M.userDaily
+  if (r === 'paused') return M.paused
+  if (r === 'screened') return M.screened
+  if (r === 'withheld') return M.withheld
+  return null
+}
+
 /** One message (AC-010-20). Bodies are React text only: never HTML, Markdown or auto-links. */
 function MessageItem({ m, persona, typing, onRetry }: { m: ChatMessage; persona: string | null; typing: boolean; onRetry?: () => void }) {
   const mine = m.role === 'user'
-  const caption = m.refusal === 'user_daily' ? M.userDaily : m.refusal === 'paused' ? M.paused : mine ? null : M.aiGenerated
+  const caption = refusalCaption(m.refusal) ?? (mine ? null : M.aiGenerated)
+  const policy = m.refusal === 'screened' || m.refusal === 'withheld'
   return (
     <li className={cn('flex flex-col gap-1', mine ? 'items-end' : 'items-start')}>
       <span className="text-caption text-muted-foreground">
@@ -45,7 +56,19 @@ function MessageItem({ m, persona, typing, onRetry }: { m: ChatMessage; persona:
       <div className={cn('max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-body', mine ? 'bg-secondary' : 'border bg-card')}>
         {typing && !m.body ? <span className="text-muted-foreground">{M.typing}</span> : m.body}
       </div>
-      {caption && <span className="text-caption text-muted-foreground">{caption}</span>}
+      {caption && (
+        <span className="text-caption text-muted-foreground">
+          {caption}
+          {policy && (
+            <>
+              {' '}
+              <a href="/legal/content-policy" className="underline underline-offset-2">
+                Content Policy
+              </a>
+            </>
+          )}
+        </span>
+      )}
       {m.status === 'stopped' && <span className="text-caption text-muted-foreground">{M.stopped}</span>}
       {m.status === 'failed' && (
         <span className="flex items-center gap-2 text-caption text-muted-foreground">
@@ -147,7 +170,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
             setMessages((ms) => ms.map((m) => (m.id === agentId ? { ...m, body: m.body + e.text } : m)))
           } else {
             setMessages((ms) => ms.map((m) => (m.id === agentId ? { ...m, body: e.body, status: e.status, refusal: e.refusal } : m)))
-            const said = e.refusal === 'user_daily' ? M.userDaily : e.refusal === 'paused' ? M.paused : e.body
+            const said = refusalCaption(e.refusal) ?? e.body
             setAnnounce(`${name} replied: ${said}`)
           }
         })

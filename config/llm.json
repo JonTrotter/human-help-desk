@@ -6,6 +6,16 @@
   },
   "backends": {
     "fake": { "chat": { "model": "fake-chat-1", "inputUsdPerMTok": 0.10, "outputUsdPerMTok": 0.50 } },
-    "jev": { "moderation": { "model": "jev-1.14.0", "inputUsdPerMTok": 0.042, "outputUsdPerMTok": 0 } }
+    "jev": { "moderation": { "model": "jev-1.14.0", "inputUsdPerMTok": 0.042, "outputUsdPerMTok": 0 } },
+    "openrouter": {
+      "chat": {
+        "model": "openai/gpt-oss-120b",
+        "inputUsdPerMTok": 0.10,
+        "outputUsdPerMTok": 0.50,
+        "reasoningEffort": "low",
+        "reasoningAllowanceTokens": 500,
+        "hosts": ["deepinfra", "crusoe", "coreweave", "baseten"]
+      }
+    }
   }
 }

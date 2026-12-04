@@ -121,3 +121,23 @@ Wording changes from the proposal, to keep each statement true of the code: the 
 - **AC-011-7** (modified): the Content Policy's `public` section says that content that passes the automatic check is public at once. Its `updated` date becomes the build's date.
 
 The text is CHG-028's "Legal text", applied in `apps/web/src/lib/legal-content.ts`; it replaces AC-011-5's "no text a visitor writes is sent to another company today". Tests: the `CHG-028 the real classifier in the legal text` block in `lib/legal-content.test.ts`. The Security row on false policy statements now also covers CHG-028: the processors and the public-at-once wording are pinned by tests.
+
+## Modified by CHG-029 (real chat backend)
+
+- **AC-011-5** (modified): the Privacy Policy names OpenRouter and the model hosts, says what chat sends to them and to OpenAI, what each says about training and retention, and that the replies are written by an AI model (the text below). Its `updated` date becomes the build's date.
+- **AC-011-6** (modified): the Terms of Use's `about` section says the agents' chat replies are written by an AI model and can be wrong. Its `updated` date becomes the build's date.
+
+### Legal text
+In `apps/web/src/lib/legal-content.ts`, on top of CHG-028's text. The legal pages describe the deployed site, which never runs `fake` (Q293, Q330). Strings follow AC-011-8 (no `!`, `<`, `>`, straight double quotes or ellipses; curly apostrophes).
+
+**Privacy Policy** (`privacy`):
+- Summary, third bullet: "Chats are private and deleted 30 days after your last message." becomes "Chats are private and deleted 30 days after your last message. An AI model at another company writes the agents’ replies."
+- `other-companies`: CHG-028's sentence "The help desk agents’ chat replies still run inside the site, and no chat text is sent to another company." is replaced by:
+  - "To write the help desk agents’ chat replies, we send each chat message, with up to the last 20 messages of that chat and the agent’s instructions, to two companies. We don’t send your name, email address, or account ID."
+  - bullets:
+    - "OpenAI, named above, checks each chat message before it’s sent on, and each reply before we store it, for harmful content such as threats, hate, and self-harm. A message it flags isn’t sent on, and a reply it flags is removed."
+    - "OpenRouter, in the United States, passes the chat to an AI model run by one of a few hosting companies we allow, all based in the United States, and sends back the reply. OpenRouter says it doesn’t store prompts or replies unless a customer chooses to, and keeps only details such as how long each request took and how many tokens it used. We only allow hosts that OpenRouter lists as keeping no prompts or replies, and none of them may train on them."
+
+**Terms of Use** (`terms`), `about`: after "The bots, help desk agents, and their stats are made up." add "The agents’ chat replies are written by an AI model. They can be wrong, and they aren’t advice."
+
+The Security row on false policy statements now also covers CHG-029: the Privacy Policy names OpenRouter and its hosts, and the Terms say chat replies are AI-written (`lib/legal-content.test.ts`).

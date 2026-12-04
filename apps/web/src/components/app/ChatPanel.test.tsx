@@ -189,6 +189,33 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
+  it('AC-010-38: screened and withheld captions link the Content Policy, and end replaces the streamed text', async () => {
+    const withheld = 'This reply was recalled by Compliance before it could be filed.'
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/chat')
+        return json(state([msg('1', 'user', 'x'), msg('2', 'agent', 'Your request has been forwarded to Compliance.', { status: 'refused', refusal: 'screened' })]))
+      return sse([
+        frame('start', { userMessage: msg('10', 'user', 'help'), agentMessage: msg('11', 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+        frame('delta', { text: 'removed-model-text' }),
+        frame('end', { status: 'refused', refusal: 'withheld', body: withheld }),
+      ])
+    })
+    await openPanel(fetchMock)
+    expect(await screen.findByText(/This message wasn’t sent to the agent because it may break the Content Policy\./)).toBeInTheDocument()
+    await userEvent.type(await screen.findByLabelText('Message'), 'help{Enter}')
+    expect(await screen.findByText(withheld)).toBeInTheDocument()
+    expect(screen.queryByText('removed-model-text')).toBeNull()
+    // The caption under the reply, plus the live region's announcement.
+    expect(screen.getAllByText(/The agent’s reply was removed because it may break the Content Policy\./)).toHaveLength(2)
+    const links = [...screen.getByRole('list', { name: 'Messages' }).querySelectorAll('a')]
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Content Policy', '/legal/content-policy'],
+      ['Content Policy', '/legal/content-policy'],
+    ])
+    expect(screen.getByText('Tessellate replied: The agent’s reply was removed because it may break the Content Policy.')).toBeInTheDocument()
+    expect(screen.queryByText(/replied: removed-model-text/)).toBeNull()
+  })
+
   it('AC-010-21: an interrupted stream keeps the partial text, and 429, 401 and other failures keep the field', async () => {
     let call = 0
     const replies = [

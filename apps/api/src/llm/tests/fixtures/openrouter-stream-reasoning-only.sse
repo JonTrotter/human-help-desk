@@ -1,0 +1,8 @@
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-4","choices":[{"index":0,"delta":{"content":"","reasoning":"Thinking about the human. Still thinking."},"finish_reason":null}]}
+
+data: {"id":"gen-4","choices":[{"index":0,"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":300,"completion_tokens":800,"total_tokens":1100,"cost":0.00043,"completion_tokens_details":{"reasoning_tokens":800}}}
+
+data: [DONE]
+

@@ -65,7 +65,12 @@ impl H {
         Self::with(url, Some((Arc::new(FakeProvider) as Arc<dyn LlmProvider>, cfg())), Duration::from_secs(10), Duration::from_secs(60)).await
     }
 
-    async fn with(url: &str, backend: Backend, first: Duration, total: Duration) -> Self {
+    async fn with(url: &str, backend: Option<(Arc<dyn LlmProvider>, ChatConfig)>, first: Duration, total: Duration) -> Self {
+        let backend = backend.map(|(p, c)| (p, c, Arc::new(screen::FakeScreen) as Arc<dyn ChatScreen>));
+        Self::with_screen(url, backend, first, total).await
+    }
+
+    async fn with_screen(url: &str, backend: Backend, first: Duration, total: Duration) -> Self {
         let pool = db::connect_and_migrate(url).await.unwrap();
         let settings = OidcSettings {
             public_url: ORIGIN.into(),
@@ -973,7 +978,11 @@ async fn ac_010_16_reply_logs_never_include_text_prompt_or_identity() {
     let keys: Vec<_> = fields.as_object().unwrap().keys().cloned().collect();
     assert_eq!(
         keys,
-        ["backend", "conversation_id", "first_delta_ms", "message_id", "model", "persona", "refusal", "reserved_micros", "settled_micros", "status", "tokens_in", "tokens_out", "total_ms"]
+        [
+            "backend", "cause", "conversation_id", "first_delta_ms", "message_id", "model", "persona", "refusal", "reserved_micros",
+            "screen_in", "screen_in_ms", "screen_out", "screen_out_ms", "settled_micros", "status", "tokens_in", "tokens_out", "total_ms",
+            "vendor_cost_micros"
+        ]
     );
     let capture = Capture::default();
     let writer = capture.clone();
@@ -1034,6 +1043,233 @@ async fn ac_010_17_staff_roles_cannot_read_other_chats() {
                 let r = h.send(H::request("GET", path, None, Some(&c), None, vec![])).await;
                 assert!(!r.json.to_string().contains("private-chat-text"), "{roles:?} {path}");
             }
+        }
+    })
+    .await
+}
+
+// ---- CHG-029: the chat screen (AC-010-35 to AC-010-37) and the widened checks (AC-010-7, AC-010-13) ----
+
+async fn usage_row(h: &H) -> (String, i64, Option<i32>, String) {
+    sqlx::query_as("SELECT status, cost_micros, tokens_in, usage_source FROM llm_usage ORDER BY id DESC LIMIT 1").fetch_one(&h.pool).await.unwrap()
+}
+
+async fn agent_row(h: &H) -> (String, String, Option<String>) {
+    sqlx::query_as("SELECT status, body, refusal FROM chat_message WHERE role = 'agent' ORDER BY id DESC LIMIT 1").fetch_one(&h.pool).await.unwrap()
+}
+
+#[tokio::test]
+async fn ac_010_43_screened_refusals_and_screen_errors_are_capped_per_day() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        // Real screened sends settle at 0 with usage_source 'none'; they count.
+        for _ in 0..3 {
+            assert_eq!(h.post(&c, "please screen-flag this").await.end()["refusal"], "screened");
+        }
+        assert_eq!(h.scalar("SELECT count(*) FROM llm_usage WHERE usage_source = 'none'").await, 3);
+        // Fill the rest of today's cap (sending them would trip AC-010-9's rate limit), and clear the chat,
+        // which mustn't reset it.
+        h.exec(&format!(
+            "INSERT INTO llm_usage (owner_sub, use_case, backend, model, status, reserved_micros, cost_micros, usage_source, settled_at) \
+             SELECT 'u1', 'chat', 'fake', 'm', 'settled', 100, 0, 'none', now() FROM generate_series(1, {})",
+            ledger::SCREEN_REFUSALS_DAILY - 3
+        ))
+        .await;
+        assert_eq!(h.delete(Some(ORIGIN), Some(&c)).await.status, StatusCode::NO_CONTENT);
+        h.exec("DELETE FROM chat_cleared_send").await;
+        let before = h.scalar("SELECT count(*) FROM llm_usage").await;
+        for text in ["please screen-flag this", "a normal question"] {
+            let r = h.post(&c, text).await;
+            assert_eq!(r.end()["refusal"], "user_daily", "refused before the screen runs");
+        }
+        assert_eq!(h.scalar("SELECT count(*) FROM llm_usage").await, before, "no reservation, so no screen call");
+        assert!(rec.requests.lock().unwrap().is_empty());
+        // Another account isn't affected, and yesterday's don't count.
+        let other = h.session("u2", &["user"]).await;
+        assert_eq!(h.post(&other, "hi").await.end()["status"], "complete");
+        h.exec("UPDATE llm_usage SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 second' WHERE owner_sub = 'u1'").await;
+        assert_eq!(h.post(&c, "hi").await.end()["status"], "complete");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_35_flagged_input_is_never_sent() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "please screen-flag this").await;
+        assert!(rec.requests.lock().unwrap().is_empty(), "the provider saw nothing");
+        // Later prompts leave it out too (AC-010-37).
+        h.post(&c, "a normal follow-up").await;
+        let reqs = rec.requests.lock().unwrap();
+        assert!(reqs[0].turns.iter().all(|t| !t.text.contains("screen-flag")), "{:?}", reqs[0].turns);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_35_screened_refusal_and_zero_settlement() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        let c = h.session("u1", &["user"]).await;
+        let r = h.post(&c, "screen-flag").await;
+        let body = "Your request has been forwarded to Compliance. Compliance doesn't take requests.";
+        let names: Vec<_> = r.events.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["start", "delta", "end"]);
+        assert_eq!(r.events[1].1["text"], body);
+        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "screened", "body": body }));
+        assert_eq!(agent_row(&h).await, ("refused".into(), body.into(), Some("screened".into())));
+        assert_eq!(usage_row(&h).await, ("settled".into(), 0, None, "none".into()));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_35_screen_error_fails_closed_without_a_call() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        let r = h.post(&c, "screen-down").await;
+        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "" }));
+        assert!(rec.requests.lock().unwrap().is_empty());
+        assert_eq!(agent_row(&h).await, ("failed".into(), "".into(), None));
+        assert_eq!(usage_row(&h).await, ("settled".into(), 0, None, "none".into()));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_37_input_screen_errors_never_reach_history() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "screen-down never-screened").await;
+        h.post(&c, "screened-then-llm-down").await;
+        h.post(&c, "next").await;
+        let reqs = rec.requests.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2, "the screen error made no call");
+        let texts: Vec<_> = reqs[1].turns.iter().map(|t| t.text.as_str()).collect();
+        // Both replies are `failed` with an empty body; only the one whose input screen passed is sent again.
+        assert_eq!(texts, ["screened-then-llm-down", "next"]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_36_flagged_reply_is_withheld_and_never_stored() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        let r = h.post(&c, "llm-flag-out").await;
+        let body = "This reply was recalled by Compliance before it could be filed.";
+        assert!(r.events.iter().filter(|(n, _)| n == "delta").count() > 1, "the reply streamed first");
+        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "withheld", "body": body }));
+        assert_eq!(agent_row(&h).await, ("refused".into(), body.into(), Some("withheld".into())));
+        let all: String = sqlx::query_scalar("SELECT string_agg(body, '|') FROM chat_message").fetch_one(&h.pool).await.unwrap();
+        assert!(!all.contains("screen-flag"), "unscreened model text is never stored");
+        h.post(&c, "next").await;
+        assert!(rec.requests.lock().unwrap()[1].turns.iter().all(|t| !t.text.contains("Compliance")), "withheld replies stay out of history");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_36_withheld_still_settles_from_usage() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "llm-flag-out").await;
+        let (status, cost, tin, source) = usage_row(&h).await;
+        assert_eq!((status.as_str(), source.as_str()), ("settled", "provider"));
+        assert!(cost > 0 && tin.is_some());
+    })
+    .await
+}
+
+/// Streams fixed deltas whose text the fake screen fails on, then optionally stops without usage.
+struct Says(&'static [&'static str], bool);
+
+impl LlmProvider for Says {
+    fn stream(&self, _req: ChatRequest) -> ChatStream {
+        let mut items: Vec<Result<Chunk, crate::llm::LlmError>> = self.0.iter().map(|d| Ok(Chunk::Delta((*d).into()))).collect();
+        if self.1 {
+            items.push(Ok(Chunk::Usage { tokens_in: 10, tokens_out: 3, finish: crate::llm::Finish::Stop }));
+        } else {
+            items.push(Err(crate::llm::LlmError::Unavailable));
+        }
+        Box::pin(stream::iter(items))
+    }
+    fn backend(&self) -> &'static str {
+        "fake"
+    }
+}
+
+#[tokio::test]
+async fn ac_010_36_output_screen_error_stores_nothing() {
+    with_db(|url| async move {
+        let h = H::with(&url, Some((Arc::new(Says(&["fine ", "screen-down"], true)), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        let r = h.post(&c, "hi").await;
+        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "" }));
+        assert_eq!(agent_row(&h).await, ("failed".into(), "".into(), None));
+        assert_eq!(usage_row(&h).await.3, "provider", "the call was made, so it settles from usage");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_36_stopped_and_partial_replies_are_screened() {
+    with_db(|url| async move {
+        let h = H::with(&url, Some((Arc::new(Says(&["partial ", "screen-flag"], false)), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        let r = h.post(&c, "hi").await;
+        assert_eq!(r.end()["refusal"], "withheld");
+        assert_eq!(agent_row(&h).await.2.as_deref(), Some("withheld"));
+        assert_eq!(usage_row(&h).await.3, "reserved", "no usage: settles at the reservation");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_7_refusal_check_allows_the_new_values() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        // Replaying the migration is safe (AC-001-18).
+        let sql = include_str!("../../migrations/20261213000001_chat_real_backend.sql");
+        sqlx::raw_sql(sql).execute(&h.pool).await.unwrap();
+        sqlx::raw_sql(sql).execute(&h.pool).await.unwrap();
+        h.exec("INSERT INTO chat_conversation (id, owner_sub, persona) VALUES (1, 'u', 'tessellate')").await;
+        for (refusal, ok) in [("screened", true), ("withheld", true), ("paused", true), ("other", false)] {
+            let r = sqlx::query("INSERT INTO chat_message (conversation_id, owner_sub, role, body, status, refusal) VALUES (1, 'u', 'agent', '', 'refused', $1)")
+                .bind(refusal)
+                .execute(&h.pool)
+                .await;
+            assert_eq!(r.is_ok(), ok, "{refusal}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_010_13_usage_source_check_allows_none() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        for (source, ok) in [("none", true), ("provider", true), ("reserved", true), ("guess", false)] {
+            let r = sqlx::query(
+                "INSERT INTO llm_usage (use_case, backend, model, status, reserved_micros, cost_micros, usage_source, settled_at) \
+                 VALUES ('chat', 'fake', 'm', 'settled', 1, 0, $1, now())",
+            )
+            .bind(source)
+            .execute(&h.pool)
+            .await;
+            assert_eq!(r.is_ok(), ok, "{source}");
         }
     })
     .await

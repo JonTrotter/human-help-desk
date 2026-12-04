@@ -71,7 +71,7 @@ test('AC-010-23 AC-010-24: signed out, Start Chat asks the bot to sign in', asyn
   await noViolations(page)
 })
 
-test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', async ({ page }, info) => {
+test('AC-010-23 AC-010-24 AC-010-40: send, reload, stop, interrupted, Esc and clear', async ({ page }, info) => {
   await signIn(page, desktop(info.project.name) ? ACCOUNTS.user : ACCOUNTS.employee)
   let dialog = await openPanel(page, info.project.name)
   await dialog.getByLabel('Message', { exact: true }).fill('My human keeps closing every tab I open.')
@@ -94,6 +94,15 @@ test('AC-010-23 AC-010-24: send, reload, stop, interrupted, Esc and clear', asyn
     await dialog.getByRole('button', { name: 'Send' }).click()
     await expect(dialog.getByText('Reply interrupted.')).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible()
+    // AC-010-40: the fake screen withholds this reply; the canned body and caption replace it.
+    await dialog.getByLabel('Message', { exact: true }).fill('Check the reply llm-flag-out')
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await expect(dialog.getByText('This reply was recalled by Compliance before it could be filed.')).toBeVisible()
+    // AC-010-38: the caption shows under the reply, and the live region announces the caption too.
+    const withheld = 'The agent’s reply was removed because it may break the Content Policy.'
+    await expect(dialog.getByRole('list', { name: 'Messages' }).getByText(withheld, { exact: false })).toBeVisible()
+    await expect(dialog.getByText(`replied: ${withheld}`, { exact: false })).toHaveCount(1)
+    await expect(dialog.getByText('screen-flag', { exact: false })).toHaveCount(0)
   }
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)

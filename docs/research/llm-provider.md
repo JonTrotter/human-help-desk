@@ -132,6 +132,8 @@ The cap is enforced in four layers, from the outside in.
 
 ## Recommendation
 
+- 2026-12-04: built as CHG-029 (`changes/archive/CHG-029-real-chat-llm-backend/`). Its "Vendor APIs" section supersedes the prices and OpenRouter details here: usage is now always included in a stream, and reasoning tokens count as output and against `max_tokens`.
+
 **Default: OpenRouter, behind a custom Rust `LlmProvider` trait.**
 - Initial models: `openai/gpt-oss-120b` for chat, suggestions and moderation, and `anthropic/claude-haiku-5.5` as an alternate for seed generation.
 - Swap both by config after the eval suite passes.
