@@ -3,6 +3,7 @@
 - Spec: SPEC-003 (Identity and sign-in), `trust-boundary: true` (set by this change; SPEC-003 sits on the sign-in boundary). Adds AC-003-13 to AC-003-28. Modifies AC-011-5 in SPEC-011 (Legal), because the Privacy Policy must name every company that takes part in sign-in (Q266). Modifies AC-012-12, AC-012-14, AC-012-22, AC-012-29 and AC-012-30 in SPEC-012 (AWS stack, CHG-030), so the AWS stack runs this realm with variable hostnames and the two new outside keys.
 - Status: proposed. **Needs Jon's approval**, because the build touches gated paths (Q73, Q77): `.github/workflows/ci.yml` (the new `prod-auth` CI job) and, if CHG-030's build has merged by then, `infra/aws/`. Jon also merges the build PR.
 - Depends on: CHG-006 (sign-in), merged. Nothing else to build or test: everything runs in Docker in CI, with no cloud account and no real GitHub or Google app. **Order with CHG-030 (not yet approved):** the SPEC-012 modifications are built by whichever of the two builds runs second. If CHG-030's build merges first, this build changes `infra/aws/` (gated). If this one builds first, its build PR also edits `changes/CHG-030-aws-stack/proposal.md` so CHG-030's criteria already include the modifications below, and touches no `infra/`.
+- **Records not yet on `main`:** SPEC-012, AC-012-1 to AC-012-38 and Q344 to Q358 come from CHG-030's proposal, open as PR #59 (branch `spec/CHG-030-aws`), which is why this log jumps from Q343 to Q359. **Merge PR #59 before this PR.** If CHG-030 is rejected or changed, the "Delta (MODIFIED: SPEC-012)" section drops or follows it, and everything else here still stands, because the SPEC-003 criteria rely only on the assumptions listed under "Assumptions from CHG-030".
 - To **run** it in production, Jon registers one GitHub App and one Google OAuth client and pastes their secrets into Parameter Store ("Needs Jon"). Building and testing need neither.
 - Decisions: Q10, Q35 and Q158 (one self-hosted Keycloak 26.x), Q43, Q45 and Q89 (account types, open sign-up, invite-only Moderators), Q51 and Q292 (accounts per stack, Keycloak in every stack in production mode), Q98, Q303 and Q352 (secrets), Q148 (GitHub, Google and passkeys), Q149 (phishing-resistant MFA for Moderators and Admins), Q184 and Q185 (the API is the OIDC client; brokering waits for Jon's apps), Q204 (roles keep to their jobs), Q266 (the Privacy Policy names every company), Q285 and Q288 (humanhelpdesk.com follows the active stack; the GitHub callback limit), Q311 (switching clouds), Q355 (AWS hostnames, the production realm, the admin console off the internet), and Q359 to Q369 (this change). Research: `docs/research/oidc-provider.md`.
 
@@ -16,6 +17,15 @@ This change writes the production realm as code, decides how it reaches a runnin
 ## What changes and what doesn't
 - **New:** `deploy/keycloak/hhd-realm.prod.json` (the production realm, no users, no secrets), two Dockerfile targets (`keycloak`, `keycloak-config`), `deploy/keycloak/config-entrypoint.sh`, the CI stack `deploy/test/compose.prod-auth.yaml` with its edge proxy config and a test-only upstream realm, a Playwright suite `apps/web/e2e-prod-auth/`, static realm tests, and the runbook `docs/production-sign-in.md`.
 - **Unchanged:** the app. `auth.rs` already reads every host from `PUBLIC_URL`, `OIDC_ISSUER` and `OIDC_INTERNAL_URL`, already drops roles it doesn't know (`ROLES`), and already keeps sessions to 8 hours absolute and 1 hour idle. `compose.yaml`, the local realm and its seeded accounts stay as they are for local work and the existing e2e suite (AC-003-1, AC-003-2).
+
+## Assumptions from CHG-030 (PR #59, not yet merged)
+The SPEC-003 criteria below assume only these, all from CHG-030's proposal and its decisions Q352, Q355 and Q358:
+1. Each cloud stack runs Keycloak in production mode with its own database, and the app and Keycloak have separate public hostnames (`aws.humanhelpdesk.com`, `aws-auth.humanhelpdesk.com` on AWS).
+2. The edge (a Cloudflare Tunnel) sends only `/realms/hhd` and `/resources` on the auth hostname to Keycloak, returns `404` for everything else, and reaches Keycloak over plain HTTP with `X-Forwarded-*` headers.
+3. The admin console is on a loopback admin hostname, reached only by Jon through SSM port forwarding.
+4. Runtime secrets come from Parameter Store slots under `/hhd/prod/`, with outside keys pasted once by Jon into placeholder slots, and reach containers only as task secrets.
+
+AC-003-17, AC-003-18 and AC-003-27 restate assumptions 1 to 3 as testable criteria of their own, so this change proves them in CI even before any cloud exists.
 
 ## Delta (ADDED: SPEC-003 Identity and sign-in)
 
