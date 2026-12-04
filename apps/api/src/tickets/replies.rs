@@ -94,6 +94,9 @@ pub struct ReplyDto {
     pub is_public: bool,
     /// Whether its text was deleted, 30 days after a rejection (AC-009-37). `body` is then `""`.
     pub content_deleted: bool,
+    /// The appeal state, for the reply's author only (AC-009-48). `null` for everyone else.
+    #[sqlx(skip)]
+    pub appeal: Option<crate::moderation::appeals::AuthorAppeal>,
 }
 
 const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, \
@@ -109,7 +112,7 @@ pub async fn fetch_replies(
     viewer: Option<&CurrentUser>,
     full_reader: bool,
 ) -> Result<Vec<ReplyDto>, sqlx::Error> {
-    let deleted = retention::content_deleted_sql("moderation_status");
+    let deleted = retention::content_deleted_sql("moderation_status", true);
     // Deleted text is blanked in the read, so it's masked from day 30 even before the purge runs (AC-009-37).
     sqlx::query_as::<_, ReplyDto>(&format!(
         "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \

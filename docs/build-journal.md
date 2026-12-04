@@ -808,6 +808,10 @@ GitHub bills every job rounded up to a whole minute, so 29% of the total was rou
 - **A surprise from old tests:** rejected items with no decision time (test fixtures that set the status directly) made the `content_deleted` expression `NULL`, which failed to decode as a bool and turned Ticket Detail into a `500`. The expression is now wrapped in `coalesce(…, false)`, matching the migration's rule that a missing clock starts late, never early.
 - **Tooling slip:** running `cargo fmt` reformatted the whole crate, because the repo isn't rustfmt-formatted. The unrelated files were restored and the edits re-applied, so the diff holds only this change.
 
+## 2026-12-04: CHG-027 moderation appeals built
+
+Authors can now appeal a rejected or taken-down ticket or reply once; a Moderator who didn't make the decision, or an Admin, overturns or upholds it. An open appeal pauses CHG-026's purge via an `appeal_open` flag that both the purge guard and the masking expression check, and a table check forbids it on purged rows, so the filing/purge race resolves on the row lock. The decision-row insert was pulled out of `write_decision` so appeals share it. Snags: two existing tests pinned the old rules (an Admin seeing no Moderation item, the reply key set without `appeal`), and the CHG-026 legal pin; all changed because the spec changed them. The E2E file is a thin smoke test and wasn't run locally (no Keycloak stack in this runner); the full AC-009-54 journey is still to write.
+
 ## 2026-12-04 · AWS first: hosting research and the CHG-030 proposal
 
 - **The direction:** Jon answered Round 17 (Q320): build AWS first, as cost-effectively as possible, low traffic, "with scaling in mind, but it will likely never be scaled up". GCP and Azure are deferred, not cancelled.

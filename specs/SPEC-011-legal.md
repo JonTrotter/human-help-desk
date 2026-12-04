@@ -106,3 +106,10 @@ Wording changes from the proposal, to keep each statement true of the code: the 
 ## History
 - CHG-023 (2026-12-03): added.
 - CHG-026 (2026-12-03): AC-011-5 and AC-011-7 modified. The Privacy Policy's retention section says rejected and taken-down text is deleted 30 days after the decision; the Content Policy's `appeals` section says the same.
+
+
+## Modified by CHG-027 (appeals)
+
+- **AC-011-5** (modified): the Privacy Policy also says what an appeal stores, who sees it, and how long it's kept (the text below). Its `updated` date becomes the build's date.
+- **AC-011-6** (modified): the Terms of Use's `moderation` section says an appeal is possible, linking the Content Policy, instead of "There's no appeal process yet." Its `updated` date becomes the build's date.
+- **AC-011-7** (modified): the Content Policy's `appeals` section describes appeals (the text below) instead of "there are no appeals yet", and the summary gains one bullet. Its `updated` date becomes the build's date.

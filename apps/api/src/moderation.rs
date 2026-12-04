@@ -20,6 +20,7 @@ use sqlx::postgres::PgPool;
 
 use crate::{auth::Auth, tickets::is_ticket_number};
 
+pub mod appeals;
 pub mod classifier;
 pub mod policy;
 pub mod retention;
@@ -90,7 +91,7 @@ pub fn parse_page(pairs: &[(String, String)]) -> Result<u32, ()> {
 }
 
 #[derive(sqlx::FromRow)]
-struct HeldRow {
+pub(crate) struct HeldRow {
     kind: String,
     id: String,
     ticket_number: Option<String>,
@@ -624,7 +625,25 @@ async fn write_decision(
         tx.rollback().await?;
         return Ok(Written::NotHeld);
     }
-    sqlx::query(
+    insert_decision(&mut tx, kind, ticket, reply, text, user, decision, note).await?;
+    tx.commit().await?;
+    Ok(Written::Moved)
+}
+
+/// One `moderation_decision` row (AC-009-13): the item, its content hash, its latest verdict, the decider from the
+/// session, the decision and the note. Returns the row's id.
+#[allow(clippy::too_many_arguments)]
+async fn insert_decision(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+    text: &str,
+    user: &crate::auth::CurrentUser,
+    decision: &str,
+    note: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
         "INSERT INTO moderation_decision (item_kind, ticket_number, reply_id, kb_revision_id, content_sha256, verdict_id, \
                                           moderator_subject, moderator_name, decision, note) \
          VALUES ($1, $2, $3, $9, $4, \
@@ -632,7 +651,7 @@ async fn write_decision(
                   WHERE ($1 = 'ticket' AND ticket_number = $2) OR ($1 = 'reply' AND reply_id = $3) \
                      OR ($1 = 'kb_revision' AND kb_revision_id = $9) \
                   ORDER BY created_at DESC, id DESC LIMIT 1), \
-                 $5, $6, $7, $8)",
+                 $5, $6, $7, $8) RETURNING id",
     )
     .bind(kind.as_str())
     .bind(ticket)
@@ -643,10 +662,8 @@ async fn write_decision(
     .bind(decision)
     .bind(note)
     .bind(if kind == Kind::KbRevision { reply } else { None })
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Written::Moved)
+    .fetch_one(&mut **tx)
+    .await
 }
 
 /// A KB revision's decision (AC-009-23), with the article row locked: the revision must be `held`, and an
@@ -705,6 +722,9 @@ pub fn router(auth: Arc<Auth>) -> Router {
     Router::new()
         .route("/api/moderation/queue", get(queue))
         .route("/api/moderation/items/{kind}/{id}/decision", post(decide_item))
+        .route("/api/moderation/items/{kind}/{id}/appeal", post(appeals::file_appeal))
+        .route("/api/moderation/appeals", get(appeals::list_appeals))
+        .route("/api/moderation/appeals/{appeal_id}/decision", post(appeals::decide_appeal))
         .with_state(auth)
 }
 

@@ -357,6 +357,12 @@ impl CurrentUser {
         self.has("moderator")
     }
 
+    /// Appeals are decided by a Moderator or an Admin (AC-009-44, Q315). This gates only the appeals routes: the
+    /// held queue and its decisions keep `can_moderate()`.
+    pub fn can_decide_appeals(&self) -> bool {
+        self.has("moderator") || self.has("admin")
+    }
+
     /// Replying is for the ticket's author, while they can still file tickets, and for any Employee (AC-006-20,
     /// Q204). Moderators and Admins can read every ticket but can't reply without one of those.
     pub fn can_reply_to(&self, ticket_author_subject: &str) -> bool {

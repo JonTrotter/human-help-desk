@@ -129,6 +129,7 @@ fn counts(tickets: u64, replies: u64, kb_revisions: u64, kb_articles: u64) -> rt
         replies,
         kb_revisions,
         kb_articles,
+        appeals: 0,
     }
 }
 
@@ -138,10 +139,10 @@ fn counts(tickets: u64, replies: u64, kb_revisions: u64, kb_articles: u64) -> rt
 fn ac_009_31_retention_is_30_days() {
     assert_eq!(rt::REJECTED_TEXT_RETENTION_DAYS, 30);
     assert_eq!(rt::PURGE_BATCH, 500);
-    let sql = rt::content_deleted_sql("moderation_status");
+    let sql = rt::content_deleted_sql("moderation_status", true);
     assert!(sql.contains("make_interval(days => 30)"), "{sql}");
     assert!(sql.contains("content_purged_at IS NOT NULL"), "{sql}");
-    assert!(rt::content_deleted_sql("r.status").contains("r.moderation_decided_at"));
+    assert!(rt::content_deleted_sql("r.status", false).contains("r.moderation_decided_at"));
 }
 
 #[tokio::test]
@@ -534,7 +535,7 @@ async fn ac_009_34_purge_works_in_batches() {
         .unwrap();
         assert_eq!(h.purge().await, counts(0, due as u64, 0, 0));
         assert_eq!(h.purge().await, rt::PurgeCounts::default());
-        let sql = rt::content_deleted_sql("moderation_status");
+        let sql = rt::content_deleted_sql("moderation_status", true);
         assert!(!sql.is_empty());
     })
     .await
