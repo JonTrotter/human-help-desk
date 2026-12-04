@@ -205,7 +205,7 @@ describe('ModerationPage', () => {
     expect(calls.some((c) => c.url.startsWith('/api/moderation'))).toBe(false)
   })
 
-  it.each([[['employee']], [['admin']], [['user']]])('AC-009-17: %j sees the permission state and never requests the queue', async (roles) => {
+  it.each([[['employee']], [['user']]])('AC-009-17: %j sees the permission state and never requests the queue', async (roles) => {
     const calls = stub(roles, () => queue([ticket]))
     renderPage()
     expect(await screen.findByText("You don't have access to this.")).toBeInTheDocument()

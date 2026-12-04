@@ -1,7 +1,7 @@
 # CHG-027: Moderation appeals: an author can appeal a rejection or Take Down once
 
 - Spec: SPEC-009 (Moderation), `trust-boundary: true` (already set). Adds AC-009-40 to AC-009-55. Modifies AC-009-5, AC-009-9, AC-009-13, AC-009-14, AC-009-17, AC-009-31, AC-009-34 and AC-009-37 in SPEC-009, and AC-011-5, AC-011-6 and AC-011-7 in SPEC-011 (Legal), because the Privacy Policy, Terms of Use and Content Policy must change in the same PR (Q266).
-- Status: approved
+- Status: implemented
 - Depends on: CHG-026 (rejected text retention, PR #52), which must be merged before this is built: this change edits its `moderation/retention.rs`, its migration's columns and its legal text. Also builds on CHG-019 (statuses, verdicts, decisions), CHG-021 (`kb_revision`), CHG-022 (`is_public`, Take Down) and CHG-023 (the legal pages), all merged. One migration, one new API module, three new routes, no new service, no new crate, no new design token, no external keys and no gated paths.
 - Decisions: Q90, Q228, Q229 and Q230 (the moderation pipeline and who moderates), Q231 (author labels), Q257 (who makes content public), Q259 (Take Down), Q262 (appeals left out of CHG-022), Q266 and Q270 (the legal text says only what the code does, and changes with it), Q280 to Q284 (retention, whose clock this pauses), and Q312 to Q319 (this change)
 

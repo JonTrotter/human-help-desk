@@ -30,6 +30,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-024](#chg-024-demo-tickets) | Demo tickets: 12 seeded public tickets and replies | SPEC-006, AC-006-48 to AC-006-56 | Shipped |
 | [CHG-025](#chg-025-error-and-offline-states) | Error and offline states: the Something went wrong page, the offline banner and API panics | SPEC-002, AC-002-13 to AC-002-21 | Shipped |
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
+| [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or take down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or Take Down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-42; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
@@ -375,3 +376,11 @@ Every builder PR that adds or changes a feature updates this file in the same PR
 - When a change moves from `changes/` to `changes/archive/`, update its folder path and status.
 - If the structure changes (a new component or service, a new module in `apps/api/src`, a new top-level folder in `apps/web/src`, or a new convention for errors, caching, auth or tests), update [architecture.md](architecture.md) too.
 - Check every path and route against the code. Don't copy them from the proposal.
+
+## CHG-027: Moderation appeals
+
+- **Spec:** SPEC-009 (AC-009-40 to AC-009-55; modifies AC-009-5, -9, -13, -14, -17, -31, -34, -37), SPEC-011 (AC-011-5 to AC-011-7).
+- **Routes:** `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals?page=N`, `POST /api/moderation/appeals/{appealId}/decision`; `appeal` on `GET /api/tickets/:number` and its replies; `/moderation?view=appeals`.
+- **Files:** `apps/api/src/moderation/appeals.rs`, `moderation/retention.rs`, `auth.rs` (`can_decide_appeals`), `tickets.rs`; `apps/web/src/pages/ticket/AppealForm.tsx`, `pages/moderation/AppealCard.tsx`, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, `lib/legal-content.ts`.
+- **Data:** `moderation_appeal`; `appeal_open` on `ticket` and `ticket_reply`; `appeal_overturn` and `appeal_uphold` decisions (`20261211000001_moderation_appeals.sql`).
+- **Tests:** `moderation/tests/appeals.rs`, `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.appeals.test.tsx`, `legal-content.test.ts`, `e2e/appeals.spec.ts`.

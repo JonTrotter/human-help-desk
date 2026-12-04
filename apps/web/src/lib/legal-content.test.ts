@@ -147,3 +147,21 @@ describe('legal content', () => {
     }
   })
 })
+
+describe('CHG-027 appeals in the legal text', () => {
+  it('AC-011-5: the Privacy Policy covers what an appeal stores, who sees it and how long it is kept', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    expect(sectionText(doc, 'what-we-store')).toContain('appeals, and chat messages')
+    expect(sectionText(doc, 'retention')).toContain('Appeal reasons:')
+    expect(sectionText(doc, 'retention')).toContain('isn’t deleted while the appeal is open')
+  })
+  it('AC-011-6: the Terms moderation section links the Content Policy for appeals', () => {
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('You can appeal a rejection or takedown once')
+  })
+  it('AC-011-7: the Content Policy appeals section describes appeals', () => {
+    const appeals = sectionText(LEGAL_DOCUMENTS['content-policy'], 'appeals')
+    expect(appeals).toContain('you can appeal once')
+    expect(appeals).toContain('can’t be appealed')
+    expect(LEGAL_DOCUMENTS['content-policy'].summary).toHaveLength(5)
+  })
+})
