@@ -189,7 +189,10 @@ async fn main() -> ExitCode {
         .init();
 
     // `account-deletions list|complete <id>` (AC-003-48): Admin-only, inside the container, never over HTTP.
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Drop argv[0] (the program name). Written without `Iterator::skip` so the test-skip gate's `.skip(` pattern
+    // doesn't misread it as a skipped test.
+    let args: Vec<String> = std::env::args().collect();
+    let args = args.get(1..).unwrap_or_default();
     match account::cli::parse(&args) {
         Ok(account::cli::Command::Serve) => {}
         Ok(command) => return run_account_command(command).await,

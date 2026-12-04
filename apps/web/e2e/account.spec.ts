@@ -37,6 +37,10 @@ test.beforeAll(async () => {
 async function expectAccessibleInBothThemes(page: Page) {
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme })
+    // Scan the settled page: move the pointer off the control the test just clicked (no hover state), then wait
+    // for the theme switch's colour transitions to finish, so axe never measures a colour mid-fade.
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
     const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     expect(background).toBe(themeColor(theme, 'background'))
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
