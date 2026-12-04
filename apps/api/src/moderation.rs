@@ -22,6 +22,7 @@ use crate::{auth::Auth, tickets::is_ticket_number};
 
 pub mod classifier;
 pub mod policy;
+pub mod retention;
 pub mod worker;
 
 pub use classifier::{classifier_from_env, Kind, Scores, Verdict};

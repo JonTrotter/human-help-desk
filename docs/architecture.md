@@ -112,6 +112,11 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 ## Public tickets (CHG-022)
 
 - **Read rule:** `auth::can_read(viewer: Option<&CurrentUser>, author_subject, moderation_status, is_public)` and `auth::shows_author_name(viewer, author_subject)` are free functions; a signed-out visitor is `None`. Public readers get `authorName: null` and only public replies.
-- **Queue scope:** `tickets::Scope` is `Public` (signed out), `OwnOrPublic` (no staff role), `Own` (`mine=true`), `OwnOrPublished` (Employees) or `All` (Moderators, Admins), bound into `LIST_WHERE` as `$1` all, `$2` author, `$3` published, `$4` public.
+- **Queue scope:** `tickets::Scope` is `Public` (signed out), `OwnOrPublic` (no staff role), `Own` (`mine=true`), `OwnOrPublished` (Employees) or `All` (Moderators, Admins), bound into `list_where()` as `$1` all, `$2` author, `$3` published, `$4` public.
 - **Caching:** every ticket response, signed-out ones included, carries `Cache-Control: no-store` and `Vary: Cookie`.
 - **Public flag:** `is_public` is set only by the worker for a non-`fake` backend (`policy::public_on_publish`), a Moderator's approve, or `make_public`; `take_down` moves a published item to `rejected`.
+
+## Background tasks and rejected text retention (CHG-026)
+
+- **Tasks in `main`:** after migrations (and demo seeding), `main` spawns three background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly) and the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly). Each is its own task, so one can't delay another.
+- **Retention:** rejected text (tickets, replies, KB revisions) is redacted in place 30 days after the decision; the row, its author and times, and every verdict and decision are kept. Reads mask it from day 30 through `retention::content_deleted_sql`, whether or not the purge has run, and return `contentDeleted`.

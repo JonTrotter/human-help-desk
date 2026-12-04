@@ -88,7 +88,8 @@ describe('legal content', () => {
     const retention = sectionText(doc, 'retention')
     expect(retention).toContain('Chats: 30 days after your last message')
     expect(retention).toContain('400 days')
-    expect(retention).toContain('rejected and taken-down text')
+    expect(retention).toContain('30 days after the decision')
+    expect(retention).toContain('never the text itself')
     expect(sectionText(doc, 'what-we-store')).toContain('uses your email address as your name')
     expect(sectionText(doc, 'who-can-see-it')).toContain('they don’t see your name')
     expect(sectionText(doc, 'other-companies')).toContain('no text you write is sent to another company')
@@ -126,6 +127,11 @@ describe('legal content', () => {
     expect(list('not-allowed')).toHaveLength(6)
     expect(list('held')).toHaveLength(3)
     expect(sectionText(doc, 'appeals')).toContain('There’s no way to appeal a decision yet.')
+  })
+
+  it('AC-011-7: the appeals section says rejected text is deleted 30 days after the decision', () => {
+    const appeals = sectionText(LEGAL_DOCUMENTS['content-policy'], 'appeals')
+    expect(appeals).toContain('for 30 days after the decision. Then its text is deleted.')
   })
 
   it('AC-011-8: no string has !, <, >, three dots or a straight double quote, and each summary has 3 to 5 bullets', () => {

@@ -24,13 +24,16 @@ let failList: boolean
 let list401: boolean
 let fetchMock: ReturnType<typeof vi.fn>
 let desktop: boolean
+let deletedFirst = false
 
 const json = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
 
 function listResponse(url: URL) {
   const page = Number(url.searchParams.get('page'))
-  const tickets = Array.from({ length: total }, (_, i) => item(i + 1)).slice((page - 1) * 20, page * 20)
+  const tickets = Array.from({ length: total }, (_, i) => item(i + 1))
+    .map((t, i) => (deletedFirst && i === 0 ? { ...t, summary: '', affectedHuman: '', contentDeleted: true } : t))
+    .slice((page - 1) * 20, page * 20)
   return { tickets, total, page, pageSize: 20, counts: { open: total, resolved: 1, all: total + 1 } }
 }
 
@@ -40,6 +43,7 @@ beforeEach(() => {
   failList = false
   list401 = false
   desktop = true
+  deletedFirst = false
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1024px') ? desktop : false,
     media: query,
@@ -242,5 +246,28 @@ describe('Ticket Queue: public tickets (SPEC-006, CHG-022)', () => {
     expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
     expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
     expect(screen.queryByText('No tickets yet')).not.toBeInTheDocument()
+  })
+})
+
+describe('Ticket Queue with deleted text (CHG-026)', () => {
+  it.each([true, false])('AC-009-38: a deleted row reads Ticket text deleted and Deleted (desktop %s)', async (wide) => {
+    desktop = wide
+    deletedFirst = true
+    renderAt('/tickets')
+    const link = await screen.findByRole('link', { name: 'Ticket text deleted' })
+    expect(link).toHaveAttribute('href', '/tickets/INC0000001')
+    expect(screen.getByText('Deleted')).toHaveClass('text-muted-foreground')
+    expect(screen.getByRole('link', { name: 'Human issue number 2' })).toBeInTheDocument()
+  })
+
+  it.each([true, false])('AC-009-39: has no axe violations with a deleted row, in both themes (desktop %s)', async (wide) => {
+    desktop = wide
+    deletedFirst = true
+    const { container } = renderAt('/tickets')
+    await screen.findByRole('link', { name: 'Ticket text deleted' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
   })
 })
