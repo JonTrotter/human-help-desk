@@ -1,3 +1,4 @@
+import { AppealForm } from './ticket/AppealForm'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { Info } from 'lucide-react'
@@ -94,7 +95,12 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         </Badge>
       </div>
 
-      <ModerationNote moderation={ticket.moderation} isPublic={ticket.isPublic === true} contentDeleted={deleted} />
+      <ModerationNote
+        moderation={ticket.moderation}
+        isPublic={ticket.isPublic === true}
+        contentDeleted={deleted}
+        appeal={ticket.appeal ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
+      />
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
@@ -241,10 +247,13 @@ export function ModerationNote({
   moderation,
   isPublic = false,
   contentDeleted = false,
+  appeal = null,
 }: {
   moderation: Moderation
   isPublic?: boolean
   contentDeleted?: boolean
+  /** The author's appeal control, inside the "Not approved" note (AC-009-49). */
+  appeal?: ReactNode
 }) {
   if (moderation === 'published') {
     return (
@@ -262,6 +271,7 @@ export function ModerationNote({
         <p className="mt-1 text-small">
           {contentDeleted && moderation === 'rejected' ? DELETED_TEXT.ticketNote : note.body}
         </p>
+        {moderation === 'rejected' && appeal}
       </div>
     </div>
   )

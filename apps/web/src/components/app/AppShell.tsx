@@ -23,11 +23,12 @@ const NAV = [
   { label: 'Bot Directory', href: '/bots', icon: Bot },
 ]
 
-/** Moderators also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */
+/** Moderators and Admins also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */
 const MODERATION_ITEM = { label: 'Moderation', href: '/moderation', icon: ShieldCheck }
 
 function navFor(roles: readonly string[] | undefined) {
-  if (!roles?.includes('moderator')) return NAV
+  // Moderators and Admins: Admins decide appeals (AC-009-51).
+  if (!roles?.some((r) => r === 'moderator' || r === 'admin')) return NAV
   const at = NAV.findIndex((item) => item.href === '/tickets') + 1
   return [...NAV.slice(0, at), MODERATION_ITEM, ...NAV.slice(at)]
 }

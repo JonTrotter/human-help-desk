@@ -46,6 +46,8 @@ export type Ticket = {
   isPublic?: boolean
   /** Its text was deleted 30 days after a rejection; the text fields are then `""` (AC-009-37). */
   contentDeleted?: boolean
+  /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
+  appeal?: { status: 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'; decidedAt: string | null } | null
   /** Oldest first (AC-006-23). */
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
@@ -102,6 +104,8 @@ export type Reply = {
   isPublic?: boolean
   /** Its text was deleted 30 days after a rejection; `body` is then `""` (AC-009-37). */
   contentDeleted?: boolean
+  /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
+  appeal?: Ticket['appeal']
   createdAt: string
   /** The moderation status (AC-009-18). */
   moderation: Moderation

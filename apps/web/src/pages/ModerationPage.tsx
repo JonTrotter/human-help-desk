@@ -18,6 +18,8 @@ import {
 import { isoDateTime, SignedOutError } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { Pagination } from './TicketQueuePage'
+import { fetchAppeals, ForbiddenError, type AppealItem, type AppealsPage } from '@/lib/moderation-api'
+import { AppealCard, type AppealOutcome } from './moderation/AppealCard'
 
 const CONTROL =
   'w-full rounded-md border border-input bg-card px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
@@ -55,11 +57,13 @@ function SignInPrompt() {
   )
 }
 
-export function Permission() {
+export function Permission({ appeals = false }: { appeals?: boolean }) {
   return (
     <div data-testid="moderation-permission" className="rounded-lg border bg-card p-6">
       <p className="text-h3">You don't have access to this.</p>
-      <p className="mt-2 text-body">Moderation needs the Moderator role.</p>
+      <p className="mt-2 text-body">
+        {appeals ? 'Moderation needs the Moderator or Admin role.' : 'Moderation needs the Moderator role.'}
+      </p>
     </div>
   )
 }
@@ -381,23 +385,147 @@ function Queue() {
   )
 }
 
+type AppealsLoad =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'signed-out' }
+  | { status: 'forbidden' }
+  | { status: 'ok'; data: AppealsPage }
+
+/** The Appeals view (AC-009-51 to AC-009-53): open appeals, oldest first. */
+function Appeals() {
+  const [params] = useSearchParams()
+  const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
+  const [load, setLoad] = useState<AppealsLoad>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [announcement, setAnnouncement] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoad({ status: 'loading' })
+    fetchAppeals(page, controller.signal)
+      .then((data) => setLoad({ status: 'ok', data }))
+      .catch((e) => {
+        if (controller.signal.aborted) return
+        setLoad({ status: e instanceof SignedOutError ? 'signed-out' : e instanceof ForbiddenError ? 'forbidden' : 'error' })
+      })
+    return () => controller.abort()
+  }, [page, attempt])
+
+  function onDone(item: AppealItem, outcome: AppealOutcome) {
+    if (load.status !== 'ok') return
+    const index = load.data.items.indexOf(item)
+    const items = load.data.items.filter((i) => i !== item)
+    setLoad({ status: 'ok', data: { ...load.data, items, total: Math.max(0, load.data.total - 1) } })
+    const label = item.kind === 'ticket' ? item.ticketNumber : `Appeal on reply on ${item.ticketNumber}`
+    setAnnouncement(
+      outcome.kind === 'already'
+        ? 'This appeal was already decided.'
+        : outcome.decision === 'overturn'
+          ? `${item.kind === 'ticket' ? item.ticketNumber : `Reply on ${item.ticketNumber}`} published on appeal.`
+          : `${item.kind === 'ticket' ? `Appeal on ${item.ticketNumber}` : label} upheld.`,
+    )
+    requestAnimationFrame(() => {
+      const headings = listRef.current?.querySelectorAll<HTMLElement>('article h2')
+      const next = headings?.[Math.min(index, (headings?.length ?? 1) - 1)]
+      ;(next ?? document.querySelector<HTMLElement>('h1'))?.focus()
+    })
+  }
+
+  const total = load.status === 'ok' ? load.data.total : 0
+  return (
+    <>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {load.status === 'loading' && (
+        <div data-testid="moderation-skeleton" aria-busy="true" className="flex flex-col gap-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-40 animate-pulse rounded-lg bg-muted" />
+          ))}
+        </div>
+      )}
+      {load.status === 'signed-out' && <SignInPrompt />}
+      {load.status === 'forbidden' && <Permission appeals />}
+      {load.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
+      {load.status === 'ok' && (
+        <>
+          <p className="text-label">
+            {total === 1 ? '1 appeal waiting' : `${total.toLocaleString('en-US')} appeals waiting`}
+          </p>
+          {load.data.items.length === 0 ? (
+            <div data-testid="appeals-empty" className="mt-4 rounded-lg border bg-card p-6">
+              <p className="text-h3">No appeals to review.</p>
+              <p className="mt-2 text-body">Appeals from authors appear here, oldest first.</p>
+            </div>
+          ) : (
+            <div ref={listRef} className="mt-4 flex flex-col gap-4">
+              {load.data.items.map((item) => (
+                <AppealCard key={item.appealId} item={item} onDone={(o) => onDone(item, o)} />
+              ))}
+            </div>
+          )}
+          <Pagination
+            current={page}
+            last={Math.max(1, Math.ceil(total / load.data.pageSize))}
+            href={(p) => `/moderation?view=appeals&page=${p}`}
+          />
+        </>
+      )}
+    </>
+  )
+}
+
+/** The two view links (AC-009-51). An Admin without `moderator` gets only Appeals. */
+function ViewLinks({ appeals, showHeld }: { appeals: boolean; showHeld: boolean }) {
+  const link = 'rounded-md px-3 py-1 text-label aria-[current=page]:bg-muted aria-[current=page]:text-foreground text-primary underline-offset-4 hover:underline'
+  return (
+    <nav aria-label="Moderation views">
+      <ul className="flex gap-2">
+        {showHeld && (
+          <li>
+            <Link to="/moderation" aria-current={appeals ? undefined : 'page'} className={link}>
+              Held
+            </Link>
+          </li>
+        )}
+        <li>
+          <Link to="/moderation?view=appeals" aria-current={appeals ? 'page' : undefined} className={link}>
+            Appeals
+          </Link>
+        </li>
+      </ul>
+    </nav>
+  )
+}
+
 /** The Spicy box (AC-009-15 to AC-009-17). The nav hides it from non-Moderators; the API still decides. */
 export function ModerationPage() {
   const me = useMe()
+  const [params] = useSearchParams()
+  const moderator = me?.roles.includes('moderator') === true
+  const admin = me?.roles.includes('admin') === true
+  // An Admin without `moderator` gets the Appeals view, and the held queue is never requested (AC-009-51).
+  const appeals = params.get('view') === 'appeals' || (admin && !moderator)
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
+      {me && (moderator || admin) && <ViewLinks appeals={appeals} showHeld={moderator} />}
       <h1 tabIndex={-1} className="text-h1">
-        Moderation
+        {appeals ? 'Appeals' : 'Moderation'}
       </h1>
       <p className="text-body text-muted-foreground">
-        Held by the Spicy box, oldest first. Approved items are published. Rejected items stay visible only to their
-        author and moderators.
+        {appeals
+          ? "Authors' appeals of rejected and taken-down content, oldest first. Overturning publishes the content and makes it public. Upholding keeps the decision, and the text is deleted 30 days later."
+          : 'Held by the Spicy box, oldest first. Approved items are published. Rejected items stay visible only to their author and moderators.'}
       </p>
       {me === undefined ? (
         <div data-testid="moderation-skeleton" aria-busy="true" className="h-40 animate-pulse rounded-lg bg-muted" />
       ) : me === null ? (
         <SignInPrompt />
-      ) : !me.roles.includes('moderator') ? (
+      ) : appeals ? (
+        moderator || admin ? <Appeals /> : <Permission appeals />
+      ) : !moderator ? (
         <Permission />
       ) : (
         <Queue />

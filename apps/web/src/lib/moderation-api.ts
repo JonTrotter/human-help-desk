@@ -29,6 +29,9 @@ export type KbContent = {
   stale: boolean
 }
 
+export type TicketContent = { type: string; summary: string; description: string; affectedHuman: string }
+export type ReplyContent = { body: string; ticketSummary: string }
+
 export type HeldItem = {
   kind: 'ticket' | 'reply' | 'kb_revision'
   id: string
@@ -38,10 +41,7 @@ export type HeldItem = {
   isOwn?: boolean
   authorName: string
   createdAt: string
-  content:
-    | { type: string; summary: string; description: string; affectedHuman: string }
-    | { body: string; ticketSummary: string }
-    | KbContent
+  content: TicketContent | ReplyContent | KbContent
   verdict: {
     backend: string
     spiciness: number | null
@@ -123,4 +123,96 @@ export function reasonText(r: Reason): string {
     default:
       return 'The classifier was unavailable. Review it by hand.'
   }
+}
+
+// ---- Appeals (CHG-027, AC-009-41 to AC-009-53) ----
+
+/** An item's appeal state, for its author only (AC-009-48). */
+export type AppealStatus = 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'
+export type AuthorAppeal = { status: AppealStatus; decidedAt: string | null }
+
+/** The longest appeal reason, in Unicode scalar values (AC-009-41). */
+export const APPEAL_REASON_MAX = 280
+export const APPEAL_REASON_ERROR = 'Tell the moderators why, in 280 characters or fewer.'
+
+/** The author's appeal lines (AC-009-49). */
+export const APPEAL_LINES = {
+  not_appealable: "This decision can't be appealed.",
+  open: "Appeal sent. A different moderator will review it. The text won't be deleted while the appeal is open.",
+  upheld: 'Appeal reviewed. The decision stands. The text will be deleted 30 days after the appeal was decided.',
+} as const
+
+/** A filing `409` (AC-009-41 step 8), with its `code` and the API's message. */
+export class AppealConflictError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+/** `POST /api/moderation/items/{kind}/{id}/appeal`. */
+export async function fileAppeal(kind: 'ticket' | 'reply', id: string, reason: string): Promise<void> {
+  const res = await fetch(`/api/moderation/items/${kind}/${encodeURIComponent(id)}/appeal`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ reason }),
+  })
+  if (res.status === 401) throw new SignedOutError()
+  if (res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string; code?: string }
+    throw new AppealConflictError(b.code ?? '', b.error ?? '')
+  }
+  if (!res.ok) throw new Error(`appeal failed with ${res.status}`)
+}
+
+export type AppealItem = Omit<HeldItem, 'createdAt' | 'articleNumber' | 'revision' | 'content'> & {
+  content: TicketContent | ReplyContent
+  appealId: string
+  kind: 'ticket' | 'reply'
+  appealedAt: string
+  reason: string
+  original: {
+    by: 'classifier' | 'moderator'
+    decision: 'reject' | 'take_down'
+    moderatorName: string | null
+    note: string | null
+    decidedAt: string | null
+  }
+  isOwnDecision: boolean
+}
+export type AppealsPage = { items: AppealItem[]; total: number; page: number; pageSize: number }
+
+/** `GET /api/moderation/appeals?page=N`. */
+export async function fetchAppeals(page: number, signal?: AbortSignal): Promise<AppealsPage> {
+  const res = await fetch(`/api/moderation/appeals?page=${page}`, {
+    signal,
+    credentials: 'same-origin',
+    headers: { accept: 'application/json' },
+  })
+  if (res.status === 401) throw new SignedOutError()
+  if (res.status === 403) throw new ForbiddenError()
+  if (!res.ok) throw new Error(`GET /api/moderation/appeals failed with ${res.status}`)
+  return (await res.json()) as AppealsPage
+}
+
+/** A `403` on an appeal decision, with the API's message (AC-009-53). */
+export class AppealForbiddenError extends Error {}
+
+/** `POST /api/moderation/appeals/{appealId}/decision`. */
+export async function decideAppeal(appealId: string, decision: 'overturn' | 'uphold', note: string) {
+  const res = await fetch(`/api/moderation/appeals/${encodeURIComponent(appealId)}/decision`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(note.trim() ? { decision, note } : { decision }),
+  })
+  if (res.status === 401) throw new SignedOutError()
+  if (res.status === 409) throw new AlreadyReviewedError()
+  if (res.status === 403) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new AppealForbiddenError(b.error ?? 'Appeals need the Moderator or Admin role.')
+  }
+  if (!res.ok) throw new Error(`appeal decision failed with ${res.status}`)
 }

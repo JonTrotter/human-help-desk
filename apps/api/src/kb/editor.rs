@@ -122,7 +122,7 @@ fn invisible(c: char) -> bool {
 /// True when `s` has a control character (other than LF in a multi-line field) or an invisible one.
 /// Emoji keep the two they need: U+FE0F straight after a visible non-ASCII character, and U+200D
 /// between two (the first may carry its U+FE0F).
-fn hidden(s: &str, multi_line: bool) -> bool {
+pub(crate) fn hidden(s: &str, multi_line: bool) -> bool {
     let cs: Vec<char> = s.chars().collect();
     let base = |i: usize| cs.get(i).is_some_and(|&c| c > '\u{7F}' && !c.is_control() && !invisible(c));
     cs.iter().enumerate().any(|(i, &c)| {
@@ -686,7 +686,7 @@ fn revision_select() -> String {
          LEFT JOIN LATERAL (SELECT moderator_name, created_at FROM moderation_decision md \
                             WHERE md.kb_revision_id = r.id ORDER BY md.created_at DESC, md.id DESC LIMIT 1) d ON true \
          WHERE {VISIBLE}",
-        deleted = crate::moderation::retention::content_deleted_sql("r.status")
+        deleted = crate::moderation::retention::content_deleted_sql("r.status", false)
     )
 }
 

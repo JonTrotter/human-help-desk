@@ -1582,6 +1582,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
             assert_eq!(
                 keys,
                 [
+                    "appeal",
                     "authorName",
                     "authorRole",
                     "body",
