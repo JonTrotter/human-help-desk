@@ -81,7 +81,13 @@ This change adds that screen: after a person's first sign-in, they choose User o
 - **AC-009-30** (modified): `can_read` is unchanged. `shows_author_name(viewer, author_subject)` is true only for the author and for viewers who `sees_unpublished()` (Moderators and Admins). Agents, like Users and signed-out visitors, read other people's tickets and replies without their names (Q378). Which replies a reader gets doesn't change: the reply query takes "the reader is the author or `is_staff()`" as its own argument instead of reusing `shows_author_name`.
 
 ## Delta (MODIFIED: SPEC-006 Tickets)
-- **AC-006-41** (modified): "unless the reader is that reply's author or staff" becomes "unless the reader is that reply's author, a Moderator or an Admin". For an Agent reading a published ticket that isn't public, the ticket's `authorName` is `null` and AC-006-45's rendering applies; the replies an Agent gets are unchanged.
+- **AC-006-41** (modified): the criterion splits which replies a reader gets from whether they see names. It reads: "When a client requests `GET /api/tickets/:number` for a ticket that is public, the API shall return it to anyone, signed in or not, under the AC-009-30 rule.
+  - For a reader for whom `shows_author_name` is false (signed out, a User who isn't the author, or an Agent who isn't the author), the ticket's `authorName` is `null`.
+  - For a reader who is neither the ticket's author nor `is_staff()` (signed out, or a User who isn't the author), `replies` contains only the ticket's public replies (`is_public`). The ticket's author and staff (Agents included) get the replies AC-006-23 and AC-009-30 give them, unchanged.
+  - Each reply's `authorName` is `null` unless the reader is that reply's author, a Moderator or an Admin. `authorRole` (`requester` or `agent`) is still returned.
+  - `canReply` is `false` signed out, and otherwise follows AC-006-20 unchanged."
+
+  The same name rule applies to a published ticket that isn't public: an Agent who isn't its author gets `authorName` `null` for the ticket and for other people's replies, and AC-006-45's rendering applies. The replies an Agent gets don't change on any ticket.
 
 ## Delta (MODIFIED: SPEC-011 Legal)
 - **AC-011-5** (modified): the Privacy Policy says that the site stores the account type you choose and a record of each change, for how long, that anyone can choose Agent, and that Agents don't see your name. Its `updated` date becomes the build's date.
