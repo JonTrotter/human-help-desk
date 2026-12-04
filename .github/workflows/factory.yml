@@ -57,14 +57,21 @@ jobs:
       max-rounds: 3
     secrets: inherit
 
+  # A plain job, not a reusable workflow, so it reads the `telemetry` environment's secrets directly and no other
+  # repository secret is ever in scope. The action refuses to run unless the environment is main-only.
   telemetry:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: telemetry   # holds TELEMETRY_APP_ID and TELEMETRY_APP_PRIVATE_KEY; deployment branches: main
+    concurrency:
+      group: factory-telemetry
+      cancel-in-progress: false
     permissions:
-      contents: read
+      contents: read    # fetch the branch (the push uses the telemetry App)
       actions: read     # read run logs
-    # GitHub leaves a called workflow's `secrets` context empty unless the caller passes secrets, even for
-    # environment secrets on the called job. `inherit` fills it, so the collector can read the telemetry App's ID
-    # and key from the `telemetry` environment (main only). The other repository secrets are passed too, but no step
-    # in the pinned collector references them, and a step can't read a secret its workflow doesn't name.
-    secrets: inherit
+    steps:
+      - uses: JonTrotter/SoftwareFactory/.github/actions/telemetry@v0.6.7
+        with:
+          app-id: ${{ secrets.TELEMETRY_APP_ID }}
+          private-key: ${{ secrets.TELEMETRY_APP_PRIVATE_KEY }}
