@@ -534,6 +534,38 @@ async fn ac_009_66_errors_settle_at_the_reservation() {
 }
 
 #[tokio::test]
+async fn ac_009_66_jev_without_usable_usage_settles_at_the_reservation() {
+    let mutations: [fn(&mut Value); 5] = [
+        |b| {
+            b.as_object_mut().unwrap().remove("usage");
+        },
+        |b| {
+            b["usage"].as_object_mut().unwrap().remove("input_tokens");
+        },
+        |b| b["usage"]["input_tokens"] = serde_json::json!(612.5),
+        |b| b["usage"]["input_tokens"] = serde_json::json!("612"),
+        |b| b["usage"]["input_tokens"] = serde_json::json!(u64::from(u32::MAX) + 1),
+    ];
+    for mutate in mutations {
+        with_h(move |h| async move {
+            let mock = Mock::start().await;
+            let mut body: Value = serde_json::from_str(&fixture("jev-clean.json")).unwrap();
+            mutate(&mut body);
+            mock.jev(Reply::ok(body.to_string()));
+            let u = h.session("u1", "Ada", &["user"]).await;
+            h.file(&u, "").await;
+            run_once(&h.pool, Some(&mock.classifier(Duration::from_secs(2))), T).await;
+            let rows = usage_rows(&h.pool).await;
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].5.as_str(), rows[0].7, rows[0].8), ("settled", Some(rows[0].6), None));
+            let usage_source: String = sqlx::query_scalar("SELECT usage_source FROM llm_usage").fetch_one(&h.pool).await.unwrap();
+            assert_eq!(usage_source, "reserved");
+        })
+        .await
+    }
+}
+
+#[tokio::test]
 async fn ac_009_66_over_budget_makes_no_call_and_counts_a_failure() {
     with_h(|h| async move {
         let mock = Mock::start().await;

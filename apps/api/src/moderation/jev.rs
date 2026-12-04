@@ -192,7 +192,9 @@ pub struct JevScores {
     pub real_person_harassment: Option<f64>,
     pub personal_data: Option<f64>,
     pub advisory: BTreeMap<String, f64>,
-    pub input_tokens: u32,
+    /// `None` when `usage.input_tokens` is missing or not a `u32`, so the call settles at its reservation
+    /// rather than at zero (AC-009-66).
+    pub input_tokens: Option<u32>,
 }
 
 /// Maps a Jev response (AC-009-60). `None` when `answers` or `model` is missing: a bad response. A missing or
@@ -215,7 +217,7 @@ pub fn map_jev(body: &Value) -> Option<JevScores> {
             }
         }
     }
-    let input_tokens = body.pointer("/usage/input_tokens").and_then(Value::as_u64).and_then(|t| u32::try_from(t).ok()).unwrap_or(0);
+    let input_tokens = body.pointer("/usage/input_tokens").and_then(Value::as_u64).and_then(|t| u32::try_from(t).ok());
     Some(JevScores {
         model,
         spiciness: spicy.and_then(|a| a.get("score")).and_then(Value::as_f64),
@@ -470,7 +472,8 @@ impl Classifier for JevClassifier {
                 model: format!("{}+{openai_model}", jev.model),
                 rubric_version: cfg.rubric_version.clone(),
                 scores,
-                usage: Some(ClassifyUsage { tokens_in: jev.input_tokens, cost_micros: self.budget.cost_micros(u64::from(jev.input_tokens)) }),
+                // No usable usage settles at the reservation, never at zero (AC-009-66).
+                usage: jev.input_tokens.map(|t| ClassifyUsage { tokens_in: t, cost_micros: self.budget.cost_micros(u64::from(t)) }),
             })
         })
     }
@@ -559,7 +562,7 @@ mod tests {
         for level in 0..5 {
             assert_eq!(m.advisory[&format!("jev/spiciness/p{level}")], a["spiciness"]["probabilities"][level.to_string()].as_f64().unwrap());
         }
-        assert_eq!(m.input_tokens, body["usage"]["input_tokens"].as_u64().unwrap() as u32);
+        assert_eq!(m.input_tokens, Some(body["usage"]["input_tokens"].as_u64().unwrap() as u32));
     }
 
     #[test]
