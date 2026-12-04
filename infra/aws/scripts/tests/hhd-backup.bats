@@ -101,3 +101,12 @@ teardown() { rm -rf "$STUB"; }
   grep -q "DROP DATABASE IF EXISTS hhd" "$STUB/reset"
   grep -q "CREATE DATABASE keycloak" "$STUB/reset"
 }
+
+@test "ac_012_31_restore_runs_as_owner" {
+  echo 2026-12-04T08:00:00+00:00 > "$STUB/shutdown_time"
+  run "$SCRIPT" restore
+  [ "$status" -eq 0 ]
+  grep -q -- "pg_restore --exit-on-error --single-transaction -U hhd_app -d hhd" "$STUB/log"
+  grep -q -- "pg_restore --exit-on-error --single-transaction -U keycloak -d keycloak" "$STUB/log"
+  ! grep -q -- "pg_restore .*-U hhd -d" "$STUB/log"
+}

@@ -60,6 +60,8 @@ TOFU_RUNS = {
     "AC-012-32": [
         "stack/tests/tunnel.tftest.hcl::ac_012_32_tunnel_ingress_and_dns",
         "stack/tests/tunnel.tftest.hcl::ac_012_32_auth_hostname_exposes_only_the_hhd_realm",
+        "base/tests/edge.tftest.hcl::ac_012_32_edge_normalizes_urls_to_the_origin",
+        "base/tests/edge.tftest.hcl::ac_012_32_edge_blocks_other_auth_paths",
     ],
     "AC-012-33": ["base/tests/edge.tftest.hcl::ac_012_33_rate_limit_rule"],
     "AC-012-34": [

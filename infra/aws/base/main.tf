@@ -215,3 +215,30 @@ resource "cloudflare_ruleset" "rate_limit" {
     }
   }]
 }
+
+# ---- Edge: Keycloak exposes only the hhd realm (AC-012-32) ----
+# The tunnel's path rule matches the decoded path but forwards the raw one, and Keycloak resolves dot-segments
+# itself, so the edge does the work: normalized URLs go to the origin, and anything on the auth hostname outside
+# /realms/hhd and /resources, or with dot-segments or encoded dots and slashes in the raw path, is blocked.
+resource "cloudflare_url_normalization_settings" "this" {
+  zone_id = data.cloudflare_zone.this.zone_id
+  type    = "cloudflare"
+  scope   = "both"
+}
+
+locals {
+  auth_allowed_path = "(http.request.uri.path eq \"/realms/hhd\" or starts_with(http.request.uri.path, \"/realms/hhd/\") or http.request.uri.path eq \"/resources\" or starts_with(http.request.uri.path, \"/resources/\"))"
+  auth_raw_tricks   = "(raw.http.request.uri.path contains \"..\" or lower(raw.http.request.uri.path) contains \"%2e\" or lower(raw.http.request.uri.path) contains \"%2f\" or lower(raw.http.request.uri.path) contains \"%5c\")"
+}
+
+resource "cloudflare_ruleset" "auth_paths" {
+  zone_id = data.cloudflare_zone.this.zone_id
+  name    = "hhd-auth-paths"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+  rules = [{
+    description = "Keycloak: only /realms/hhd and /resources, no path tricks"
+    expression  = "(http.host eq \"${var.auth_hostname}\" and (not ${local.auth_allowed_path} or ${local.auth_raw_tricks}))"
+    action      = "block"
+  }]
+}

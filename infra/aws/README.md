@@ -50,8 +50,9 @@ My Profile → API Tokens → Create Custom Token: Account › Cloudflare Tunnel
 Zone › Zone WAF › Edit; zone resources: `humanhelpdesk.com` only. Save it as the `aws-infra` secret
 `CLOUDFLARE_API_TOKEN` and the account ID as the `aws-infra` variable `CLOUDFLARE_ACCOUNT_ID`.
 
-Leave the zone's Rules → Settings → "Normalize incoming URLs" on (the default). The tunnel's `aws-auth.` route
-exposes only `/realms/hhd` and `/resources`, and that relies on Cloudflare resolving `..` before matching.
+`base` manages the zone's URL normalization (normalize incoming URLs and URLs to origin) and a WAF custom rule that
+blocks every `aws-auth.` path outside `/realms/hhd` and `/resources`. Don't change either in the dashboard: they keep
+Keycloak's `master` realm and admin API off the internet.
 
 ## Infracost
 Sign up at infracost.io, copy the API key, save it as the repository secret `INFRACOST_API_KEY`.

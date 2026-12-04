@@ -5,6 +5,9 @@ set -euo pipefail
 mode="${1:?usage: hhd-backup daily|shutdown|check|restore}"
 bucket="${BACKUP_BUCKET:?BACKUP_BUCKET is not set}"
 dbs=(hhd keycloak)
+# Each database is restored by its owner, never the superuser: a dump's constraints, defaults and index
+# expressions run during the restore, and the app's login controls what's in hhd's dump (Q394).
+declare -A owner=([hhd]=hhd_app [keycloak]=keycloak)
 
 cid() { docker ps -q --filter "label=com.amazonaws.ecs.container-name=db" | head -n1; }
 psql_q() { docker exec -i "$(cid)" psql -U hhd -d "$1" -tAc "$2"; }
@@ -74,7 +77,7 @@ restore() {
   prefix="${set% *}"; when="${set#* }"
   echo "hhd-backup: restoring $prefix from $when"
   for d in "${dbs[@]}"; do
-    if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U hhd -d "$d"; then
+    if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U "${owner[$d]}" -d "$d"; then
       echo "HHD_RESTORE_FAILED: $prefix/$d.dump; resetting both databases" >&2
       reset_both
       exit 4

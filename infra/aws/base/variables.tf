@@ -25,3 +25,9 @@ variable "rate_limit_requests" {
   type        = number
   default     = 20
 }
+
+variable "auth_hostname" {
+  description = "Keycloak's public hostname; must match the stack layer's auth_hostname."
+  type        = string
+  default     = "aws-auth.humanhelpdesk.com"
+}
