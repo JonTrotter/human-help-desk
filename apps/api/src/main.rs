@@ -1,5 +1,6 @@
 //! Human Help Desk API: serves the JSON API under `/api` and the built SPA for everything else.
 
+mod account;
 mod api_key;
 mod auth;
 mod chat;
@@ -187,6 +188,17 @@ async fn main() -> ExitCode {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    // `account-deletions list|complete <id>` (AC-003-48): Admin-only, inside the container, never over HTTP.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match account::cli::parse(&args) {
+        Ok(account::cli::Command::Serve) => {}
+        Ok(command) => return run_account_command(command).await,
+        Err(usage) => {
+            eprintln!("{usage}");
+            return ExitCode::FAILURE;
+        }
+    }
+
     // Sign-in settings come first: a half-configured identity provider is a startup error (SPEC-003).
     let oidc = match auth::OidcSettings::from_env(|name| std::env::var(name).ok()) {
         Ok(oidc) => oidc,
@@ -296,6 +308,36 @@ async fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "server failed");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Runs an `account-deletions` subcommand against `DATABASE_URL` and exits (AC-003-48).
+async fn run_account_command(command: account::cli::Command) -> ExitCode {
+    let pool = match db::database_url(std::env::var("DATABASE_URL").ok()) {
+        Ok(url) => db::connect_and_migrate(&url).await,
+        Err(e) => Err(e),
+    };
+    let pool = match pool {
+        Ok(pool) => pool,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = match command {
+        account::cli::Command::List => account::cli::list(&pool).await.map_err(|e| e.to_string()),
+        account::cli::Command::Complete(id) => account::cli::complete(&pool, id).await,
+        account::cli::Command::Serve => Ok(String::new()),
+    };
+    match result {
+        Ok(out) => {
+            print!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }

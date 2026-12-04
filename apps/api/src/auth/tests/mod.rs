@@ -612,7 +612,7 @@ async fn ac_003_7_me_returns_name_email_roles_and_account_type_with_no_store() {
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(
             body,
-            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"], "accountType": null, "accountTypeLocked": false })
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"], "accountType": null, "accountTypeLocked": false, "signedInRecently": false })
         );
         h.choose(&cookie, "employee").await;
         let (_, _, body) = h.me(Some(&cookie)).await;
@@ -926,7 +926,7 @@ async fn ac_003_32_choosing_employee_stores_and_returns_the_new_roles() {
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(
             body,
-            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user", "employee"], "accountType": "employee", "accountTypeLocked": false })
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user", "employee"], "accountType": "employee", "accountTypeLocked": false, "signedInRecently": false })
         );
         let (subject, t): (String, String) = sqlx::query_as("SELECT subject, account_type FROM account_type").fetch_one(&h.pool).await.unwrap();
         assert_eq!((subject.as_str(), t.as_str()), ("user-1", "employee"));
@@ -1247,3 +1247,5 @@ async fn ac_009_30_agents_do_not_see_author_names() {
     })
     .await
 }
+
+mod account;
