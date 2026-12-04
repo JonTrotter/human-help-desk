@@ -1107,6 +1107,24 @@ async fn ac_010_35_screen_error_fails_closed_without_a_call() {
 }
 
 #[tokio::test]
+async fn ac_010_37_input_screen_errors_never_reach_history() {
+    with_db(|url| async move {
+        let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));
+        let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "screen-down never-screened").await;
+        h.post(&c, "screened-then-llm-down").await;
+        h.post(&c, "next").await;
+        let reqs = rec.requests.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2, "the screen error made no call");
+        let texts: Vec<_> = reqs[1].turns.iter().map(|t| t.text.as_str()).collect();
+        // Both replies are `failed` with an empty body; only the one whose input screen passed is sent again.
+        assert_eq!(texts, ["screened-then-llm-down", "next"]);
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_010_36_flagged_reply_is_withheld_and_never_stored() {
     with_db(|url| async move {
         let rec = Arc::new(RecordingProvider::new(Arc::new(FakeProvider)));

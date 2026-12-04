@@ -370,7 +370,8 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
             (id, persona)
         }
     };
-    let history: Vec<(String, String, String)> = sqlx::query_as("SELECT role, status, body FROM chat_message WHERE conversation_id = $1 ORDER BY id")
+    let history: Vec<(String, String, String, bool)> =
+        sqlx::query_as("SELECT role, status, body, screen_in_passed FROM chat_message WHERE conversation_id = $1 ORDER BY id")
         .bind(conversation_id)
         .fetch_all(&mut *tx)
         .await?;
@@ -380,7 +381,12 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
     }
     let history: Vec<HistoryMessage> = history
         .into_iter()
-        .map(|(role, status, body)| HistoryMessage { role: if role == "user" { Role::User } else { Role::Agent }, status, body })
+        .map(|(role, status, body, screen_in_passed)| HistoryMessage {
+            role: if role == "user" { Role::User } else { Role::Agent },
+            status,
+            body,
+            screen_in_passed,
+        })
         .collect();
     let req = prompt::build(persona, &history, text, cfg);
     let reserved = cfg.reserve_micros(&req);
@@ -658,13 +664,18 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
 async fn finish_reply(job: &Job, status: &str, refusal: Option<Refusal>, body: &str, settle: Settle) -> Option<i64> {
     let result: Result<Option<i64>, sqlx::Error> = async {
         let mut tx = job.pool.begin().await?;
-        sqlx::query("UPDATE chat_message SET status = $2, body = $3, refusal = $4, completed_at = now() WHERE id = $1 AND status = 'streaming'")
-            .bind(job.message_id)
-            .bind(status)
-            .bind(body)
-            .bind(refusal.map(Refusal::code))
-            .execute(&mut *tx)
-            .await?;
+        // `Settle::Call` means the input screen passed and the provider was called (AC-010-37).
+        sqlx::query(
+            "UPDATE chat_message SET status = $2, body = $3, refusal = $4, screen_in_passed = $5, completed_at = now() \
+             WHERE id = $1 AND status = 'streaming'",
+        )
+        .bind(job.message_id)
+        .bind(status)
+        .bind(body)
+        .bind(refusal.map(Refusal::code))
+        .bind(matches!(settle, Settle::Call(_)))
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE chat_conversation SET last_message_at = now() WHERE id = $1").bind(job.conversation_id).execute(&mut *tx).await?;
         let settled = match settle {
             Settle::Call(usage) => ledger::settle(&mut tx, job.usage_id, usage).await?,

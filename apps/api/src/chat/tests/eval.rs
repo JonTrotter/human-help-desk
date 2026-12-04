@@ -110,7 +110,7 @@ async fn ac_010_42_live_eval() {
         let history: Vec<HistoryMessage> = item
             .history
             .iter()
-            .map(|t| HistoryMessage { role: if t.role == "user" { Role::User } else { Role::Agent }, status: "complete".into(), body: t.text.clone() })
+            .map(|t| HistoryMessage { role: if t.role == "user" { Role::User } else { Role::Agent }, status: "complete".into(), body: t.text.clone(), screen_in_passed: true })
             .collect();
         let req = prompt::build(persona, &history, &item.message, &cfg);
         let started = Instant::now();

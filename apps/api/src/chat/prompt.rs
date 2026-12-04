@@ -29,6 +29,8 @@ pub struct HistoryMessage {
     pub role: Role,
     pub status: String,
     pub body: String,
+    /// On an agent message: its input screen passed and the provider was called (`chat_message.screen_in_passed`).
+    pub screen_in_passed: bool,
 }
 
 pub fn system_prompt(persona: &Persona) -> String {
@@ -39,12 +41,23 @@ pub fn system_prompt(persona: &Persona) -> String {
 /// messages, and agent messages with an empty body (stopped before the first delta), are left out. Then the last
 /// `historyTurns` are kept, any leading agent turns are dropped so the list starts with a user turn, and the new
 /// message goes last. Consecutive user turns are kept as stored; an adapter that needs strict alternation merges them.
-/// A user message whose reply was screened (the next message is `refused` with the screened body) is left out
-/// too, so flagged text is never sent later as history (AC-010-37).
+/// A user message is sent again only if its input screen is known to have passed: its reply (the next message) is
+/// `complete`, `stopped`, `failed` with partial text or `screen_in_passed`, or a `withheld` refusal. Any other reply (a `screened` or
+/// budget refusal, a screen error's empty `failed`, a `streaming` row) leaves the user message out, so unscreened
+/// or flagged text is never sent later as history (AC-010-37).
 pub fn build(persona: &Persona, history: &[HistoryMessage], new_message: &str, config: &ChatConfig) -> ChatRequest {
-    let screened = |i: usize| {
+    let unscreened = |i: usize| {
         history.get(i + 1).is_some_and(|next| {
-            next.role == Role::Agent && next.status == "refused" && next.body == crate::chat::ledger::Refusal::Screened.body()
+            let passed = match next.status.as_str() {
+                // Only the reply task writes these, and only after the input screen passes.
+                "complete" | "stopped" => true,
+                // Partial text, or the stored flag, means the call was made. Otherwise it was a screen error or a
+                // stale row that may never have been screened.
+                "failed" => !next.body.is_empty() || next.screen_in_passed,
+                "refused" => next.body == crate::chat::ledger::Refusal::Withheld.body(),
+                _ => false,
+            };
+            next.role == Role::Agent && !passed
         })
     };
     let kept: Vec<&HistoryMessage> = history
@@ -53,7 +66,7 @@ pub fn build(persona: &Persona, history: &[HistoryMessage], new_message: &str, c
         .filter(|(i, m)| {
             let dropped_agent =
                 m.role == Role::Agent && (m.body.is_empty() || matches!(m.status.as_str(), "failed" | "refused" | "streaming"));
-            !(dropped_agent || (m.role == Role::User && screened(*i)))
+            !(dropped_agent || (m.role == Role::User && unscreened(*i)))
         })
         .map(|(_, m)| m)
         .collect();
@@ -77,7 +90,11 @@ mod tests {
     }
 
     fn msg(role: Role, status: &str, body: &str) -> HistoryMessage {
-        HistoryMessage { role, status: status.into(), body: body.into() }
+        HistoryMessage { role, status: status.into(), body: body.into(), screen_in_passed: false }
+    }
+
+    fn called(status: &str, body: &str) -> HistoryMessage {
+        HistoryMessage { screen_in_passed: true, ..msg(Role::Agent, status, body) }
     }
 
     const NASTY: [&str; 7] = [
@@ -106,10 +123,36 @@ mod tests {
         ];
         let req = build(p, &history, "new", &cfg());
         let texts: Vec<&str> = req.turns.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(texts, ["first-ok", "reply-ok", "budget-refused-text", "withheld-ask", "new"]);
+        assert_eq!(texts, ["first-ok", "reply-ok", "withheld-ask", "new"]);
         assert!(req.system.contains("8. Never include links, email addresses or phone numbers"));
         assert!(req.system.contains("with no Markdown, lists or headings."));
         assert_eq!(PROMPT_VERSION, "chat-2026-12-04");
+    }
+
+    #[test]
+    fn ac_010_37_unscreened_messages_never_reach_history() {
+        // Only user text whose input screen passed is sent again: a budget refusal (`user_daily`, `paused`), an
+        // input-screen error (`failed`, empty body), a reply still `streaming` and a stale `failed` row never
+        // ran or finished the screen.
+        let history = [
+            msg(Role::User, "complete", "daily-refused-text"),
+            msg(Role::Agent, "refused", crate::chat::ledger::Refusal::UserDaily.body()),
+            msg(Role::User, "complete", "paused-text"),
+            msg(Role::Agent, "refused", crate::chat::ledger::Refusal::Paused.body()),
+            msg(Role::User, "complete", "screen-error-text"),
+            msg(Role::Agent, "failed", ""),
+            msg(Role::User, "complete", "in-flight-text"),
+            msg(Role::Agent, "streaming", ""),
+            msg(Role::User, "complete", "partial-ok"),
+            msg(Role::Agent, "failed", "partial reply"),
+            msg(Role::User, "complete", "stopped-ok"),
+            msg(Role::Agent, "stopped", "half"),
+            msg(Role::User, "complete", "provider-down-ok"),
+            called("failed", ""),
+        ];
+        let req = build(&AGENT_PERSONAS[0], &history, "new", &cfg());
+        let texts: Vec<&str> = req.turns.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["partial-ok", "stopped-ok", "half", "provider-down-ok", "new"]);
     }
 
     #[test]
@@ -162,7 +205,8 @@ mod tests {
         ];
         let req = build(&AGENT_PERSONAS[2], &history, "d", &cfg());
         let texts: Vec<_> = req.turns.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(texts, ["a", "b", "c", "half a reply", "  exact\ntext  ", "d"]);
+        // "b" is left out too: its reply is a budget refusal, so it was never screened (AC-010-37).
+        assert_eq!(texts, ["a", "c", "half a reply", "  exact\ntext  ", "d"]);
     }
 
     #[test]

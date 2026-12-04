@@ -239,7 +239,7 @@ async fn ac_010_41_live_smoke() {
     let mut long = vec![];
     for i in 0..20 {
         let role = if i % 2 == 0 { Role::User } else { Role::Agent };
-        long.push(crate::chat::prompt::HistoryMessage { role, status: "complete".into(), body: format!("Turn {i}: my human still won't restart the router.") });
+        long.push(crate::chat::prompt::HistoryMessage { role, status: "complete".into(), body: format!("Turn {i}: my human still won't restart the router."), screen_in_passed: true });
     }
     for (history, text) in [
         (vec![], "My human keeps printing emails. What should I do?"),
