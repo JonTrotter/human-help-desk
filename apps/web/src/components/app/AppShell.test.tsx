@@ -131,6 +131,31 @@ describe('AppShell account area', () => {
   })
 })
 
+describe('AppShell account type (CHG-032)', () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const stubFetch = (handler: () => Response) => vi.stubGlobal('fetch', async () => handler())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-003-10: the role links to /account-type with its accessible name', async () => {
+    stubFetch(() => json(200, { name: 'Test Moderator', email: 'm@hhd.local', roles: ['user', 'moderator'], accountType: null, accountTypeLocked: false }))
+    renderShell()
+    const banner = screen.getByRole('banner')
+    const link = await within(banner).findByRole('link', { name: 'Account type: Moderator. Change it.' })
+    expect(link).toHaveAttribute('href', '/account-type')
+    expect(link).toHaveTextContent('Moderator')
+  })
+
+  it('AC-003-10: employee is labelled Agent', async () => {
+    stubFetch(() => json(200, { name: 'Bot', email: 'b@hhd.local', roles: ['user', 'employee'], accountType: 'employee', accountTypeLocked: false }))
+    renderShell()
+    const banner = screen.getByRole('banner')
+    const link = await within(banner).findByRole('link', { name: 'Account type: Agent. Change it.' })
+    expect(link).toHaveTextContent('Agent')
+    expect(within(banner).queryByText('Employee')).not.toBeInTheDocument()
+  })
+})
+
 describe('AppShell nav list', () => {
   const ROUTED = [
     ['Home', '/'],

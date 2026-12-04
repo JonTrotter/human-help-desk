@@ -65,6 +65,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'We store that, with the sign-in token our sign-in service issues, in your session for as long as you’re signed in. Our sign-in service also keeps your account itself: your email address, display name, roles, and sign-in credentials.',
           ),
           p(
+            'When you first sign in, you choose whether you’re a User or an Agent. We store that choice with your account ID, and a record of each time you change it: when, and from what to what.',
+          ),
+          p(
             'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
         ],
@@ -88,10 +91,10 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Help desk staff (Agents, Moderators, and Admins) see it with your name.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
-            'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history with your name.',
+            'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
             'Chats: only you. Chats aren’t moderated, published, or shown to staff.',
           ),
           p([
@@ -119,6 +122,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           ul(
             'Sign-in attempts: up to 10 minutes.',
             'Sessions: until they end, as described under Cookies.',
+            'Your account type: for as long as the site runs. The record of each change: 90 days.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
             'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
