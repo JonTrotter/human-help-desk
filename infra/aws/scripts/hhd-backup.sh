@@ -10,7 +10,9 @@ dbs=(hhd keycloak)
 declare -A owner=([hhd]=hhd_app [keycloak]=keycloak)
 
 cid() { docker ps -q --filter "label=com.amazonaws.ecs.container-name=db" | head -n1; }
-psql_q() { docker exec -i "$(cid)" psql -U hhd -d "$1" -tAc "$2"; }
+# Queries inside hhd or keycloak run as that database's owner with search_path pinned to pg_catalog, so nothing an
+# owner plants (ALTER DATABASE ... SET search_path, a look-alike view or function) runs as the superuser.
+psql_q() { docker exec -i -e "PGOPTIONS=-c search_path=pg_catalog" "$(cid)" psql -U "${owner[$1]}" -d "$1" -tAc "$2"; }
 
 dump() {
   local prefix="$1"
@@ -35,8 +37,8 @@ check() {
   echo "hhd-backup: both shutdown dumps are readable"
 }
 
-hhd_empty() { [ "$(psql_q hhd "SELECT to_regclass('public._sqlx_migrations') IS NULL")" = "t" ]; }
-kc_empty() { [ "$(psql_q keycloak "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = "0" ]; }
+hhd_empty() { [ "$(psql_q hhd "SELECT pg_catalog.to_regclass('public._sqlx_migrations') IS NULL")" = "t" ]; }
+kc_empty() { [ "$(psql_q keycloak "SELECT pg_catalog.count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'")" = "0" ]; }
 
 # Prints "<prefix> <LastModified>" for the newest complete dump set, or nothing.
 newest() {

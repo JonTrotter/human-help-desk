@@ -108,7 +108,7 @@ run "ac_012_19_instance_role_scope" {
 run "ac_012_20_user_data_blocks_imds" {
   command = plan
   assert {
-    condition     = alltrue([for s in ["ECS_CLUSTER=hhd", "ECS_ENABLE_TASK_IAM_ROLE=true", "ECS_DISABLE_PRIVILEGED=true", "-i docker0 -d 169.254.169.254/32 -j DROP", "iptables-save > /etc/sysconfig/iptables", "count=1024", "mkswap", "vol-0123456789abcdef0", "/data/postgres"] : strcontains(module.host.instance.user_data, s)])
+    condition     = alltrue([for s in ["ECS_CLUSTER=hhd", "ECS_ENABLE_TASK_IAM_ROLE=true", "ECS_DISABLE_PRIVILEGED=true", "iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP", "iptables -I INPUT 1 -i docker+ -d 169.254.169.254/32 -j DROP", "After=docker.service", "WantedBy=docker.service", "systemctl enable --now hhd-block-imds.service", "count=1024", "mkswap", "vol-0123456789abcdef0", "/data/postgres"] : strcontains(module.host.instance.user_data, s)])
     error_message = "AC-012-20: cluster, task roles, no privileged, docker0 IMDS drop (persisted), swap, data volume by ID."
   }
 }

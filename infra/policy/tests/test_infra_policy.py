@@ -206,6 +206,7 @@ def test_ac_012_30_start_checks_outside_keys(stack_wf):
     for key in ("moderation/typesafe-api-key", "moderation/openai-api-key", "llm/openrouter-api-key"):
         assert key in block
     assert "Value==`unset`" in block and "].Name" in block and "HHD_OUTSIDE_KEYS_UNSET" in block
+    assert "InvalidParameters" in block  # a missing parameter fails too
 
 
 def test_ac_012_37_stack_workflow_is_jon_only(stack_wf):

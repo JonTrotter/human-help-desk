@@ -34,15 +34,17 @@ locals {
   # CREATE ROLE hhd_checker, and Postgres checks that privilege before it sees the role already exists. On
   # Postgres 16+ CREATEROLE can't grant SUPERUSER, CREATEDB or membership of roles it didn't create, so it can't
   # touch keycloak, hhd or hhd_checker.
+  # It connects to the maintenance database postgres, never hhd or keycloak: their owners can set a database's
+  # search_path and plant objects a superuser session would run. Catalog names are qualified for the same reason.
   init_sql = <<-SQL
-    SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
+    SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'keycloak') \gexec
     ALTER ROLE keycloak WITH LOGIN PASSWORD :'kc_pw';
-    SELECT 'CREATE ROLE hhd_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_app') \gexec
+    SELECT 'CREATE ROLE hhd_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hhd_app') \gexec
     ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
     ALTER DATABASE hhd OWNER TO hhd_app;
-    SELECT 'CREATE ROLE hhd_checker LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hhd_checker') \gexec
+    SELECT 'CREATE ROLE hhd_checker LOGIN' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hhd_checker') \gexec
     ALTER ROLE hhd_checker WITH LOGIN PASSWORD :'checker_pw';
-    SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
+    SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname = 'keycloak') \gexec
     REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
   SQL
 }
@@ -83,7 +85,7 @@ resource "aws_ecs_task_definition" "db" {
       readonlyRootFilesystem = true
       links                  = ["db"]
       dependsOn              = [{ containerName = "db", condition = "HEALTHY" }]
-      environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "hhd" }, { name = "INIT_SQL", value = local.init_sql }]
+      environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "postgres" }, { name = "INIT_SQL", value = local.init_sql }]
       secrets = [
         { name = "PGPASSWORD", valueFrom = var.secret_arns["db/password"] },
         { name = "KEYCLOAK_PASSWORD", valueFrom = var.secret_arns["db/keycloak-password"] },

@@ -111,3 +111,10 @@ teardown() { rm -rf "$STUB"; }
   grep -q -- "pg_restore --exit-on-error --single-transaction -U keycloak -d keycloak" "$STUB/log"
   ! grep -q -- "pg_restore .*-U hhd -d" "$STUB/log"
 }
+
+@test "ac_012_31_superuser_never_queries_inside_owned_databases" {
+  run "$SCRIPT" restore
+  grep -q -- "-e PGOPTIONS=-c search_path=pg_catalog cid psql -U hhd_app -d hhd -tAc SELECT pg_catalog.to_regclass" "$STUB/log"
+  grep -q -- "-e PGOPTIONS=-c search_path=pg_catalog cid psql -U keycloak -d keycloak -tAc SELECT pg_catalog.count(\*) FROM pg_catalog.pg_tables" "$STUB/log"
+  ! grep -E -- "psql -U hhd -d (hhd|keycloak)" "$STUB/log"
+}

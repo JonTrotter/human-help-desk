@@ -11,8 +11,9 @@ instance_id() {
 case "${1:?}" in
   check-outside-keys)
     names=(/hhd/prod/moderation/typesafe-api-key /hhd/prod/moderation/openai-api-key /hhd/prod/llm/openrouter-api-key)
+    # Unset placeholders and parameters that don't exist both fail.
     missing=$(aws ssm get-parameters --with-decryption --names "${names[@]}" \
-      --query 'Parameters[?Value==`unset`].Name' --output text)
+      --query '[Parameters[?Value==`unset`].Name, InvalidParameters][]' --output text)
     if [ -n "$missing" ] && [ "$missing" != "None" ]; then
       echo "::error::HHD_OUTSIDE_KEYS_UNSET: fill these parameters first: $missing"; exit 1
     fi

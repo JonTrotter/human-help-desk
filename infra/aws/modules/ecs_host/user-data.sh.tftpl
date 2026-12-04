@@ -8,12 +8,26 @@ ECS_DISABLE_PRIVILEGED=true
 ECS_AWSVPC_BLOCK_IMDS=true
 CFG
 
-# Containers on docker0 can't reach the instance metadata service.
-dnf install -y iptables-services
-iptables -I DOCKER-USER -i docker0 -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I FORWARD -i docker0 -d 169.254.169.254/32 -j DROP
-iptables -I INPUT -i docker0 -d 169.254.169.254/32 -j DROP
-iptables-save > /etc/sysconfig/iptables
-systemctl enable iptables
+# Containers can't reach the instance metadata service. A unit inserts the rules first in DOCKER-USER (which
+# Docker creates and never reorders) every time Docker starts, so a reboot or Docker restart can't drop them.
+cat > /etc/systemd/system/hhd-block-imds.service <<'UNIT'
+[Unit]
+Description=Block container access to the instance metadata service (AC-012-20)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP'
+ExecStart=/bin/sh -c 'iptables -C INPUT -i docker+ -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I INPUT 1 -i docker+ -d 169.254.169.254/32 -j DROP'
+
+[Install]
+WantedBy=docker.service
+UNIT
+systemctl daemon-reload
+systemctl enable --now hhd-block-imds.service
 
 # 1 GiB swap.
 if [ ! -f /swapfile ]; then

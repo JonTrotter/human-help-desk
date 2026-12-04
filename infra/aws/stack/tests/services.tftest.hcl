@@ -196,6 +196,10 @@ run "ac_012_31_app_login_is_not_the_superuser" {
     condition     = contains(jsondecode(module.db.task_definition.container_definitions)[1].secrets, { name = "APP_PASSWORD", valueFrom = "arn:aws:ssm:us-east-1:111122223333:parameter/hhd/prod/db/app-password" })
     error_message = "AC-012-31: db-init sets hhd_app's password from db/app-password."
   }
+  assert {
+    condition     = contains(jsondecode(module.db.task_definition.container_definitions)[1].environment, { name = "PGDATABASE", value = "postgres" }) && length(regexall("FROM pg_(roles|database)", jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value)) == 0 && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "FROM pg_catalog.pg_roles")
+    error_message = "AC-012-31: db-init runs as superuser only in the postgres database, with schema-qualified catalog names."
+  }
 }
 
 run "ac_012_34_log_groups" {
