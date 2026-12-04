@@ -12,6 +12,10 @@ const BUDGET_LOCK: &str = "llm-budget";
 pub enum Refusal {
     UserDaily,
     Paused,
+    /// The chat screen flagged the bot's message, so it wasn't sent (AC-010-35).
+    Screened,
+    /// The chat screen flagged the reply, so it was replaced before it was stored (AC-010-36).
+    Withheld,
 }
 
 impl Refusal {
@@ -19,6 +23,8 @@ impl Refusal {
         match self {
             Self::UserDaily => "user_daily",
             Self::Paused => "paused",
+            Self::Screened => "screened",
+            Self::Withheld => "withheld",
         }
     }
 
@@ -26,6 +32,8 @@ impl Refusal {
         match self {
             Self::UserDaily => "Your request has been escalated to the Budget Committee. Estimated response: tomorrow.",
             Self::Paused => "Your request has been escalated to the Budget Committee. Estimated response: next fiscal year.",
+            Self::Screened => "Your request has been forwarded to Compliance. Compliance doesn't take requests.",
+            Self::Withheld => "This reply was recalled by Compliance before it could be filed.",
         }
     }
 }
@@ -95,6 +103,18 @@ pub async fn moderation_budget(tx: &mut PgConnection, reserve: i64, b: &Moderati
     .fetch_one(&mut *tx)
     .await?;
     Ok(moderation_over(month_all, day_all, month_moderation, reserve, b))
+}
+
+/// Settles a row at `0` with null tokens and `usage_source = 'none'`: no provider call was made (AC-010-13,
+/// AC-010-35). A row that is already settled is left alone. Returns `Some(0)` if this call settled it.
+pub async fn settle_none(tx: &mut PgConnection, usage_id: i64) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE llm_usage SET status = 'settled', settled_at = now(), tokens_in = NULL, tokens_out = NULL, cost_micros = 0, \
+                usage_source = 'none' WHERE id = $1 AND status = 'reserved' RETURNING cost_micros",
+    )
+    .bind(usage_id)
+    .fetch_optional(tx)
+    .await
 }
 
 /// Settles, at their reserved amounts, `moderation` rows still `reserved` after 2 minutes: a crashed run

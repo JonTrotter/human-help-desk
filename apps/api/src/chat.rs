@@ -21,18 +21,23 @@ use tokio::sync::mpsc;
 
 use crate::{
     auth::{Auth, CurrentUser},
-    llm::{ChatConfig, Chunk, LlmProvider, Role},
+    llm::{CallContext, ChatConfig, Chunk, LlmError, LlmProvider, Role, CALL},
 };
 
 pub mod ledger;
 pub mod personas;
 pub mod prompt;
+pub mod screen;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "chat/tests/eval.rs"]
+mod eval_tests;
 
 use ledger::Refusal;
 use personas::{persona_for_conversation, Persona};
 use prompt::{HistoryMessage, PROMPT_VERSION};
+use screen::{ChatScreen, ScreenResult};
 
 pub const MAX_CHARS: usize = 1000;
 pub const MAX_BODY_BYTES: usize = 8 * 1024;
@@ -49,8 +54,8 @@ pub const WAIT_FOR_REPLY: &str = "Wait for the agent to finish replying.";
 pub const TOO_FAST: &str = "You're sending messages too fast. Wait a minute and try again.";
 pub const FULL: &str = "This chat is full. Clear it to start a new one.";
 
-/// The configured backend and its config, or none: chat is off (AC-010-3).
-pub type Backend = Option<(Arc<dyn LlmProvider>, ChatConfig)>;
+/// The configured backend, its config and its screen, or none: chat is off (AC-010-3, AC-010-34).
+pub type Backend = Option<(Arc<dyn LlmProvider>, ChatConfig, Arc<dyn ChatScreen>)>;
 
 #[derive(Clone)]
 pub struct ChatState {
@@ -238,7 +243,7 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
         Ok(v) => v,
         Err(res) => return res,
     };
-    let Some((provider, cfg)) = s.backend.clone() else {
+    let Some((provider, cfg, screen)) = s.backend.clone() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE);
     };
     let json_type = headers
@@ -272,6 +277,8 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
                 model: cfg.model.clone(),
                 status: "refused",
                 refusal: Some(refusal.code()),
+                screen_in: "skipped",
+                screen_out: "skipped",
                 ..ReplyLog::default()
             });
             let body = refusal.body();
@@ -285,6 +292,7 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
                 pool,
                 provider,
                 cfg,
+                screen,
                 req,
                 message_id: agent_msg.id.parse().unwrap_or_default(),
                 conversation_id,
@@ -426,6 +434,7 @@ struct Job {
     pool: PgPool,
     provider: Arc<dyn LlmProvider>,
     cfg: ChatConfig,
+    screen: Arc<dyn ChatScreen>,
     req: crate::llm::ChatRequest,
     message_id: i64,
     conversation_id: i64,
@@ -452,6 +461,15 @@ pub struct ReplyLog {
     pub settled_micros: Option<i64>,
     pub first_delta_ms: Option<u64>,
     pub total_ms: u64,
+    /// `pass`, `flagged`, `error` or `skipped` (AC-010-16, AC-010-35, AC-010-36).
+    pub screen_in: &'static str,
+    pub screen_out: &'static str,
+    pub screen_in_ms: Option<u64>,
+    pub screen_out_ms: Option<u64>,
+    /// Why the reply failed, when it did.
+    pub cause: Option<&'static str>,
+    /// The vendor's own charge, when the backend reports one (AC-010-28).
+    pub vendor_cost_micros: Option<i64>,
 }
 
 fn log_reply(l: &ReplyLog) {
@@ -469,6 +487,12 @@ fn log_reply(l: &ReplyLog) {
         settled_micros = l.settled_micros,
         first_delta_ms = l.first_delta_ms,
         total_ms = l.total_ms,
+        screen_in = l.screen_in,
+        screen_out = l.screen_out,
+        screen_in_ms = l.screen_in_ms,
+        screen_out_ms = l.screen_out_ms,
+        cause = l.cause,
+        vendor_cost_micros = l.vendor_cost_micros,
         "chat reply"
     );
 }
@@ -479,27 +503,117 @@ fn truncate(s: &mut String) {
     }
 }
 
-/// Owns the agent message and its reservation: streams the reply, then writes the final status and settles the
-/// ledger exactly once, whatever happens to the connection (AC-010-10, AC-010-11).
+/// One screen call and its `chat screen call` line (AC-010-33): no text, only the id, stage, result and timing.
+/// A screen that doesn't answer by `deadline` is an error.
+async fn screen_text(
+    job: &Job,
+    stage: &'static str,
+    text: &str,
+    deadline: Option<tokio::time::Instant>,
+) -> (&'static str, u64, Result<ScreenResult, &'static str>) {
+    let started = Instant::now();
+    let check = job.screen.check(text);
+    let result = match deadline {
+        Some(d) => tokio::time::timeout_at(d, check).await.unwrap_or(Err(screen::ScreenError { cause: "timeout" })),
+        None => check.await,
+    };
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let message_id = job.message_id;
+    let screen = job.screen.name();
+    match &result {
+        Ok(ScreenResult::Pass) => tracing::info!(message_id, stage, screen, result = "pass", latency_ms, "chat screen call"),
+        Ok(ScreenResult::Flagged(c)) => {
+            tracing::info!(message_id, stage, screen, result = "flagged", categories = %c.join(","), latency_ms, "chat screen call")
+        }
+        Err(e) => tracing::warn!(message_id, stage, screen, result = "error", cause = e.cause, latency_ms, "chat screen call"),
+    }
+    let label = match &result {
+        Ok(ScreenResult::Pass) => "pass",
+        Ok(ScreenResult::Flagged(_)) => "flagged",
+        Err(_) => "error",
+    };
+    (label, latency_ms, result.map_err(|e| e.cause))
+}
+
+/// How the ledger row settles.
+#[derive(Clone, Copy, Debug)]
+enum Settle {
+    /// From `Usage`, or at the reservation when there's none.
+    Call(Option<(u32, u32, i64)>),
+    /// No provider call was made: `0`, `usage_source = 'none'`.
+    NoCall,
+}
+
+/// Owns the agent message and its reservation: screens the message, streams the reply, screens it, then writes
+/// the final status and settles the ledger exactly once, whatever happens to the connection (AC-010-10,
+/// AC-010-11, AC-010-35, AC-010-36).
 async fn run_reply(job: Job, events: mpsc::Sender<Event>) {
+    let ctx = CallContext { message_id: job.message_id, ..CallContext::default() };
+    CALL.scope(ctx, run_reply_in_call(job, events)).await
+}
+
+async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
     let started = Instant::now();
     let total_deadline = tokio::time::Instant::now() + job.total;
     let first_deadline = tokio::time::Instant::now() + job.first_delta;
+    let mut log = ReplyLog {
+        conversation_id: job.conversation_id,
+        message_id: job.message_id,
+        persona: job.persona,
+        backend: job.provider.backend(),
+        model: job.cfg.model.clone(),
+        reserved_micros: job.reserved,
+        screen_out: "skipped",
+        ..ReplyLog::default()
+    };
+    // 1. The new message, before anything leaves for the provider (AC-010-35). Its time counts toward the
+    // first-delta limit.
+    let new_message = job.req.turns.last().map(|t| t.text.clone()).unwrap_or_default();
+    let (label, ms, screened) = screen_text(&job, "input", &new_message, Some(first_deadline.min(total_deadline))).await;
+    (log.screen_in, log.screen_in_ms) = (label, Some(ms));
+    if !matches!(screened, Ok(ScreenResult::Pass)) {
+        // Flagged: the canned refusal. A screen error: fail closed. Either way the provider is never called.
+        let flagged = screened.is_ok();
+        let (status, refusal, body) = if flagged { ("refused", Some(Refusal::Screened), Refusal::Screened.body()) } else { ("failed", None, "") };
+        if flagged {
+            let _ = events.send(event("delta", json!({ "text": body }))).await;
+        } else {
+            log.cause = Some("screen_error");
+        }
+        log.settled_micros = finish_reply(&job, status, refusal, body, Settle::NoCall).await;
+        (log.status, log.refusal, log.total_ms) = (status, refusal.map(Refusal::code), started.elapsed().as_millis() as u64);
+        log_reply(&log);
+        let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body }))).await;
+        return;
+    }
+    // 2. The call.
     let mut stream = job.provider.stream(job.req.clone());
     let mut body = String::new();
-    let mut first_delta_ms = None;
     let mut usage = None;
-    let status = loop {
-        let deadline = if first_delta_ms.is_none() { first_deadline.min(total_deadline) } else { total_deadline };
+    let mut status = loop {
+        let deadline = if log.first_delta_ms.is_none() { first_deadline.min(total_deadline) } else { total_deadline };
         let item = match tokio::time::timeout_at(deadline, stream.next()).await {
-            Err(_) => break "failed",
-            Ok(None) => break "failed",
-            Ok(Some(Err(_))) => break "failed",
+            Err(_) => {
+                log.cause = Some("deadline");
+                break "failed";
+            }
+            Ok(None) => {
+                log.cause = Some("no_usage");
+                break "failed";
+            }
+            Ok(Some(Err(e))) => {
+                log.cause = Some(match e {
+                    LlmError::Unavailable => "unavailable",
+                    LlmError::RateLimited => "rate_limited",
+                    LlmError::Timeout => "timeout",
+                });
+                break "failed";
+            }
             Ok(Some(Ok(item))) => item,
         };
         match item {
             Chunk::Delta(text) => {
-                first_delta_ms.get_or_insert_with(|| started.elapsed().as_millis() as u64);
+                log.first_delta_ms.get_or_insert_with(|| started.elapsed().as_millis() as u64);
                 body.push_str(&text);
                 if events.send(event("delta", json!({ "text": text }))).await.is_err() {
                     break "stopped";
@@ -515,36 +629,47 @@ async fn run_reply(job: Job, events: mpsc::Sender<Event>) {
     drop(stream);
     truncate(&mut body);
     let usage = if status == "complete" { usage } else { None };
-    let settled = finish_reply(&job, status, &body, usage).await;
-    log_reply(&ReplyLog {
-        conversation_id: job.conversation_id,
-        message_id: job.message_id,
-        persona: job.persona,
-        backend: job.provider.backend(),
-        model: job.cfg.model.clone(),
-        status,
-        refusal: None,
-        tokens_in: usage.map(|u| u.0),
-        tokens_out: usage.map(|u| u.1),
-        reserved_micros: job.reserved,
-        settled_micros: settled,
-        first_delta_ms,
-        total_ms: started.elapsed().as_millis() as u64,
-    });
-    let _ = events.send(event("end", json!({ "status": status, "refusal": Value::Null, "body": body }))).await;
+    (log.tokens_in, log.tokens_out) = (usage.map(|u| u.0), usage.map(|u| u.1));
+    log.vendor_cost_micros = CALL.try_with(|c| c.vendor_cost_micros.get()).ok().flatten();
+    // 3. The reply, before it's stored, whatever its status (AC-010-36).
+    let mut refusal = None;
+    if !body.is_empty() {
+        let (label, ms, screened) = screen_text(&job, "output", &body, None).await;
+        (log.screen_out, log.screen_out_ms) = (label, Some(ms));
+        match screened {
+            Ok(ScreenResult::Pass) => {}
+            Ok(ScreenResult::Flagged(_)) => {
+                (status, refusal) = ("refused", Some(Refusal::Withheld));
+                body = Refusal::Withheld.body().to_owned();
+            }
+            Err(_) => {
+                status = "failed";
+                log.cause = Some("screen_error");
+                body.clear();
+            }
+        }
+    }
+    log.settled_micros = finish_reply(&job, status, refusal, &body, Settle::Call(usage)).await;
+    (log.status, log.refusal, log.total_ms) = (status, refusal.map(Refusal::code), started.elapsed().as_millis() as u64);
+    log_reply(&log);
+    let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body }))).await;
 }
 
-async fn finish_reply(job: &Job, status: &str, body: &str, usage: Option<(u32, u32, i64)>) -> Option<i64> {
+async fn finish_reply(job: &Job, status: &str, refusal: Option<Refusal>, body: &str, settle: Settle) -> Option<i64> {
     let result: Result<Option<i64>, sqlx::Error> = async {
         let mut tx = job.pool.begin().await?;
-        sqlx::query("UPDATE chat_message SET status = $2, body = $3, completed_at = now() WHERE id = $1 AND status = 'streaming'")
+        sqlx::query("UPDATE chat_message SET status = $2, body = $3, refusal = $4, completed_at = now() WHERE id = $1 AND status = 'streaming'")
             .bind(job.message_id)
             .bind(status)
             .bind(body)
+            .bind(refusal.map(Refusal::code))
             .execute(&mut *tx)
             .await?;
         sqlx::query("UPDATE chat_conversation SET last_message_at = now() WHERE id = $1").bind(job.conversation_id).execute(&mut *tx).await?;
-        let settled = ledger::settle(&mut tx, job.usage_id, usage).await?;
+        let settled = match settle {
+            Settle::Call(usage) => ledger::settle(&mut tx, job.usage_id, usage).await?,
+            Settle::NoCall => ledger::settle_none(&mut tx, job.usage_id).await?,
+        };
         tx.commit().await?;
         Ok(settled)
     }

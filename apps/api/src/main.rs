@@ -1,5 +1,6 @@
 //! Human Help Desk API: serves the JSON API under `/api` and the built SPA for everything else.
 
+mod api_key;
 mod auth;
 mod chat;
 mod db;
@@ -220,9 +221,9 @@ async fn main() -> ExitCode {
     }
 
     // The chat backend and its budgets (AC-010-3, AC-010-4). An unknown backend or a bad config entry stops startup.
-    let chat_backend = match llm::provider_from_env(std::env::var("LLM_BACKEND").ok().as_deref()) {
-        Ok(Some(provider)) => match llm::ChatConfig::load(llm::CONFIG_JSON, provider.backend()) {
-            Ok(cfg) => Some((provider, cfg)),
+    let chat_backend = match llm::provider_from_env(|name| std::env::var(name).ok()) {
+        Ok(Some((provider, screen))) => match llm::ChatConfig::load(llm::CONFIG_JSON, provider.backend()) {
+            Ok(cfg) => Some((provider, cfg, screen)),
             Err(e) => {
                 tracing::error!(error = %e, "startup failed, not serving requests");
                 return ExitCode::FAILURE;
