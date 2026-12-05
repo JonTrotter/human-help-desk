@@ -36,6 +36,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
+| [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
@@ -409,6 +410,20 @@ Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no k
 - **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
 - **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
 - **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
+
+## CHG-034: Observability on AWS
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It builds after CHG-030's build (PR #72) merges. The build touches `infra/aws/`, so Jon merges it, then re-applies the bootstrap once. It costs nothing inside CloudWatch's free tier.
+
+- **Spec:** SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-034-aws-observability/`
+- **API (planned):** no new route. Every response gets an `x-request-id` header.
+- **Backend (planned):** `observe.rs` (request IDs and the one `request` line per request, replacing `TraceLayer` in `main.rs`), the checker's structured `probe` line (`apps/checker/src/main.rs`)
+- **Frontend (planned):** `lib/legal-content.ts` (Privacy Policy: server logs)
+- **AWS (planned):** `infra/aws/stack/observability.tf` (four metric filters, five alarms, two saved Logs Insights queries), the base layer's SNS topic policy, `hhd-tofu`'s policy and boundary in the bootstrap, the "When an alarm fires" section of `infra/aws/README.md`
+- **Data:** none
+- **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`, `ac_013_13`, `ac_002_19`), the checker's tests (`ac_013_5`, `ac_013_13`), `infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl` (`ac_013_9`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy test (`ac_013_11`), `lib/legal-content.test.ts`
+- **Decisions:** Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q397 (this change next), Q398 (CloudWatch now), Q399 (request logs and IDs), Q400 (what never reaches the logs), Q401 (metrics), Q402 (alarms and delivery), Q403 (health checks), Q404 (Privacy Policy), Q405 (what's left out)
 
 ## CHG-035: Scheduled seed generator
 
