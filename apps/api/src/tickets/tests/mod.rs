@@ -512,6 +512,7 @@ fn ac_006_13_list_query_defaults_and_validation() {
     let q = list_query(&[]).unwrap();
     assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Open, None, 1), "tab defaults to open, page to 1");
     assert!(!q.mine, "mine defaults to off");
+    assert_eq!(q.visibility, None, "visibility defaults to none");
     let q = list_query(&[("tab", "resolved"), ("q", "  Coffee  "), ("page", "3")]).unwrap();
     assert_eq!((q.tab, q.q.as_deref(), q.page), (Tab::Resolved, Some("Coffee"), 3), "q is trimmed");
     assert_eq!(list_query(&[("tab", "all")]).unwrap().tab, Tab::All);
@@ -532,6 +533,13 @@ fn ac_006_13_list_query_defaults_and_validation() {
         vec![("tab", "open"), ("tab", "all")],
     ] {
         assert!(list_query(&bad).is_err(), "{bad:?}");
+    }
+    for repeated in [[("tab", "open"), ("tab", "all")], [("q", "a"), ("q", "b")], [("page", "1"), ("page", "1")]] {
+        assert_eq!(
+            list_query(&repeated),
+            Err("Send each of tab, q, page, mine and visibility at most once."),
+            "the repeated-parameter message names visibility (AC-006-13)"
+        );
     }
 }
 
@@ -773,6 +781,13 @@ async fn ac_006_14_values_are_bound_so_sql_in_q_is_just_text() {
         let (status, _, body) = h.list(Some(&ada), "?tab=all&q=%27%20OR%201%3D1%20--").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["total"], 0);
+        // AC-006-85: visibility only parses as an exact word, so SQL in it is a 400, never a query.
+        let (status, _, body) = h.list(Some(&ada), "?tab=all&visibility=public%27%20OR%201%3D1%20--").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_error(&body);
+        let (status, _, body) = h.list(Some(&ada), "?tab=all&visibility=private&q=%27%20OR%201%3D1%20--").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["total"], 0);
     })
     .await
 }
@@ -802,6 +817,26 @@ fn ac_006_19_mine_accepts_only_true_once() {
         assert!(list_query(&[("mine", bad)]).is_err(), "mine={bad:?}");
     }
     assert!(list_query(&[("mine", "true"), ("mine", "true")]).is_err(), "a repeated mine");
+}
+
+#[test]
+fn ac_006_85_visibility_accepts_only_public_or_private_once() {
+    assert_eq!(list_query(&[("visibility", "public")]).unwrap().visibility, Some(Visibility::Public));
+    assert_eq!(list_query(&[("visibility", "private")]).unwrap().visibility, Some(Visibility::Private));
+    let q = list_query(&[("tab", "all"), ("mine", "true"), ("visibility", "private"), ("q", "x"), ("page", "2")]).unwrap();
+    assert_eq!((q.tab, q.mine, q.visibility, q.page), (Tab::All, true, Some(Visibility::Private), 2), "combines");
+    for bad in ["", "PUBLIC", "Public", "all", "mine", " public", "public ", "true", "public' OR 1=1 --"] {
+        assert_eq!(
+            list_query(&[("visibility", bad)]),
+            Err("Set visibility to public or private, or leave it out."),
+            "visibility={bad:?}"
+        );
+    }
+    assert_eq!(
+        list_query(&[("visibility", "public"), ("visibility", "public")]),
+        Err("Send each of tab, q, page, mine and visibility at most once."),
+        "a repeated visibility"
+    );
 }
 
 #[test]

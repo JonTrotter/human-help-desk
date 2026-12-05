@@ -4,7 +4,7 @@ title: Home portal
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201]
+decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201]
 ---
 
 # SPEC-004: Home portal
@@ -32,7 +32,7 @@ decisions: [Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q2
 - **AC-004-10** (CHG-012): While the visitor is signed in, Home shall show a "My open tickets" section after "What do you need?" and before "Trending articles". It contains:
   - the open count from `GET /api/tickets?tab=open&mine=true&page=1`, as a caption in tabular figures ("3 open")
   - the 5 newest open tickets from that response
-  - a "Go to Ticket Queue" link to `/tickets`
+  - a "Go to Ticket Queue" link to `/tickets?show=mine`, so the queue opens on the same tickets the section lists (CHG-037, Q432)
 - **AC-004-11** (CHG-012): Each ticket in the section shall show its number in the Mono style, a priority chip (`P1`–`P4` in text, never color alone), its summary as a link to `/tickets/:number`, its state label (style guide §6) and its created time (`2026-12-01 09:14 UTC`). The order is newest first.
 - **AC-004-12** (CHG-012): The section shall have its own states (§7):
   - **Loading:** 3 skeleton rows, with no shimmer under `prefers-reduced-motion`.
@@ -120,3 +120,6 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 - **AC-004-22** (modified): "Human status" spans the full width only while no tickets section shows: sign-in status is loading, or a `401` has hidden "My open tickets" (AC-004-13). Signed out, "Recent public tickets" always renders (its loading, empty or error state included), so the two-column row holds.
 - **AC-004-23** (modified): the DOM order is the tickets section, "Human status", "Trending articles". The no-horizontal-scroll check covers signed-out Home with "Recent public tickets".
 
+## Modified by CHG-037 (the queue's Show menu)
+
+- **AC-004-10** (modified): the "Go to Ticket Queue" link goes to `/tickets?show=mine`, so it opens on the same tickets the section lists (open, the account's own). The link's text is unchanged (Q432). Tests: `HomePage.test.tsx` (`AC-004-10 Go to Ticket Queue opens My tickets`, and the updated `href` in the AC-004-10 section test), `e2e/home-my-tickets.spec.ts` (the updated `href`, then follows it and sees "My tickets" selected). Archived in `changes/archive/CHG-037-queue-show-filter/`.

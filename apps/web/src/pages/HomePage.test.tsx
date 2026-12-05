@@ -257,6 +257,13 @@ const ticketCalls = () =>
 describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
   const section = () => screen.getByRole('region', { name: 'My open tickets' })
 
+  it('AC-004-10 Go to Ticket Queue opens My tickets', async () => {
+    me = ADA
+    renderAt('/')
+    const link = await waitFor(() => within(section()).getByRole('link', { name: 'Go to Ticket Queue' }))
+    expect(link).toHaveAttribute('href', '/tickets?show=mine')
+  })
+
   it('AC-004-10: signed in, shows the section between What do you need? and Trending articles, with the open count and a queue link', async () => {
     me = ADA
     renderAt('/')
@@ -264,7 +271,7 @@ describe('Home: My open tickets (SPEC-004, CHG-012)', () => {
     expect(rows).toHaveLength(5)
     const count = within(section()).getByText('7 open')
     expect(count).toHaveClass('text-caption', 'tabular-nums')
-    expect(within(section()).getByRole('link', { name: 'Go to Ticket Queue' })).toHaveAttribute('href', '/tickets')
+    expect(within(section()).getByRole('link', { name: 'Go to Ticket Queue' })).toHaveAttribute('href', '/tickets?show=mine')
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     // AC-004-15 (CHG-013): Human status sits between My open tickets and Trending articles.
     expect(headings).toEqual(['What do you need?', 'My open tickets', 'Human status', 'Trending articles', 'Chat with a human-support agent'])

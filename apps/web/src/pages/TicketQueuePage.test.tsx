@@ -16,6 +16,7 @@ const item = (n: number): QueueItem => ({
   state: n % 2 ? 'waiting_on_human' : 'new',
   createdAt: '2026-12-01T09:14:05Z',
   affectedHuman: 'Dave (Senior Engineer, 14 yrs)',
+  isPublic: n % 2 === 0,
 })
 
 let me: typeof ME | null
@@ -265,6 +266,176 @@ describe('Ticket Queue with deleted text (CHG-026)', () => {
     deletedFirst = true
     const { container } = renderAt('/tickets')
     await screen.findByRole('link', { name: 'Ticket text deleted' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)', () => {
+  const showMenu = () => screen.findByRole('combobox', { name: 'Show' })
+
+  it('AC-006-89 signed in shows the Show menu with four options in order', async () => {
+    renderAt('/tickets')
+    const menu = await showMenu()
+    expect(menu.tagName).toBe('SELECT')
+    expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All tickets',
+      'My tickets',
+      'Public',
+      'Not public',
+    ])
+    expect(menu).toHaveValue('all')
+    // It comes before the filter input in the filter row.
+    const filter = screen.getByLabelText('Filter tickets')
+    expect(menu.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    ['', null, null],
+    ['&show=mine', 'true', null],
+    ['&show=public', null, 'public'],
+    ['&show=private', null, 'private'],
+  ])('AC-006-89 each option sends its parameters (%s)', async (show, mine, visibility) => {
+    renderAt(`/tickets?tab=all${show}`)
+    await screen.findByRole('table')
+    const call = listCalls().at(-1)!
+    expect(call.searchParams.get('mine')).toBe(mine)
+    expect(call.searchParams.get('visibility')).toBe(visibility)
+    expect(call.searchParams.get('tab')).toBe('all')
+  })
+
+  it('AC-006-89 choosing an option updates the URL, keeps tab and q, resets page', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?tab=all&q=coffee&page=2')
+    const menu = await showMenu()
+    await screen.findByRole('table')
+    await user.selectOptions(menu, 'My tickets')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=mine'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&mine=true'))
+    expect(screen.getByRole('combobox', { name: 'Show' })).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Show' })).toHaveValue('mine')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'Not public')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=private'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('visibility')).toBe('private'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'All tickets')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee'))
+  })
+
+  it('AC-006-89 tabs, pagination and the filter keep show', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?show=public')
+    await screen.findByRole('table')
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved&show=public')
+    const nav = screen.getByRole('navigation', { name: 'Pagination' })
+    expect(within(nav).getByRole('link', { name: 'Page 2' })).toHaveAttribute('href', '/tickets?show=public&page=2')
+    await user.type(screen.getByLabelText('Filter tickets'), 'coffee')
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(location).toBe('/tickets?q=coffee&show=public'))
+  })
+
+  it('AC-006-89 mobile Load more keeps show', async () => {
+    const user = userEvent.setup()
+    desktop = false
+    total = 25
+    renderAt('/tickets?show=mine')
+    await screen.findByRole('list', { name: 'Tickets' })
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(location).toBe('/tickets?show=mine&page=2'))
+    expect(listCalls().every((u) => u.searchParams.get('mine') === 'true')).toBe(true)
+  })
+
+  it('AC-006-89 an unknown show is All tickets', async () => {
+    renderAt('/tickets?show=everything')
+    const menu = await showMenu()
+    await screen.findByRole('table')
+    expect(menu).toHaveValue('all')
+    const call = listCalls().at(-1)!
+    expect(call.searchParams.has('mine') || call.searchParams.has('visibility')).toBe(false)
+    expect(screen.queryByText('everything')).not.toBeInTheDocument()
+  })
+
+  it('AC-006-89 AC-006-17 signed out or loading renders no menu', async () => {
+    me = null
+    const { unmount } = renderAt('/tickets')
+    expect(screen.queryByRole('combobox', { name: 'Show' })).not.toBeInTheDocument()
+    await screen.findByRole('table')
+    expect(screen.queryByRole('combobox', { name: 'Show' })).not.toBeInTheDocument()
+    unmount()
+    // Signed out, show=mine still asks for mine, which gets the sign-in prompt that returns here.
+    renderAt('/tickets?show=mine')
+    expect(await screen.findByRole('heading', { name: 'Sign in to see your tickets' })).toBeInTheDocument()
+    expect(listCalls().at(-1)?.searchParams.get('mine')).toBe('true')
+    const link = screen.getByRole('link', { name: 'Sign in to continue' })
+    expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('/tickets?show=mine')
+  })
+
+  it.each([true, false])('AC-006-90 public rows and cards show a Public badge (desktop %s)', async (wide) => {
+    desktop = wide
+    renderAt('/tickets')
+    await screen.findByRole('link', { name: 'Human issue number 2' })
+    const badges = screen.getAllByText('Public', { selector: 'span' })
+    expect(badges).toHaveLength(1)
+    expect(badges[0]).toHaveClass('text-caption', 'bg-accent', 'text-accent-foreground')
+    if (wide) {
+      const rows = within(screen.getByRole('table')).getAllByRole('row')
+      expect(within(rows[2]).getAllByRole('cell')[4]).toHaveTextContent(/^New\s*Public$/)
+      expect(within(rows[1]).queryByText('Public')).not.toBeInTheDocument()
+    } else {
+      const cards = within(screen.getByRole('list', { name: 'Tickets' })).getAllByRole('listitem')
+      expect(within(cards[1]).getByText('Public')).toBeInTheDocument()
+      expect(within(cards[0]).queryByText('Public')).not.toBeInTheDocument()
+    }
+  })
+
+  it('AC-006-90 signed out shows no badge', async () => {
+    me = null
+    renderAt('/tickets')
+    await screen.findByRole('link', { name: 'Human issue number 2' })
+    expect(screen.queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['mine', 'My tickets'],
+    ['public', 'Public'],
+    ['private', 'Not public'],
+  ])('AC-006-91 empty view names the Show option (%s)', async (show, label) => {
+    total = 0
+    renderAt(`/tickets?show=${show}`)
+    expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
+    expect(screen.getByText(`No tickets in this tab match “${label}”.`)).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
+  })
+
+  it('AC-006-91 with q the existing line wins', async () => {
+    total = 0
+    renderAt('/tickets?show=mine&q=coffee')
+    expect(await screen.findByText('Nothing in this tab matches “coffee”.')).toBeInTheDocument()
+    expect(screen.queryByText(/No tickets in this tab match/)).not.toBeInTheDocument()
+  })
+
+  it('AC-006-16 opening a show link restores the view', async () => {
+    renderAt('/tickets?tab=resolved&show=private')
+    const menu = await showMenu()
+    await screen.findByRole('table')
+    expect(menu).toHaveValue('private')
+    expect(within(screen.getByRole('navigation', { name: 'Ticket tabs' })).getByRole('link', { name: /Resolved/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(listCalls().at(-1)?.search).toBe('?tab=resolved&page=1&visibility=private')
+  })
+
+  it.each([true, false])('AC-006-89 AC-006-90 has no axe violations with the menu and badges, in both themes (desktop %s)', async (wide) => {
+    desktop = wide
+    const { container } = renderAt('/tickets?tab=all&show=public')
+    await showMenu()
+    await screen.findByRole('link', { name: 'Human issue number 2' })
     expect((await axe(container)).violations).toEqual([])
     document.documentElement.classList.add('dark')
     expect((await axe(container)).violations).toEqual([])

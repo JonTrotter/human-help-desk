@@ -175,6 +175,15 @@ fn ac_006_62_rejects_each_rule() {
         (set("/description", "See www.example.test for more.".into()), "forbidden_text"),
         (set("/replies/0", "Write to riley at the office, @riley.".into()), "forbidden_text"),
         (set("/description", "Call 5551234 for help.".into()), "forbidden_text"),
+        // Issue #86, L1: separators don't split a phone number, and invisible format characters are refused.
+        (set("/description", "Call 555-123-4567 for help.".into()), "forbidden_text"),
+        (set("/replies/0", "Call (555) 123 4567 for help.".into()), "forbidden_text"),
+        (set("/description", "Call 555.123.4567 for help.".into()), "forbidden_text"),
+        (set("/description", "See ht\u{200B}tps://example.test for more.".into()), "forbidden_text"),
+        (set("/replies/1", "Write to riley\u{200D}\u{FF20}example.test about it.".into()), "forbidden_text"),
+        (set("/summary", "Human renamed the file \u{202E}fdp.exe".into()), "forbidden_text"),
+        (set("/affectedHuman/role", "Dev\u{2066}ops\u{2069}".into()), "forbidden_text"),
+        (set("/replies/2", "Soft\u{00AD}hyphen here.".into()), "forbidden_text"),
         (set("/replies/1", "Cachet here, reporting back.".into()), "persona_handle"),
         (set("/description", "Ask backlog-bram about it.".into()), "persona_handle"),
         (set("/affectedHuman/name", "Backlog Bram".into()), "persona_name"),
@@ -184,6 +193,8 @@ fn ac_006_62_rejects_each_rule() {
         assert_eq!(parse(&out, &p).err(), Some(rule), "{out}");
     }
     assert!(parse(&set("/description", "Call 555123 for help.".into()), &p).is_ok(), "6 digits are allowed");
+    assert!(parse(&set("/description", "Call 555-123 for help.".into()), &p).is_ok(), "6 digits with a separator are allowed");
+    assert!(parse(&set("/description", "In 2026 there were 47 tabs open.".into()), &p).is_ok(), "words split digit runs");
     assert!(parse(&set("/summary", "s".repeat(69).into()), &p).is_ok(), "69 characters is under 70");
 }
 
@@ -254,4 +265,14 @@ async fn ac_006_68_chat_message_cannot_reach_the_seed_pool() {
         let out = fake_text(&chat_system, &user).await;
         assert!(crate::llm::fake::REPLY_POOLS[0].contains(&out.as_str()), "{out}");
     }
+}
+
+/// Issue #86, L4: the answer cap is derived from `maxOutputTokens` and leaves room for a full, valid answer.
+#[test]
+fn ac_006_65_response_cap_follows_max_output_tokens() {
+    use crate::tickets::generator::{response_cap_bytes, RESPONSE_BYTES_PER_TOKEN};
+    assert_eq!(response_cap_bytes(1200), 1200 * RESPONSE_BYTES_PER_TOKEN);
+    assert_eq!(response_cap_bytes(1), RESPONSE_BYTES_PER_TOKEN);
+    let p = plan(DAY);
+    assert!(good(&p).to_string().len() < response_cap_bytes(cfg().model.max_output_tokens), "a valid answer fits");
 }

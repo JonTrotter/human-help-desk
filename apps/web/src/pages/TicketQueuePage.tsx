@@ -12,12 +12,15 @@ import {
   PRIORITY_LABELS,
   QUEUE_MAX_QUERY,
   QUEUE_PAGE_SIZE,
+  QUEUE_SHOWS,
   QUEUE_TABS,
   SignedOutError,
+  showParams,
   stateLabel,
   DELETED_TEXT,
   type QueueItem,
   type QueuePage,
+  type QueueShow,
   type QueueTab,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
@@ -44,21 +47,27 @@ function useIsDesktop() {
 type View = { key: string; pages: number; items: QueueItem[]; total: number; counts: QueuePage['counts'] }
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'signed-out' } | { status: 'ok'; view: View }
 
-/** The URL is untrusted: unknown tabs fall back to Open, bad pages to 1, and `q` is cleaned like the KB's. */
+/**
+ * The URL is untrusted: unknown tabs fall back to Open, unknown shows to All tickets (AC-006-89), bad pages to 1,
+ * and `q` is cleaned like the KB's.
+ */
 function readParams(params: URLSearchParams) {
   const rawTab = params.get('tab')
   const tab: QueueTab = QUEUE_TABS.some((t) => t.value === rawTab) ? (rawTab as QueueTab) : 'open'
   const q = cleanQuery(params.get('q') ?? '').text
   const rawPage = params.get('page') ?? ''
   const page = /^\d{1,6}$/.test(rawPage) && Number(rawPage) >= 1 ? Math.min(Number(rawPage), MAX_PAGE) : 1
-  return { tab, q, page }
+  const rawShow = params.get('show')
+  const show: QueueShow = QUEUE_SHOWS.some((s) => s.value === rawShow) ? (rawShow as QueueShow) : 'all'
+  return { tab, q, page, show }
 }
 
 /** A link that restores the view (AC-006-16). Defaults stay out of the URL. */
-function queueHref({ tab, q, page }: { tab: QueueTab; q: string; page: number }) {
+function queueHref({ tab, q, show, page }: { tab: QueueTab; q: string; show: QueueShow; page: number }) {
   const params = new URLSearchParams()
   if (tab !== 'open') params.set('tab', tab)
   if (q) params.set('q', q)
+  if (show !== 'all') params.set('show', show)
   if (page > 1) params.set('page', String(page))
   const search = params.toString()
   return search ? `/tickets?${search}` : '/tickets'
@@ -74,7 +83,22 @@ function PriorityChip({ priority }: { priority: QueueItem['priority'] }) {
 
 const typeName = (slug: string) => ticketTypeFor(slug)?.name ?? slug
 
-function TicketTable({ items }: { items: QueueItem[] }) {
+/** Marks a ticket anyone can read (AC-006-90): a word in a pill, never color alone. */
+function PublicBadge({ item }: { item: QueueItem }) {
+  if (item.isPublic !== true) return null
+  return <span className="inline-flex rounded-full bg-accent px-2 py-0.5 text-caption text-accent-foreground">Public</span>
+}
+
+function StateWithBadge({ item, badge }: { item: QueueItem; badge: boolean }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span>{stateLabel(item.state)}</span>
+      {badge && <PublicBadge item={item} />}
+    </span>
+  )
+}
+
+function TicketTable({ items, badge }: { items: QueueItem[]; badge: boolean }) {
   const th = 'px-4 py-2 text-left text-caption text-muted-foreground'
   return (
     <table className="w-full rounded-lg border bg-card">
@@ -104,7 +128,9 @@ function TicketTable({ items }: { items: QueueItem[] }) {
               </Link>
               <p className="text-caption text-muted-foreground">{affectedText(t)}</p>
             </td>
-            <td className="px-4 py-3 text-small">{stateLabel(t.state)}</td>
+            <td className="px-4 py-3 text-small">
+              <StateWithBadge item={t} badge={badge} />
+            </td>
             <td className="px-4 py-3 text-caption whitespace-nowrap text-muted-foreground">{isoDateTime(t.createdAt)}</td>
           </tr>
         ))}
@@ -126,7 +152,7 @@ function affectedText(t: QueueItem) {
   return t.contentDeleted === true ? DELETED_TEXT.affectedHuman : t.affectedHuman
 }
 
-function TicketCards({ items }: { items: QueueItem[] }) {
+function TicketCards({ items, badge }: { items: QueueItem[]; badge: boolean }) {
   return (
     <ul aria-label="Tickets" className="flex flex-col gap-3">
       {items.map((t) => (
@@ -141,7 +167,7 @@ function TicketCards({ items }: { items: QueueItem[] }) {
           </Link>
           <p className="text-caption text-muted-foreground">{affectedText(t)}</p>
           <div className="flex flex-wrap justify-between gap-2 text-caption">
-            <span>{stateLabel(t.state)}</span>
+            <StateWithBadge item={t} badge={badge} />
             <span className="text-muted-foreground">{isoDateTime(t.createdAt)}</span>
           </div>
         </li>
@@ -152,7 +178,9 @@ function TicketCards({ items }: { items: QueueItem[] }) {
 
 /** Page numbers to show: the first, the last, and the current page with its neighbours. */
 function pageList(current: number, last: number): (number | 'gap')[] {
-  const wanted = [...new Set([1, current - 1, current, current + 1, last])].filter((p) => p >= 1 && p <= last).sort((a, b) => a - b)
+  const wanted = [...new Set([1, current - 1, current, current + 1, last])]
+    .filter((p) => p >= 1 && p <= last)
+    .sort((a, b) => a - b)
   const out: (number | 'gap')[] = []
   wanted.forEach((p, i) => {
     if (i > 0 && p - wanted[i - 1] > 1) out.push('gap')
@@ -241,24 +269,32 @@ function Skeleton() {
 export function TicketQueuePage() {
   const me = useMe()
   const filterId = useId()
+  const showId = useId()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
-  const { tab, q, page } = readParams(params)
+  const { tab, q, page, show } = readParams(params)
   const desktop = useIsDesktop()
   const [input, setInput] = useState(q)
   const [shownQuery, setShownQuery] = useState(q)
   if (q !== shownQuery) {
-    // The URL changed (a link, back or forward): show its filter in the field.
+    // The URL changed (a link, back, forward or our own filter): show its filter in the field.
     setShownQuery(q)
     setInput(q)
   }
+  // The filter and Show menu the page last asked for. React Router commits a navigation in a transition, so a
+  // handler that runs before it lands (clear the filter, then pick a Show option) would otherwise rebuild the
+  // URL from this render's stale `q` or `show` and undo the change.
+  const wanted = useRef({ q, show })
+  useEffect(() => {
+    wanted.current = { q, show }
+  }, [q, show])
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
   const viewRef = useRef<View | null>(null)
 
   useEffect(() => {
-    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${reload}`
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${reload}`
     const prev = viewRef.current
     // Mobile keeps what it has and appends (AC-006-16). Anything else loads afresh.
     const appending = !desktop && prev?.key === key && prev.pages < page
@@ -275,12 +311,18 @@ export function TicketQueuePage() {
       let last: QueuePage | undefined
       // Mobile opens `?page=N` by loading pages 1 to N, in order.
       for (let p = from; p <= page; p++) {
-        last = await fetchTicketQueue({ tab, q: q || undefined, page: p }, ctrl.signal)
+        last = await fetchTicketQueue({ tab, q: q || undefined, page: p, ...showParams(show) }, ctrl.signal)
         items = [...items, ...last.tickets]
         if (items.length >= last.total) break
       }
       if (!last) return
-      const view: View = { key, pages: page, items, total: last.total, counts: last.counts }
+      const view: View = {
+        key,
+        pages: page,
+        items,
+        total: last.total,
+        counts: last.counts,
+      }
       viewRef.current = view
       setLoad({ status: 'ok', view })
       setLoadingMore(false)
@@ -291,17 +333,23 @@ export function TicketQueuePage() {
       setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
     })
     return () => ctrl.abort()
-  }, [desktop, tab, q, page, reload])
+  }, [desktop, tab, q, show, page, reload])
 
   function setFilter(next: string, options?: { replace?: boolean }) {
-    setParams(new URLSearchParams(queueHref({ tab, q: next, page: 1 }).split('?')[1] ?? ''), options)
+    wanted.current = { ...wanted.current, q: next }
+    setParams(new URLSearchParams(queueHref({ tab, q: next, show: wanted.current.show, page: 1 }).split('?')[1] ?? ''), options)
+  }
+
+  /** Applies on change: it only reloads the list, and focus stays on the menu (AC-006-89, WCAG 3.2.2). */
+  function setShow(next: QueueShow) {
+    wanted.current = { ...wanted.current, show: next }
+    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: next, page: 1 }).split('?')[1] ?? ''))
   }
 
   function submit(e: FormEvent) {
     e.preventDefault()
     const next = cleanQuery(input).text
     setInput(next)
-    setShownQuery(next)
     setFilter(next)
   }
 
@@ -350,7 +398,7 @@ export function TicketQueuePage() {
             return (
               <li key={t.value}>
                 <Link
-                  to={queueHref({ tab: t.value, q, page: 1 })}
+                  to={queueHref({ tab: t.value, q, show, page: 1 })}
                   aria-current={current ? 'page' : undefined}
                   className={cn(
                     '-mb-px inline-flex border-b-2 px-3 py-2 text-label',
@@ -365,29 +413,50 @@ export function TicketQueuePage() {
         </ul>
       </nav>
 
-      <form role="search" onSubmit={submit} className="mt-4 flex gap-2">
-        <label htmlFor={filterId} className="sr-only">
-          Filter tickets
-        </label>
-        <div className="flex h-[var(--layout-control-height)] flex-1 items-center gap-2 rounded-md border border-input bg-card px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
-          <Search aria-hidden className="size-4 text-placeholder" />
-          <input
-            id={filterId}
-            type="search"
-            value={input}
-            maxLength={QUEUE_MAX_QUERY}
-            onChange={(e) => {
-              setInput(e.target.value)
-              if (e.target.value === '' && q) {
-                setShownQuery('')
-                setFilter('', { replace: true })
-              }
-            }}
-            placeholder="Filter by number or summary…"
-            className="flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
-          />
+      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+        {me && (
+          // Signed in only (AC-006-89). Signed out, every ticket is public, so there's nothing to choose.
+          <div className="flex items-center gap-2">
+            <label htmlFor={showId} className="text-label">
+              Show
+            </label>
+            <select
+              id={showId}
+              value={show}
+              onChange={(e) => setShow(e.target.value as QueueShow)}
+              className="h-[var(--layout-control-height)] rounded-md border border-input bg-card px-3 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {QUEUE_SHOWS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="flex flex-1 gap-2">
+          <label htmlFor={filterId} className="sr-only">
+            Filter tickets
+          </label>
+          <div className="flex h-[var(--layout-control-height)] flex-1 items-center gap-2 rounded-md border border-input bg-card px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+            <Search aria-hidden className="size-4 text-placeholder" />
+            <input
+              id={filterId}
+              type="search"
+              value={input}
+              maxLength={QUEUE_MAX_QUERY}
+              onChange={(e) => {
+                setInput(e.target.value)
+                if (e.target.value === '' && wanted.current.q) {
+                  setFilter('', { replace: true })
+                }
+              }}
+              placeholder="Filter by number or summary…"
+              className="flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
+            />
+          </div>
+          <Button type="submit">Filter</Button>
         </div>
-        <Button type="submit">Filter</Button>
       </form>
 
       <section aria-label="Tickets" className="mt-6">
@@ -417,7 +486,11 @@ export function TicketQueuePage() {
           <Panel>
             <p className="text-label">No tickets yet</p>
             <p className="text-small text-muted-foreground">
-              {q ? `Nothing in this tab matches “${q}”.` : 'Your humans are behaving. Suspicious, but noted.'}
+              {q
+                ? `Nothing in this tab matches “${q}”.`
+                : show !== 'all'
+                  ? `No tickets in this tab match “${QUEUE_SHOWS.find((s) => s.value === show)?.label}”.`
+                  : 'Your humans are behaving. Suspicious, but noted.'}
             </p>
             <Button asChild variant="secondary">
               <Link to="/tickets/new">Submit a Ticket</Link>
@@ -425,18 +498,18 @@ export function TicketQueuePage() {
           </Panel>
         ) : view && desktop ? (
           <>
-            <TicketTable items={view.items} />
-            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, page: p })} />
+            <TicketTable items={view.items} badge={!signedOut} />
+            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, show, page: p })} />
           </>
         ) : view ? (
           <>
-            <TicketCards items={view.items} />
+            <TicketCards items={view.items} badge={!signedOut} />
             {view.items.length < view.total && (
               <div className="mt-4 flex justify-center">
                 <Button
                   variant="secondary"
                   disabled={loadingMore}
-                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, page: view.pages + 1 }).split('?')[1]), { replace: true })}
+                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, show, page: view.pages + 1 }).split('?')[1]), { replace: true })}
                 >
                   {loadingMore ? 'Loading…' : 'Load more'}
                 </Button>
