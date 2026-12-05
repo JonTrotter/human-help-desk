@@ -3,7 +3,8 @@
   "useCases": {
     "chat": { "monthlyEnvelopeUsd": 8, "userDailyUsd": 0.03, "maxOutputTokens": 300, "historyTurns": 20 },
     "moderation": { "monthlyEnvelopeUsd": 1 },
-    "seed": { "monthlyEnvelopeUsd": 1, "maxOutputTokens": 1200 }
+    "seed": { "monthlyEnvelopeUsd": 1, "maxOutputTokens": 1200 },
+    "suggest": { "monthlyEnvelopeUsd": 2, "maxOutputTokens": 300 }
   },
   "backends": {
     "fake": { "chat": { "model": "fake-chat-1", "inputUsdPerMTok": 0.10, "outputUsdPerMTok": 0.50 } },

@@ -7,7 +7,7 @@ use futures_util::stream;
 use super::{ChatRequest, ChatStream, Chunk, Finish, LlmError, LlmProvider, Role};
 use crate::{
     chat::{personas::AGENT_PERSONAS, prompt::PERSONA_LINE_PREFIX},
-    tickets::generator::SEED_PROMPT_FIRST_LINE,
+    tickets::{generator::SEED_PROMPT_FIRST_LINE, suggest::SUGGEST_PROMPT_FIRST_LINE},
 };
 
 #[cfg(test)]
@@ -109,6 +109,64 @@ pub fn seed_reply(user_turn: &str) -> String {
     .to_string()
 }
 
+/// The fake's answers to the suggest prompt (AC-006-79): 1, 2 and 3 suggestions, each passing the route's checks
+/// (AC-006-75). Titles and bodies, in the help desk voice.
+pub const SUGGEST_POOL: [&[(&str, &str)]; 3] = [
+    &[("Restart your human", "Ask your human to save their work, stand up, and sit back down. Log the time they agree.")],
+    &[
+        ("Clear the cache", "Have your human step away from the screen for 5 minutes and drink some water."),
+        ("Check the cables", "Confirm your human is plugged in to a charger, a chair, and a calendar."),
+    ],
+    &[
+        ("Restart your human", "Ask your human to sign out of everything, take a short walk, and sign back in."),
+        ("Lower the priority", "Tell your human it can wait until after lunch. Most things can."),
+        ("Escalate gently", "If the issue persists, book 15 minutes with your human and bring snacks."),
+    ],
+];
+
+/// The answer to a suggest request (AC-006-79): an entry from `SUGGEST_POOL` picked by FNV-1a of the user turn.
+/// `llm-flag-out` puts ` screen-flag` inside the first body; `llm-suggest-bad` puts a `!` in the first title.
+pub fn suggest_reply(user_turn: &str) -> String {
+    let t = user_turn.to_lowercase();
+    let items: Vec<serde_json::Value> = SUGGEST_POOL[(fnv1a64(user_turn) % 3) as usize]
+        .iter()
+        .enumerate()
+        .map(|(i, (title, body))| {
+            let title = if i == 0 && t.contains("llm-suggest-bad") { format!("{title}!") } else { (*title).to_owned() };
+            let body = if i == 0 && t.contains("llm-flag-out") { format!("{body} screen-flag") } else { (*body).to_owned() };
+            serde_json::json!({ "title": title, "body": body })
+        })
+        .collect();
+    serde_json::json!({ "suggestions": items }).to_string()
+}
+
+/// The suggest answer as chunks of 40 characters, with the chat markers' failures (AC-006-79, AC-010-2).
+fn suggest_stream(req: &ChatRequest, tokens_in: u32) -> ChatStream {
+    let user = last_user(req);
+    let out = suggest_reply(user);
+    let chars: Vec<char> = out.chars().collect();
+    let pieces: Vec<String> = chars.chunks(40).map(|c| c.iter().collect()).collect();
+    let n = pieces.len() as u32;
+    let done = Ok(Chunk::Usage { tokens_in, tokens_out: n, finish: Finish::Stop });
+    let all = || pieces.iter().cloned().map(|p| Ok(Chunk::Delta(p))).chain([done.clone()]).collect::<Vec<_>>();
+    let items: Vec<Result<Chunk, LlmError>> = match marker(user) {
+        Marker::Down => vec![Err(LlmError::Unavailable)],
+        Marker::RateLimited => vec![Err(LlmError::RateLimited)],
+        Marker::Cut => pieces.iter().take(2).cloned().map(|p| Ok(Chunk::Delta(p))).chain([Err(LlmError::Unavailable)]).collect(),
+        Marker::Slow => {
+            return Box::pin(stream::unfold(all().into_iter(), |mut it| async move {
+                let item = it.next()?;
+                if matches!(item, Ok(Chunk::Delta(_))) {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                Some((item, it))
+            }));
+        }
+        Marker::Long | Marker::FlagOut | Marker::None => all(),
+    };
+    Box::pin(stream::iter(items))
+}
+
 /// FNV-1a, 64-bit: picks the reply line from the last user turn.
 pub fn fnv1a64(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
@@ -177,6 +235,10 @@ impl LlmProvider for FakeProvider {
             let items: Vec<Result<Chunk, LlmError>> =
                 pieces.into_iter().map(|p| Ok(Chunk::Delta(p))).chain([Ok(Chunk::Usage { tokens_in, tokens_out: n, finish: Finish::Stop })]).collect();
             return Box::pin(stream::iter(items));
+        }
+        // So is the suggest prompt: no chat message can reach `SUGGEST_POOL` (AC-006-79, AC-010-2).
+        if req.system.starts_with(SUGGEST_PROMPT_FIRST_LINE) {
+            return suggest_stream(&req, tokens_in);
         }
         let words = deltas(Self::reply_line(&req));
         let usage = |tokens_out: usize, finish| Ok(Chunk::Usage { tokens_in, tokens_out: tokens_out as u32, finish });

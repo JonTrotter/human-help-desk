@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 
-use crate::llm::{ChatConfig, ModerationBudget, SeedConfig};
+use crate::llm::{ChatConfig, ModerationBudget, SeedConfig, SuggestConfig};
 
 /// Serializes every budget check, across accounts (AC-010-14).
 const BUDGET_LOCK: &str = "llm-budget";
@@ -152,6 +152,89 @@ pub async fn settle_stale_seed(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> 
     .rows_affected())
 }
 
+/// Suggested fixes' spend so far (AC-006-73), in micro-dollars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SuggestSpend {
+    pub month_all: i64,
+    pub day_all: i64,
+    pub month_suggest: i64,
+    pub day_suggest: i64,
+}
+
+/// The pure suggest budget rule (AC-006-73): the global monthly cap, the global daily budget, the `suggest`
+/// envelope and the `suggest` daily budget (the envelope / 30). Spend plus the reservation may reach a limit but
+/// not pass it. `true` means over budget.
+pub fn suggest_over(s: SuggestSpend, reserve: i64, c: &SuggestConfig) -> bool {
+    let over = |spent: i64, limit: i64| spent + reserve > limit;
+    over(s.month_all, c.model.monthly_cap_micros)
+        || over(s.day_all, c.model.global_daily_micros())
+        || over(s.month_suggest, c.envelope_micros)
+        || over(s.day_suggest, c.daily_micros())
+}
+
+/// Seconds an account waits between suggest requests, and its suggest requests per UTC day (AC-006-72).
+pub const SUGGEST_INTERVAL_SECS: i64 = 3;
+pub const SUGGEST_DAILY_LIMIT: i64 = 40;
+
+/// What the suggest gate decided (AC-006-72, AC-006-73).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestGate {
+    /// An account limit: 3 seconds or 40 a day.
+    Busy,
+    /// A budget.
+    Paused,
+    /// Reserved: the new row's id.
+    Reserved(i64),
+}
+
+/// Under the `llm-budget` lock, in one transaction (AC-006-72, AC-006-73): settles stale `suggest` reservations,
+/// checks the account's limits and then the budgets, and reserves one `suggest` row if both pass.
+pub async fn suggest_gate(
+    tx: &mut PgConnection,
+    owner_sub: &str,
+    backend: &str,
+    reserve_micros: i64,
+    c: &SuggestConfig,
+) -> Result<SuggestGate, sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").bind(BUDGET_LOCK).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE llm_usage SET status = 'settled', settled_at = now(), cost_micros = reserved_micros, usage_source = 'reserved' \
+         WHERE use_case = 'suggest' AND status = 'reserved' AND created_at < clock_timestamp() - interval '2 minutes'",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let (recent, today): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE created_at > clock_timestamp() - make_interval(secs => $2)), \
+                count(*) FILTER (WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') \
+         FROM llm_usage WHERE use_case = 'suggest' AND owner_sub = $1",
+    )
+    .bind(owner_sub)
+    .bind(SUGGEST_INTERVAL_SECS as f64)
+    .fetch_one(&mut *tx)
+    .await?;
+    if recent > 0 || today >= SUGGEST_DAILY_LIMIT {
+        return Ok(SuggestGate::Busy);
+    }
+    let (month_all, day_all, month_suggest, day_suggest): (i64, i64, i64, i64) = sqlx::query_as(
+        "WITH w AS (SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS month_start, \
+                           date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day_start), \
+              u AS (SELECT l.*, CASE WHEN l.status = 'settled' THEN l.cost_micros ELSE l.reserved_micros END AS spent \
+                    FROM llm_usage l, w WHERE l.created_at >= w.month_start) \
+         SELECT COALESCE(sum(spent), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE created_at >= (SELECT day_start FROM w)), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE use_case = 'suggest'), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE use_case = 'suggest' AND created_at >= (SELECT day_start FROM w)), 0)::bigint \
+         FROM u",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if suggest_over(SuggestSpend { month_all, day_all, month_suggest, day_suggest }, reserve_micros, c) {
+        return Ok(SuggestGate::Paused);
+    }
+    let id = reserve(tx, "suggest", Some(owner_sub), backend, &c.model.model, None, reserve_micros).await?;
+    Ok(SuggestGate::Reserved(id))
+}
+
 /// Settles a row at `0` with null tokens and `usage_source = 'none'`: no provider call was made (AC-010-13,
 /// AC-010-35). A row that is already settled is left alone. Returns `Some(0)` if this call settled it.
 pub async fn settle_none(tx: &mut PgConnection, usage_id: i64) -> Result<Option<i64>, sqlx::Error> {
@@ -272,6 +355,31 @@ mod tests {
                 assert_eq!(seed_over(s[0], s[1], s[2], r, &c), want, "{name} at {spent}");
             }
         }
+    }
+
+    #[test]
+    fn ac_006_73_each_budget_pauses() {
+        let c = SuggestConfig::load(CONFIG_JSON, "fake").unwrap();
+        let r = 500;
+        let limits = [c.model.monthly_cap_micros, c.model.global_daily_micros(), c.envelope_micros, c.daily_micros()];
+        for (which, limit) in limits.into_iter().enumerate() {
+            for (spent, want) in [(limit - r - 1, false), (limit - r, false), (limit - r + 1, true)] {
+                let mut v = [0i64; 4];
+                v[which] = spent;
+                let s = SuggestSpend { month_all: v[0], day_all: v[1], month_suggest: v[2], day_suggest: v[3] };
+                assert_eq!(suggest_over(s, r, &c), want, "limit {which} at {spent}");
+            }
+        }
+    }
+
+    #[test]
+    fn ac_006_73_suggest_daily_budget_caps_its_share() {
+        let c = SuggestConfig::load(CONFIG_JSON, "fake").unwrap();
+        // A thirtieth of the $2 envelope, well under the global daily budget, so chat keeps the rest of the day.
+        assert_eq!(c.daily_micros(), 2_000_000 / 30);
+        assert!(c.daily_micros() < c.model.global_daily_micros() / 5);
+        let s = SuggestSpend { month_all: c.daily_micros(), day_all: c.daily_micros(), month_suggest: c.daily_micros(), day_suggest: c.daily_micros() };
+        assert!(suggest_over(s, 1, &c), "the suggest day is spent, though the global day isn't");
     }
 
     #[test]

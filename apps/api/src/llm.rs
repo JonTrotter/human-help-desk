@@ -153,6 +153,8 @@ struct RawUseCases {
     moderation: Option<RawModerationUseCase>,
     /// The scheduled seed generator's envelope and output limit (AC-010-4, AC-006-65). Chat ignores it.
     seed: Option<RawSeedUseCase>,
+    /// Suggested fixes' envelope and output limit (AC-010-4, AC-006-73). Chat ignores it.
+    suggest: Option<RawSeedUseCase>,
 }
 
 #[derive(Deserialize)]
@@ -166,9 +168,10 @@ struct RawSeedUseCase {
 fn check_envelopes(raw: &RawConfig) -> Result<(), String> {
     let sum = raw.use_cases.chat.monthly_envelope_usd
         + raw.use_cases.moderation.as_ref().map_or(0.0, |m| m.monthly_envelope_usd)
-        + raw.use_cases.seed.as_ref().map_or(0.0, |s| s.monthly_envelope_usd);
+        + raw.use_cases.seed.as_ref().map_or(0.0, |s| s.monthly_envelope_usd)
+        + raw.use_cases.suggest.as_ref().map_or(0.0, |s| s.monthly_envelope_usd);
     if sum > raw.monthly_cap_usd {
-        return Err("config/llm.json: the chat, moderation and seed envelopes together pass monthlyCapUsd".into());
+        return Err("config/llm.json: the chat, moderation, seed and suggest envelopes together pass monthlyCapUsd".into());
     }
     Ok(())
 }
@@ -411,6 +414,37 @@ impl SeedConfig {
         }
         model.max_output_tokens = seed.max_output_tokens;
         Ok(Self { model, envelope_micros: micros(envelope) })
+    }
+}
+
+/// Suggested fixes' use case (AC-010-4, AC-006-73): chat's model entry and prices (`backends.<backend>.chat`),
+/// with the `suggest` envelope and output limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuggestConfig {
+    /// The chat entry with `max_output_tokens` replaced by `useCases.suggest.maxOutputTokens`, so its
+    /// `reserve_micros` is a suggest call's worst case, reasoning allowance included.
+    pub model: ChatConfig,
+    pub envelope_micros: i64,
+}
+
+impl SuggestConfig {
+    /// Parses and checks `config/llm.json`'s suggest entry for `backend`. A missing entry, an envelope that isn't
+    /// positive or `maxOutputTokens` outside 1 to 1000 is an error, as is anything `ChatConfig::load` refuses.
+    pub fn load(json: &str, backend: &str) -> Result<Self, String> {
+        let mut model = ChatConfig::load(json, backend)?;
+        let raw: RawConfig = serde_json::from_str(json).map_err(|e| format!("config/llm.json is invalid: {e}"))?;
+        let suggest = raw.use_cases.suggest.as_ref().ok_or("config/llm.json has no useCases.suggest entry")?;
+        let envelope = positive("useCases.suggest.monthlyEnvelopeUsd", suggest.monthly_envelope_usd)?;
+        if !(1..=1000).contains(&suggest.max_output_tokens) {
+            return Err("config/llm.json: useCases.suggest.maxOutputTokens must be 1 to 1000".into());
+        }
+        model.max_output_tokens = suggest.max_output_tokens;
+        Ok(Self { model, envelope_micros: micros(envelope) })
+    }
+
+    /// The `suggest` daily budget: its envelope divided by 30 (AC-006-73).
+    pub fn daily_micros(&self) -> i64 {
+        self.envelope_micros / 30
     }
 }
 
@@ -664,15 +698,43 @@ mod tests {
     #[test]
     fn ac_010_4_envelopes_stay_under_the_cap() {
         let v: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
-        let sum: f64 = ["chat", "moderation", "seed"].iter().map(|u| v["useCases"][u]["monthlyEnvelopeUsd"].as_f64().unwrap()).sum();
-        assert_eq!((sum, v["monthlyCapUsd"].as_f64().unwrap()), (10.0, 15.0), "$5 stays unassigned");
+        let sum: f64 = ["chat", "moderation", "seed", "suggest"].iter().map(|u| v["useCases"][u]["monthlyEnvelopeUsd"].as_f64().unwrap()).sum();
+        assert_eq!((sum, v["monthlyCapUsd"].as_f64().unwrap()), (12.0, 15.0), "$3 stays unassigned");
         let mut over = v.clone();
-        over["useCases"]["seed"]["monthlyEnvelopeUsd"] = 6.5.into();
+        over["useCases"]["suggest"]["monthlyEnvelopeUsd"] = 5.5.into();
         assert!(ChatConfig::load(&over.to_string(), "fake").is_err());
         assert!(SeedConfig::load(&over.to_string(), "fake").is_err());
+        assert!(SuggestConfig::load(&over.to_string(), "fake").is_err());
         let mut at = v;
-        at["useCases"]["seed"]["monthlyEnvelopeUsd"] = 6.into();
-        assert!(SeedConfig::load(&at.to_string(), "fake").is_ok(), "reaching the cap is allowed");
+        at["useCases"]["suggest"]["monthlyEnvelopeUsd"] = 5.into();
+        assert!(SuggestConfig::load(&at.to_string(), "fake").is_ok(), "reaching the cap is allowed");
+    }
+
+    #[test]
+    fn ac_010_4_suggest_envelope_loads() {
+        for backend in ["fake", "openrouter"] {
+            let s = SuggestConfig::load(CONFIG_JSON, backend).unwrap();
+            let chat = ChatConfig::load(CONFIG_JSON, backend).unwrap();
+            assert_eq!((s.envelope_micros, s.model.max_output_tokens, s.daily_micros()), (2_000_000, 300, 66_666));
+            assert_eq!((s.model.model.as_str(), s.model.reasoning_allowance_tokens), (chat.model.as_str(), chat.reasoning_allowance_tokens));
+        }
+        let good: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        for (value, field, ok) in [
+            (serde_json::json!(0), "monthlyEnvelopeUsd", false),
+            (serde_json::json!(-1), "monthlyEnvelopeUsd", false),
+            (serde_json::json!(0), "maxOutputTokens", false),
+            (serde_json::json!(1001), "maxOutputTokens", false),
+            (serde_json::json!(1000), "maxOutputTokens", true),
+            (serde_json::json!(1), "maxOutputTokens", true),
+        ] {
+            let mut v = good.clone();
+            v["useCases"]["suggest"][field] = value.clone();
+            assert_eq!(SuggestConfig::load(&v.to_string(), "fake").is_ok(), ok, "{field} = {value}");
+        }
+        let mut v = good;
+        v["useCases"].as_object_mut().unwrap().remove("suggest");
+        assert!(SuggestConfig::load(&v.to_string(), "fake").is_err(), "no suggest entry");
+        assert!(ChatConfig::load(&v.to_string(), "fake").is_ok(), "chat doesn't need it");
     }
 
     #[test]
