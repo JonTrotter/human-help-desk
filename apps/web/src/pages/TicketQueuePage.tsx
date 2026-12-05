@@ -277,10 +277,17 @@ export function TicketQueuePage() {
   const [input, setInput] = useState(q)
   const [shownQuery, setShownQuery] = useState(q)
   if (q !== shownQuery) {
-    // The URL changed (a link, back or forward): show its filter in the field.
+    // The URL changed (a link, back, forward or our own filter): show its filter in the field.
     setShownQuery(q)
     setInput(q)
   }
+  // The filter and Show menu the page last asked for. React Router commits a navigation in a transition, so a
+  // handler that runs before it lands (clear the filter, then pick a Show option) would otherwise rebuild the
+  // URL from this render's stale `q` or `show` and undo the change.
+  const wanted = useRef({ q, show })
+  useEffect(() => {
+    wanted.current = { q, show }
+  }, [q, show])
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -329,19 +336,20 @@ export function TicketQueuePage() {
   }, [desktop, tab, q, show, page, reload])
 
   function setFilter(next: string, options?: { replace?: boolean }) {
-    setParams(new URLSearchParams(queueHref({ tab, q: next, show, page: 1 }).split('?')[1] ?? ''), options)
+    wanted.current = { ...wanted.current, q: next }
+    setParams(new URLSearchParams(queueHref({ tab, q: next, show: wanted.current.show, page: 1 }).split('?')[1] ?? ''), options)
   }
 
   /** Applies on change: it only reloads the list, and focus stays on the menu (AC-006-89, WCAG 3.2.2). */
   function setShow(next: QueueShow) {
-    setParams(new URLSearchParams(queueHref({ tab, q, show: next, page: 1 }).split('?')[1] ?? ''))
+    wanted.current = { ...wanted.current, show: next }
+    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: next, page: 1 }).split('?')[1] ?? ''))
   }
 
   function submit(e: FormEvent) {
     e.preventDefault()
     const next = cleanQuery(input).text
     setInput(next)
-    setShownQuery(next)
     setFilter(next)
   }
 
@@ -439,8 +447,7 @@ export function TicketQueuePage() {
               maxLength={QUEUE_MAX_QUERY}
               onChange={(e) => {
                 setInput(e.target.value)
-                if (e.target.value === '' && q) {
-                  setShownQuery('')
+                if (e.target.value === '' && wanted.current.q) {
                   setFilter('', { replace: true })
                 }
               }}
