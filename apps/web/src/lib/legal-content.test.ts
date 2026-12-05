@@ -239,7 +239,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
     expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
-    expect(doc.updated).toBe('2026-12-04')
+    expect(doc.updated).toBe('2026-12-05')
   })
 })
 
@@ -247,9 +247,26 @@ describe('CHG-035 the seed generator in the legal text', () => {
   it('CHG-035 the Terms say some tickets are written by an AI model (AC-011-6)', () => {
     const about = sectionText(LEGAL_DOCUMENTS.terms, 'about')
     expect(about).toContain(
-      'The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown.',
+      'The agents’ chat replies, the suggested fixes on Submit a Ticket, and some of the tickets and replies you’ll see in the Ticket Queue are written by an AI model and checked before they’re shown.',
     )
     expect(about).toContain('They can be wrong, and they aren’t advice.')
     expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-05')
+  })
+})
+
+describe('CHG-036 suggested fixes in the legal text', () => {
+  it('CHG-036 the Privacy Policy says what suggested fixes send (AC-011-5)', () => {
+    const all = documentStrings(LEGAL_DOCUMENTS.privacy).join('\n')
+    expect(all).toContain('An AI model at another company writes the agents’ replies and the suggested fixes on Submit a Ticket.')
+    expect(all).toContain('To suggest fixes while you write a ticket, we send its type and summary, before you submit it, to the same two companies')
+    expect(all).toContain('We don’t send the description, the affected human, your name, email address, or account ID.')
+    expect(all).toContain('We don’t keep the summary or the suggestions')
+    const others = sectionText(LEGAL_DOCUMENTS.privacy, 'other-companies')
+    expect(others.indexOf('To suggest fixes')).toBeLessThan(others.indexOf('We don’t sell your information'))
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+  })
+
+  it('CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)', () => {
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('the suggested fixes on Submit a Ticket')
   })
 })

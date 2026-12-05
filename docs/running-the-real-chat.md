@@ -37,3 +37,15 @@ The eval costs about 2 cents a run. Paste its output into `docs/research/chat-ev
 - Locally: `SEED_GENERATOR=on docker compose up --build` uses the `fake` backend's fixed conversations. The first check is 30 seconds after startup; look for the `seed run` log line.
 - Before turning it on in a deployed stack, run the live check with your key: `HHD_LIVE_LLM=1 OPENROUTER_API_KEY=… cargo test ac_006_69_live_smoke -- --nocapture`. It prints each run's outcome and never fails.
 
+
+## Suggested fixes (CHG-036)
+
+Suggested fixes on Submit a Ticket use the same `LLM_BACKEND` and the same two keys as chat; there's nothing new to set. They send only the ticket type and the trimmed summary, screened by OpenAI first, and spend from the `suggest` envelope in `config/llm.json` ($2 a month, a thirtieth of it a day), the global daily budget and the cap. Each account gets one request every 3 seconds and 40 a UTC day.
+
+Before turning `openrouter` on in a deployed stack, run the opt-in live check from `apps/api` with your keys. It sends 4 fixed summaries, one of them a prompt injection, and prints each status, cause and rule. It never fails CI:
+
+```bash
+HHD_LIVE_LLM=1 OPENROUTER_API_KEY=… OPENAI_MODERATION_API_KEY=… cargo test ac_006_84_live_smoke -- --nocapture
+```
+
+Each request writes one `ticket suggestions` log line with its status, cause, rule, usage id, tokens and cost, and no text.
