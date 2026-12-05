@@ -222,3 +222,14 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(doc.updated).toBe('2026-12-04')
   })
 })
+
+describe('CHG-035 the seed generator in the legal text', () => {
+  it('CHG-035 the Terms say some tickets are written by an AI model (AC-011-6)', () => {
+    const about = sectionText(LEGAL_DOCUMENTS.terms, 'about')
+    expect(about).toContain(
+      'The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown.',
+    )
+    expect(about).toContain('They can be wrong, and they aren’t advice.')
+    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-05')
+  })
+})
