@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: the queue's Show menu and "Public" badge (CHG-037), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- Out: attachments, (suggested fixes shipped in CHG-036), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -310,6 +310,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-012 (2026-12-01): added AC-006-19 (`mine=true` on the list, for Home's "My open tickets"). Archived in `changes/archive/CHG-012-home-my-tickets/`.
 - CHG-015 (2026-12-01): added AC-006-20 to AC-006-29 (ticket replies and the Activity section on Ticket Detail). Archived in `changes/archive/CHG-015-ticket-replies/`.
 - CHG-017 (2026-12-02): added AC-006-30 to AC-006-38 (scripted ticket life events, the scripted state and the SLA meter). AC-006-35 extends AC-006-25 ("No replies yet." follows the entries), and AC-006-6, AC-006-9 and AC-006-12 report the scripted state through AC-006-34. Archived in `changes/archive/CHG-017-scripted-ticket-events/`.
+- CHG-037 (2026-12-05): added AC-006-85 to AC-006-92 (the queue's Show menu, `visibility` and `isPublic`, and the "Public" badge). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17, and AC-004-10 in SPEC-004. Archived in `changes/archive/CHG-037-queue-show-filter/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 
 
@@ -632,6 +633,95 @@ Built by CHG-036 (`changes/archive/CHG-036-suggested-fixes/`). Code: `apps/api/s
 | AC-011-6 | `lib/legal-content.test.ts`: `CHG-036 the Terms say suggested fixes are written by an AI model` |
 
 The signed-in axe check (AC-006-83) is in `e2e/a11y.spec.ts`, which signs in as the seeded `user` through Keycloak for it. The vendor-shape test is `ac_006_74_suggest_request_shape_at_the_vendor` in `llm/tests/openrouter.rs`; `ac_006_73_budget_pauses_through_the_route` adds a route-level `paused` check.
+
+## Queue Show menu and Public badge (CHG-037)
+
+Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-filter/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**The API (Q430)**
+- **AC-006-85**: `GET /api/tickets` shall accept `visibility`, `public` or `private`. `public` limits the rows, `total` and every tab count to tickets with `is_public`; `private` to tickets without it. It's applied in the same SQL `WHERE` as the scope and `q`, as a bound parameter, after `scope_for` has chosen the scope, so it only narrows the scope and never widens it. It combines with `tab`, `q`, `page` and `mine` (both `mine=true` and a visibility apply). Any other value is `400` with "Set visibility to public or private, or leave it out."; a repeated `visibility` is `400` with "Send each of tab, q, page, mine and visibility at most once.", which also becomes the message for every other repeated parameter.
+- **AC-006-86**: Signed out, `visibility` shall be accepted and applied like any other parameter: `public` returns the same page as no visibility, and `private` returns `200` with an empty list, `total` 0 and every count 0. `mine=true` signed out is still `401`, checked first (AC-006-39).
+- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added: no moderation status, author or subject.
+- **AC-006-88**: For a signed-in account without a staff role, `visibility=private` shall return only that account's own tickets that aren't public. No combination of `visibility`, `mine`, `tab`, `q` and `page` shall reveal the existence, count or content of another account's ticket that isn't public (AC-006-14 still holds), and for an Agent, no other account's ticket that isn't `published`.
+
+**The page (Q430, Q431)**
+- **AC-006-89**: While the visitor is signed in, `/tickets` shall show a "Show" menu, a native `select` with the visible label "Show", in the filter row before the filter input on desktop and on its own line above the filter on mobile, with these options in this order:
+  - "All tickets": no `show` in the URL; sends neither `mine` nor `visibility`
+  - "My tickets": `show=mine`; sends `mine=true`
+  - "Public": `show=public`; sends `visibility=public`
+  - "Not public": `show=private`; sends `visibility=private`
+
+  Choosing an option shall update the URL at once (keeping `tab` and `q`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more" and the filter keep `show`. Any other `show` value is treated as "All tickets" and never displayed. While sign-in status is loading, or signed out, no menu is rendered; the page still sends what the URL's `show` asks for, so a signed-out `/tickets?show=mine` gets the existing sign-in prompt (AC-006-17) and returns to it after sign-in.
+- **AC-006-90**: While the visitor is signed in, each ticket row (desktop) and Ticket Card (mobile) whose `isPublic` is true shall show a "Public" badge after its state label: the word "Public" in a pill (`text-caption`, accent tokens, as the KB article's category badge), never color alone. Rows that aren't public show no badge. Signed out, no badge is shown, since every ticket there is public.
+- **AC-006-91**: When a signed-in visitor's list is empty with a `show` other than "All tickets" and no `q`, the empty state's line shall be "No tickets in this tab match “<option label>”." (for example "No tickets in this tab match “My tickets”."), with the existing "No tickets yet" heading and "Submit a Ticket" button. With a `q`, the existing line (AC-006-17) is shown unchanged.
+- **AC-006-92** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - as `user`, file an Incident; on `/tickets?tab=all`, choose "My tickets": the URL has `show=mine`, the new ticket is listed without a "Public" badge, and the demo ticket "Human will not boot before coffee, again" isn't listed
+  - choose "Public": the URL has `show=public`, the demo ticket is listed with a "Public" badge, and the new ticket isn't; reloading keeps the view and the menu's value
+  - choose "Not public": the new ticket is listed and no row has a "Public" badge
+  - signed out, `/tickets` shows no "Show" menu and no "Public" badge, and `/tickets?show=mine` shows the sign-in prompt
+  - run axe on signed-in `/tickets?tab=all&show=public` (menu and badges shown) in both themes
+
+### Delta (MODIFIED: SPEC-006 Tickets)
+- **AC-006-12** (modified): each item also carries `isPublic` (AC-006-87).
+- **AC-006-13** (modified): the list also accepts `visibility` (AC-006-85), and the repeated-parameter message names it.
+- **AC-006-15** (modified): signed in, the page also shows the Show menu (AC-006-89) and the "Public" badge (AC-006-90).
+- **AC-006-16** (modified): `show` also lives in the URL, so a link restores the view.
+- **AC-006-17** (modified): the signed-in empty state also has AC-006-91's line.
+
+### Design (CHG-037)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&page"] --> page[TicketQueuePage]
+  page -- "show=mine → mine=true; show=public|private → visibility" --> api["GET /api/tickets"]
+  api --> scope["scope_for(user, mine)"]
+  scope --> where["WHERE scope AND q AND visibility (bound)"]
+  where --> rows["rows + isPublic, total, counts"]
+  rows --> page
+```
+
+- **One menu, not chips or tabs.** The design spec names "filter and sort menus" beside the filter input, and the tabs already split by state. A native `select` is keyboard and screen-reader operable without custom code, fits at 360 px, and leaves room for the sort menu and further options later. It applies on change because it only refreshes the list on the same page with focus unchanged, which isn't a change of context (WCAG 3.2.2).
+- **`show` in the URL, `mine` and `visibility` in the API.** The page's one choice maps to the API's composable parameters. Reusing `mine` keeps AC-006-19's tested scope logic the only place "own tickets" is decided; `visibility` is a plain column filter that can't widen anything because it's ANDed after the scope.
+- **"Not public" for everyone signed in.** For a User it's their own private tickets; for an Agent, their own plus published tickets a Moderator hasn't made public; for a Moderator, everything not public, which is where Make Public candidates are. One option serves all three.
+- **The badge marks "Public", not "Not public".** Public is the state with consequences (anyone can read it), and it's the minority in a User's own list. Signed out it would be on every row, so it's hidden.
+- **No index.** `visibility=public` uses `ticket_public_created_idx`; `private` with a User's scope uses `ticket_author_created_idx`; staff scopes already scan by `ticket_created_idx`. At the expected few thousand tickets, no new index is warranted.
+
+**Implementation (CHG-037):** `ListQuery` gains `visibility: Option<Visibility>`; `list_where` ANDs `($6::text IS NULL OR ($6 = 'public' AND is_public) OR ($6 = 'private' AND NOT is_public))` after the scope, so the rows and counts queries share it, and the tab, limit and offset move to `$7` to `$9`. `queue_columns` reads `is_public` into `QueueItem.isPublic`. On the web, `QUEUE_SHOWS` and `showParams` in `lib/tickets-api.ts` map the menu to `mine` or `visibility`; `TicketQueuePage` reads `show` from the URL (unknown values are All tickets), keeps it in every `queueHref`, and renders the menu only while `useMe()` returns an account. `ac_006_85_visibility_only_narrows_every_scope` calls `fetch_queue` with every `Scope` against Postgres, rather than a pure model of the SQL, so it checks the real predicate.
+
+### Security (CHG-037)
+`trust-boundary: true`. STRIDE for the new parameter and the new field.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | A User asks for `visibility=private` (alone, with `mine`, with `q` or across pages) to learn that another account's private ticket exists, its number or a count | The filter is ANDed after `scope_for`'s scope in the same `WHERE`; counts and `total` use the same predicate; it never widens a scope (AC-006-85, AC-006-88) | `ac_006_88_private_never_shows_another_accounts_ticket` (two Users and an Agent, every `visibility` × `mine` × `tab` combination, with `q` set to the other account's ticket number, comparing rows, `total` and counts), `ac_006_85_visibility_only_narrows_every_scope` (pure, over each `Scope`) |
+| Information disclosure | Signed out, `visibility=private` returns non-public tickets | The signed-out scope is `Public` before the filter applies; `private` intersects it to nothing (AC-006-86) | `ac_006_86_signed_out_private_is_empty` |
+| Information disclosure | `isPublic` tells a reader something they couldn't already know | It's sent only on rows the reader may list, and every such reader already gets it on Ticket Detail (AC-009-18); nothing else is added to the item (AC-006-87) | `ac_006_87_items_carry_is_public_and_nothing_else` (asserts the item's exact key set) |
+| Tampering | SQL injection through `visibility` | Only the exact strings `public` and `private` parse; the value is bound, never formatted into SQL (AC-006-85) | `ac_006_85_visibility_accepts_only_public_or_private_once`, `ac_006_14_values_are_bound_so_sql_in_q_is_just_text` (extended with a `visibility` case) |
+| Denial of service | A `visibility` filter turns the queue into a full scan | Existing partial and author indexes serve each scope; the page size is unchanged (Design) | `ac_006_85_public_filter_uses_the_public_index` (`EXPLAIN` on the signed-out `public` query names `ticket_public_created_idx`) |
+| Spoofing | `show=mine` is used to read someone else's tickets | `mine` is always the session's own subject, never a value from the request, and is `401` signed out (AC-006-19, unchanged) | the existing `ac_006_19_*` tests, unchanged |
+
+**Accepted:** none beyond Q260's (anonymous `q` scans until edge rate limiting); `visibility` adds no new cost a `q` doesn't already have.
+
+### Test map (CHG-037)
+
+| AC | Tests |
+|---|---|
+| AC-006-85 | `ac_006_85_visibility_accepts_only_public_or_private_once`, `ac_006_85_visibility_only_narrows_every_scope`, `ac_006_85_visibility_filters_rows_total_and_counts`, `ac_006_85_visibility_combines_with_mine_tab_q_and_page`, `ac_006_85_public_filter_uses_the_public_index` |
+| AC-006-86 | `ac_006_86_signed_out_private_is_empty`, `ac_006_86_signed_out_public_equals_no_filter`, `ac_006_86_signed_out_mine_is_still_401_first` |
+| AC-006-87 | `ac_006_87_items_carry_is_public_and_nothing_else`, `ac_006_87_is_public_follows_make_public_and_take_down` |
+| AC-006-88 | `ac_006_88_private_never_shows_another_accounts_ticket`, `ac_006_88_agent_private_shows_only_own_or_published` |
+| AC-006-89 | `TicketQueuePage.test.tsx`: `AC-006-89 signed in shows the Show menu with four options in order`, `AC-006-89 each option sends its parameters`, `AC-006-89 choosing an option updates the URL, keeps tab and q, resets page`, `AC-006-89 tabs, pagination and the filter keep show`, `AC-006-89 an unknown show is All tickets`, `AC-006-89 signed out or loading renders no menu` |
+| AC-006-90 | `TicketQueuePage.test.tsx`: `AC-006-90 public rows and cards show a Public badge`, `AC-006-90 signed out shows no badge` |
+| AC-006-91 | `TicketQueuePage.test.tsx`: `AC-006-91 empty view names the Show option`, `AC-006-91 with q the existing line wins` |
+| AC-006-92 | `e2e/ticket-queue.spec.ts`: `AC-006-92 the Show menu and the Public badge`; `e2e/a11y.spec.ts`: `AC-006-92 signed-in queue with Public badges` |
+| AC-006-12 | `ac_006_87_items_carry_is_public_and_nothing_else`, the existing `ac_006_12_*` tests |
+| AC-006-13 | `ac_006_13_list_query_defaults_and_validation` (extended: the new repeated-parameter message) |
+| AC-006-15 | `TicketQueuePage.test.tsx`: the AC-006-89 and AC-006-90 tests |
+| AC-006-16 | `TicketQueuePage.test.tsx`: `AC-006-89 tabs, pagination and the filter keep show`, `AC-006-16 opening a show link restores the view` |
+| AC-006-17 | `TicketQueuePage.test.tsx`: `AC-006-91 empty view names the Show option`, `AC-006-89 signed out or loading renders no menu` (the `show=mine` sign-in prompt) |
+| AC-004-10 | `HomePage.test.tsx`: `AC-004-10 Go to Ticket Queue opens My tickets` (updated); `e2e/home-my-tickets.spec.ts` (updated href, then follows it and sees "My tickets" selected) |
 
 ## Modified by CHG-032 (onboarding account type)
 
