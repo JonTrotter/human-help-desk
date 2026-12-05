@@ -36,7 +36,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
-| [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-12; SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -406,14 +406,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It builds after CHG-030's build (PR #72) merges. The build touches `infra/aws/`, so Jon merges it, then re-applies the bootstrap once. It costs nothing inside CloudWatch's free tier.
 
-- **Spec:** SPEC-013 (new), AC-013-1 to AC-013-12; SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified)
+- **Spec:** SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified)
 - **Change:** `changes/CHG-034-aws-observability/`
 - **API (planned):** no new route. Every response gets an `x-request-id` header.
 - **Backend (planned):** `observe.rs` (request IDs and the one `request` line per request, replacing `TraceLayer` in `main.rs`), the checker's structured `probe` line (`apps/checker/src/main.rs`)
 - **Frontend (planned):** `lib/legal-content.ts` (Privacy Policy: server logs)
 - **AWS (planned):** `infra/aws/stack/observability.tf` (four metric filters, five alarms, two saved Logs Insights queries), the base layer's SNS topic policy, `hhd-tofu`'s policy and boundary in the bootstrap, the "When an alarm fires" section of `infra/aws/README.md`
 - **Data:** none
-- **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`), the checker's tests (`ac_013_5`), `infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl` (`ac_013_9`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy test (`ac_013_11`), `lib/legal-content.test.ts`
+- **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`, `ac_013_13`, `ac_002_19`), the checker's tests (`ac_013_5`, `ac_013_13`), `infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl` (`ac_013_9`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy test (`ac_013_11`), `lib/legal-content.test.ts`
 - **Decisions:** Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q393 (this change next), Q394 (CloudWatch now), Q395 (request logs and IDs), Q396 (what never reaches the logs), Q397 (metrics), Q398 (alarms and delivery), Q399 (health checks), Q400 (Privacy Policy), Q401 (what's left out)
 
 ## How to keep this current
