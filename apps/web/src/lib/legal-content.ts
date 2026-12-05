@@ -75,6 +75,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p(
             'When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days.',
           ),
+          p('While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.'),
         ],
       },
       {

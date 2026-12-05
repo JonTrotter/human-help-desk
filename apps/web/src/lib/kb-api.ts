@@ -83,3 +83,27 @@ export async function sendFeedback(number: string, helpful: boolean) {
   })
   if (!res.ok) throw new Error(`POST ${url} failed with ${res.status}`)
 }
+
+/** Match requests start from 12 characters of trimmed summary (AC-001-61). */
+export const MATCH_MIN_CHARS = 12
+
+/**
+ * `POST /api/kb/matches` (AC-001-59): published articles that match a draft ticket summary. Sends only the text,
+ * never a cookie (AC-001-61). Resolves to `null` on any non-`200` answer or network error.
+ */
+export async function fetchMatches(text: string, signal?: AbortSignal): Promise<KbArticle[] | null> {
+  try {
+    const res = await fetch('/api/kb/matches', {
+      method: 'POST',
+      credentials: 'omit',
+      signal,
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    if (res.status !== 200) return null
+    const body = (await res.json()) as { articles?: KbArticle[] }
+    return Array.isArray(body.articles) ? body.articles : null
+  } catch {
+    return null
+  }
+}

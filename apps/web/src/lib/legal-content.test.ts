@@ -224,6 +224,14 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(doc.summary.join(' ')).toContain('An AI model at another company writes')
   })
 
+  it('AC-011-5 the Privacy Policy says what Knowledge Base matching sends', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    expect(sectionText(doc, 'what-we-store')).toContain(
+      'While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.',
+    )
+    expect(doc.updated).toBe('2026-12-05')
+  })
+
   it('AC-011-6: the Terms say chat replies are written by an AI model', () => {
     expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('written by an AI model')
   })
