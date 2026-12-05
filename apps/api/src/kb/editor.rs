@@ -685,7 +685,7 @@ const VISIBLE: &str = "r.article_id = $1 AND r.status <> 'draft' \
 fn revision_select() -> String {
     format!(
         "SELECT r.revision, r.status, (a.live_revision_id IS NOT DISTINCT FROM r.id) AS live, r.author_name, r.author_subject, \
-                to_char(r.submitted_at AT TIME ZONE 'UTC', {ISO}) AS submitted_at, d.moderator_name AS reviewed_by, \
+                to_char(r.submitted_at AT TIME ZONE 'UTC', {ISO}) AS submitted_at, NULLIF(d.moderator_name, '') AS reviewed_by, \
                 to_char(d.created_at AT TIME ZONE 'UTC', {ISO}) AS reviewed_at, {deleted} AS content_deleted \
          FROM kb_revision r JOIN kb_article a ON a.id = r.article_id \
          LEFT JOIN LATERAL (SELECT moderator_name, created_at FROM moderation_decision md \

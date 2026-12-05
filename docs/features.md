@@ -405,16 +405,16 @@ Shipped. It touches no gated path and needs no keys or cloud.
 
 ## CHG-033: Account deletion and data export
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. After launch, an Admin completes each deletion in Keycloak (`docs/account-deletion.md`).
+Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no keys, cloud or Keycloak change. An Admin completes each deletion in Keycloak and then in the app (`docs/account-deletion.md`).
 
 - **Spec:** SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
-- **Change:** `changes/CHG-033-account-deletion-and-export/`
-- **API (planned):** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in), `GET /api/auth/login?reauth=1`, `signedInRecently` on `GET /api/me`; CLI `hhd-api account-deletions list` and `complete <id>`
-- **Backend (planned):** `account.rs` and `account/` (`registry.rs`, `export.rs`, `erase.rs`, `cli.rs`), `auth.rs` (`authenticated_at`, the callback's refusals), `moderation/retention.rs` (shared purge, waiting-deletions warning)
-- **Frontend (planned):** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPage.tsx`, `AccountDeletePage.tsx`, `AccountDeletedPage.tsx`), `lib/account-api.ts`, the display-name link in `components/app/AppShell.tsx`, `/sign-in?error=deleted`, `lib/legal-content.ts`
-- **Data (planned):** `account_deletion`, `account_export`, `auth_session.authenticated_at`, `auth_login.reauth`
-- **Tests (planned):** `account/tests/`, `auth/tests` (`ac_003_43`, `ac_003_47`), page tests, `lib/legal-content.test.ts`, `e2e/account.spec.ts`, the new pages in `e2e/a11y.spec.ts`
-- **Decisions:** Q228, Q240, Q269, Q270, Q281, Q290, Q314, Q319, Q355, Q364, Q369, Q372, Q376, Q380 (this change next), Q381 (an Admin completes the Keycloak step), Q382 (per-table rules), Q383 (published content stays), Q384 (re-authentication), Q385 (no grace period), Q386 (staff), Q387 (racing writes), Q388 (export contents), Q389 (export delivery), Q390 (pages), Q391 (legal text), Q392 (what's left out)
+- **Change:** `changes/archive/CHG-033-account-deletion-and-export/`
+- **API:** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in, no staff), `GET /api/auth/login?reauth=1` (`prompt=login`, `max_age=0`), `signedInRecently` on `GET /api/me`; the callback sends an account being deleted to `/sign-in?error=deleted` and refuses `system:` subjects
+- **CLI:** `hhd-api account-deletions list` and `hhd-api account-deletions complete <id>` (`account/cli.rs`, dispatched at the top of `main.rs`)
+- **Backend:** `account.rs` (routes, `DELETED_SUBJECT`, the shared advisory lock, `warn_waiting`), `account/registry.rs` (`SUBJECT_COLUMNS`), `account/export.rs` (one SQL `json_build_object`, `REPEATABLE READ READ ONLY`), `account/erase.rs` (ordered statements, per-table counts), `auth.rs` (`authenticated_at`, `signed_in_recently`, `is_author`, `shows_author_name` false for `system:deleted`, `end_session_url_for`), `moderation/retention.rs` (calls `warn_waiting` hourly); deleted authors show no name in `moderation.rs`, `moderation/appeals.rs`, `tickets/replies.rs` and `kb/editor.rs`
+- **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
+- **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
+- **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
 
 ## CHG-035: Scheduled seed generator
 

@@ -117,7 +117,7 @@ pub async fn fetch_replies(
     // Deleted text is blanked in the read, so it's masked from day 30 even before the purge runs (AC-009-37).
     sqlx::query_as::<_, ReplyDto>(&format!(
         "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \
-                CASE WHEN $3::bool OR author_subject = $2::text THEN author_name END AS author_name, \
+                CASE WHEN author_subject <> 'system:deleted' AND ($3::bool OR author_subject = $2::text) THEN author_name END AS author_name, \
                 author_role, moderation_status, is_public, {deleted} AS content_deleted, \
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
          FROM ticket_reply WHERE ticket_number = $1 \

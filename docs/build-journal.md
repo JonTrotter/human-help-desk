@@ -844,6 +844,15 @@ After a first sign-in, an account with no staff role now lands on `/account-type
 - **A networking trap avoided:** ECS's `awsvpc` mode on EC2 gives tasks no public IP, so it would have needed a $33 NAT gateway. Bridge mode shares the instance's address, and an IMDS hop limit plus a firewall rule keep containers away from the instance's credentials.
 - **The proposal:** CHG-030 (new SPEC-012, 38 criteria) covers bootstrap, base and stack, keyless GitHub OIDC roles behind two environments, signed arm64 images, secrets that never enter OpenTofu state, a $34 budget whose action stops the instance, and pull-request checks that never hold cloud credentials. It's gated: Jon approves the spec and does the account, Cloudflare and bootstrap steps by hand.
 
+## 2026-12-04 · CHG-033: account deletion and data export
+
+People can now download everything the site stores about them and delete their account themselves, from `/account`. Deletion asks for a fresh sign-in (`prompt=login`, `max_age=0`, then `auth_time` within 10 minutes), erases in one transaction under the account's advisory lock, and leaves published content under one shared `system:deleted` subject that shows no name to anyone.
+
+- **What worked:** one registry of every subject column, checked against `information_schema` by a test, so a future table can't hold an account ID that export and erasure don't know about. Building the export as one Postgres `json_build_object` kept it to one query in one read-only snapshot, and made "nothing from other accounts" easy to prove by searching the serialized file.
+- **What went wrong:** the first test run hit constraints the fixtures didn't know about (`moderation_decision.content_sha256`, `llm_usage`'s reserved/settled check), and the existing `GET /api/me` tests pinned the old body shape, so they gained `signedInRecently`.
+- **Deviation:** the three pages share one file, `pages/AccountPages.tsx`, and the API calls live in `lib/auth-api.ts` next to `setAccountType`, instead of separate files.
+- **Still open:** the `account` Playwright suite (AC-003-54) isn't written yet, so the ac-trace gate should hold this PR for it. The runbook (`docs/account-deletion.md`) covers the Admin's side.
+
 ## 2026-12-04 · CHG-030: the AWS stack, built
 
 The repo's first IaC: three OpenTofu root modules (bootstrap, base, stack), five modules, three workflows and a runbook, all for SPEC-012's 38 criteria. Nothing runs yet; costs start when Jon runs `start`.
