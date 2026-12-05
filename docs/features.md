@@ -44,7 +44,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
-| [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Specced |
+| [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -515,15 +515,15 @@ Shipped. A revision page links to "Compare versions", a paragraph diff of two re
 
 ## CHG-043: Full-text search on the Knowledge Base list
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no route, field or migration, changes no web code and needs no keys or cloud.
+Shipped. The `/kb` search (and Home's hero search, which lands on `/kb?q=`) now finds an article when every word of `q` is anywhere in its live text after English stemming, in any order, as well as by the old title-or-summary substring. Full-text matches come first, best rank first. No route, field, migration, index or web code change, and no gated path.
 
 - **Spec:** SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, AC-001-3 and AC-001-19 (modified)
-- **Change:** `changes/CHG-043-kb-full-text-search/`
-- **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query (planned) matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and applies to, cause, resolution and note (D), or the old title-or-summary substring, and orders full-text matches first by `ts_rank`, then views, then id
-- **Backend (planned):** `PgKbRepository::articles` and `InMemoryKbRepository::articles` in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`
+- **Change:** `changes/archive/CHG-043-kb-full-text-search/`
+- **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and `concat_ws` of applies to, cause, resolution and note (D), or the old title-or-summary `ILIKE` substring, and orders full-text matches first by `ts_rank`, then views, then id. A query with no lexemes (no terms, or only stop words) is `NULL`, so only the substring applies.
+- **Backend:** `PgKbRepository::articles` and `InMemoryKbRepository::articles` (prefix stand-in, title hits weigh 2, summary 1) in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`; the `KbRepository::articles` doc comment
 - **Frontend:** none; `/kb` and Home's search already show the API's order
 - **Data:** none new; no index (the `GIN` expression index waits for about 1,000 articles, issue #109)
-- **Tests (planned):** `ac_001_69_*` and `ac_001_70_*` in `apps/api/src/kb.rs`, and the contract's `search` case; E2E: `e2e/kb.spec.ts` (AC-001-71)
+- **Tests:** `apps/api/src/kb.rs`: `postgres::ac_001_69_*` (body sections, stemming and word order, every term, substring, short and stop words, category, operators, 12 terms, live content only, not a view, never logged), `in_memory::ac_001_69_in_memory_search_matches_word_prefixes`, `postgres::ac_001_70_*` (weights, full text before substring, ties, no `q`), and `ac_001_19_contract_search` in both modules. E2E: `apps/web/e2e/kb.spec.ts` (`AC-001-71 a word from an article's body finds it on /kb`).
 - **Decisions:** Q150, Q439, Q442, Q458 (this change next), Q459 (which articles match), Q460 (the order), Q461 (tests and no index), Q462 (what's left out)
 
 ## How to keep this current
