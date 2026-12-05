@@ -7,3 +7,6 @@
 AGENTS.md      @JonTrotter
 CLAUDE.md      @JonTrotter
 /factory.json  @JonTrotter
+# What production Keycloak is built from (SPEC-012, PR #72 review): the release workflow deploys it on merge.
+/Dockerfile          @JonTrotter
+/deploy/keycloak/    @JonTrotter

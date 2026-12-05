@@ -1,0 +1,19 @@
+# Low traffic, one instance on all month (AC-012-10, docs/research/aws-hosting.md).
+version: 0.1
+resource_type_default_usage:
+  aws_instance:
+    operating_system: linux
+    monthly_cpu_credit_hrs: 0
+  aws_cloudwatch_log_group:
+    storage_gb: 1
+    monthly_data_ingested_gb: 1
+  aws_ecr_repository:
+    storage_gb: 3
+  aws_s3_bucket:
+    standard:
+      storage_gb: 2
+      monthly_tier_1_requests: 2000
+      monthly_tier_2_requests: 2000
+  aws_ssm_parameter:
+    api_throughput_limit: standard
+    monthly_api_interactions: 5000

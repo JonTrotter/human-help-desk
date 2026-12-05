@@ -367,6 +367,20 @@ Shipped. Running it against the real model needs `OPENROUTER_API_KEY` plus CHG-0
 - **Decisions:** Q22, Q44, Q109, Q156, Q157, Q238, Q239, Q266, Q293, Q303, Q305, Q333 (this feature next), Q334 (transport), Q335 (model and hosts), Q336 (reasoning), Q337 (the screens), Q338 (what's sent), Q339 (timeouts and errors), Q340 (spend), Q341 (legal text), Q342 (tests and eval), Q343 (what's left out)
 - **Shipped notes:** migration `20261213000001_chat_real_backend.sql`; pure-function tests in `llm/openrouter/tests.rs`, the mock in `llm/tests/mock.rs`, screen tests in `chat/screen/tests.rs`, eval in `chat/tests/eval.rs`. Running it for real: `docs/running-the-real-chat.md`.
 
+## CHG-030: AWS stack
+
+Built, not running. Nothing starts until Jon runs `start` (README "Needs Jon" steps first). The three workflows are staged in `infra/github-workflows/` until Jon moves them into `.github/workflows/`.
+
+- **Spec:** SPEC-012, AC-012-1 to AC-012-38
+- **Change:** `changes/archive/CHG-030-aws-stack/`
+- **IaC:** `infra/aws/bootstrap/` (state bucket and key, GitHub OIDC, `hhd-tofu`, `hhd-deploy`, both boundaries), `infra/aws/base/` (ECR, Parameter Store, backup bucket, log groups, budget, rate limit), `infra/aws/stack/` (VPC, instance, ECS services, tunnel, backups, budget action), `infra/aws/modules/` (`network`, `ecs_host`, `postgres_on_ec2`, `ecs_services`, `tunnel`), `infra/aws/workload-actions.json`, `infra/aws/images.lock.json`
+- **Scripts:** `infra/aws/scripts/hhd-backup.sh` (dump, check, restore on the instance), `stack.sh` (the stack workflow's steps), `mirror-images.py`, `redeploy.py`
+- **Workflows:** `infra-checks.yml` (PRs, no credentials), `release.yml` (arm64 images, cosign, deploy), `aws-stack.yml` (Jon only)
+- **Identity:** `deploy/keycloak/hhd-realm.prod.json`, the `keycloak` Dockerfile target
+- **Tests:** `infra/aws/*/tests/*.tftest.hcl` (`tofu test`, mock providers), `infra/policy/tests/test_infra_policy.py`, `infra/aws/scripts/tests/hhd-backup.bats`, Checkov custom checks in `infra/policy/checkov/`
+- **Runbook:** `infra/aws/README.md`
+- **Decisions:** Q320, Q344 to Q358; ADR-0003
+
 ## CHG-031: Production sign-in
 
 Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. The build touches `.github/workflows/ci.yml` (and `infra/aws/` if CHG-030 is built first), so Jon merges it. Running it needs a GitHub App and a Google OAuth client that Jon registers; building and testing need neither.

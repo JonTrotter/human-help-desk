@@ -13,7 +13,9 @@
     "CLAUDE.md",
     ".claude/",
     "agents/",
-    "factory.json"
+    "factory.json",
+    "Dockerfile",
+    "deploy/keycloak/"
   ],
   "securityPaths": [
     "infra/",

@@ -1,0 +1,61 @@
+# Custom checks (AC-012-9): no SG ingress, IMDSv2 hop 1, encrypted EBS, no fake backends, no inline secrets.
+---
+metadata:
+  id: CKV_HHD_1
+  name: Security groups have no ingress
+  category: NETWORKING
+definition:
+  cond_type: attribute
+  resource_types: [aws_security_group]
+  attribute: ingress
+  operator: not_exists
+---
+metadata:
+  id: CKV_HHD_2
+  name: Instances require IMDSv2 with hop limit 1
+  category: GENERAL_SECURITY
+definition:
+  and:
+    - cond_type: attribute
+      resource_types: [aws_instance]
+      attribute: metadata_options.http_tokens
+      operator: equals
+      value: required
+    - cond_type: attribute
+      resource_types: [aws_instance]
+      attribute: metadata_options.http_put_response_hop_limit
+      operator: equals
+      value: 1
+---
+metadata:
+  id: CKV_HHD_3
+  name: EBS volumes are encrypted
+  category: ENCRYPTION
+definition:
+  cond_type: attribute
+  resource_types: [aws_ebs_volume]
+  attribute: encrypted
+  operator: equals
+  value: true
+---
+metadata:
+  id: CKV_HHD_4
+  name: No fake moderation or LLM backend in task definitions
+  category: GENERAL_SECURITY
+definition:
+  cond_type: attribute
+  resource_types: [aws_ecs_task_definition]
+  attribute: container_definitions
+  operator: not_regex_match
+  value: '.*"value"\s*:\s*"fake".*'
+---
+metadata:
+  id: CKV_HHD_5
+  name: No secrets in container environment entries
+  category: SECRETS
+definition:
+  cond_type: attribute
+  resource_types: [aws_ecs_task_definition]
+  attribute: container_definitions
+  operator: not_regex_match
+  value: '.*"name"\s*:\s*"[A-Z_]*(PASSWORD|SECRET|TOKEN|API_KEY)"\s*,\s*"value".*'

@@ -1,0 +1,47 @@
+#!/bin/bash
+# AC-012-20. No secrets here, ever (AC-012-31).
+set -euo pipefail
+cat >> /etc/ecs/ecs.config <<CFG
+ECS_CLUSTER=${cluster_name}
+ECS_ENABLE_TASK_IAM_ROLE=true
+ECS_DISABLE_PRIVILEGED=true
+ECS_AWSVPC_BLOCK_IMDS=true
+CFG
+
+# Containers can't reach the instance metadata service. A unit inserts the rules first in DOCKER-USER (which
+# Docker creates and never reorders) every time Docker starts, so a reboot or Docker restart can't drop them.
+cat > /etc/systemd/system/hhd-block-imds.service <<'UNIT'
+[Unit]
+Description=Block container access to the instance metadata service (AC-012-20)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP'
+ExecStart=/bin/sh -c 'iptables -C INPUT -i docker+ -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I INPUT 1 -i docker+ -d 169.254.169.254/32 -j DROP'
+
+[Install]
+WantedBy=docker.service
+UNIT
+systemctl daemon-reload
+systemctl enable --now hhd-block-imds.service
+
+# 1 GiB swap.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024
+  chmod 600 /swapfile
+  mkswap /swapfile
+fi
+swapon /swapfile || true
+grep -q '^/swapfile' /etc/fstab || echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+
+# The data volume, found by its volume ID.
+dev="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo '${data_volume_id}' | tr -d '-')"
+for _ in $(seq 1 60); do [ -e "$dev" ] && break; sleep 5; done
+blkid "$dev" || mkfs.xfs "$dev"
+mkdir -p /data/postgres
+grep -q '/data/postgres' /etc/fstab || echo "$dev /data/postgres xfs defaults,nofail 0 2" >> /etc/fstab
+mount -a

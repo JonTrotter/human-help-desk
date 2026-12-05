@@ -137,3 +137,35 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 ## Chat's real backend (CHG-029)
 
 `LLM_BACKEND=openrouter` streams `openai/gpt-oss-120b` from `https://openrouter.ai/api/v1/chat/completions` (`llm/openrouter.rs`), routed only to four US zero-data-retention hosts at or under the ledger's prices. Before the call, the reply task screens the bot's message with OpenAI's Moderation API (`chat/screen.rs`, CHG-028's request and mapper); before storing, it screens the reply. These are chat's only outbound calls. Keys: `OPENROUTER_API_KEY` and `OPENAI_MODERATION_API_KEY`, from the stack's secret store in the cloud and from the developer's shell locally; both are held in `api_key::ApiKey`. `fake` (with `FakeScreen`) stays the default in Compose and CI.
+
+## Running in AWS (CHG-030, SPEC-012)
+
+Same app, different infrastructure (Q14). One EC2 t4g.small runs three ECS services in bridge mode, behind a Cloudflare Tunnel. The instance has no inbound rules at all.
+
+```mermaid
+flowchart LR
+  visitor[Visitor] -- HTTPS --> cf[Cloudflare: WAF, rate limit, TLS]
+  cf -- "tunnel (outbound from the instance)" --> cloudflared
+  subgraph ec2[EC2 t4g.small, no inbound, IMDSv2 hop 1]
+    subgraph web[ECS service web]
+      cloudflared --> app[app :8080]
+      checker
+    end
+    keycloak[ECS service keycloak :8081]
+    db[(ECS service db: Postgres 17 on /data/postgres)]
+    app -- "172.17.0.1:5432" --> db
+    app -- "172.17.0.1:8081" --> keycloak
+    keycloak --> db
+  end
+  ssm[(Parameter Store)] -. "secrets via execution role" .-> web
+  ec2 -- "daily pg_dump (instance role)" --> s3[(Backup bucket)]
+  budget[Budget $34] -- "100%: stop instance" --> ec2
+```
+
+- **Layers:** `infra/aws/bootstrap` (by hand once), `base` (always on), `stack` (started and stopped by Jon). Each has its own encrypted state in S3; `stack` reads `base` only through remote state.
+- **Services:** `db` (Postgres plus a `db-init` sidecar that creates the `keycloak` and `hhd_checker` logins), `keycloak` (`aws-auth.humanhelpdesk.com`, only `/realms/hhd` and `/resources` routed; admin console on loopback through SSM port forwarding), `web` (app, checker, cloudflared on `aws.humanhelpdesk.com`).
+- **Secrets:** Parameter Store `SecureString`s under `/hhd/prod/`, reaching containers only through task-definition `secrets`. Internal ones are generated with ephemeral passwords and `value_wo`, so they never enter state.
+- **Logs:** `/hhd/prod/<service>` in CloudWatch, 14 days.
+- **Images:** `release.yml` builds arm64 images on `main`, pushes by digest, signs and attests with cosign, records digests in `/hhd/prod/images/*` and, if the stack is running, redeploys after verifying signatures. Third-party images are mirrored by the digests in `infra/aws/images.lock.json`.
+- **Start:** apply `stack`, run `db`, restore the newest dump into empty databases only (`hhd-backup restore`), scale `keycloak` and `web` to one, wait for `/api/health`.
+- **Stop:** drain `keycloak` and `web`, write and check `shutdown/latest/`, then destroy `stack`. Runbook: `infra/aws/README.md`.
