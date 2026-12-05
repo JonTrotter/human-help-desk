@@ -89,6 +89,10 @@ run "ac_012_8_tofu_role_boundary" {
     condition     = one([for s in data.aws_iam_policy_document.tofu.statement : s if s.sid == "DenySharingSnapshotsAndImages"]).effect == "Deny" && one([for s in data.aws_iam_policy_document.tofu.statement : s.actions if s.sid == "DenySharingSnapshotsAndImages"]) == toset(["ec2:ModifySnapshotAttribute", "ec2:ModifyImageAttribute", "ec2:DisableSnapshotBlockPublicAccess", "ec2:DisableImageBlockPublicAccess"])
     error_message = "AC-012-8: hhd-tofu can't share snapshots or images, or turn off their block on public access."
   }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.tofu.statement : s.resources if s.sid == "StateObjects"]) == toset(["arn:aws:s3:::hhd-tofu-state-prod/base/*", "arn:aws:s3:::hhd-tofu-state-prod/stack/*"])
+    error_message = "AC-012-8: hhd-tofu writes only base and stack state, never bootstrap's."
+  }
 }
 
 run "ac_012_8_role_creation_requires_boundary" {

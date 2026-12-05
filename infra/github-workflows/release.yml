@@ -86,6 +86,16 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # A re-run of an old release would roll production back to images that still verify, so only the first
+      # attempt of the run for main's current head may deploy.
+      - name: refuse re-runs and superseded commits
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          [ "$RUN_ATTEMPT" = 1 ] || { echo "::error::HHD_DEPLOY_RERUN: re-runs don't deploy; push or merge to main instead"; exit 1; }
+          head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          [ "$head" = "$SHA" ] || { echo "::error::HHD_DEPLOY_SUPERSEDED: main is now at $head; the newer release deploys"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

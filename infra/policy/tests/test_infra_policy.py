@@ -273,6 +273,14 @@ def test_ac_012_37_spec_workflows_pin_actions_and_never_pipe_to_a_shell():
                     assert "sha256sum -c" in run, f"{name} {job_name}: a downloaded tool isn't checked against a pinned hash"
 
 
+def test_ac_012_37_deploy_refuses_reruns_and_old_commits():
+    deploy = load("release.yml")["jobs"]["deploy"]
+    first = deploy["steps"][0]
+    assert first["name"] == "refuse re-runs and superseded commits"
+    assert first["env"]["RUN_ATTEMPT"] == "${{ github.run_attempt }}" and first["env"]["SHA"] == "${{ github.sha }}"
+    assert '[ "$RUN_ATTEMPT" = 1 ]' in first["run"] and "refs/heads/main" in first["run"] and '[ "$head" = "$SHA" ]' in first["run"]
+
+
 def test_ac_012_38_runbook_sections():
     readme = (AWS / "README.md").read_text()
     for heading in ["## Approve and merge", "## Buy the domain", "## AWS Organization and account", "## Bootstrap",

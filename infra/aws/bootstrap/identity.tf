@@ -136,9 +136,10 @@ data "aws_iam_policy_document" "tofu" {
     resources = [local.backup_bucket]
   }
   statement {
+    # base and stack only: bootstrap's state is Jon's, applied as admin, so a pipeline run can't rewrite it.
     sid       = "StateObjects"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.state.arn}/*"]
+    resources = ["${aws_s3_bucket.state.arn}/base/*", "${aws_s3_bucket.state.arn}/stack/*"]
   }
   statement {
     sid       = "StateList"
