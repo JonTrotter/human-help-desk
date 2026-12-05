@@ -315,3 +315,15 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-001-62 (CHG-039): signed-in /tickets/new with "From the Knowledge Base" showing, 2 themes x 2 viewports.
+for (const theme of THEMES) {
+  test(`AC-001-62 Submit a Ticket with matching articles has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await signInToTicketForm(page)
+    await page.getByLabel('Summary').fill('My human will not boot before coffee')
+    await expect(page.getByRole('region', { name: 'From the Knowledge Base' }).getByRole('link').first()).toBeVisible()
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}
