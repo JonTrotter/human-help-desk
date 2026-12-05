@@ -36,7 +36,8 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
-| [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
+| [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Specced |
+| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -391,16 +392,16 @@ Shipped. It touches no gated path and needs no keys or cloud.
 
 ## CHG-033: Account deletion and data export
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. After launch, an Admin completes each deletion in Keycloak (`docs/account-deletion.md`).
+Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no keys, cloud or Keycloak change. An Admin completes each deletion in Keycloak and then in the app (`docs/account-deletion.md`).
 
 - **Spec:** SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
-- **Change:** `changes/CHG-033-account-deletion-and-export/`
-- **API (planned):** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in), `GET /api/auth/login?reauth=1`, `signedInRecently` on `GET /api/me`; CLI `hhd-api account-deletions list` and `complete <id>`
-- **Backend (planned):** `account.rs` and `account/` (`registry.rs`, `export.rs`, `erase.rs`, `cli.rs`), `auth.rs` (`authenticated_at`, the callback's refusals), `moderation/retention.rs` (shared purge, waiting-deletions warning)
-- **Frontend (planned):** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPage.tsx`, `AccountDeletePage.tsx`, `AccountDeletedPage.tsx`), `lib/account-api.ts`, the display-name link in `components/app/AppShell.tsx`, `/sign-in?error=deleted`, `lib/legal-content.ts`
-- **Data (planned):** `account_deletion`, `account_export`, `auth_session.authenticated_at`, `auth_login.reauth`
-- **Tests (planned):** `account/tests/`, `auth/tests` (`ac_003_43`, `ac_003_47`), page tests, `lib/legal-content.test.ts`, `e2e/account.spec.ts`, the new pages in `e2e/a11y.spec.ts`
-- **Decisions:** Q228, Q240, Q269, Q270, Q281, Q290, Q314, Q319, Q355, Q364, Q369, Q372, Q376, Q380 (this change next), Q381 (an Admin completes the Keycloak step), Q382 (per-table rules), Q383 (published content stays), Q384 (re-authentication), Q385 (no grace period), Q386 (staff), Q387 (racing writes), Q388 (export contents), Q389 (export delivery), Q390 (pages), Q391 (legal text), Q392 (what's left out)
+- **Change:** `changes/archive/CHG-033-account-deletion-and-export/`
+- **API:** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in, no staff), `GET /api/auth/login?reauth=1` (`prompt=login`, `max_age=0`), `signedInRecently` on `GET /api/me`; the callback sends an account being deleted to `/sign-in?error=deleted` and refuses `system:` subjects
+- **CLI:** `hhd-api account-deletions list` and `hhd-api account-deletions complete <id>` (`account/cli.rs`, dispatched at the top of `main.rs`)
+- **Backend:** `account.rs` (routes, `DELETED_SUBJECT`, the shared advisory lock, `warn_waiting`), `account/registry.rs` (`SUBJECT_COLUMNS`), `account/export.rs` (one SQL `json_build_object`, `REPEATABLE READ READ ONLY`), `account/erase.rs` (ordered statements, per-table counts), `auth.rs` (`authenticated_at`, `signed_in_recently`, `is_author`, `shows_author_name` false for `system:deleted`, `end_session_url_for`), `moderation/retention.rs` (calls `warn_waiting` hourly); deleted authors show no name in `moderation.rs`, `moderation/appeals.rs`, `tickets/replies.rs` and `kb/editor.rs`
+- **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
+- **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
+- **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
 
 ## CHG-035: Scheduled seed generator
 
@@ -415,6 +416,20 @@ Shipped, off by default. `SEED_GENERATOR=on` (with `LLM_BACKEND` set) starts it;
 - **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`). Generated rows are authored by `system:gen:<handle>` and start `pending`.
 - **Tests:** `tickets/generator/tests.rs` (pure), `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (`ac_006_65_seed_request_shape_at_the_vendor`, opt-in `ac_006_69_live_smoke`), `llm.rs` and `chat/ledger.rs` tests (AC-010-4, budgets), `main.rs` tests (AC-006-57), `lib/legal-content.test.ts` (AC-011-6)
 - **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 to Q416
+
+## CHG-036: Suggested fixes
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys or cloud to build and test. Running it against the real model needs the keys chat already uses (CHG-029's `OPENROUTER_API_KEY`, CHG-028's `OPENAI_MODERATION_API_KEY`).
+
+- **Spec:** SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
+- **Change:** `changes/CHG-036-suggested-fixes/`
+- **API (planned):** `POST /api/tickets/suggestions` (same-origin, `{ "type", "summary" }`, `200` with `{ "status", "suggestions" }`, `no-store`)
+- **Backend (planned):** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (mounts it), `main.rs` (backend and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_budget`, stale `suggest` settlement)
+- **Config (planned):** `config/llm.json` (`useCases.suggest`)
+- **Frontend (planned):** `pages/ticket/SuggestedFixes.tsx`, rendered after Summary by `pages/NewTicketPage.tsx`; `fetchSuggestions` in `lib/tickets-api.ts`; the Privacy Policy and Terms of Use in `lib/legal-content.ts`
+- **Data (planned):** none new; `llm_usage.use_case` allows `suggest`. No suggestion or summary text is stored.
+- **Tests (planned):** `tickets/suggest.rs` unit tests, `tickets/tests/suggest.rs` (Postgres), `llm/tests/openrouter.rs` (the suggest request), opt-in `ac_006_84_live_smoke`, `pages/ticket/SuggestedFixes.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/ticket-suggestions.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-83).
+- **Decisions:** Q22, Q44, Q50, Q109, Q117, Q156, Q238, Q239, Q240, Q241, Q242, Q266, Q270, Q337, Q340, Q411, Q417 (this change next), Q418 (when and what's sent), Q419 (route and what's kept), Q420 (prompt), Q421 (per-account limits), Q422 (spend), Q423 (checks and screens), Q424 (the panel), Q425 (logs), Q426 (legal text), Q427 (tests), Q428 (what's left out)
 
 ## How to keep this current
 

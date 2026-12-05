@@ -155,6 +155,36 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-029 and CHG-031 h
 - `who-can-see-it`, the Knowledge Base bullet's last sentence "Then the article is public, and other editors can see the edit in its history with your name." becomes "Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it."
 - `retention`, new bullet after "Sessions: until they end, as described under Cookies.": "Your account type: for as long as the site runs. The record of each change: 90 days."
 
+### CHG-033 (2026-12-04): account deletion and data export
+- **AC-011-5** (modified): the Privacy Policy says how to download your data and what's in it, how to delete your account and exactly what deletion does and keeps, that the sign-in account is removed within 30 days, and what's recorded about exports and deletion requests (the text below). Its `updated` date becomes the build's date.
+- **AC-011-6** (modified): the Terms of Use say you can delete your account, and that published content stays without your name (the text below). Its `updated` date becomes the build's date.
+
+### Legal text
+In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031 has changed by then. Strings follow AC-011-8 (no `!`, `<`, `>`, straight double quotes or ellipses; curly apostrophes). "Your account" is a typed internal link to `/account`.
+
+**Privacy Policy** (`privacy`):
+- `summary`, new last bullet: "You can download your data or delete your account at any time, from Your account."
+- `what-we-store`, new last paragraph: "When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days."
+- `retention`, the bullet "Your account type: for as long as the site runs. The record of each change: 90 days." becomes "Your account type: until you delete your account. The record of each change: 90 days, even if you delete your account."
+- `retention`, new bullet after it: "Records of downloads of your data: 1 hour."
+- `your-choices`, the paragraph "You can’t yet delete your account, tickets, or replies, or get a copy of your data, and there’s no way to request either yet." is replaced by:
+  - p: "You can download a copy of your data from Your account, as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, and chat usage records, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes."
+  - p: "You can delete your account from Your account. You sign in again first. Then:"
+  - ul:
+    - "Your chat, your account type, your drafts, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once."
+    - "Rejected and taken-down content has its text deleted at once. Open appeals are withdrawn, and the reasons you gave in appeals are deleted."
+    - "Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again."
+    - "Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name."
+    - "Chat usage records stay for 400 days without your account ID, and the record of your account type changes stays for up to 90 days."
+    - "You’re signed out everywhere, and you can’t sign in to the account again. An administrator removes the account from our sign-in service, with its email address, display name, and passkeys, within 30 days."
+  - p: "Moderator and Admin accounts are removed by an administrator. Deleting your account can’t be undone."
+
+  If CHG-031 is built by then, its paragraph naming GitHub and Google gains: "If you signed in with GitHub or Google, you can also remove Human Help Desk from the apps connected to that account there."
+
+**Terms of Use** (`terms`):
+- `accounts`, new last paragraph: ["You can delete your account at any time, from Your account. What you posted that’s published stays on the site without your name, as the ", PRIVACY_POLICY, " explains."]
+- `your-content`, "for as long as the site runs." becomes "for as long as the site runs, including after you delete your account."
+
 ## Modified by CHG-035 (scheduled seed generator)
 
 ### Delta (MODIFIED: SPEC-011 Legal)

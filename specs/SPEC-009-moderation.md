@@ -564,3 +564,6 @@ At about 450 rubric tokens plus the text, a ticket costs about 600 input tokens:
 ## Modified by CHG-032 (onboarding account type)
 
 - **AC-009-30** (modified): `can_read` is unchanged. `shows_author_name(viewer, author_subject)` is true only for the author and for viewers who `sees_unpublished()` (Moderators and Admins). Agents, like Users and signed-out visitors, read other people's tickets and replies without their names (Q378). Which replies a reader gets doesn't change: the reply query takes "the reader is the author or `is_staff()`" as its own argument instead of reusing `shows_author_name`.
+
+### CHG-033 (2026-12-04): account deletion and data export
+- **AC-009-30** (modified): `shows_author_name(viewer, author_subject)` is false for every viewer when `author_subject` is `system:deleted` (AC-003-46). `can_read` is unchanged: a deleted account's published items stay readable by everyone who could read them before.
