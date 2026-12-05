@@ -45,6 +45,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
 | [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Specced |
+| [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester never sees, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -525,6 +526,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none new; no index (the `GIN` expression index waits for about 1,000 articles, issue #109)
 - **Tests (planned):** `ac_001_69_*` and `ac_001_70_*` in `apps/api/src/kb.rs`, and the contract's `search` case; E2E: `e2e/kb.spec.ts` (AC-001-71)
 - **Decisions:** Q150, Q439, Q442, Q458 (this change next), Q459 (which articles match), Q460 (the order), Q461 (tests and no index), Q462 (what's left out)
+
+## CHG-044: Internal notes on tickets
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change; one migration adds a column.
+
+- **Spec:** SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46 (modified); SPEC-009, AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-044-ticket-internal-notes/`
+- **API (planned):** `POST /api/tickets/{number}/notes` (same-origin, `{ "body" }`, `201` with the reply shape and `internal: true`); `GET /api/tickets/{number}` adds `internal` to each reply and `canAddNote`; each held reply in `GET /api/moderation/queue` carries `internal`; `make_public` on a note is `409`
+- **Backend (planned):** `auth.rs` (`can_add_note`, `reads_notes`), `tickets/replies.rs` (the notes route, the read rule in `fetch_replies`), `tickets.rs` (`canAddNote`, the route), `moderation/worker.rs`, `moderation.rs` and `moderation/appeals.rs` (`is_public = … AND NOT internal`), `account/export.rs` (`internal` on exported replies)
+- **Frontend (planned):** `pages/ticket/TicketActivity.tsx` (the note badge, "Send as", no Make Public on a note), `pages/TicketPage.tsx` (`canAddNote`), `pages/ModerationPage.tsx` ("Internal note on …"), `lib/tickets-api.ts` (`Reply.internal`, `canAddNote`, `sendNote`), `lib/legal-content.ts` (Privacy Policy)
+- **Data (planned):** a migration adds `ticket_reply.internal` (default `false`) and `CHECK (NOT (internal AND is_public))`
+- **Tests (planned):** `ac_006_97_*` to `ac_006_100_*` in `tickets/tests/mod.rs`, `ac_006_101_*` and `ac_009_11_*` in `moderation/tests/public.rs` and `moderation/tests/appeals.rs`, `ac_003_41_export_marks_internal_notes` in `auth/tests/account.rs`, `TicketActivity.test.tsx`, `ModerationPage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`; E2E: `e2e/ticket-notes.spec.ts` (AC-006-104)
+- **Decisions:** Q89, Q116, Q203, Q204, Q229, Q257, Q266, Q371, Q378, Q463 (this change next), Q464 (who reads and writes), Q465 (storage and route), Q466 (Ticket Detail), Q467 (Privacy Policy and export), Q468 (the E2E), Q469 (what's left out)
 
 ## How to keep this current
 
