@@ -843,3 +843,12 @@ After a first sign-in, an account with no staff role now lands on `/account-type
 - **The pick:** ECS on one standalone EC2 t4g.small, Postgres 17 as an ECS service on its own volume, behind a Cloudflare Tunnel, about $20.24 a month on-demand (about $16.81 with a 1-year Compute Savings Plan). It costs the same as a plain VM running Compose, but the task definitions are what moves to Fargate later, and RDS is a module swap (ADR-0003, Q345–Q346).
 - **A networking trap avoided:** ECS's `awsvpc` mode on EC2 gives tasks no public IP, so it would have needed a $33 NAT gateway. Bridge mode shares the instance's address, and an IMDS hop limit plus a firewall rule keep containers away from the instance's credentials.
 - **The proposal:** CHG-030 (new SPEC-012, 38 criteria) covers bootstrap, base and stack, keyless GitHub OIDC roles behind two environments, signed arm64 images, secrets that never enter OpenTofu state, a $34 budget whose action stops the instance, and pull-request checks that never hold cloud credentials. It's gated: Jon approves the spec and does the account, Cloudflare and bootstrap steps by hand.
+
+## 2026-12-05 · CHG-035: the scheduled seed generator
+
+The public queue can now grow on its own. With `SEED_GENERATOR=on`, the API claims each 6-hour UTC slot with a unique `seed_run` row, plans a ticket from the slot alone (type, levels, personas, topic, reply count and timing), asks the model only for prose, and checks the JSON it returns against fixed rules before inserting anything `pending`. The moderation pipeline then decides who sees it, exactly as for a visitor's ticket.
+
+- **What worked:** keeping the prompt a pure function of the slot made the prompt-injection test simple: seed canaries in tickets, replies and the KB, then assert the recorded request equals `request(plan(slot))`. The `fake` backend recognizes the seed prompt by its system prompt, so a chat message can't reach the seed pool.
+- **What went wrong:** the first validator ran the handle check before the name check, so an affected human named after a bot failed as `persona_handle`; the test now uses a two-word name to reach `persona_name`. The mock-vendor test showed the OpenRouter request's `max_tokens` is 1,700, not 1,200: the backend adds the reasoning allowance, as it does for chat, and the reservation already counts it.
+- **Still open:** turning it on in AWS (a gated `infra/aws/` change after PR #72), and the live smoke run with Jon's key.
+

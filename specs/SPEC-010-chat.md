@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -398,3 +398,10 @@ Delta: CHG-028 adds the `moderation` use case to the ledger and to `config/llm.j
 ### Implementation (CHG-029)
 
 `apps/api/src/llm/openrouter.rs` (`OpenRouterProvider`, `OpenRouterSettings`, `request_body`, `SseLines`, `map_event`, `clean_delta`), `apps/api/src/chat/screen.rs` (`ChatScreen`, `OpenAiScreen`, `FakeScreen`), `apps/api/src/api_key.rs` (moved from `moderation/jev.rs`), `apps/api/src/llm.rs` (`provider_from_env` with a getter, the `openrouter` config fields, `CallContext` so the vendor line names the message and the reply line gets the vendor's cost), `apps/api/src/chat.rs` (`run_reply` screens input and output, `Settle::NoCall`), `apps/api/src/chat/ledger.rs` (`Refusal::Screened`, `Refusal::Withheld`, `settle_none`, `SCREEN_REFUSALS_DAILY`), migration `20261213000001_chat_real_backend.sql` (the proposal's `20261211000001` was already taken by CHG-027). Tests: `llm/openrouter/tests.rs` (pure functions), `llm/tests/openrouter.rs` and `llm/tests/mock.rs` (HTTP against the loopback mock, fixtures in `llm/tests/fixtures/`), `chat/screen/tests.rs`, `chat/tests.rs`, `chat/tests/eval.rs` with `eval-seed.jsonl` and `judge-prompt.txt`. Web: `lib/chat-api.ts`, `components/app/ChatPanel.tsx`, `lib/legal-content.ts`, `e2e/chat.spec.ts`.
+
+## Modified by CHG-035 (scheduled seed generator)
+
+### Delta (MODIFIED: SPEC-010 Chat)
+- **AC-010-2** (modified): the `fake` also answers the seed prompt (AC-006-68), recognized by the system prompt, not by a marker in the user turn, so no chat message can reach it.
+- **AC-010-4** (modified): `config/llm.json` gains `useCases.seed: { "monthlyEnvelopeUsd": 1, "maxOutputTokens": 1200 }`, loaded by `SeedConfig::load` with the same model entry as chat (`backends.<backend>.chat`); the envelope must be positive and `maxOutputTokens` 1 to 4000. The chat ($8), moderation ($1) and seed ($1) envelopes together stay under the $15 cap, and a startup check fails if they ever pass it. $5 of the cap stays unassigned (suggested fixes, Q117).
+- **AC-010-13** (modified): `llm_usage.use_case` may also be `seed` (AC-006-67's migration). Chat's and moderation's budget sums already count every use case in the global cap and daily budget, so seed spend lowers what they may spend, and the reverse.

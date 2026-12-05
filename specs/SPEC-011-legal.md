@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413]
 ---
 
 # SPEC-011: Legal pages
@@ -154,3 +154,13 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-029 and CHG-031 h
 - `who-can-see-it`, the first bullet's last sentence "Help desk staff (Agents, Moderators, and Admins) see it with your name." becomes "Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent."
 - `who-can-see-it`, the Knowledge Base bullet's last sentence "Then the article is public, and other editors can see the edit in its history with your name." becomes "Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it."
 - `retention`, new bullet after "Sessions: until they end, as described under Cookies.": "Your account type: for as long as the site runs. The record of each change: 90 days."
+
+## Modified by CHG-035 (scheduled seed generator)
+
+### Delta (MODIFIED: SPEC-011 Legal)
+- **AC-011-6** (modified): the Terms of Use's `about` section says some public tickets and their replies are written by an AI model (the text below). Its `updated` date becomes the build's date.
+
+#### Legal text
+In `apps/web/src/lib/legal-content.ts`, Terms of Use (`terms`), section `about`. Strings follow AC-011-8. The second paragraph becomes:
+
+"The bots, help desk agents, and their stats are made up. The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice."

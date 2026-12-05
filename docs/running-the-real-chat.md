@@ -29,3 +29,11 @@ The eval costs about 2 cents a run. Paste its output into `docs/research/chat-ev
 1. Settings → Privacy: turn on ZDR enforcement for all models, and leave input and output logging and "Use data to improve the product" off.
 2. Credits: buy $10 (charged $10.80 with the fee). Leave auto top-up off.
 3. Keys: create `hhd-chat` with an $8 credit limit that resets monthly. In the cloud, paste it into the stack's secret-store slot.
+
+## Seed generator (CHG-035)
+
+`SEED_GENERATOR=on` starts the scheduled seed generator. It needs `LLM_BACKEND` (it uses the chat model entry) and refuses to start without it. It runs at most once per 6-hour UTC slot, spends from the `seed` envelope ($1 a month, `config/llm.json`), and pauses while 3 or more generated items are pending or held. Generated tickets are public only after a real classifier's `publish` or a Moderator's approval; with `MODERATION_BACKEND=fake` they stay staff-only.
+
+- Locally: `SEED_GENERATOR=on docker compose up --build` uses the `fake` backend's fixed conversations. The first check is 30 seconds after startup; look for the `seed run` log line.
+- Before turning it on in a deployed stack, run the live check with your key: `HHD_LIVE_LLM=1 OPENROUTER_API_KEY=… cargo test ac_006_69_live_smoke -- --nocapture`. It prints each run's outcome and never fails.
+
