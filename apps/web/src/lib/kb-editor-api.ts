@@ -195,3 +195,28 @@ export const KB_CATEGORIES: { slug: string; name: string }[] = [
 
 /** Employees and Moderators edit the KB (AC-001-39). */
 export const canEditKb = (roles: string[] | undefined) => !!roles && (roles.includes('employee') || roles.includes('moderator'))
+
+/** A revision's 8 fields as a draft body: `category` as its slug, `note` as given (AC-001-66). */
+export const revisionFields = (r: Revision): KbFields => ({
+  title: r.title,
+  category: r.category?.slug ?? null,
+  summary: r.summary,
+  appliesTo: r.appliesTo,
+  symptoms: r.symptoms,
+  cause: r.cause,
+  resolution: r.resolution,
+  note: r.note,
+})
+
+/** The copy for "Restore as draft" (AC-001-66). Plain, no jokes. */
+export const RESTORE_MESSAGES = {
+  button: 'Restore as draft',
+  busy: 'Restoring…',
+  question: (rev: number) => `You already have a draft of this article. Restoring v${rev} replaces it.`,
+  replace: 'Replace my draft',
+  cancel: 'Cancel',
+  done: (rev: number) => `Restored v${rev} as your draft.`,
+  invalid: (rev: number, message: string) => `We couldn't restore v${rev}: ${message}`,
+  signedOut: "You're signed out. Sign in to continue.",
+  failed: "We couldn't restore this version. Check your connection and try again.",
+} as const
