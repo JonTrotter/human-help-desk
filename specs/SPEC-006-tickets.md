@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416]
 ---
 
 # SPEC-006: Tickets
@@ -13,7 +13,7 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024).
+- In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
 - Out: attachments, LLM suggested fixes (Q117), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
@@ -447,6 +447,103 @@ SPEC-006 is `trust-boundary: true`. This change adds no route and no input: the 
 The Postgres tests run in their own schemas (`db.rs`), where `DEMO_CONTENT` doesn't apply, so no existing test sees demo tickets unless it calls the seeder.
 
 **Implementation (CHG-024):** `apps/api/src/tickets/demo.rs` (`DEMO_TICKETS`, `seed_demo_tickets`), `apps/api/src/main.rs` (`demo_content`, the seeding step after migration), `apps/api/migrations/20261209000001_demo_tickets.sql`, `compose.yaml` (`DEMO_CONTENT: seed`). Tests: `apps/api/src/tickets/demo.rs` tests, `apps/api/src/tickets/tests/demo.rs`, `apps/api/src/main.rs` tests, `apps/web/src/test/identity-config.test.ts`, `apps/web/e2e/demo-tickets.spec.ts`, `apps/web/e2e/a11y.spec.ts`.
+
+## Scheduled seed generator (CHG-035)
+
+Four times a day the server plans one ticket from the slot, asks the model for its prose with a prompt built only from constants and that plan, checks the output, and inserts it `pending` for the moderation pipeline. Off unless `SEED_GENERATOR=on`. Archived change: `changes/archive/CHG-035-scheduled-seed-generator/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**Turning it on (Q408)**
+- **AC-006-57**: The API shall read `SEED_GENERATOR` at startup. `on` starts the generator task (AC-006-58) after the purger; unset or empty leaves it off and logs one line saying so. Any other value, or `on` while `LLM_BACKEND` is unset or empty (no backend, AC-010-3), logs the reason and exits non-zero before binding the port, as `DEMO_CONTENT` does (AC-006-51). `compose.yaml` sets `SEED_GENERATOR: ${SEED_GENERATOR:-}` on the `app` service, so it's off for local runs and CI unless a developer sets it.
+
+**The schedule (Q407)**
+- **AC-006-58**: The generator shall run at most once per **slot**, the UTC 6-hour window starting at 00:00, 06:00, 12:00 or 18:00. The task checks 30 seconds after startup and then every 5 minutes. A check claims the current slot by inserting a `seed_run` row with `slot` = the window's start (`INSERT … ON CONFLICT (slot) DO NOTHING RETURNING id`); only the check that inserted it runs, so restarts and several replicas still give one run per slot. Past slots are never backfilled: a stack stopped for a day generates nothing for that day, and starting it generates at most one run, for the current slot. A run row still `running` 15 minutes after its `started_at` is finished as `crashed` by the next check.
+
+**When a run generates nothing (Q410, Q411)**
+- **AC-006-59**: A claimed run shall end without calling the model, with its `outcome` recorded, in this order:
+  - `backlog`: 3 or more generated tickets or replies (AC-006-63's subjects) are `pending` or `held`, so a broken or absent classifier, or a Moderator who's away, can't let them pile up in the Spicy box
+  - `over_budget`: the reservation (AC-006-65) would pass the global monthly cap, the global daily budget or the `seed` envelope, checked under the `llm-budget` advisory lock as chat and moderation do
+
+**What the server decides (Q409)**
+- **AC-006-60**: Before calling the model, the server shall choose, as a pure function of the slot (FNV-1a 64 of the slot's RFC 3339 string into SplitMix64, as AC-006-30 seeds scripts): the ticket `type`, `impact` and `urgency`; the requester, a User persona from `DEMO_REQUESTERS`; the agent, a persona in `AGENT_PERSONAS` other than `gpt-ish-7` (Q147); a topic from `TOPICS`, a fixed pool of at least 24 one-line, PG-13 situations in `tickets/generator/topics.rs`; the number of replies, 2 to 4, alternating agent, requester, agent, requester; and the conversation's span, 30 to 180 minutes. The model never chooses an author, a role, a priority, a state, a number or a time.
+
+**The prompt (Q409)**
+- **AC-006-61**: The request shall be built only from constants and AC-006-60's choices: a fixed system prompt with a version constant `SEED_PROMPT_VERSION` (`seed-2026-12-05`) that states the style guide's rules for tickets (made-up humans only, never a real or identifiable person, PG-13, no personal details, no links, no brands, the §6 terms, the punctuation rules of AC-006-49) and the exact JSON to return; and one user turn naming the type, impact, urgency, topic, the two personas' names and briefs, and the number of replies. No visitor text, no database content (no existing ticket, reply, KB article or chat), no account data and no environment value reaches it. `max_tokens` is `useCases.seed.maxOutputTokens`.
+
+**What the server accepts (Q409, Q410)**
+- **AC-006-62**: The model's whole output shall be one JSON object with exactly `summary`, `description`, `affectedHuman` (`name`, `role`, `tenureYears`) and `replies` (an array of exactly the planned number of strings), and nothing before or after it apart from whitespace. The run inserts nothing and ends `invalid_output` unless every value passes:
+  - the ticket validation (AC-006-2) built into a `NewTicketBody` with the planned type, impact and urgency, and each reply the reply validation (AC-006-21), with each reply at most 600 characters
+  - a summary under 70 characters (style guide §7)
+  - AC-006-49's character rules: no `!`, three dots in a row, straight double quote, `<`, `>` or `spicy-`
+  - no `http`, `www.`, `@`, run of 7 or more digits, or persona handle anywhere, and an affected human's name that isn't any persona's name
+
+  Text is never repaired or trimmed beyond AC-006-2's whitespace rule: the run accepts the output whole or rejects it.
+
+**Inserting it (Q412)**
+- **AC-006-63**: An accepted conversation shall be inserted in one transaction: the ticket, numbered from its type prefix and `ticket_number_seq` as `insert` does, `priority` from `priority(impact, urgency)`, `state` `new`, `moderation_status` `pending`, `is_public` false, `author_subject` `system:gen:<requester handle>` with the persona's name, `created_at` the database's `now()` minus the span; then its replies in order, each `pending` and not public, authored `system:gen:<handle>` with the persona's name and the role AC-006-60 planned, with `created_at` spread evenly across the span and strictly increasing, the last at least 1 minute before `now()`. The same transaction sets the run's `outcome` to `generated` and its `ticket_number`. After commit it wakes the moderation worker. Nothing is ever updated or deleted by the generator after that.
+
+**Moderation and visibility (Q410)**
+- **AC-006-64**: Generated tickets and replies shall go through the existing moderation pipeline unchanged (AC-009-6 onward): a `publish` from a real classifier makes each item public (AC-009-26), a `publish` from the `fake` backend publishes to the staff audience only, a `hold` puts it in the Spicy box for a Moderator, and a `reject` keeps it from everyone but staff and starts CHG-026's 30-day purge. Once published, a generated ticket behaves as AC-006-55 says a demo ticket does: public readers see "Requester" and "Agent" with no name, staff see the persona names, its scripted events come from `created_at`, a Moderator can take it down, and an Agent can reply.
+
+**Spend (Q411)**
+- **AC-006-65**: Each model call shall be recorded in `llm_usage` with use case `seed`, `owner_sub` and `message_id` null, the backend and model, reserved before the call in the same transaction as AC-006-59's budget check, using AC-010-13's worst case (with the `openrouter` reasoning allowance, Q340), and settled once after it from `Usage`, or at the reservation when there's none. The call gets 20 seconds to its first chunk and 90 seconds in all; on either timeout the stream is dropped and the run ends `llm_error`. Each check also settles at their reservations any `seed` rows still `reserved` 5 minutes after `created_at`. The run row records the `llm_usage` id.
+
+**Logs (Q414)**
+- **AC-006-66**: Each claimed run shall write exactly one `INFO` line, `seed run`, with `slot`, `outcome` (`generated`, `backlog`, `over_budget`, `llm_error`, `invalid_output`, `crashed` or `db_error`), `prompt_version`, `backend`, `model`, `ticket_number` and `replies` when generated, `tokens_in`, `tokens_out`, `reserved_micros`, `cost_micros` and `elapsed_ms` when the model was called, and for `invalid_output` the name of the first rule that failed (a fixed string such as `json_shape`, `summary_length` or `forbidden_text`). It never contains the generated text, the prompt, a vendor's error body or an error value's text. A check that finds the slot already claimed writes nothing.
+
+**Data (Q412)**
+- **AC-006-67**: A migration shall create `seed_run` (`id` bigserial, `slot` timestamptz unique not null, `status` `running` or `finished`, `outcome` from AC-006-66's set and null only while running, `prompt_version`, `ticket_number` nullable referencing `ticket` with `ON DELETE SET NULL`, `usage_id` nullable referencing `llm_usage` with `ON DELETE SET NULL`, `started_at`, `finished_at`), with checks that a finished run has an outcome and a `generated` run has a ticket number, and widen `llm_usage_use_case_check` to `chat`, `moderation` and `seed`, all guarded so it's safe to replay (AC-001-18). Rows are deleted after 400 days by the existing chat pruner's run, like `llm_usage` (AC-010-15). It has no column holding an account's subject. No API response includes a `seed_run` field or the `system:gen:` subject, and no read rule uses either.
+
+**Fake backend (Q415)**
+- **AC-006-68**: With `LLM_BACKEND=fake`, a request whose system prompt starts with the seed prompt's first line shall get one of 3 fixed, valid conversations from `llm/fake.rs`'s `SEED_POOL`, picked by FNV-1a of the user turn and cut to the planned reply count, with a `Usage` chunk, so local runs and CI exercise the whole path without a key. A user turn containing `llm-seed-bad` gets the same conversation with a `!` in its summary, so tests reach `invalid_output` through the real provider interface.
+
+**Live check (Q415)**
+- **AC-006-69**: An opt-in test, `ac_006_69_live_smoke`, run only with `HHD_LIVE_LLM=1` and `OPENROUTER_API_KEY` (as AC-010-41), shall plan 3 slots, call the real backend through the generator's own request builder and parser, and print each run's outcome and the first failed rule, never failing CI. Jon runs it on request before turning the generator on in a deployed stack.
+
+### Security
+`trust-boundary: true`. STRIDE for the prompt, the model's output, the schedule and the spend.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | A visitor plants instructions in a ticket, reply, KB article or chat that the generator then feeds to the model (indirect prompt injection), steering what's published under the site's personas | The request is built only from constants and the slot's plan; nothing is read from the database into it (AC-006-61) | `ac_006_61_prompt_has_no_database_or_visitor_text` (seeds public tickets, replies, a KB revision and a chat holding a canary, runs the generator against a request-recording provider, and asserts the canary is in no request field), `ac_006_61_prompt_is_constants_and_plan` |
+| Information disclosure | The model writes a real person's name, personal details, a link or hateful text, and it goes public | Server checks reject links, emails, phone-like digit runs and forbidden characters before anything is stored (AC-006-62); every item is `pending` and goes through the classifier and `decide`; only a real classifier's `publish` or a Moderator makes it public; a Moderator can take it down (AC-006-64) | `ac_006_62_rejects_each_rule` (one case per rule), `ac_006_64_fake_publish_is_not_public`, `ac_006_64_real_publish_is_public` (mock classifier verdict with a non-`fake` backend), `ac_006_64_held_item_reaches_the_spicy_box`, `ac_006_64_moderator_can_take_down_a_generated_ticket` |
+| Tampering | Model output carries markup or script | `<` and `>` are refused (AC-006-62); the web renders ticket text as React text only (AC-006-28) | `ac_006_62_rejects_each_rule` |
+| Spoofing | The model claims to be a different persona, Moderator or staff, or a generated subject collides with a real account | Authors, roles and names come from the plan, never the output; `system:gen:` is a reserved prefix that no Keycloak subject (a UUID) can match (Q184) | `ac_006_63_authors_and_roles_come_from_the_plan`, `ac_006_63_generated_subjects_use_the_reserved_prefix` |
+| Denial of service | Denial of wallet: a loop, restarts or several replicas call the model again and again | One run per slot through a unique row; no backfill; the `seed` envelope, the global daily budget and the cap under the shared lock; worst-case reservations; stale reservations settle at their full amount (AC-006-58, AC-006-59, AC-006-65) | `ac_006_58_one_run_per_slot_across_concurrent_checks`, `ac_006_58_no_backfill_after_downtime`, `ac_006_59_over_budget_calls_nothing`, `ac_006_65_reserves_and_settles_once`, `ac_006_65_stale_seed_reservation_settles` |
+| Denial of service | Generated items flood the Spicy box, or pile up `pending` when no classifier runs | A run calls nothing while 3 or more generated items are pending or held (AC-006-59) | `ac_006_59_backlog_skips_the_run` |
+| Denial of service | A hung vendor call holds a task forever | 20-second first chunk and 90-second total limits; a run row left `running` is finished as `crashed` (AC-006-58, AC-006-65) | `ac_006_65_timeouts_end_the_run`, `ac_006_58_crashed_run_is_finished` |
+| Elevation of privilege | A typo turns the generator on where it isn't wanted, or on with no backend | Only the exact value `on` starts it; any other non-empty value, or `on` with no `LLM_BACKEND`, refuses to start (AC-006-57) | `ac_006_57_seed_generator_values` |
+| Information disclosure | Logs keep generated text, the prompt or a vendor's error body | One line per run with ids, counts, cost and a fixed outcome and rule name (AC-006-66) | `ac_006_66_one_line_per_run_without_text` (captures the line for each outcome and asserts the generated summary, a prompt sentence and a mock vendor's error body appear in none) |
+| Information disclosure | A response exposes `seed_run` data or the `system:gen:` subject | Neither is selected into any DTO (AC-006-67) | `ac_006_67_responses_omit_run_and_subject` |
+| Repudiation | Nobody can tell which items were generated, by which prompt and model, or what they cost | `seed_run` records slot, outcome, prompt version, ticket and ledger row; authors carry the `system:gen:` prefix; the ledger records the model (AC-006-63, AC-006-65, AC-006-67) | `ac_006_63_run_records_ticket_and_usage`, `ac_006_67_migration_replays` |
+
+**Accepted:** the classifier can miss something a person would catch, and a generated ticket can be public for minutes to hours before a Moderator sees it; that's the same exposure every visitor's ticket has (Q90), and our own content is held to the stricter prompt and checks above. A slot whose run fails isn't retried, so a bad day can produce fewer than 4 tickets.
+
+### Test map
+| AC | Tests |
+|---|---|
+| AC-006-57 | `ac_006_57_seed_generator_values` (in `main.rs` tests: `on`, unset, empty, other values, `on` without `LLM_BACKEND`), `ac_006_57_main_spawns_the_generator_after_the_purger`, `ac_006_57_compose_passes_it_through_off` |
+| AC-006-58 | `ac_006_58_slot_boundaries` (pure), `ac_006_58_one_run_per_slot_across_concurrent_checks`, `ac_006_58_no_backfill_after_downtime`, `ac_006_58_crashed_run_is_finished` |
+| AC-006-59 | `ac_006_59_backlog_skips_the_run`, `ac_006_59_over_budget_calls_nothing` (a request-recording provider records no call) |
+| AC-006-60 | `ac_006_60_plan_is_a_pure_function_of_the_slot` (golden vectors), `ac_006_60_plan_never_picks_gpt_ish_7`, `ac_006_60_topics_pass_the_character_rules` |
+| AC-006-61 | `ac_006_61_prompt_is_constants_and_plan`, `ac_006_61_prompt_has_no_database_or_visitor_text`, `ac_006_61_prompt_version_pinned` |
+| AC-006-62 | `ac_006_62_accepts_a_valid_conversation`, `ac_006_62_rejects_each_rule` (wrong shape, extra field, text around the JSON, wrong reply count, each AC-006-2 limit, summary length, each forbidden string, persona name as affected human), `ac_006_62_never_repairs_text` |
+| AC-006-63 | `ac_006_63_inserts_pending_ticket_and_replies`, `ac_006_63_authors_and_roles_come_from_the_plan`, `ac_006_63_generated_subjects_use_the_reserved_prefix`, `ac_006_63_times_strictly_increase_before_now`, `ac_006_63_run_records_ticket_and_usage`, `ac_006_63_wakes_the_worker` |
+| AC-006-64 | `ac_006_64_fake_publish_is_not_public`, `ac_006_64_real_publish_is_public`, `ac_006_64_held_item_reaches_the_spicy_box`, `ac_006_64_moderator_can_take_down_a_generated_ticket`, `ac_006_64_public_reader_sees_no_persona_name` |
+| AC-006-65 | `ac_006_65_reserves_and_settles_once`, `ac_006_65_settles_at_reservation_without_usage`, `ac_006_65_timeouts_end_the_run`, `ac_006_65_stale_seed_reservation_settles`, `ac_010_4_seed_envelope_loads` |
+| AC-006-66 | `ac_006_66_one_line_per_run_without_text`, `ac_006_66_claimed_slot_writes_nothing` |
+| AC-006-67 | `ac_006_67_migration_replays`, `ac_006_67_responses_omit_run_and_subject`, `ac_006_67_old_runs_are_pruned` |
+| AC-006-68 | `ac_006_68_fake_answers_the_seed_prompt`, `ac_006_68_fake_bad_marker_is_invalid_output`, `ac_006_68_chat_message_cannot_reach_the_seed_pool` |
+| AC-006-69 | `ac_006_69_live_smoke` (opt-in) |
+| AC-010-2 | `ac_006_68_chat_message_cannot_reach_the_seed_pool`, the existing `ac_010_2_*` tests unchanged |
+| AC-010-4 | `ac_010_4_seed_envelope_loads`, `ac_010_4_envelopes_stay_under_the_cap` |
+| AC-010-13 | `ac_006_67_migration_replays` (the widened check accepts `seed`), `ac_010_14_seed_spend_counts_toward_chat_budgets` |
+| AC-011-6 | `lib/legal-content.test.ts`: `CHG-035 the Terms say some tickets are written by an AI model` |
+
+### Implementation (CHG-035)
+
+`apps/api/src/tickets/generator.rs` (`seed_generator`, `plan`, `request`, `parse`, `Generator::check`, `spawn_generator`), `tickets/generator/topics.rs` (`TOPICS`), `tickets/generator/tests.rs` (pure tests), `tickets/tests/generator.rs` (Postgres tests), `llm/fake.rs` (`SEED_POOL`, `seed_reply`), `llm.rs` (`SeedConfig`), `chat/ledger.rs` (`seed_budget`, `settle_stale_seed`), `chat.rs` (`prune_expired` also prunes `seed_run`), migration `20261216000001_seed_generator.sql`. The vendor request adds the reasoning allowance to `max_tokens` (1,200 + 500), as chat does (AC-010-26).
 
 ## Modified by CHG-032 (onboarding account type)
 

@@ -253,6 +253,26 @@ async fn main() -> ExitCode {
         }
     };
 
+    // The scheduled seed generator (AC-006-57): `on` needs a backend and the seed entry in config/llm.json.
+    let seed_generator = match tickets::generator::seed_generator(
+        std::env::var("SEED_GENERATOR").ok().as_deref(),
+        std::env::var("LLM_BACKEND").ok().as_deref(),
+    )
+    .and_then(|on| match (on, &chat_backend) {
+        (false, _) => Ok(None),
+        (true, Some((provider, _, _))) => llm::SeedConfig::load(llm::CONFIG_JSON, provider.backend()).map(|cfg| Some((provider.clone(), cfg))),
+        (true, None) => Err("SEED_GENERATOR is on, but there's no chat backend. Set LLM_BACKEND.".into()),
+    }) {
+        Ok(g) => g,
+        Err(e) => {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    };
+    if seed_generator.is_none() {
+        tracing::info!("SEED_GENERATOR is not set, so the seed generator is off");
+    }
+
     // Connect and migrate before binding, so no request is accepted without a migrated database
     // (AC-001-16). Any failure logs the reason and exits non-zero (AC-001-17, Q181).
     let pool = match db::database_url(std::env::var("DATABASE_URL").ok()) {
@@ -285,6 +305,10 @@ async fn main() -> ExitCode {
     chat::spawn_pruner(pool.clone());
     // Rejected text is deleted 30 days after the decision; the purge runs once now and then hourly (AC-009-35).
     moderation::retention::spawn_purger(pool.clone());
+    // New public tickets from the model, at most once per 6-hour slot (AC-006-57, AC-006-58).
+    if let Some((provider, cfg)) = seed_generator {
+        tickets::generator::spawn_generator(pool.clone(), provider, cfg);
+    }
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "./static".into());
@@ -639,6 +663,41 @@ Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{\"";
         let purger = body.find("moderation::retention::spawn_purger(pool.clone());").expect("main spawns the purger");
         let migrated = body.find("\"database migrated\"").unwrap();
         assert!(migrated < purger && pruner < purger, "the purger starts after migrations, next to the chat pruner");
+    }
+
+    #[test]
+    fn ac_006_57_seed_generator_values() {
+        use tickets::generator::seed_generator;
+        assert_eq!(seed_generator(Some("on"), Some("fake")), Ok(true));
+        assert_eq!(seed_generator(Some("on"), Some("openrouter")), Ok(true));
+        assert_eq!(seed_generator(None, None), Ok(false), "unset");
+        assert_eq!(seed_generator(Some(""), Some("fake")), Ok(false), "empty");
+        for bad in ["ON", "true", "1", " on", "off", "yes"] {
+            let err = seed_generator(Some(bad), Some("fake")).unwrap_err();
+            assert!(err.contains("SEED_GENERATOR"), "{err}");
+        }
+        for backend in [None, Some(""), Some("  ")] {
+            let err = seed_generator(Some("on"), backend).unwrap_err();
+            assert!(err.contains("LLM_BACKEND"), "{err}");
+        }
+    }
+
+    #[test]
+    fn ac_006_57_main_spawns_the_generator_after_the_purger() {
+        let main = include_str!("main.rs");
+        let body = &main[main.find("async fn main()").unwrap()..];
+        let check = body.find("tickets::generator::seed_generator(").unwrap();
+        let bind = body.find("TcpListener::bind").unwrap();
+        let purger = body.find("moderation::retention::spawn_purger(pool.clone());").unwrap();
+        let spawn = body.find("tickets::generator::spawn_generator(").expect("main spawns the generator");
+        assert!(check < bind && purger < spawn && spawn < bind, "checked before binding, spawned after the purger");
+        assert!(body.contains("\"SEED_GENERATOR is not set, so the seed generator is off\""));
+    }
+
+    #[test]
+    fn ac_006_57_compose_passes_it_through_off() {
+        let compose = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../compose.yaml")).unwrap();
+        assert!(compose.contains("SEED_GENERATOR: ${SEED_GENERATOR:-}"), "compose.yaml passes SEED_GENERATOR through, off by default");
     }
 
     #[test]

@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413]
 ---
 
 # SPEC-011: Legal pages
@@ -184,3 +184,13 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031 has changed b
 **Terms of Use** (`terms`):
 - `accounts`, new last paragraph: ["You can delete your account at any time, from Your account. What you posted that’s published stays on the site without your name, as the ", PRIVACY_POLICY, " explains."]
 - `your-content`, "for as long as the site runs." becomes "for as long as the site runs, including after you delete your account."
+
+## Modified by CHG-035 (scheduled seed generator)
+
+### Delta (MODIFIED: SPEC-011 Legal)
+- **AC-011-6** (modified): the Terms of Use's `about` section says some public tickets and their replies are written by an AI model (the text below). Its `updated` date becomes the build's date.
+
+#### Legal text
+In `apps/web/src/lib/legal-content.ts`, Terms of Use (`terms`), section `about`. Strings follow AC-011-8. The second paragraph becomes:
+
+"The bots, help desk agents, and their stats are made up. The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice."
