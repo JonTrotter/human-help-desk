@@ -1,0 +1,47 @@
+//! Every database column that holds an account's subject (AC-003-39), and how export and erasure treat it.
+//! A test compares this list with `information_schema.columns`, so a new column can't be missed.
+#![allow(dead_code)] // A declaration read by the AC-003-39 test and by reviewers; the code paths are in `erase` and `export`.
+
+/// What erasure (AC-003-45) does to a column's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Erase {
+    /// The rows are deleted.
+    Delete,
+    /// The rows are kept: `account_type_change` (90-day trigger) and `account_deletion` (AC-003-47).
+    Keep,
+    /// The subject becomes `NULL` and the row is kept.
+    Nullify,
+    /// Unpublished rows go, rejected text is purged, and the rest become `system:deleted` with no name.
+    Anonymize,
+}
+
+/// One subject column: its table, column, whether the export includes its rows (AC-003-41), and erasure.
+#[derive(Clone, Copy, Debug)]
+pub struct SubjectColumn {
+    pub table: &'static str,
+    pub column: &'static str,
+    pub exported: bool,
+    pub erase: Erase,
+}
+
+const fn col(table: &'static str, column: &'static str, exported: bool, erase: Erase) -> SubjectColumn {
+    SubjectColumn { table, column, exported, erase }
+}
+
+pub const SUBJECT_COLUMNS: [SubjectColumn; 15] = [
+    col("auth_session", "subject", true, Erase::Delete),
+    col("account_type", "subject", true, Erase::Delete),
+    col("account_type_change", "subject", true, Erase::Keep),
+    col("account_export", "subject", false, Erase::Delete),
+    col("account_deletion", "subject", false, Erase::Keep),
+    col("ticket", "author_subject", true, Erase::Anonymize),
+    col("ticket_reply", "author_subject", true, Erase::Anonymize),
+    col("moderation_appeal", "author_subject", true, Erase::Anonymize),
+    col("moderation_decision", "moderator_subject", true, Erase::Anonymize),
+    col("kb_revision", "author_subject", true, Erase::Anonymize),
+    col("kb_article", "created_by_subject", true, Erase::Nullify),
+    col("chat_conversation", "owner_sub", true, Erase::Delete),
+    col("chat_message", "owner_sub", true, Erase::Delete),
+    col("chat_cleared_send", "owner_sub", true, Erase::Delete),
+    col("llm_usage", "owner_sub", true, Erase::Nullify),
+];

@@ -15,6 +15,7 @@ import { ModerationPage } from '@/pages/ModerationPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
 import { SignInPage } from '@/pages/SignInPage'
+import { AccountDeletePage, AccountDeletedPage, AccountPage } from '@/pages/AccountPages'
 import { AccountTypePage } from '@/pages/AccountTypePage'
 import { StatusPage } from '@/pages/StatusPage'
 import { TicketPage } from '@/pages/TicketPage'
@@ -37,6 +38,9 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/bots/:handle', element: <BotProfilePage />, nav: '/bots' },
   { path: '/sign-in', element: <SignInPage /> },
   { path: '/account-type', element: <AccountTypePage /> },
+  { path: '/account', element: <AccountPage /> },
+  { path: '/account/delete', element: <AccountDeletePage /> },
+  { path: '/account/deleted', element: <AccountDeletedPage /> },
   { path: '/legal/privacy', element: <LegalPage slug="privacy" /> },
   { path: '/legal/terms', element: <LegalPage slug="terms" /> },
   { path: '/legal/content-policy', element: <LegalPage slug="content-policy" /> },

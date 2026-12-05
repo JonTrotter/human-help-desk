@@ -19,7 +19,8 @@ function sectionText(doc: LegalDocument, id: string): string {
 }
 
 /** The routed paths the legal module may link to (AC-011-1's three, checked against the app in LegalPage.test.tsx). */
-const LEGAL_PATHS = ['/legal/privacy', '/legal/terms', '/legal/content-policy']
+// Legal routes, plus Your account, which the Privacy Policy and Terms link (CHG-033). All are in ROUTES (AC-011-4).
+const LEGAL_PATHS = ['/legal/privacy', '/legal/terms', '/legal/content-policy', '/account']
 
 describe('legal content', () => {
   it('AC-011-4: every document has a title, an ISO updated date, a summary and well-formed, unique section ids', () => {
@@ -94,7 +95,7 @@ describe('legal content', () => {
     expect(sectionText(doc, 'who-can-see-it')).toContain('they don’t see your name')
     // CHG-028 replaced the "no text you write is sent to another company" pin: the checks now use two companies.
     expect(sectionText(doc, 'other-companies')).not.toContain('no text you write is sent to another company')
-    expect(sectionText(doc, 'your-choices')).toContain('there’s no way to request either yet')
+    expect(sectionText(doc, 'your-choices')).toContain('within 30 days')
   })
 
   it('AC-011-5: no Privacy Policy string outside the contact section mentions contacting us', () => {
@@ -150,6 +151,25 @@ describe('legal content', () => {
 })
 
 describe('CHG-027 appeals in the legal text', () => {
+  it('AC-011-5: the Privacy Policy says how to download your data and delete your account (CHG-033)', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const choices = sectionText(doc, 'your-choices')
+    expect(choices).not.toContain('can’t yet delete')
+    expect(choices).toContain(', as a JSON file: your account details')
+    expect(choices).toContain('. You sign in again first. Then:')
+    expect(choices).toContain('within 30 days')
+    expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account.')
+    expect(sectionText(doc, 'retention')).toContain('Records of downloads of your data: 1 hour.')
+    expect(sectionText(doc, 'what-we-store')).toContain('When you download your data, we record when, for an hour')
+    expect(links(doc)).toContainEqual({ text: 'Your account', to: '/account' })
+  })
+
+  it('AC-011-6: the Terms say you can delete your account and published content stays without your name (CHG-033)', () => {
+    const doc = LEGAL_DOCUMENTS.terms
+    expect(sectionText(doc, 'accounts')).toContain('You can delete your account at any time, from ')
+    expect(sectionText(doc, 'your-content')).toContain('for as long as the site runs, including after you delete your account.')
+  })
+
   it('AC-011-5: the Privacy Policy covers what an appeal stores, who sees it and how long it is kept', () => {
     const doc = LEGAL_DOCUMENTS.privacy
     expect(sectionText(doc, 'what-we-store')).toContain('appeals, and chat messages')
@@ -218,7 +238,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent.')
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
-    expect(sectionText(doc, 'retention')).toContain('Your account type: for as long as the site runs. The record of each change: 90 days.')
+    expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
     expect(doc.updated).toBe('2026-12-04')
   })
 })

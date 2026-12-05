@@ -17,7 +17,7 @@ async function adminToken(): Promise<string> {
 }
 
 /** Creates a fresh account in the `hhd` realm with only the `user` role and no required actions. */
-export async function createFreshAccount(): Promise<{ username: string; password: string; name: string }> {
+export async function createFreshAccount(): Promise<{ username: string; password: string; name: string; id: string }> {
   const token = await adminToken()
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
   const id = randomUUID().slice(0, 8)
@@ -45,7 +45,17 @@ export async function createFreshAccount(): Promise<{ username: string; password
     body: JSON.stringify([role]),
   })
   if (!mapped.ok) throw new Error(`map role: ${mapped.status}`)
-  return account
+  return { ...account, id: userId }
+}
+
+/** Deletes a user in the `hhd` realm, as the Admin does before completing a deletion (AC-003-54). */
+export async function deleteAccount(id: string) {
+  const token = await adminToken()
+  const res = await fetch(`${KEYCLOAK}/admin/realms/hhd/users/${id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${token}` },
+  })
+  if (res.status !== 204) throw new Error(`delete user: ${res.status}`)
 }
 
 /** Signs in through Keycloak's own form, starting from `from`. */
