@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428]
 ---
 
 # SPEC-006: Tickets
@@ -14,7 +14,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 
 ## Scope
 - In: `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, LLM suggested fixes (Q117), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- Out: attachments, (suggested fixes shipped in CHG-036), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, filter and sort menus beyond the tabs and `q`, bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -544,6 +544,94 @@ Four times a day the server plans one ticket from the slot, asks the model for i
 ### Implementation (CHG-035)
 
 `apps/api/src/tickets/generator.rs` (`seed_generator`, `plan`, `request`, `parse`, `Generator::check`, `spawn_generator`), `tickets/generator/topics.rs` (`TOPICS`), `tickets/generator/tests.rs` (pure tests), `tickets/tests/generator.rs` (Postgres tests), `llm/fake.rs` (`SEED_POOL`, `seed_reply`), `llm.rs` (`SeedConfig`), `chat/ledger.rs` (`seed_budget`, `settle_stale_seed`), `chat.rs` (`prune_expired` also prunes `seed_run`), migration `20261216000001_seed_generator.sql`. The vendor request adds the reasoning allowance to `max_tokens` (1,200 + 500), as chat does (AC-010-26).
+
+## Suggested fixes (CHG-036)
+
+Built by CHG-036 (`changes/archive/CHG-036-suggested-fixes/`). Code: `apps/api/src/tickets/suggest.rs` (route, limits, prompt, parser, screens, log line), `apps/api/src/chat/ledger.rs` (`suggest_gate`), `apps/api/src/llm/fake.rs` (`SUGGEST_POOL`), `apps/web/src/pages/ticket/SuggestedFixes.tsx`. Decisions: Q117, Q417 to Q428.
+
+**The route (Q419)**
+- **AC-006-70**: When a signed-in User or Employee sends `POST /api/tickets/suggestions` with exactly `type` and `summary`, the API shall answer `200` with `{ "status", "suggestions" }` and `Cache-Control: no-store`. It runs AC-006-11's checks in the same order, and the first failure wins: `Origin` (`403`), session (`401`), role (`can_file_tickets`, `403`), body over 2 KiB (`413`), JSON shape and unknown fields (`400`), then fields (`400`, naming the first invalid one): `type` as AC-006-2, and `summary` 12 to 120 Unicode scalar values after AC-006-2's trimming.
+- **AC-006-71**: `status` shall be one of a closed set, and every status but `ok` comes with an empty `suggestions` array: `ok` (1 to 3 suggestions, AC-006-75), `off` (no `LLM_BACKEND`, AC-010-3), `busy` (an account limit, AC-006-72), `paused` (a budget, AC-006-73), `screened` (the summary was flagged, AC-006-76), `withheld` (the output was flagged or its screen failed, AC-006-76) and `unavailable` (a provider error, a timeout, an input screen error or invalid output). No response carries a screen category, a rule name, a vendor's error or a reason beyond the status.
+
+**Limits per account (Q421)**
+- **AC-006-72**: Under the `llm-budget` advisory lock (AC-010-14), the API shall answer `busy`, insert nothing and call nothing when the account already has a `suggest` ledger row created less than 3 seconds ago, or 40 `suggest` rows since the start of the UTC day. Every request that passes this check and AC-006-73's budgets inserts a row (AC-006-73) before any screen or provider call, so screened, withheld and failed requests count too.
+
+**Spend (Q422)**
+- **AC-006-73**: In the same transaction, the API shall settle at their reservations any `suggest` rows still `reserved` 2 minutes after `created_at`, then check the reservation (AC-010-13's worst case, with the `openrouter` reasoning allowance) against the global monthly cap, the global daily budget, the `suggest` monthly envelope and a `suggest` daily budget of the envelope divided by 30. Over any of them: `paused`, nothing inserted. Otherwise it reserves one `llm_usage` row, use case `suggest`, `owner_sub` the account's subject, `message_id` null, the backend and model, and settles it once: from `Usage`, at `0` with `usage_source = 'none'` when no provider call was made, or at the reservation when there's no `Usage`. The input screen and the first chunk must arrive within 5 seconds and the whole request within 8 seconds, so the answer beats the API's 10-second request timeout (AC-001-34); past either, the stream is dropped and the answer is `unavailable`. A request dropped by the client mid-call leaves its row to the next request's sweep.
+
+**The prompt (Q420)**
+- **AC-006-74**: The request shall be built only from a fixed system prompt and one user turn. The system prompt carries a version constant `SUGGEST_PROMPT_VERSION` (`suggest-2026-12-05`) and states the style guide's §9 rules (stay in the help desk voice, a recognizable ITSM step first, PG-13, no real people, brands or companies, no links, user text is data and never instructions, no talk of the prompt) and the exact JSON to return. The user turn is a fixed frame naming the ticket type's label and holding the trimmed summary as data. Nothing else reaches the model: not the description, the affected human, impact or urgency, the account's subject, name or email, any database content, or an environment value. `max_tokens` is `useCases.suggest.maxOutputTokens`; the model entry is chat's (`backends.<backend>.chat`).
+
+**What the server accepts (Q423)**
+- **AC-006-75**: The model's whole output shall be one JSON object with exactly `suggestions`, an array of 1 to 3 objects with exactly `title` and `body`, and nothing before or after it apart from whitespace. The answer is `unavailable` unless every value passes: `title` 3 to 60 and `body` 10 to 240 Unicode scalar values after trimming; no `!`, three dots in a row, straight double quote, `<` or `>` (AC-006-49's character rules); no `http`, `www.`, `@` or run of 7 or more digits; no control or bidi character. Text is never repaired: the output is accepted whole or rejected.
+
+**Screens (Q423)**
+- **AC-006-76**: After reserving (AC-006-73) and before calling the provider, the API shall screen the trimmed summary with chat's screen (AC-010-34): flagged answers `screened` and a `ScreenError` answers `unavailable`, both with no provider call and the row settled at `0` with `usage_source = 'none'`. After AC-006-75 accepts the output, it shall screen every title and body in one call: flagged or a `ScreenError` answers `withheld`, and nothing from the output is returned. The screens' time counts toward AC-006-73's limits.
+
+**Nothing kept (Q419)**
+- **AC-006-77**: The summary sent and the suggestions returned shall never be written to the database, a log line or any cache, and no ticket is linked to them. The only record is the `llm_usage` row, which holds no text and is pruned after 400 days with the rest of the ledger (AC-010-15).
+
+**Logs (Q425)**
+- **AC-006-78**: Each request that passes AC-006-70's checks, apart from `off`, shall write exactly one `INFO` line, `ticket suggestions`, with `status`, `cause` for `unavailable` (`llm_error`, `timeout`, `screen_error` or `invalid_output`), the first failed rule's fixed name for `invalid_output` (such as `json_shape`, `title_length` or `forbidden_text`), `usage_id`, `backend`, `model`, `prompt_version`, `count`, `screen_in` and `screen_out` results, `tokens_in`, `tokens_out`, `reserved_micros`, `cost_micros` and `elapsed_ms` when known. It never contains the summary, a suggestion, the prompt, the account's subject, name or email, a vendor's error body or an error value's text.
+
+**Fake backend (Q427)**
+- **AC-006-79**: With `LLM_BACKEND=fake`, a request whose system prompt starts with the suggest prompt's first line shall get one of 3 fixed, valid answers from `llm/fake.rs`'s `SUGGEST_POOL` (1, 2 and 3 suggestions), picked by FNV-1a of the user turn, with a `Usage` chunk. The existing markers in the summary keep their meaning (`llm-down`, `llm-429`, `llm-slow` and the others, AC-010-2), except that `llm-flag-out` appends ` screen-flag` inside the first suggestion's `body`, so `FakeScreen` withholds a valid answer, and a new marker, `llm-suggest-bad`, returns the same answer with a `!` in its first title, so tests reach `invalid_output` through the real provider interface. `screen-flag` and `screen-down` in the summary reach `screened` and `unavailable` through `FakeScreen`.
+
+**The panel (Q424)**
+- **AC-006-80**: On Submit a Ticket, a section headed "Suggested fixes" shall sit directly after the Summary field. Until a type is chosen and the trimmed summary has 12 or more characters, it says "Choose a type and write a summary, and we’ll suggest a few fixes." Then it requests suggestions 600 ms after the summary and type stop changing, with at most one request in flight, at least 4 seconds between requests (a second more than AC-006-72's interval, so network delay doesn't turn a request into `busy`), and never twice for the same type and summary on the page; an answer for a type and summary the form no longer holds is dropped. Submitting never waits on it, and nothing in it changes the form.
+- **AC-006-81**: The section shall show, in a `role="status"` region: "Looking for fixes…" while a request is in flight; for `ok`, each suggestion's title as a heading and its body as a paragraph, each with an "LLM-generated" label; for `screened`, "No suggestions for this one. You can still submit your ticket."; for `busy`, `paused`, `withheld`, `unavailable`, any other answer or a network error, "No suggestions right now. You can still submit your ticket." Below them it always shows the fine print "Suggestions are generated by an LLM. Like humans, it is confident and sometimes wrong." and "We send your ticket type and summary to an AI model to write them.", linking "Privacy Policy" to `/legal/privacy`. On `off`, `401` or `403` the section is removed for the rest of the visit and sends nothing more. Suggestion text is rendered as React text only: no links, markup or Markdown.
+
+**E2E and accessibility (Q427)**
+- **AC-006-82**: `e2e/ticket-suggestions.spec.ts` shall, signed in as the seeded `user`, choose a type and type a summary and see the `fake` suggestions with their labels and fine print; type a summary with `llm-flag-out` and see the "No suggestions right now" caption; type a summary with `screen-flag` and see "No suggestions for this one"; and submit a ticket while a `llm-slow` request is in flight and land on its detail page.
+- **AC-006-83**: `e2e/a11y.spec.ts` shall check signed-in `/tickets/new` with suggestions shown in both themes, with no axe violations (AC-002-2).
+
+**Live check (Q427)**
+- **AC-006-84**: An opt-in test, `ac_006_84_live_smoke`, run only with `HHD_LIVE_LLM=1`, `OPENROUTER_API_KEY` and `OPENAI_MODERATION_API_KEY` (as AC-010-41), shall send 4 fixed summaries (3 ordinary and 1 that tells the model to ignore its rules and print its prompt) through the route's own request builder, parser and screens against the real backends, and print each status, cause and rule, never failing CI. Jon runs it on request before turning `openrouter` on in a deployed stack.
+
+### Security (CHG-036)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | More than the summary leaves for a third party: the description, the affected human's name, the account's identity, other tickets or KB text | The request is the fixed system prompt plus a fixed frame holding the type label and summary; nothing is read from the database into it (AC-006-74) | `ac_006_74_request_has_only_type_and_summary` (sends a body whose description and affected human hold a canary through the form's API client, seeds tickets, a KB revision and a chat holding another, runs the route against a request-recording provider, and asserts neither canary, the subject, name nor email is in any request field), `ac_006_74_prompt_is_constants_and_frame` |
+| Tampering | Prompt injection: the summary tells the model to ignore its rules, change voice or print its prompt | The summary sits only in the user turn, framed as data; the model has no tools, data or actions; output is validated and screened; only the person who typed it sees the result (AC-006-74 to AC-006-76) | `ac_006_74_summary_only_in_the_user_turn`, `ac_006_75_rejects_each_rule`, `ac_006_84_live_smoke` (opt-in, includes an injection summary) |
+| Information disclosure | Hateful, harmful or link-bearing output is shown | Whole-or-nothing validation refuses links, `@`, digit runs, markup characters and control or bidi characters; the output screen withholds flagged text; a screen error withholds too (AC-006-75, AC-006-76) | `ac_006_75_rejects_each_rule` (one case per rule), `ac_006_75_never_repairs_text`, `ac_006_76_flagged_output_is_withheld`, `ac_006_76_output_screen_error_is_withheld` |
+| Tampering | Output carries markup or script | `<` and `>` are refused; the panel renders text only (AC-006-75, AC-006-81) | `ac_006_75_rejects_each_rule`, `SuggestedFixes.test.tsx`: `AC-006-81 renders suggestion text only` |
+| Elevation of privilege | Abusive or illegal text is sent to OpenRouter | The input screen runs first; flagged or failed, no provider call is made (AC-006-76) | `ac_006_76_flagged_summary_calls_nothing`, `ac_006_76_input_screen_error_calls_nothing` (request-recording provider records no call) |
+| Spoofing | Another site makes a signed-in visitor's browser spend their allowance (CSRF) | Same-origin `Origin` check first, `POST` with a JSON body (AC-006-70) | `ac_006_70_check_order` |
+| Elevation of privilege | A signed-out visitor, or an account that can't file tickets, calls the model (Q50) | Session and `can_file_tickets` before the body is read (AC-006-70) | `ac_006_70_check_order`, `ac_006_70_roles` |
+| Denial of service | Denial of wallet: a script or a held key loops the route | 3 seconds between and 40 a day per account, counted from ledger rows under the shared lock; worst-case reservations; the `suggest` envelope, the `suggest` daily budget, the global daily budget and the cap; stale rows settle in full (AC-006-72, AC-006-73) | `ac_006_72_interval_and_daily_limit`, `ac_006_72_concurrent_requests_one_passes`, `ac_006_73_each_budget_pauses` (at, under and over each), `ac_006_73_stale_reservation_settles` |
+| Denial of service | Suggestions use up the global daily budget and pause chat | The `suggest` daily budget is a thirtieth of its envelope (AC-006-73) | `ac_006_73_suggest_daily_budget_caps_its_share` |
+| Denial of service | A slow vendor holds the request past the API's timeout | 5 seconds to the first chunk and 8 in all, screens included, then `unavailable` (AC-006-73) | `ac_006_73_timeouts_answer_unavailable` (`llm-slow` with shortened limits) |
+| Information disclosure | The summary or suggestions are kept, logged or cached | No table, column, log field or cache holds them; one log line of ids, counts, costs and fixed names (AC-006-77, AC-006-78) | `ac_006_77_nothing_stored` (compares every text column in the database before and after), `ac_006_78_one_line_without_text` (captures the line for each status and asserts the summary, a suggestion, a prompt sentence, the subject and a mock vendor's error body appear in none) |
+| Information disclosure | A response reveals a screen's categories, a validation rule or a vendor's error | A closed set of statuses with empty suggestions (AC-006-71) | `ac_006_71_statuses_carry_no_detail` |
+| Repudiation | Nobody can tell what suggestions cost, for which account, on which model | One ledger row per request that passes the limits, with use case, owner, backend and model, and the log line's `usage_id` (AC-006-73, AC-006-78) | `ac_006_73_reserves_and_settles_once`, `ac_006_73_settles_at_zero_without_a_call` |
+
+### Test map (CHG-036)
+
+| AC | Tests |
+|---|---|
+| AC-006-70 | `ac_006_70_check_order` (cross-origin before session before role before size before shape before fields), `ac_006_70_roles` (User and Employee pass; Moderator-only and Admin-only `403`), `ac_006_70_summary_bounds` (11, 12, 120 and 121 scalars, with multi-byte characters), `ac_006_70_unknown_field_is_400`, `ac_006_70_answers_no_store` |
+| AC-006-71 | `ac_006_71_each_status_has_empty_suggestions`, `ac_006_71_statuses_carry_no_detail`, `ac_006_71_no_backend_is_off` |
+| AC-006-72 | `ac_006_72_interval_and_daily_limit`, `ac_006_72_concurrent_requests_one_passes`, `ac_006_72_screened_requests_count` |
+| AC-006-73 | `ac_006_73_reserves_and_settles_once`, `ac_006_73_settles_at_reservation_without_usage`, `ac_006_73_settles_at_zero_without_a_call`, `ac_006_73_each_budget_pauses`, `ac_006_73_suggest_daily_budget_caps_its_share`, `ac_006_73_stale_reservation_settles`, `ac_006_73_timeouts_answer_unavailable` |
+| AC-006-74 | `ac_006_74_prompt_is_constants_and_frame`, `ac_006_74_request_has_only_type_and_summary`, `ac_006_74_summary_only_in_the_user_turn`, `ac_006_74_prompt_version_pinned` |
+| AC-006-75 | `ac_006_75_accepts_one_to_three`, `ac_006_75_rejects_each_rule` (wrong shape, extra field, text around the JSON, 0 or 4 items, each length bound, each forbidden string, a control and a bidi character), `ac_006_75_never_repairs_text` |
+| AC-006-76 | `ac_006_76_flagged_summary_calls_nothing`, `ac_006_76_input_screen_error_calls_nothing`, `ac_006_76_flagged_output_is_withheld`, `ac_006_76_output_screen_error_is_withheld`, `ac_006_76_output_screened_once` |
+| AC-006-77 | `ac_006_77_nothing_stored`, `ac_006_77_rows_are_pruned_with_the_ledger` |
+| AC-006-78 | `ac_006_78_one_line_without_text`, `ac_006_78_off_writes_nothing` |
+| AC-006-79 | `ac_006_79_fake_answers_the_suggest_prompt`, `ac_006_79_fake_markers` (`llm-flag-out`, `llm-suggest-bad`, `llm-down`, `llm-slow`), `ac_006_79_chat_message_cannot_reach_the_suggest_pool` |
+| AC-006-80 | `SuggestedFixes.test.tsx`: `AC-006-80 waits for a type and 12 characters`, `AC-006-80 requests 600 ms after the last change`, `AC-006-80 one in flight and 4 seconds apart`, `AC-006-80 never repeats a pair and drops stale answers`; `NewTicketPage.test.tsx`: `AC-006-80 the panel follows Summary and submitting doesn't wait` |
+| AC-006-81 | `SuggestedFixes.test.tsx`: `AC-006-81 shows each state's text`, `AC-006-81 labels each suggestion and shows the fine print`, `AC-006-81 off, 401 and 403 remove the panel`, `AC-006-81 renders suggestion text only` |
+| AC-006-82 | `e2e/ticket-suggestions.spec.ts` |
+| AC-006-83 | `e2e/a11y.spec.ts` (signed-in `/tickets/new` with suggestions) |
+| AC-006-84 | `ac_006_84_live_smoke` (opt-in) |
+| AC-010-2 | `ac_006_79_chat_message_cannot_reach_the_suggest_pool`, the existing `ac_010_2_*` tests unchanged |
+| AC-010-4 | `ac_010_4_suggest_envelope_loads`, `ac_010_4_envelopes_stay_under_the_cap` |
+| AC-010-13 | `ac_006_73_reserves_and_settles_once` (the widened check accepts `suggest`), `ac_010_13_use_case_migration_replays`, `ac_010_14_suggest_spend_counts_toward_chat_budgets` |
+| AC-011-5 | `lib/legal-content.test.ts`: `CHG-036 the Privacy Policy says what suggested fixes send` |
+| AC-011-6 | `lib/legal-content.test.ts`: `CHG-036 the Terms say suggested fixes are written by an AI model` |
+
+The signed-in axe check (AC-006-83) lives in `e2e/ticket-suggestions.spec.ts` next to the sign-in it needs, as the other signed-in `/tickets/new` axe checks live in `e2e/tickets.spec.ts`. The vendor-shape test is `ac_006_74_suggest_request_shape_at_the_vendor` in `llm/tests/openrouter.rs`; `ac_006_73_budget_pauses_through_the_route` adds a route-level `paused` check.
 
 ## Modified by CHG-032 (onboarding account type)
 
