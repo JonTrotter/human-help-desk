@@ -93,3 +93,52 @@ for (const theme of THEMES) {
     await expectNoAxeViolations(page, theme)
   })
 }
+
+// AC-006-92 (CHG-037): the Show menu and the Public badge. The demo ticket is public in every stack (CHG-024).
+const DEMO = 'Human will not boot before coffee, again'
+const showMenu = (page: Page) => page.getByRole('combobox', { name: 'Show', exact: true })
+const tickets = (page: Page) => page.getByRole('region', { name: 'Tickets' })
+/** A ticket's row (desktop) or Ticket Card (mobile). */
+const rowFor = (page: Page, summary: string) =>
+  tickets(page).locator('tr, li').filter({ has: page.getByRole('link', { name: summary, exact: true }) })
+
+test('AC-006-92 the Show menu and the Public badge', async ({ page }, testInfo) => {
+  const summary = `Show ${testInfo.project.name} ${Date.now()}`
+  await signInToQueue(page, USER)
+  await fileIncident(page, summary)
+  await page.goto('/tickets?tab=all')
+
+  await showMenu(page).selectOption({ label: 'My tickets' })
+  await expect(page).toHaveURL(/[?&]show=mine/)
+  await expect(page).toHaveURL(/[?&]tab=all/)
+  await expect(rowFor(page, summary)).toBeVisible()
+  await expect(rowFor(page, summary).getByText('Public', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: DEMO, exact: true })).toHaveCount(0)
+
+  await showMenu(page).selectOption({ label: 'Public' })
+  await expect(page).toHaveURL(/[?&]show=public/)
+  await expect(page.getByRole('link', { name: summary, exact: true })).toHaveCount(0)
+  // Generated public tickets can push the demo ticket off page 1, so filter to it; the filter keeps `show`.
+  await filter(page, DEMO)
+  await expect(page).toHaveURL(/[?&]show=public/)
+  await expect(rowFor(page, DEMO)).toBeVisible()
+  await expect(rowFor(page, DEMO).getByText('Public', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(showMenu(page)).toHaveValue('public')
+  await expect(rowFor(page, DEMO).getByText('Public', { exact: true })).toBeVisible()
+
+  await page.getByLabel('Filter tickets').fill('')
+  await showMenu(page).selectOption({ label: 'Not public' })
+  await expect(page).toHaveURL(/[?&]show=private/)
+  await expect(rowFor(page, summary)).toBeVisible()
+  await expect(tickets(page).getByText('Public', { exact: true })).toHaveCount(0)
+
+  await page.context().clearCookies()
+  await page.goto('/tickets')
+  await expect(page.getByText('Public tickets from every bot. Sign in to file a ticket or see your own.')).toBeVisible()
+  await expect(tickets(page).getByRole('link').first()).toBeVisible()
+  await expect(showMenu(page)).toHaveCount(0)
+  await expect(tickets(page).getByText('Public', { exact: true })).toHaveCount(0)
+  await page.goto('/tickets?show=mine')
+  await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
+})

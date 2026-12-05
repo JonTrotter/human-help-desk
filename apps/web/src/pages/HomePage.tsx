@@ -268,7 +268,8 @@ function MyOpenTickets() {
           </h2>
           {state.status === 'ok' && <span className="text-caption tabular-nums text-muted-foreground">{state.open} open</span>}
         </div>
-        <Link to="/tickets" className="text-small text-primary hover:underline">
+        {/* Opens on My tickets, the same tickets this section lists (AC-004-10). */}
+        <Link to="/tickets?show=mine" className="text-small text-primary hover:underline">
           Go to Ticket Queue
         </Link>
       </div>

@@ -512,21 +512,40 @@ pub struct ListQuery {
     pub page: u32,
     /// `mine=true`: only the session's own tickets, whatever the role (AC-006-19).
     pub mine: bool,
+    /// `visibility`: only public or only non-public tickets, within the scope (AC-006-85).
+    pub visibility: Option<Visibility>,
 }
 
-/// Parses `tab`, `q`, `page` and `mine`. A repeated or invalid value is an error. Other parameters are ignored.
+/// The queue's `visibility` filter (AC-006-85). It only narrows the scope `scope_for` chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Private,
+}
+
+impl Visibility {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Private => "private",
+        }
+    }
+}
+
+/// Parses `tab`, `q`, `page`, `mine` and `visibility`. A repeated or invalid value is an error. Other parameters are ignored.
 pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
-    let (mut tab, mut q, mut page, mut mine) = (None, None, None, None);
+    let (mut tab, mut q, mut page, mut mine, mut visibility) = (None, None, None, None, None);
     for (key, value) in pairs {
         let slot = match key.as_str() {
             "tab" => &mut tab,
             "q" => &mut q,
             "page" => &mut page,
             "mine" => &mut mine,
+            "visibility" => &mut visibility,
             _ => continue,
         };
         if slot.replace(value).is_some() {
-            return Err("Send each of tab, q, page and mine at most once.");
+            return Err("Send each of tab, q, page, mine and visibility at most once.");
         }
     }
     let tab = match tab.as_deref() {
@@ -560,7 +579,13 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
         Some("true") => true,
         Some(_) => return Err("Set mine to true, or leave it out."),
     };
-    Ok(ListQuery { tab, q, page, mine })
+    let visibility = match visibility.as_deref() {
+        None => None,
+        Some("public") => Some(Visibility::Public),
+        Some("private") => Some(Visibility::Private),
+        Some(_) => return Err("Set visibility to public or private, or leave it out."),
+    };
+    Ok(ListQuery { tab, q, page, mine, visibility })
 }
 
 /// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
@@ -625,20 +650,22 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
 }
 
 /// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope, `$3` whether published
-/// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter). Every
-/// value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+/// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the
+/// visibility (`NULL`, `public` or `private`), ANDed after the scope so it only narrows it (AC-006-85). Every value
+/// is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
 fn list_where() -> String {
     format!(
         "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
-          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {}))",
+          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {})) \
+     AND ($6::text IS NULL OR ($6 = 'public' AND is_public) OR ($6 = 'private' AND NOT is_public))",
         retention::content_deleted_sql("moderation_status", true)
     )
 }
 
-/// `$6` is the tab. `resolved` and `rejected` states are the Resolved tab.
-const TAB_WHERE: &str = "($6 = 'all' OR ($6 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
+/// `$7` is the tab. `resolved` and `rejected` states are the Resolved tab.
+const TAB_WHERE: &str = "($7 = 'all' OR ($7 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
 
 #[derive(sqlx::FromRow)]
 struct QueueRow {
@@ -652,6 +679,7 @@ struct QueueRow {
     priority: String,
     state: String,
     content_deleted: bool,
+    is_public: bool,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -662,7 +690,7 @@ struct QueueRow {
 fn queue_columns() -> String {
     format!(
         "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
-        priority, state, {} AS content_deleted, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        priority, state, {} AS content_deleted, is_public, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch",
         retention::content_deleted_sql("moderation_status", true)
@@ -683,6 +711,8 @@ struct QueueItem {
     affected_human: String,
     /// Whether its text was deleted (AC-009-37). `summary` and `affectedHuman` are then `""`.
     content_deleted: bool,
+    /// Whether anyone can read it, signed out included (AC-006-87), from the same row.
+    is_public: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -738,6 +768,7 @@ async fn list_tickets(
 async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Result<QueuePage, sqlx::Error> {
     let pattern = query.q.as_deref().map(like_pattern);
     let (all, author, published_too, public_too) = scope.binds();
+    let visibility = query.visibility.map(Visibility::as_str);
     // One grouped query for all three tab counts, in the visitor's scope and filter.
     let counts = sqlx::query_as::<_, Counts>(&format!(
         "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'resolved_disputed', 'rejected')) AS open, \
@@ -751,6 +782,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(published_too)
     .bind(public_too)
     .bind(&pattern)
+    .bind(visibility)
     .fetch_one(pool)
     .await?;
     let total = match query.tab {
@@ -762,7 +794,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "{} \
          FROM ticket WHERE {} AND {TAB_WHERE} \
-         ORDER BY created_at DESC, number DESC LIMIT $7 OFFSET $8",
+         ORDER BY created_at DESC, number DESC LIMIT $8 OFFSET $9",
         queue_columns(),
         list_where()
     ))
@@ -771,6 +803,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(published_too)
     .bind(public_too)
     .bind(&pattern)
+    .bind(visibility)
     .bind(query.tab.as_str())
     .bind(PAGE_SIZE)
     .bind(offset)
@@ -791,6 +824,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
             ticket_type: r.ticket_type,
             summary: if r.content_deleted { String::new() } else { r.summary },
             content_deleted: r.content_deleted,
+            is_public: r.is_public,
             priority: r.priority,
             created_at: r.created_at,
         })

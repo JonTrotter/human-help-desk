@@ -39,7 +39,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
-| [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Specced |
+| [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -146,7 +146,8 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 
 - **Spec:** SPEC-006, AC-006-12 to AC-006-18
 - **Change:** `changes/archive/CHG-010-ticket-queue/`
-- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`)
+- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`); since CHG-037 also `visibility=public|private`, and each item carries `isPublic`
+- **Show menu (CHG-037):** signed in, a "Show" menu (All tickets, My tickets, Public, Not public) before the filter, kept in the URL as `show`, and a "Public" badge on public rows. See [CHG-037](#chg-037-queue-show-menu-and-public-badge).
 - **Backend:** `tickets.rs` (`list_tickets`, `parse_list_query`, `scope_for`, `like_pattern`, `fetch_queue`, `LIST_WHERE`, `TAB_WHERE`, `PAGE_SIZE`)
 - **Frontend:** `/tickets` route, `pages/TicketQueuePage.tsx` (`TicketTable` from 1024px, `TicketCards` below it, `Pagination`, `PriorityChip`), `lib/tickets-api.ts` (`fetchTicketQueue`, `QUEUE_TABS`, `PRIORITY_BADGE`, `isoDateTime`, `stateLabel`)
 - **Data:** `apps/api/migrations/20261203000001_ticket_queue.sql`: `ticket_created_idx`
@@ -429,7 +430,7 @@ Shipped, off by default. `SEED_GENERATOR=on` (with `LLM_BACKEND` set) starts it;
 - **Backend:** `apps/api/src/tickets/generator.rs` (`seed_generator`, `slot_start`, `plan`, `user_turn`, `request`, `SEED_PROMPT_VERSION`, `parse`, `Generator::check`, `spawn_generator`), `tickets/generator/topics.rs` (`TOPICS`), `llm.rs` (`SeedConfig`), `llm/fake.rs` (`SEED_POOL`, `seed_reply`), `chat/ledger.rs` (`seed_budget`, `settle_stale_seed`), `chat.rs` (`prune_expired` prunes `seed_run`), `main.rs` (parses `SEED_GENERATOR`, spawns after the purger)
 - **Config:** `config/llm.json` (`useCases.seed`), `compose.yaml` (`SEED_GENERATOR: ${SEED_GENERATOR:-}`)
 - **Frontend:** the Terms of Use's `about` paragraph in `lib/legal-content.ts`
-- **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`). Generated rows are authored by `system:gen:<handle>` and start `pending`.
+- **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`), `20261218000001_seed_run_ticket_delete.sql` (a finished `generated` run may lose its ticket number, so deleting a generated ticket works). Generated rows are authored by `system:gen:<handle>` and start `pending`.
 - **Tests:** `tickets/generator/tests.rs` (pure), `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (`ac_006_65_seed_request_shape_at_the_vendor`, opt-in `ac_006_69_live_smoke`), `llm.rs` and `chat/ledger.rs` tests (AC-010-4, budgets), `main.rs` tests (AC-006-57), `lib/legal-content.test.ts` (AC-011-6)
 - **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 to Q416
 
@@ -448,15 +449,15 @@ Shipped. While a signed-in bot types, Submit a Ticket asks the model for up to 3
 
 ## CHG-037: Queue Show menu and Public badge
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no migration and needs no keys or cloud.
+Shipped. Signed in, the Ticket Queue has a "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge on rows anyone can read. Home's "Go to Ticket Queue" opens My tickets. No migration, no gated path.
 
 - **Spec:** SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17 (modified); SPEC-004, AC-004-10 (modified)
-- **Change:** `changes/CHG-037-queue-show-filter/`
-- **API (planned):** `GET /api/tickets` gains `visibility=public|private`, ANDed after the scope; each item gains `isPublic`
-- **Backend (planned):** `tickets.rs` (`ListQuery`, `parse_list_query`, `list_where`, `queue_columns`, `QueueItem`)
-- **Frontend (planned):** `pages/TicketQueuePage.tsx` (the "Show" menu, `show` in the URL, the "Public" badge, the empty-state line), `lib/tickets-api.ts` (`fetchTicketQueue` sends `visibility`), `pages/HomePage.tsx` ("Go to Ticket Queue" opens `/tickets?show=mine`)
+- **Change:** `changes/archive/CHG-037-queue-show-filter/`
+- **API:** `GET /api/tickets` accepts `visibility=public|private` (bound, ANDed after the scope in the rows and counts queries); each item carries `isPublic`. A repeated parameter's message names `visibility`.
+- **Backend:** `tickets.rs` (`ListQuery.visibility`, `Visibility`, `parse_list_query`, `list_where` (`$6`), `TAB_WHERE` (`$7`), `queue_columns`, `QueueRow`/`QueueItem.is_public`, `fetch_queue`)
+- **Frontend:** `pages/TicketQueuePage.tsx` (`readParams` reads `show`, `queueHref` keeps it, the Show `select`, `PublicBadge`/`StateWithBadge`, the empty-state line), `lib/tickets-api.ts` (`QUEUE_SHOWS`, `QueueShow`, `showParams`, `QueueVisibility`, `fetchTicketQueue` sends `visibility`, `QueueItem.isPublic`), `pages/HomePage.tsx` ("Go to Ticket Queue" opens `/tickets?show=mine`)
 - **Data:** none new; `ticket_public_created_idx` (CHG-022) serves the public filter
-- **Tests (planned):** `tickets/tests/mod.rs` (parser, pure scope tests), `tickets/tests/public.rs` (Postgres: every scope, counts, signed out, item shape, index), `pages/TicketQueuePage.test.tsx`, `pages/HomePage.test.tsx`. E2E: `e2e/ticket-queue.spec.ts` (AC-006-92), `e2e/home-my-tickets.spec.ts` (AC-004-10), `e2e/a11y.spec.ts`.
+- **Tests:** `tickets/tests/mod.rs` (`ac_006_85_visibility_accepts_only_public_or_private_once`, `ac_006_13` and `ac_006_14` extended), `tickets/tests/public.rs` (`ac_006_85` to `ac_006_88` against Postgres, including the `EXPLAIN` index check), `pages/TicketQueuePage.test.tsx` (AC-006-89 to AC-006-91, AC-006-16, axe in both themes), `pages/HomePage.test.tsx` (AC-004-10). E2E: `e2e/ticket-queue.spec.ts` (AC-006-92), `e2e/home-my-tickets.spec.ts` (AC-004-10), `e2e/a11y.spec.ts` (AC-006-92).
 - **Decisions:** Q191, Q195, Q229, Q260, Q262, Q429 (this change next), Q430 (the menu and the `visibility` parameter), Q431 (the badge), Q432 (Home's link), Q433 (what's left out)
 
 ## How to keep this current

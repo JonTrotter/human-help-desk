@@ -11,7 +11,7 @@ use futures_util::{stream, StreamExt};
 use super::*;
 use crate::{
     chat::ledger,
-    llm::{fake::RecordingProvider, ChatConfig, ChatRequest, ChatStream, Chunk, FakeProvider, LlmError, LlmProvider, SeedConfig, CONFIG_JSON},
+    llm::{fake::RecordingProvider, ChatConfig, ChatRequest, ChatStream, Chunk, FakeProvider, Finish, LlmError, LlmProvider, SeedConfig, CONFIG_JSON},
     moderation::{
         classifier::{BoxFuture, Classifier, ClassifyError, ClassifyInput, FakeClassifier, Verdict},
         worker::run_once,
@@ -20,6 +20,7 @@ use crate::{
 };
 
 const MIGRATION: &str = include_str!("../../../migrations/20261216000001_seed_generator.sql");
+const DELETE_MIGRATION: &str = include_str!("../../../migrations/20261218000001_seed_run_ticket_delete.sql");
 const T: Duration = Duration::from_secs(5);
 
 fn cfg() -> SeedConfig {
@@ -42,6 +43,8 @@ enum Twist {
     Silent,
     /// One chunk, then nothing.
     Stalls,
+    /// Streams 64 KiB of text, past the answer cap, then its usage (issue #86, L4).
+    Floods,
 }
 
 impl LlmProvider for Twist {
@@ -55,6 +58,10 @@ impl LlmProvider for Twist {
             Twist::Down => Box::pin(stream::iter([Err(LlmError::Unavailable)])),
             Twist::Silent => Box::pin(stream::pending()),
             Twist::Stalls => Box::pin(stream::iter([Ok(Chunk::Delta("{".into()))]).chain(stream::pending())),
+            Twist::Floods => Box::pin(
+                stream::iter((0..64).map(|_| Ok(Chunk::Delta("x".repeat(1024)))))
+                    .chain(stream::iter([Ok(Chunk::Usage { tokens_in: 10, tokens_out: 1200, finish: Finish::Stop })])),
+            ),
         }
     }
 
@@ -498,6 +505,19 @@ async fn ac_006_65_timeouts_end_the_run() {
     .await
 }
 
+/// Issue #86, L4: a backend streaming past `response_cap_bytes(maxOutputTokens)` ends the run `llm_error` and
+/// inserts nothing; the reservation still settles.
+#[tokio::test]
+async fn ac_006_65_answer_past_the_cap_ends_the_run() {
+    with_h(|h| async move {
+        assert!(64 * 1024 > crate::tickets::generator::response_cap_bytes(cfg().model.max_output_tokens), "the flood passes the cap");
+        assert_eq!(generator(&h, Arc::new(Twist::Floods)).check().await, Some("llm_error"));
+        assert_eq!(h.n("SELECT count(*) FROM ticket").await, 0);
+        assert_eq!(h.n("SELECT count(*) FROM llm_usage WHERE status = 'settled'").await, 1);
+    })
+    .await
+}
+
 #[tokio::test]
 async fn ac_006_65_stale_seed_reservation_settles() {
     with_h(|h| async move {
@@ -583,6 +603,8 @@ async fn ac_006_67_migration_replays() {
     with_h(|h| async move {
         h.exec(MIGRATION).await;
         h.exec(MIGRATION).await;
+        h.exec(DELETE_MIGRATION).await;
+        h.exec(DELETE_MIGRATION).await;
         h.exec("INSERT INTO llm_usage (use_case, backend, model, status, reserved_micros) VALUES ('seed', 'fake', 'm', 'reserved', 1)").await;
         for bad in [
             "INSERT INTO llm_usage (use_case, backend, model, status, reserved_micros) VALUES ('other', 'fake', 'm', 'reserved', 1)",
@@ -597,6 +619,18 @@ async fn ac_006_67_migration_replays() {
         assert!(sqlx::raw_sql("INSERT INTO seed_run (slot, status, prompt_version) VALUES ('2026-01-01', 'running', 'v')").execute(&h.pool).await.is_err(), "unique slot");
         let cols: Vec<String> = sqlx::query_scalar("SELECT column_name::text FROM information_schema.columns WHERE table_name = 'seed_run'").fetch_all(&h.pool).await.unwrap();
         assert!(!cols.iter().any(|c| c.contains("sub")), "no subject column: {cols:?}");
+    })
+    .await
+}
+
+/// Issue #86, L3: deleting a generated ticket sets its run's `ticket_number` to null instead of failing the check.
+#[tokio::test]
+async fn ac_006_67_deleting_a_generated_ticket_keeps_its_run() {
+    with_h(|h| async move {
+        let number = h.generated().await;
+        sqlx::query("DELETE FROM ticket WHERE number = $1").bind(&number).execute(&h.pool).await.unwrap();
+        assert_eq!(h.n("SELECT count(*) FROM ticket").await, 0);
+        assert_eq!(h.n("SELECT count(*) FROM seed_run WHERE outcome = 'generated' AND ticket_number IS NULL AND finished_at IS NOT NULL").await, 1);
     })
     .await
 }
