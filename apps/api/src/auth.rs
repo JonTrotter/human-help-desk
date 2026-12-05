@@ -427,7 +427,7 @@ impl CurrentUser {
 pub fn can_read(viewer: Option<&CurrentUser>, author_subject: &str, moderation_status: &str, is_public: bool) -> bool {
     is_public
         || viewer.is_some_and(|u| {
-            u.subject == author_subject
+            u.is_author(author_subject)
                 || u.sees_unpublished()
                 || (moderation_status == "published" && u.is_staff())
         })
