@@ -364,6 +364,18 @@ async fn ac_003_46_no_reader_sees_or_is_a_deleted_author() {
     assert!(shows_author_name(Some(&staff), "user-1"));
 }
 
+/// `can_read` goes through `is_author` (issue #77): a viewer carrying a `system:` subject never reads a held,
+/// private item as its author, while a real author still does.
+#[test]
+fn ac_003_46_can_read_never_treats_a_system_subject_as_author() {
+    for sub in [DELETED_SUBJECT, "system:seed"] {
+        let viewer = CurrentUser { subject: sub.into(), roles: vec!["user".into()], ..Default::default() };
+        assert!(!can_read(Some(&viewer), sub, "held", false), "{sub}");
+    }
+    let author = CurrentUser { subject: "user-1".into(), roles: vec!["user".into()], ..Default::default() };
+    assert!(can_read(Some(&author), "user-1", "held", false));
+}
+
 #[tokio::test]
 async fn ac_003_47_pending_deletion_and_reserved_subjects_get_no_session() {
     with_harness(ORIGIN, |h| async move {
@@ -401,6 +413,33 @@ async fn ac_003_47_callback_racing_a_deletion_gets_no_session() {
         assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=deleted");
         assert!(session_cookie(&res).is_none());
         assert_eq!(h.sessions().await, 0);
+    })
+    .await
+}
+
+/// Two `complete` runs of one ID (issue #77): the second waits for the account's lock, then finds the request
+/// already completed and fails instead of printing `completed` a second time.
+#[tokio::test]
+async fn ac_003_48_concurrent_complete_reports_once() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec("INSERT INTO account_deletion (subject) VALUES ('user-1')").await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM account_deletion WHERE subject = 'user-1'").fetch_one(&h.pool).await.unwrap();
+        let mut tx = h.pool.begin().await.unwrap();
+        account::lock(&mut tx, "user-1").await.unwrap();
+        let second = cli::complete(&h.pool, id);
+        tokio::pin!(second);
+        let early = tokio::time::timeout(Duration::from_secs(2), &mut second).await;
+        assert!(early.is_err(), "complete must wait for the account's lock");
+        // The first run completes the request while the second waits.
+        sqlx::query("UPDATE account_deletion SET completed_at = now(), subject = NULL WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let err = second.await.expect_err("the second run must fail");
+        assert!(err.contains(&format!("no open deletion request with id {id}")), "{err}");
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion WHERE completed_at IS NOT NULL").await, 1);
     })
     .await
 }
