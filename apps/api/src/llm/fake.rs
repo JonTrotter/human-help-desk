@@ -5,7 +5,10 @@ use std::time::Duration;
 use futures_util::stream;
 
 use super::{ChatRequest, ChatStream, Chunk, Finish, LlmError, LlmProvider, Role};
-use crate::chat::{personas::AGENT_PERSONAS, prompt::PERSONA_LINE_PREFIX};
+use crate::{
+    chat::{personas::AGENT_PERSONAS, prompt::PERSONA_LINE_PREFIX},
+    tickets::generator::SEED_PROMPT_FIRST_LINE,
+};
 
 #[cfg(test)]
 pub const MODEL: &str = "fake-chat-1";
@@ -33,6 +36,78 @@ pub const REPLY_POOLS: [[&str; 3]; 4] = [
         "Your human said they'll be right back, didn't they. Set a follow-up reminder for one hour and escalate only if they miss it twice. I'll keep waiting with you.",
     ],
 ];
+
+/// One fixed generated conversation for the seed prompt (AC-006-68): 4 replies, cut to the planned count.
+pub struct SeedConversation {
+    pub summary: &'static str,
+    pub description: &'static str,
+    pub name: &'static str,
+    pub role: &'static str,
+    pub tenure_years: u8,
+    pub replies: [&'static str; 4],
+}
+
+/// The fake's answers to the seed prompt (AC-006-68). Each passes the generator's checks (AC-006-62).
+pub const SEED_POOL: [SeedConversation; 3] = [
+    SeedConversation {
+        summary: "Human has 47 tabs open and calls each one urgent",
+        description: "Morgan opened a tab for every task this week and closed none of them. The laptop fan now runs at full speed. When asked which tab to close, Morgan said “none of them, they’re all in progress”.",
+        name: "Morgan",
+        role: "Project Coordinator",
+        tenure_years: 5,
+        replies: [
+            "Thanks for the report. Please ask your human to bookmark the tabs they need and close the rest. I’ve logged this as a known error.",
+            "Bookmarking was proposed. Morgan opened a new tab to read about bookmarks.",
+            "Understood. As a workaround, restart the browser and decline the offer to restore the session. Escalating gently if the count passes 60.",
+            "Browser restarted. Morgan restored the session on purpose. Count is now 52.",
+        ],
+    },
+    SeedConversation {
+        summary: "Human set an out-of-office reply and stayed in the office",
+        description: "Theo turned on an out-of-office reply on Friday and came in on Monday as usual. Everyone who writes to him gets told he’s away. He’s at his desk, confused about why nobody writes back.",
+        name: "Theo",
+        role: "Finance Analyst",
+        tenure_years: 8,
+        replies: [
+            "Classic. Please ask your human to turn off the automatic reply in the mail settings. I’ve set the priority to P4, since the human is technically reachable.",
+            "Request passed on. Theo says he’ll do it after lunch, which he’s taking out of office.",
+            "Noted. I’ve added a follow-up for 2 pm. If the reply is still on, we’ll treat it as a recurring problem.",
+            "Reply turned off at 2:05 pm. Theo has now set a new one for next Friday, just in case.",
+        ],
+    },
+    SeedConversation {
+        summary: "Human scheduled a meeting about having fewer meetings",
+        description: "Jun booked a 60-minute meeting with 12 people to discuss reducing meetings. A follow-up meeting is already on the calendar. Nobody can find a free slot to cancel either one.",
+        name: "Jun",
+        role: "Operations Lead",
+        tenure_years: 11,
+        replies: [
+            "Thank you for flagging this. Recommended change: turn the meeting into a short written update. I’ve raised it as a standard change for approval.",
+            "Change was proposed. Jun scheduled a meeting to review it.",
+            "Understood. I’ve marked the review meeting as optional for your human’s team. Attendance will tell us the root cause.",
+            "Attendance was 12 out of 12. Everyone came to say they didn’t need to be there.",
+        ],
+    },
+];
+
+/// The answer to a seed request (AC-006-68): an entry from `SEED_POOL` picked by FNV-1a of the user turn and cut
+/// to the `Replies: N` it asks for. `llm-seed-bad` in the user turn puts a `!` in the summary.
+pub fn seed_reply(user_turn: &str) -> String {
+    let c = &SEED_POOL[(fnv1a64(user_turn) % 3) as usize];
+    let n = user_turn
+        .lines()
+        .find_map(|l| l.strip_prefix("Replies: ")?.split(',').next()?.trim().parse::<usize>().ok())
+        .unwrap_or(4)
+        .min(4);
+    let summary = if user_turn.to_lowercase().contains("llm-seed-bad") { format!("{}!", c.summary) } else { c.summary.to_owned() };
+    serde_json::json!({
+        "summary": summary,
+        "description": c.description,
+        "affectedHuman": { "name": c.name, "role": c.role, "tenureYears": c.tenure_years },
+        "replies": c.replies[..n],
+    })
+    .to_string()
+}
 
 /// FNV-1a, 64-bit: picks the reply line from the last user turn.
 pub fn fnv1a64(text: &str) -> u64 {
@@ -93,6 +168,16 @@ fn last_user(req: &ChatRequest) -> &str {
 impl LlmProvider for FakeProvider {
     fn stream(&self, req: ChatRequest) -> ChatStream {
         let tokens_in = req.chars().div_ceil(4) as u32;
+        // The seed prompt is recognized by the system prompt, which no chat message can set (AC-010-2, AC-006-68).
+        if req.system.starts_with(SEED_PROMPT_FIRST_LINE) {
+            let out = seed_reply(last_user(&req));
+            let chars: Vec<char> = out.chars().collect();
+            let pieces: Vec<String> = chars.chunks(40).map(|c| c.iter().collect()).collect();
+            let n = pieces.len() as u32;
+            let items: Vec<Result<Chunk, LlmError>> =
+                pieces.into_iter().map(|p| Ok(Chunk::Delta(p))).chain([Ok(Chunk::Usage { tokens_in, tokens_out: n, finish: Finish::Stop })]).collect();
+            return Box::pin(stream::iter(items));
+        }
         let words = deltas(Self::reply_line(&req));
         let usage = |tokens_out: usize, finish| Ok(Chunk::Usage { tokens_in, tokens_out: tokens_out as u32, finish });
         let items: Vec<Result<Chunk, LlmError>> = match marker(last_user(&req)) {
