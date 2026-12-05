@@ -7,6 +7,8 @@ import { KB_CATEGORIES } from '@/lib/kb-editor-api'
 export const MATCH_DEBOUNCE_MS = 600
 /** The API takes at most 120 characters, the length of a ticket summary (AC-001-59). */
 const MATCH_MAX_CHARS = 120
+/** The most answers kept, newest last (issue #109): the oldest is dropped, and asked again only if it comes back. */
+export const MATCH_CACHE_MAX = 20
 
 const categoryName = (slug: string) => KB_CATEGORIES.find((c) => c.slug === slug)?.name ?? slug
 
@@ -20,7 +22,8 @@ export function KbMatches({ summary }: { summary: string }) {
   const trimmed = summary.trim()
   const length = [...trimmed].length
   const ready = length >= MATCH_MIN_CHARS && length <= MATCH_MAX_CHARS
-  // Every answer by trimmed summary, so the same summary is never asked twice. `null` is an error.
+  // Answers for the last MATCH_CACHE_MAX summaries, by trimmed summary, so none of them is asked twice. `null` is an
+  // error.
   const [answers, setAnswers] = useState<Map<string, KbArticle[] | null>>(() => new Map())
   const current = useRef(trimmed)
   current.current = trimmed
@@ -36,7 +39,17 @@ export function KbMatches({ summary }: { summary: string }) {
       const asked = trimmed
       void fetchMatches(asked).then((articles) => {
         inFlight.current = false
-        setAnswers((prev) => new Map(prev).set(asked, articles))
+        setAnswers((prev) => {
+          const next = new Map(prev)
+          next.delete(asked)
+          next.set(asked, articles)
+          // Drop the oldest answers, but never the one for the summary the form holds now.
+          for (const key of next.keys()) {
+            if (next.size <= MATCH_CACHE_MAX) break
+            if (key !== current.current) next.delete(key)
+          }
+          return next
+        })
         // An answer for a summary the form no longer holds is kept but not shown; ask for the current one.
         if (current.current !== asked) setTick((t) => t + 1)
       })
