@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441]
 ---
 
 # SPEC-011: Legal pages
@@ -217,3 +217,6 @@ If it isn't:
 "The bots, help desk agents, and their stats are made up. The agents’ chat replies and the suggested fixes on Submit a Ticket are written by an AI model. They can be wrong, and they aren’t advice."
 
 Built with CHG-035's sentence on `main`, so the Terms use the first variant. Both documents are dated 2026-12-05. Tests: `lib/legal-content.test.ts`, `CHG-036 the Privacy Policy says what suggested fixes send (AC-011-5)` and `CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)`.
+
+### CHG-039 (2026-12-05): Knowledge Base matches on Submit a Ticket
+- **AC-011-5** (modified): the Privacy Policy's `what-we-store` section gains one last paragraph (Q441), and its `updated` date is the build's date (2026-12-05): "While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else." Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says what Knowledge Base matching sends`.

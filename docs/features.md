@@ -40,7 +40,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
 | [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Specced |
-| [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -462,15 +462,15 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-039: Matching KB articles on Submit a Ticket
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no migration and needs no keys or cloud.
+Shipped. While a signed-in bot who can file writes a ticket, "From the Knowledge Base" appears after Suggested fixes with up to 3 published articles that match the summary, each opening in a new tab. Postgres full-text search, no model, no key, no migration, no gated path.
 
 - **Spec:** SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified)
-- **Change:** `changes/CHG-039-kb-matches-on-submit/`
-- **API (planned):** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3, `no-store`)
-- **Backend (planned):** `kb.rs` (`MatchBody`, `match_terms`, `KbRepository::matching_articles`, `match_articles`, the route)
-- **Frontend (planned):** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` in `lib/kb-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
-- **Data:** none new; nothing about a match is stored
-- **Tests (planned):** `kb.rs` tests (checks, terms, ranking, log capture), `kb/editor/tests/mod.rs` (published live content only), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
+- **Change:** `changes/archive/CHG-039-kb-matches-on-submit/`
+- **API:** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3 items with the list fields, `no-store`; `415`, `413` over 2 KiB, `400` for any other shape or text outside 1 to 120 characters)
+- **Backend:** `kb.rs` (`match_terms`, `MATCH_*` constants, `KbRepository::matching_articles` for `PgKbRepository` and `InMemoryKbRepository`, `match_text`, `match_articles`, the route in `router`)
+- **Frontend:** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` and `MATCH_MIN_CHARS` in `lib/kb-api.ts`; category names from `KB_CATEGORIES` in `lib/kb-editor-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
+- **Data:** none new; nothing about a match is stored, logged or counted as a view
+- **Tests:** `kb.rs` (`tests::matches`: `match_terms` units, the checks and shape over HTTP, no terms without a query; `tests::postgres`: coffee first, stemming, weights, ties, operator characters, the 12-term cap, not a view, published only, the log capture), `kb/editor/tests/mod.rs` (`ac_001_60_matches_only_published_live_content`, `ac_001_46_matches_keep_reading_live_content`), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
 - **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
 
 ## How to keep this current
