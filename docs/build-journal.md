@@ -895,6 +895,15 @@ The help desk finally asks "have you tried this article?" While a signed-in bot 
 - **What went wrong:** the shape test caught that serde happily reads `["coffee"]` as `{ "text": "coffee" }`, since a struct also deserializes from a sequence. The handler now requires a JSON object with exactly one string field. A full API run hit an unrelated timing flake in `ac_009_5_status_never_changes_ticket_fields` (an SLA second ticked between two reads); it passed alone.
 - **Still open:** Q438 to Q442 for Jon to override; a `GIN` index once the KB reaches about a thousand articles; the items Q442 leaves out.
 
+## 2026-12-05 · CHG-040: moderation and "Public" badges on Home
+
+Home now tells an author what the queue already does. Signed in, each row in "My open tickets" shows at most one badge after its state label: "Checking", "Pending review" or "Not approved" while the ticket is in moderation, otherwise "Public" if anyone can read it. Recent public tickets, the loading state and signed-out Home show none. Nothing on the API moved: Home reads `moderation` and `isPublic` from the `tab=open&mine=true&page=1` response it already fetched.
+
+- **What worked:** moving `StateWithBadge` and its parts out of `TicketQueuePage.tsx` into `pages/ticket/TicketBadge.tsx` unchanged, so there's one rule and not two copies. The queue's AC-006-90 and AC-006-95 tests (and its E2E) passed untouched, which is the proof the move was behavior-neutral. `HomeTicketRow` takes a `badge` prop instead of calling `useMe()`, since `MyOpenTickets` only renders once the visitor is known to be signed in.
+- **What went wrong:** the first 390px layout test expected the badge group to be a direct child of the row, but the row keeps its `text-small md:shrink-0` wrapper around the state, so the test now checks that wrapper too. Exporting `moderationLabel` beside components tripped the `react-refresh/only-export-components` lint warning; it carries a one-line disable with a reason, as `BotParts.tsx` does.
+- **E2E:** a fresh Keycloak account per test (as `account-type.spec.ts` does) so the 5-row limit can't be filled by other specs' `user` tickets. It ran green at both viewports against `docker compose up`, as did the queue's AC-006-92 and AC-006-96.
+- **Still open:** Q443 to Q446 for Jon to override; everything Q446 leaves out (badges in Recent public tickets, a "Staff only" badge, an appeal link on Home) is its own change.
+
 ## 2026-12-05 · CHG-041: turn a chat into a ticket
 
 The design's "The transcript can be turned into a ticket with one action" (Q145), left out twice, is in. While the chat panel shows a transcript with something to copy, "Turn into a ticket" closes the panel and opens Submit a Ticket with the bot's own messages in Summary and Description, a plain note that the agent's replies weren't copied, and focus on the first empty field (usually the first type card). Suggested fixes and KB matches start from the copied summary with nothing new built for them. All in the browser: the API, its routes and the database don't change, and nothing is filed until the bot submits.

@@ -4,7 +4,7 @@ title: Home portal
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201]
+decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201, Q431, Q436, Q443, Q444, Q445, Q446]
 ---
 
 # SPEC-004: Home portal
@@ -13,7 +13,7 @@ decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q2
 `/` was still the walking-skeleton page. Home is the front door: a hero search into the Knowledge Base, the 4 ticket types (Q113) as Action Cards, and the articles people read most. It ships in slices as its data sources arrive (Q186). This slice is the part that works signed out with data that already exists.
 
 ## Scope
-- In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
+- In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. Since CHG-040, each row in My open tickets shows the queue's moderation or "Public" badge. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
 - Out: Recent public tickets, the chat banner (each arrives with its own change, with no empty placeholders until then), chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home beyond Human status. On Home, Human status has no uptime bars, uptime percentages, incidents, polling, or "Subscribe to updates"; those stay on `/status` or wait for a later change.
 
 ## Acceptance criteria (EARS)
@@ -123,3 +123,27 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 ## Modified by CHG-037 (the queue's Show menu)
 
 - **AC-004-10** (modified): the "Go to Ticket Queue" link goes to `/tickets?show=mine`, so it opens on the same tickets the section lists (open, the account's own). The link's text is unchanged (Q432). Tests: `HomePage.test.tsx` (`AC-004-10 Go to Ticket Queue opens My tickets`, and the updated `href` in the AC-004-10 section test), `e2e/home-my-tickets.spec.ts` (the updated `href`, then follows it and sees "My tickets" selected). Archived in `changes/archive/CHG-037-queue-show-filter/`.
+
+## Badges in My open tickets (CHG-040)
+
+Folded in from `changes/archive/CHG-040-home-ticket-badges/proposal.md`. Where a modified criterion below conflicts with its earlier text, this section wins. The badge component (`pages/ticket/TicketBadge.tsx`) is shared with the Ticket Queue (AC-006-90, AC-006-95), so the two pages use one rule.
+
+### Delta (ADDED: SPEC-004 Home)
+- **AC-004-29**: While the visitor is signed in, each row in "My open tickets" shall show at most one badge right after its state label, by the queue's rule (AC-006-90, AC-006-95): if the item's `moderation` is `pending`, `held` or `rejected`, a neutral moderation badge with `MODERATION_LABEL`'s words ("Checking", "Pending review", "Not approved", AC-009-18); otherwise, if `isPublic` is `true`, the "Public" badge; otherwise no badge. A row never shows both. An item without `moderation`, or with a value that isn't one of the four, is treated as `published`. The badges are the queue's own component, with the queue's text and styles (a word in a pill, never color alone), so Home and the queue can't disagree. Home reads both fields from the response it already fetches (`GET /api/tickets?tab=open&mine=true&page=1`): no new request, parameter or field.
+- **AC-004-30**: Home shall show no badge in "Recent public tickets" (every row there is public and published, so a badge on every row says nothing), while sign-in status is loading, or anywhere when signed out. At 390px a row's badge sits on the state label's line and wraps with it, and `/` still has no horizontal scroll (AC-004-23).
+- **AC-004-31** (E2E): The Playwright suite (`e2e/home-my-tickets.spec.ts`), at both viewports, shall:
+  - with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), so no other spec's tickets can push its rows out of the 5, file a ticket whose description has `spicy-hold` and one whose description has `spicy-reject`; on `/`, after reloading until the worker has decided both, "My open tickets" shows "Pending review" on the held ticket's row and "Not approved" on the rejected one's, each row found by its summary, never by its position, and neither row shows "Public"
+  - run axe on `/` with both badges showing, in both themes
+  - as `moderator`, approve the held ticket in `/moderation`; then, as the fresh account, `/` shows "Public" on that row and no "Pending review"
+  - signed out, `/` shows none of "Checking", "Pending review", "Not approved" or "Public" in "Recent public tickets"
+
+### Delta (MODIFIED: SPEC-004 Home)
+- **AC-004-11** (modified): after the state label, a row in "My open tickets" also shows its badge (AC-004-29).
+
+### Tests
+| AC | Tests |
+|---|---|
+| AC-004-29 | `pages/ticket/TicketBadge.test.tsx` (`AC-004-29 AC-006-95 …`: each label, Public only, unknown or missing moderation, badge off); `pages/HomePage.test.tsx` (`AC-004-29 AC-004-11 My open tickets shows each row's badge after its state label`, `AC-004-29 Home asks for the same page and nothing more`, `AC-004-29 has no axe violations with badges, in both themes (desktop true/false)`); `pages/TicketQueuePage.test.tsx` (AC-006-90, AC-006-95, unchanged) |
+| AC-004-30 | `pages/home/RecentPublicTickets.test.tsx` (`AC-004-30 Recent public tickets shows no badge`); `pages/HomePage.test.tsx` (`AC-004-30 no badge while sign-in status is loading`, `AC-004-30 the badge sits with the state label at 390px`) |
+| AC-004-31 | `e2e/home-my-tickets.spec.ts` (`AC-004-31 moderation and Public badges in My open tickets`, with axe in both themes; `AC-004-31 signed out, Recent public tickets shows no badge`) |
+| AC-004-11 | `pages/HomePage.test.tsx` (the existing `AC-004-11` row test, and `AC-004-29 AC-004-11 …` for the badge's place) |

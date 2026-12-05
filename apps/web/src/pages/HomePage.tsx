@@ -253,7 +253,7 @@ function MyOpenTickets() {
     body = (
       <ul className="divide-y rounded-lg border bg-card">
         {state.tickets.map((t) => (
-          <HomeTicketRow key={t.number} ticket={t} />
+          <HomeTicketRow key={t.number} ticket={t} badge />
         ))}
       </ul>
     )
