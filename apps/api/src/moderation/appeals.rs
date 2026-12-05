@@ -358,7 +358,7 @@ struct AppealItem {
     kind: String,
     id: String,
     ticket_number: Option<String>,
-    author_name: String,
+    author_name: Option<String>,
     appealed_at: String,
     reason: String,
     content: Content,
@@ -384,7 +384,7 @@ async fn fetch_appeals(pool: &PgPool, page: u32, subject: &str) -> Result<Appeal
         .await?;
     let rows = sqlx::query_as::<_, AppealRow>(&format!(
         "SELECT a.id AS appeal_id, a.reason, to_char(a.created_at AT TIME ZONE 'UTC', {ISO}) AS appealed_at, \
-                d.moderator_subject AS original_subject, d.moderator_name AS original_name, d.decision AS original_decision, \
+                d.moderator_subject AS original_subject, NULLIF(d.moderator_name, '') AS original_name, d.decision AS original_decision, \
                 d.note AS original_note, \
                 to_char(coalesce(d.created_at, CASE WHEN a.item_kind = 'ticket' THEN t.moderation_decided_at \
                                                     ELSE r.moderation_decided_at END) AT TIME ZONE 'UTC', {ISO}) AS original_at, \

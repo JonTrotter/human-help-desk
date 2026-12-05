@@ -152,6 +152,10 @@ pub async fn run_and_log(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
         ),
         Err(e) => tracing::error!(error = %e, "rejected text purge failed"),
     }
+    // Open account deletions waiting more than 7 days (AC-003-48).
+    if let Err(e) = crate::account::warn_waiting(pool).await {
+        tracing::error!(error = %e, "account deletion check failed");
+    }
     result
 }
 

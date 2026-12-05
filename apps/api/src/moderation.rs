@@ -182,7 +182,7 @@ struct QueueItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<i32>,
     is_own: bool,
-    author_name: String,
+    author_name: Option<String>,
     created_at: String,
     content: Content,
     verdict: Option<VerdictDto>,
@@ -381,7 +381,7 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
         ticket_number: r.ticket_number,
         article_number,
         revision,
-        author_name: r.author_name,
+        author_name: (r.author_subject != crate::account::DELETED_SUBJECT).then_some(r.author_name),
         created_at: r.created_at,
         content,
         verdict,

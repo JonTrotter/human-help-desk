@@ -1,0 +1,441 @@
+//! CHG-033 tests: export, re-authentication, deletion and erasure (AC-003-39 to AC-003-48), with the same fake
+//! identity provider and throwaway Postgres as the rest of SPEC-003.
+
+use super::*;
+use crate::account::{self, cli, registry::SUBJECT_COLUMNS, DELETED_SUBJECT};
+
+const ORIGIN: &str = "http://localhost:8080";
+
+impl Harness {
+    async fn post(&self, path: &str, cookie: Option<&str>, origin: Option<&str>, ct: Option<&str>, body: &str) -> (StatusCode, HeaderMap, Value) {
+        let mut req = Request::post(path);
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        if let Some(ct) = ct {
+            req = req.header(header::CONTENT_TYPE, ct);
+        }
+        let res = self.send(req.body(Body::from(body.to_owned())).unwrap()).await;
+        let (status, headers) = (res.status(), res.headers().clone());
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn export(&self, cookie: &str) -> (StatusCode, HeaderMap, Value) {
+        self.post("/api/me/export", Some(cookie), Some(ORIGIN), None, "").await
+    }
+
+    async fn delete(&self, cookie: &str) -> (StatusCode, HeaderMap, Value) {
+        let body = json!({ "confirm": "delete my account" }).to_string();
+        self.post("/api/me/deletion", Some(cookie), Some(ORIGIN), Some("application/json"), &body).await
+    }
+
+    /// Signs in with a fresh `auth_time`, so the sign-in is recent.
+    async fn sign_in_recent(&self) -> String {
+        self.set(Sig::Rs256, |c| c["auth_time"] = json!(now()));
+        self.sign_in().await
+    }
+
+    async fn exec(&self, sql: &str) {
+        sqlx::query(sql).execute(&self.pool).await.unwrap();
+    }
+}
+
+fn ticket_sql(number: &str, subject: &str, name: &str, status: &str, summary: &str) -> String {
+    format!(
+        "INSERT INTO ticket (number, type, summary, description, affected_name, affected_role, affected_tenure_years, \
+         impact, urgency, priority, author_subject, author_name, moderation_status, moderation_decided_at) VALUES \
+         ('{number}', 'incident', '{summary}', 'desc', 'Pat', 'Dev', 3, 'low', 'low', 'P4', '{subject}', '{name}', '{status}', now())"
+    )
+}
+
+fn reply_sql(ticket: &str, subject: &str, name: &str, status: &str, body: &str) -> String {
+    format!(
+        "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status) \
+         VALUES ('{ticket}', '{body}', '{subject}', '{name}', 'agent', '{status}')"
+    )
+}
+
+#[tokio::test]
+async fn ac_003_39_registry_matches_every_subject_column() {
+    with_harness(ORIGIN, |h| async move {
+        let cols: Vec<(String, String)> = sqlx::query_as(
+            "SELECT table_name::text, column_name::text FROM information_schema.columns \
+             WHERE table_schema = current_schema() \
+               AND (column_name IN ('subject', 'owner_sub') OR column_name LIKE '%\\_subject')",
+        )
+        .fetch_all(&h.pool)
+        .await
+        .unwrap();
+        for (t, c) in &cols {
+            assert!(SUBJECT_COLUMNS.iter().any(|r| r.table == t && r.column == c), "{t}.{c} is missing from the registry");
+        }
+        for r in SUBJECT_COLUMNS {
+            assert!(cols.iter().any(|(t, c)| r.table == t && r.column == c), "{}.{} doesn't exist", r.table, r.column);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_40_export_returns_an_attachment_and_records_a_row() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in().await;
+        let (status, headers, body) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "application/json; charset=utf-8");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        let date = &body["exportedAt"].as_str().unwrap()[..10];
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION].to_str().unwrap(),
+            format!("attachment; filename=\"human-help-desk-data-{date}.json\"")
+        );
+        assert_eq!(h.count("SELECT count(*) FROM account_export WHERE subject = 'user-1'").await, 1);
+        // Old rows are pruned with the insert.
+        h.exec("INSERT INTO account_export (subject, created_at) VALUES ('other', now() - interval '2 hours')").await;
+        h.export(&cookie).await;
+        assert_eq!(h.count("SELECT count(*) FROM account_export WHERE subject = 'other'").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_40_export_refusals_run_in_order() {
+    with_harness(ORIGIN, |h| async move {
+        let (s, _, _) = h.post("/api/me/export", None, Some(ORIGIN), None, "").await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let cookie = h.sign_in().await;
+        let (s, hd, b) = h.post("/api/me/export", Some(&cookie), None, None, "").await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::FORBIDDEN, Some("Download your data from Human Help Desk itself.")));
+        assert_eq!(hd[header::CACHE_CONTROL], "no-store");
+        let (s, _, _) = h.post("/api/me/export", Some(&cookie), Some("http://evil.test"), None, "").await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = h.post("/api/me/export", Some(&cookie), Some(ORIGIN), None, &"x".repeat(1025)).await;
+        assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(h.count("SELECT count(*) FROM account_export").await, 0);
+        for _ in 0..3 {
+            assert_eq!(h.export(&cookie).await.0, StatusCode::OK);
+        }
+        let (s, hd, b) = h.export(&cookie).await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(b["error"], "You can download your data 3 times an hour. Try again later.");
+        let retry: i64 = hd[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+        assert!((3500..=3600).contains(&retry), "{retry}");
+        assert_eq!(h.count("SELECT count(*) FROM account_export").await, 3);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_41_ac_003_42_export_holds_the_account_rows_and_nothing_else() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000001", "user-1", "Ada User", "published", "My printer")).await;
+        h.exec(&ticket_sql("INC0000002", "user-1", "Ada User", "rejected", "Rude words")).await;
+        h.exec("UPDATE ticket SET content_purged_at = now(), summary = '', description = '', affected_name = '', affected_role = '' WHERE number = 'INC0000002'").await;
+        h.exec(&ticket_sql("INC0000003", "other-1", "Bob Other", "published", "Not mine")).await;
+        h.exec(&reply_sql("INC0000001", "user-1", "Ada User", "published", "my own reply")).await;
+        h.exec(&reply_sql("INC0000001", "other-1", "Bob Other", "published", "their reply")).await;
+        h.exec("INSERT INTO moderation_decision (item_kind, ticket_number, moderator_subject, moderator_name, decision, note, content_sha256) \
+                VALUES ('ticket', 'INC0000001', 'mod-1', 'Mo Derator', 'approve', 'secret note', repeat('a', 64))").await;
+        h.exec("INSERT INTO chat_conversation (owner_sub, persona) VALUES ('user-1', 'tessellate')").await;
+        h.exec("INSERT INTO chat_message (conversation_id, owner_sub, role, body, status) \
+                SELECT id, 'user-1', 'user', 'hello bot', 'complete' FROM chat_conversation").await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(doc["format"], "hhd-export/1");
+        assert_eq!(doc["account"]["email"], "user@hhd.local");
+        assert!(doc["account"]["authenticatedAt"].is_string());
+        assert_eq!(doc["sessions"][0]["current"], true);
+        let tickets = doc["tickets"].as_array().unwrap();
+        assert_eq!(tickets.len(), 2);
+        assert_eq!(tickets[0]["summary"], "My printer");
+        assert_eq!(tickets[0]["moderation"]["decisions"][0], json!({ "decision": "approve", "createdAt": tickets[0]["moderation"]["decisions"][0]["createdAt"] }));
+        assert_eq!((tickets[1]["summary"].as_str(), tickets[1]["contentDeleted"].as_bool()), (Some(""), Some(true)));
+        assert_eq!(doc["replies"].as_array().unwrap().len(), 1);
+        assert_eq!(doc["chat"]["messages"][0]["body"], "hello bot");
+        assert_eq!(doc["notIncluded"].as_array().unwrap().len(), 3);
+        let text = doc.to_string();
+        for leak in ["other-1", "Bob Other", "Not mine", "their reply", "mod-1", "Mo Derator", "secret note", "id_hash", "idToken", "scores"] {
+            assert!(!text.contains(leak), "the export leaks {leak}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_43_reauth_login_asks_for_credentials_again() {
+    with_harness(ORIGIN, |h| async move {
+        let res = h.send(Request::get("/api/auth/login?reauth=1").body(Body::empty()).unwrap()).await;
+        let location = res.headers()[header::LOCATION].to_str().unwrap().to_owned();
+        let params: std::collections::HashMap<String, String> = reqwest::Url::parse(&location).unwrap().query_pairs().into_owned().collect();
+        assert_eq!((params["prompt"].as_str(), params["max_age"].as_str()), ("login", "0"));
+        assert_eq!(h.count("SELECT count(*) FROM auth_login WHERE reauth").await, 1);
+        // Any other value is ignored (AC-003-3).
+        let (params, _, _) = h.login(None).await;
+        assert!(!params.contains_key("prompt"));
+    })
+    .await
+}
+
+/// A full re-auth round trip with the given `auth_time` offset from now (`None`: no claim).
+async fn reauth(h: &Harness, offset: Option<i64>) -> axum::response::Response {
+    h.set(Sig::Rs256, move |c| {
+        if let Some(o) = offset {
+            c["auth_time"] = json!(now() + o);
+        }
+    });
+    let res = h.send(Request::get("/api/auth/login?reauth=1&returnTo=%2Faccount%2Fdelete").body(Body::empty()).unwrap()).await;
+    let location = res.headers()[header::LOCATION].to_str().unwrap().to_owned();
+    let params: std::collections::HashMap<String, String> = reqwest::Url::parse(&location).unwrap().query_pairs().into_owned().collect();
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+    {
+        let mut st = h.fake.0.lock().unwrap();
+        st.challenge = Some(params["code_challenge"].clone());
+        st.nonce = Some(params["nonce"].clone());
+    }
+    let uri = format!("/api/auth/callback?code={GOOD_CODE}&state={}", urlencode(&params["state"]));
+    h.send(Request::get(uri).header(header::COOKIE, cookie).body(Body::empty()).unwrap()).await
+}
+
+#[tokio::test]
+async fn ac_003_43_reauth_needs_a_fresh_auth_time() {
+    with_harness(ORIGIN, |h| async move {
+        h.store_choice("user-1", "user").await;
+        for stale in [None, Some(-120)] {
+            let res = reauth(&h, stale).await;
+            assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=1", "{stale:?}");
+            assert!(session_cookie(&res).is_none());
+        }
+        let res = reauth(&h, Some(0)).await;
+        assert_eq!(res.headers()[header::LOCATION], "/account/delete");
+        let cookie = session_cookie(&res).unwrap();
+        assert_eq!(h.count("SELECT count(*) FROM auth_session WHERE authenticated_at IS NOT NULL").await, 1);
+        assert_eq!(h.me(Some(&cookie)).await.2["signedInRecently"], true);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_7_signed_in_recently_is_false_without_or_after_ten_minutes() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in().await;
+        assert_eq!(h.me(Some(&cookie)).await.2["signedInRecently"], false);
+        let cookie = h.sign_in_recent().await;
+        assert_eq!(h.me(Some(&cookie)).await.2["signedInRecently"], true);
+        h.exec("UPDATE auth_session SET authenticated_at = now() - interval '11 minutes'").await;
+        let me = h.me(Some(&cookie)).await.2;
+        assert_eq!(me["signedInRecently"], false);
+        assert!(me.get("authenticatedAt").is_none(), "never sent to the browser (AC-003-6)");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_44_deletion_refusals_run_in_order() {
+    with_harness(ORIGIN, |h| async move {
+        let ok = json!({ "confirm": "delete my account" }).to_string();
+        let (s, _, _) = h.post("/api/me/deletion", None, Some(ORIGIN), Some("application/json"), &ok).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let cookie = h.sign_in().await;
+        let c = Some(cookie.as_str());
+        let (s, _, b) = h.post("/api/me/deletion", c, None, Some("application/json"), &ok).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::FORBIDDEN, Some("Delete your account from Human Help Desk itself.")));
+        let (s, _, _) = h.post("/api/me/deletion", c, Some(ORIGIN), Some("text/plain"), &ok).await;
+        assert_eq!(s, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let (s, _, _) = h.post("/api/me/deletion", c, Some(ORIGIN), Some("application/json"), &"x".repeat(1025)).await;
+        assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+        for bad in [r#"{"confirm":"Delete my account"}"#, r#"{"confirm":"delete my account","x":1}"#, "{}", "nope"] {
+            let (s, _, b) = h.post("/api/me/deletion", c, Some(ORIGIN), Some("application/json"), bad).await;
+            assert_eq!((s, b["error"].as_str()), (StatusCode::BAD_REQUEST, Some("Type delete my account to confirm.")), "{bad}");
+        }
+        let (s, hd, b) = h.delete(&cookie).await;
+        assert_eq!((s, b["code"].as_str()), (StatusCode::FORBIDDEN, Some("reauth_required")));
+        assert_eq!(hd[header::CACHE_CONTROL], "no-store");
+        // Staff are refused before the recent-sign-in check.
+        h.set(Sig::Rs256, |c| c["roles"] = json!(["moderator"]));
+        let staff = h.sign_in().await;
+        let (s, _, b) = h.delete(&staff).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::CONFLICT, Some("Moderator and Admin accounts are removed by an administrator.")));
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_44_deletion_ends_every_session_and_returns_the_end_session_url() {
+    with_harness(ORIGIN, |h| async move {
+        let other = h.sign_in().await;
+        let cookie = h.sign_in_recent().await;
+        let (s, hd, b) = h.delete(&cookie).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(hd[header::CACHE_CONTROL], "no-store");
+        assert!(set_cookies_of(&hd).iter().any(|c| c.starts_with("hhd_session=;")));
+        assert!(b["endSessionUrl"].as_str().unwrap().contains("id_token_hint="));
+        assert!(b["requestId"].is_string());
+        assert_eq!(h.sessions().await, 0);
+        assert_eq!(h.me(Some(&other)).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion WHERE subject = 'user-1' AND completed_at IS NULL").await, 1);
+    })
+    .await
+}
+
+fn set_cookies_of(h: &HeaderMap) -> Vec<String> {
+    h.get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn ac_003_45_erase_deletes_purges_and_anonymizes() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000001", "user-1", "Ada User", "published", "kept")).await;
+        h.exec(&ticket_sql("INC0000002", "user-1", "Ada User", "held", "held one")).await;
+        h.exec(&ticket_sql("INC0000003", "user-1", "Ada User", "rejected", "rejected one")).await;
+        h.exec(&reply_sql("INC0000001", "other-1", "Bob", "published", "their reply")).await;
+        h.exec(&reply_sql("INC0000002", "other-1", "Bob", "published", "goes with the ticket")).await;
+        h.exec("INSERT INTO moderation_appeal (item_kind, ticket_number, author_subject, author_name, reason, status) \
+                VALUES ('ticket', 'INC0000003', 'user-1', 'Ada User', 'please', 'open')").await;
+        h.exec("UPDATE ticket SET appeal_open = true WHERE number = 'INC0000003'").await;
+        h.exec("INSERT INTO moderation_decision (item_kind, ticket_number, moderator_subject, moderator_name, decision, content_sha256) \
+                VALUES ('ticket', 'INC0000001', 'user-1', 'Ada User', 'approve', repeat('a', 64))").await;
+        h.exec("INSERT INTO chat_conversation (owner_sub, persona) VALUES ('user-1', 'tessellate')").await;
+        h.exec("INSERT INTO chat_cleared_send (owner_sub, created_at) VALUES ('user-1', now())").await;
+        h.exec("INSERT INTO llm_usage (owner_sub, use_case, backend, model, status, reserved_micros) VALUES ('user-1', 'chat', 'fake', 'm', 'reserved', 1)").await;
+        h.exec("INSERT INTO account_type (subject, account_type) VALUES ('user-1', 'user')").await;
+        h.exec("INSERT INTO account_type_change (subject, from_type, to_type) VALUES ('user-1', NULL, 'user')").await;
+        assert_eq!(h.delete(&cookie).await.0, StatusCode::OK);
+        for (sql, want) in [
+            ("SELECT count(*) FROM ticket WHERE number = 'INC0000002'", 0),
+            ("SELECT count(*) FROM ticket_reply WHERE body = 'goes with the ticket'", 0),
+            ("SELECT count(*) FROM ticket WHERE number = 'INC0000003' AND summary = '' AND content_purged_at IS NOT NULL AND NOT appeal_open", 1),
+            ("SELECT count(*) FROM ticket WHERE number = 'INC0000001' AND summary = 'kept' AND author_subject = 'system:deleted' AND author_name = ''", 1),
+            ("SELECT count(*) FROM moderation_appeal", 0),
+            ("SELECT count(*) FROM moderation_decision WHERE moderator_subject = 'system:deleted' AND moderator_name = ''", 1),
+            ("SELECT count(*) FROM chat_conversation", 0),
+            ("SELECT count(*) FROM chat_cleared_send", 0),
+            ("SELECT count(*) FROM llm_usage WHERE owner_sub IS NULL", 1),
+            ("SELECT count(*) FROM account_type", 0),
+            ("SELECT count(*) FROM account_type_change", 1),
+            ("SELECT count(*) FROM ticket_reply WHERE body = 'their reply' AND author_subject = 'other-1'", 1),
+        ] {
+            assert_eq!(h.count(sql).await, want, "{sql}");
+        }
+        for r in SUBJECT_COLUMNS.iter().filter(|r| r.table != "account_deletion" && r.table != "account_type_change") {
+            let n = h.count(&format!("SELECT count(*) FROM {} WHERE {} = 'user-1'", r.table, r.column)).await;
+            assert_eq!(n, 0, "{}.{} still holds the subject", r.table, r.column);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_44_a_second_request_returns_the_open_one() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec("INSERT INTO account_deletion (subject) VALUES ('user-1')").await;
+        // The callback refuses this account, so put a recent session in directly.
+        let id = "racing-session-id-0123456789abcdef0123456789";
+        sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token, authenticated_at) VALUES ($1, 'user-1', 'Ada', 'a@x', '{user}', 'tok', now())")
+            .bind(hash(id))
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        let (s, _, b) = h.delete(&format!("hhd_session={id}")).await;
+        assert_eq!(s, StatusCode::OK);
+        let open: i64 = sqlx::query_scalar("SELECT id FROM account_deletion").fetch_one(&h.pool).await.unwrap();
+        assert_eq!(b["requestId"], open.to_string());
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion").await, 1);
+        assert_eq!(h.sessions().await, 1, "the racing request changes nothing else");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_46_no_reader_sees_or_is_a_deleted_author() {
+    let staff = CurrentUser { subject: "mod-1".into(), roles: vec!["moderator".into()], ..Default::default() };
+    let deleted = CurrentUser { subject: DELETED_SUBJECT.into(), roles: vec!["user".into()], ..Default::default() };
+    assert!(!shows_author_name(Some(&staff), DELETED_SUBJECT));
+    assert!(!shows_author_name(Some(&deleted), DELETED_SUBJECT));
+    assert!(!deleted.can_reply_to(DELETED_SUBJECT));
+    assert!(!deleted.is_author(DELETED_SUBJECT));
+    assert!(shows_author_name(Some(&staff), "user-1"));
+}
+
+#[tokio::test]
+async fn ac_003_47_pending_deletion_and_reserved_subjects_get_no_session() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec("INSERT INTO account_deletion (subject) VALUES ('user-1')").await;
+        let res = h.sign_in_with(None, None, GOOD_CODE).await;
+        assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=deleted");
+        assert!(session_cookie(&res).is_none());
+        for sub in ["system:deleted", "system:seed"] {
+            h.set(Sig::Rs256, move |c| c["sub"] = json!(sub));
+            let res = h.sign_in_with(None, None, GOOD_CODE).await;
+            assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=1", "{sub}");
+        }
+        assert_eq!(h.sessions().await, 0);
+        let dup = sqlx::query("INSERT INTO account_deletion (subject) VALUES ('user-1')").execute(&h.pool).await;
+        assert!(dup.is_err(), "at most one open request per subject");
+    })
+    .await
+}
+
+/// A callback racing a deletion: the pending check and the session insert run under the account's lock, so the
+/// callback waits for the deletion to commit, then sees the open row and makes no session (AC-003-47, AC-003-44).
+#[tokio::test]
+async fn ac_003_47_callback_racing_a_deletion_gets_no_session() {
+    with_harness(ORIGIN, |h| async move {
+        let mut tx = h.pool.begin().await.unwrap();
+        account::lock(&mut tx, "user-1").await.unwrap();
+        let sign_in = h.sign_in_with(None, None, GOOD_CODE);
+        tokio::pin!(sign_in);
+        let early = tokio::time::timeout(Duration::from_secs(2), &mut sign_in).await;
+        assert!(early.is_err(), "the callback must wait for the account's lock");
+        sqlx::query("INSERT INTO account_deletion (subject) VALUES ('user-1')").execute(&mut *tx).await.unwrap();
+        sqlx::query("DELETE FROM auth_session WHERE subject = 'user-1'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let res = sign_in.await;
+        assert_eq!(res.headers()[header::LOCATION], "/sign-in?error=deleted");
+        assert!(session_cookie(&res).is_none());
+        assert_eq!(h.sessions().await, 0);
+    })
+    .await
+}
+
+#[test]
+fn ac_003_48_cli_parses_only_its_two_subcommands() {
+    let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(cli::parse(&a(&[])), Ok(cli::Command::Serve));
+    assert_eq!(cli::parse(&a(&["account-deletions", "list"])), Ok(cli::Command::List));
+    assert_eq!(cli::parse(&a(&["account-deletions", "complete", "7"])), Ok(cli::Command::Complete(7)));
+    for bad in [&["serve"][..], &["account-deletions"], &["account-deletions", "complete", "x"], &["account-deletions", "list", "x"]] {
+        assert_eq!(cli::parse(&a(bad)), Err(cli::USAGE.to_owned()), "{bad:?}");
+    }
+}
+
+#[tokio::test]
+async fn ac_003_48_list_and_complete() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec("INSERT INTO account_deletion (subject, requested_at) VALUES ('user-1', now() - interval '3 days')").await;
+        h.exec("INSERT INTO account_deletion (subject, completed_at) VALUES (NULL, now() - interval '91 days')").await;
+        h.exec(&ticket_sql("INC0000009", "user-1", "Ada", "published", "late write")).await;
+        let list = cli::list(&h.pool).await.unwrap();
+        assert_eq!(list.lines().count(), 1);
+        assert!(list.contains("\t3 days\tuser-1"), "{list}");
+        let id: i64 = sqlx::query_scalar("SELECT id FROM account_deletion WHERE subject = 'user-1'").fetch_one(&h.pool).await.unwrap();
+        let out = cli::complete(&h.pool, id).await.unwrap();
+        assert!(out.contains("ticket.anonymized\t1"), "{out}");
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion").await, 1, "the 91-day-old row is pruned");
+        assert_eq!(h.count("SELECT count(*) FROM account_deletion WHERE subject IS NULL AND completed_at IS NOT NULL").await, 1);
+        assert!(cli::list(&h.pool).await.unwrap().is_empty());
+        assert!(cli::complete(&h.pool, id).await.is_err());
+        assert!(cli::complete(&h.pool, 999_999).await.is_err());
+        // Completing lifts the sign-in block.
+        assert!(session_cookie(&h.sign_in_with(None, None, GOOD_CODE).await).is_some());
+        account::warn_waiting(&h.pool).await.unwrap();
+    })
+    .await
+}
