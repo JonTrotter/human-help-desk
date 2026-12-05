@@ -40,6 +40,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
 | [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
+| [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -458,6 +459,19 @@ Shipped. Signed in, a Ticket Queue row or card whose ticket isn't published show
 - **Data:** none new
 - **Tests:** `tickets/tests/public.rs` (`ac_006_93_*` and `ac_006_94_*` against Postgres; `ac_006_87_items_carry_is_public_and_nothing_else` has the new key set), `pages/TicketQueuePage.test.tsx` (AC-006-95, axe in both themes at both widths). E2E: `e2e/ticket-queue.spec.ts` and `e2e/a11y.spec.ts` (AC-006-96).
 - **Decisions:** Q229, Q231, Q257, Q260, Q431, Q433, Q434 (this change next), Q435 (the `moderation` field), Q436 (the badges), Q437 (what's left out)
+
+## CHG-039: Matching KB articles on Submit a Ticket
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no migration and needs no keys or cloud.
+
+- **Spec:** SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-039-kb-matches-on-submit/`
+- **API (planned):** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3, `no-store`)
+- **Backend (planned):** `kb.rs` (`MatchBody`, `match_terms`, `KbRepository::matching_articles`, `match_articles`, the route)
+- **Frontend (planned):** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` in `lib/kb-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
+- **Data:** none new; nothing about a match is stored
+- **Tests (planned):** `kb.rs` tests (checks, terms, ranking, log capture), `kb/editor/tests/mod.rs` (published live content only), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
+- **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
 
 ## How to keep this current
 
