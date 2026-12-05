@@ -1,8 +1,24 @@
-/** One KB revision (SPEC-001, CHG-021: AC-001-55, AC-001-56). Author text renders as React text only. */
-import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+/** One KB revision (SPEC-001, CHG-021: AC-001-55, AC-001-56; CHG-042: AC-001-65, AC-001-66). Author text renders as React text only. */
+import { RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ArticleBody } from '@/components/app/ArticleBody'
-import { DELETED_REVISION, fetchRevision, NotFoundError, REVISION_LABEL, type Revision } from '@/lib/kb-editor-api'
+import { Button } from '@/components/ui/button'
+import { loginUrl } from '@/lib/auth-api'
+import {
+  ApiError,
+  canEditKb,
+  DELETED_REVISION,
+  fetchEditor,
+  fetchRevision,
+  NotFoundError,
+  RESTORE_MESSAGES,
+  REVISION_LABEL,
+  revisionFields,
+  saveDraft,
+  type Revision,
+} from '@/lib/kb-editor-api'
+import { SignedOutError } from '@/lib/tickets-api'
 import { isoDateTime } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { LoadError, SignInPrompt } from '@/pages/KbEditorPage'
@@ -18,7 +34,113 @@ function RevisionNotFound({ number }: { number: string }) {
   )
 }
 
-function RevisionView({ number, rev }: { number: string; rev: string }) {
+type RestoreError = { kind: 'message'; text: string } | { kind: 'signed-out' }
+
+/** "Restore as draft": writes the revision's fields into the caller's own draft, never submits (AC-001-66). */
+function RestoreAsDraft({ r }: { r: Revision }) {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState<{ lockVersion: number } | null>(null)
+  const [error, setError] = useState<RestoreError | null>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const questionRef = useRef<HTMLParagraphElement>(null)
+  const returnFocus = useRef(false)
+  useEffect(() => {
+    if (ask) questionRef.current?.focus()
+    else if (returnFocus.current) {
+      returnFocus.current = false
+      buttonRef.current?.focus()
+    }
+  }, [ask])
+
+  const fail = (e: unknown) => {
+    if (e instanceof SignedOutError) setError({ kind: 'signed-out' })
+    else if (e instanceof ApiError && e.status === 400) setError({ kind: 'message', text: RESTORE_MESSAGES.invalid(r.revision, e.message) })
+    else if (e instanceof ApiError && e.status === 409) setError({ kind: 'message', text: e.message })
+    else setError({ kind: 'message', text: RESTORE_MESSAGES.failed })
+  }
+  const save = async (lockVersion: number | null) => {
+    await saveDraft(r.number, revisionFields(r), lockVersion)
+    navigate(`/kb/${r.number}/edit`, { state: { announce: RESTORE_MESSAGES.done(r.revision) } })
+  }
+  const start = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const state = await fetchEditor(r.number)
+      if (state.draft) {
+        setBusy(false)
+        setAsk({ lockVersion: state.draft.lockVersion })
+        return
+      }
+      await save(null)
+    } catch (e) {
+      setBusy(false)
+      fail(e)
+    }
+  }
+  const replace = async () => {
+    if (!ask) return
+    setBusy(true)
+    setError(null)
+    try {
+      await save(ask.lockVersion)
+    } catch (e) {
+      setBusy(false)
+      setAsk(null)
+      fail(e)
+    }
+  }
+  const cancel = () => {
+    // The button is back once the question is gone; focus returns to it.
+    returnFocus.current = true
+    setAsk(null)
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {error && (
+        <div role="alert" className="text-body">
+          {error.kind === 'signed-out' ? (
+            <>
+              {RESTORE_MESSAGES.signedOut}{' '}
+              <a className="text-primary underline" href={loginUrl(pathname)}>
+                Sign in
+              </a>
+            </>
+          ) : (
+            error.text
+          )}
+        </div>
+      )}
+      {ask ? (
+        <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <p ref={questionRef} tabIndex={-1} className="text-body">
+            {RESTORE_MESSAGES.question(r.revision)}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={replace} disabled={busy}>
+              {busy ? RESTORE_MESSAGES.busy : RESTORE_MESSAGES.replace}
+            </Button>
+            <Button variant="ghost" onClick={cancel} disabled={busy}>
+              {RESTORE_MESSAGES.cancel}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <Button ref={buttonRef} variant="secondary" onClick={start} disabled={busy}>
+            <RotateCcw aria-hidden="true" className="size-4" />
+            {busy ? RESTORE_MESSAGES.busy : RESTORE_MESSAGES.button}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RevisionView({ number, rev, canEdit }: { number: string; rev: string; canEdit: boolean }) {
   const location = useLocation()
   const announce = (location.state as { announce?: string } | null)?.announce ?? ''
   const [load, setLoad] = useState<{ status: 'loading' | 'error' | 'not-found' } | { status: 'ok'; data: Revision }>({ status: 'loading' })
@@ -94,6 +216,13 @@ function RevisionView({ number, rev }: { number: string; rev: string }) {
       {!deleted && <p className="text-body">{r.summary}</p>}
       {r.category && <p className="text-small">Category: {r.category.name}</p>}
       {!deleted && <ArticleBody body={r} />}
+      <Link
+        to={`/kb/${r.number}/compare?from=${r.baseRevision !== null && r.baseRevision !== r.revision ? r.baseRevision : r.revision}&to=${r.revision}`}
+        className="text-primary underline"
+      >
+        Compare versions
+      </Link>
+      {canEdit && r.status === 'published' && !r.live && !deleted && <RestoreAsDraft r={r} />}
       <Link to={`/kb/${r.number}/edit`} className="text-primary underline">
         Edit Article
       </Link>
@@ -118,7 +247,7 @@ export function KbRevisionPage() {
           <p className="text-body">Editing the Knowledge Base needs the Employee or Moderator role.</p>
         </div>
       ) : (
-        <RevisionView number={number} rev={rev} />
+        <RevisionView number={number} rev={rev} canEdit={canEditKb(me.roles)} />
       )}
     </section>
   )

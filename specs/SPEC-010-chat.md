@@ -426,6 +426,8 @@ Added by CHG-041 (`changes/archive/CHG-041-chat-to-ticket/`). All in the browser
   - every agent message, whatever its status or refusal (the agent's words are AI-generated and would sit in the ticket as the author's own, unlabelled; design-spec §6.2)
   - a user message whose next message is an agent message with `refusal` `screened` (the chat screen flagged it, AC-010-35, so it was never sent on and isn't copied either)
 
+  No user message carries a screened marker of its own: `GET /api/chat` lists each user message directly followed by its own reply (the two rows are written in one transaction), so the reply right after a message is the one to check. The API test `ac_010_44_each_user_message_is_followed_by_its_own_reply` fails if that shape changes.
+
   It returns `null` when no message is left.
 - **AC-010-45**: The draft shall fit Submit a Ticket's rules (AC-006-2), counted in Unicode scalar values as `validateTicket` counts them:
   - **summary**: the first copied message with every run of whitespace (line breaks included) turned into one space and trimmed. Over 120 scalars, it's cut at the last space within the first 119 (or at 119 when there's none), trimmed, and ends with "…", so it's at most 120. It isn't padded: a summary under 5 scalars is left for the form's own check (AC-006-8).
@@ -447,7 +449,7 @@ Added by CHG-041 (`changes/archive/CHG-041-chat-to-ticket/`). All in the browser
   - move focus to the first empty field in `FIELD_ORDER`, or to Summary when none is empty
   - replace the history entry with the same path and search and no state, so going back or forward, or reloading, never fills the form again and the chat text doesn't stay in the browser's history
 
-  Signed out, or for an account that can't file, the state is ignored and the page is as today. Suggested fixes (AC-006-70 onward) and KB matches (AC-001-59 onward) start from the copied summary as they would from a typed one. Nothing is filed until the bot chooses "Submit Ticket".
+  Signed out, or for an account that can't file, the draft isn't used and the page is as today, but once sign-in status has loaded the history entry is still replaced with the same path and search and no state, so the chat text doesn't stay in history. Suggested fixes (AC-006-70 onward) and KB matches (AC-001-59 onward) start from the copied summary as they would from a typed one. Nothing is filed until the bot chooses "Submit Ticket".
 
 **The suite (Q451)**
 - **AC-010-48** (E2E): The Playwright suite (`e2e/chat-to-ticket.spec.ts`), at both viewports, shall, with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), so no other spec's chat can change its transcript:
@@ -472,10 +474,10 @@ What changes is a path from text only its author reads to a ticket others may re
 
 | AC | Tests |
 |---|---|
-| AC-010-44 | `lib/chat-to-ticket.test.ts`: `AC-010-44 copies only the bot's own messages, oldest first`, `AC-010-44 skips screened messages and agent replies`, `AC-010-44 no message left gives no draft` |
+| AC-010-44 | `lib/chat-to-ticket.test.ts`: `AC-010-44 copies only the bot's own messages, oldest first`, `AC-010-44 skips screened messages and agent replies`, `AC-010-44 no message left gives no draft`; `chat/tests.rs`: `ac_010_44_each_user_message_is_followed_by_its_own_reply` |
 | AC-010-45 | `lib/chat-to-ticket.test.ts`: `AC-010-45 the summary is the first message on one line, cut to 120 at a word`, `AC-010-45 the description joins messages and stops before the one that would pass 4,000`, `AC-010-45 lengths count Unicode scalar values` |
 | AC-010-46 | `components/app/ChatPanel.test.tsx`: `AC-010-46 Turn into a ticket shows with something to copy and hides while streaming, confirming or with nothing`, `AC-010-46 choosing it closes the panel and opens Submit a Ticket with the draft and no request`, `AC-010-46 the Unavailable state shows it after the history`, `AC-010-46 has no axe violations with the button, in both themes` |
-| AC-010-47 | `pages/NewTicketPage.test.tsx`: `AC-010-47 a chat draft fills Summary and Description, shows the note and focuses the first empty field`, `AC-010-47 already on the page, only Summary and Description are replaced`, `AC-010-47 the draft is cleared from history after use`, `AC-010-47 a malformed or oversized state is ignored or cut` (and `lib/chat-to-ticket.test.ts`), `AC-010-47 signed out or unable to file, the draft is ignored`, `AC-010-47 has no axe violations with the note, in both themes (desktop true/false)` |
+| AC-010-47 | `pages/NewTicketPage.test.tsx`: `AC-010-47 a chat draft fills Summary and Description, shows the note and focuses the first empty field`, `AC-010-47 already on the page, only Summary and Description are replaced`, `AC-010-47 the draft is cleared from history after use`, `AC-010-47 a malformed or oversized state is ignored or cut` (and `lib/chat-to-ticket.test.ts`), `AC-010-47 signed out or unable to file, the draft is ignored`, `AC-010-47 signed out or unable to file, the draft is still cleared from history`, `AC-010-47 has no axe violations with the note, in both themes (desktop true/false)` |
 | AC-010-48 | `e2e/chat-to-ticket.spec.ts`: `AC-010-48 turn a chat into a ticket` |
 | AC-010-17 (modified) | the existing `ac_010_17_*` API tests, unchanged; `AC-010-46 choosing it closes the panel and opens Submit a Ticket with the draft and no request` |
 | AC-010-19 (modified) | the existing AC-010-19 tests, plus `AC-010-46 the Unavailable state shows it after the history` |
