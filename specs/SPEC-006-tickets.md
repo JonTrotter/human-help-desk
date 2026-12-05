@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437]
 ---
 
 # SPEC-006: Tickets
@@ -13,7 +13,7 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: the queue's Show menu and "Public" badge (CHG-037), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- In: the queue's Show menu and "Public" badge (CHG-037), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
 - Out: attachments, (suggested fixes shipped in CHG-036), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
@@ -311,6 +311,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-015 (2026-12-01): added AC-006-20 to AC-006-29 (ticket replies and the Activity section on Ticket Detail). Archived in `changes/archive/CHG-015-ticket-replies/`.
 - CHG-017 (2026-12-02): added AC-006-30 to AC-006-38 (scripted ticket life events, the scripted state and the SLA meter). AC-006-35 extends AC-006-25 ("No replies yet." follows the entries), and AC-006-6, AC-006-9 and AC-006-12 report the scripted state through AC-006-34. Archived in `changes/archive/CHG-017-scripted-ticket-events/`.
 - CHG-037 (2026-12-05): added AC-006-85 to AC-006-92 (the queue's Show menu, `visibility` and `isPublic`, and the "Public" badge). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17, and AC-004-10 in SPEC-004. Archived in `changes/archive/CHG-037-queue-show-filter/`.
+- CHG-038 (2026-12-05): added AC-006-93 to AC-006-96 (the queue's `moderation` field and moderation badges). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-90. Archived in `changes/archive/CHG-038-queue-moderation-badges/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 
 
@@ -643,7 +644,7 @@ Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-f
 **The API (Q430)**
 - **AC-006-85**: `GET /api/tickets` shall accept `visibility`, `public` or `private`. `public` limits the rows, `total` and every tab count to tickets with `is_public`; `private` to tickets without it. It's applied in the same SQL `WHERE` as the scope and `q`, as a bound parameter cast to `text` at every use, after `scope_for` has chosen the scope, so it only narrows the scope and never widens it. It combines with `tab`, `q`, `page` and `mine` (both `mine=true` and a visibility apply). Any other value is `400` with "Set visibility to public or private, or leave it out."; a repeated `visibility` is `400` with "Send each of tab, q, page, mine and visibility at most once.", which also becomes the message for every other repeated parameter.
 - **AC-006-86**: Signed out, `visibility` shall be accepted and applied like any other parameter: `public` returns the same page as no visibility, and `private` returns `200` with an empty list, `total` 0 and every count 0. `mine=true` signed out is still `401`, checked first (AC-006-39).
-- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added: no moderation status, author or subject.
+- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added but `moderation` (AC-006-93): no author or subject. *(Modified by CHG-038.)*
 - **AC-006-88**: For a signed-in account without a staff role, `visibility=private` shall return only that account's own tickets that aren't public. No combination of `visibility`, `mine`, `tab`, `q` and `page` shall reveal the existence, count or content of another account's ticket that isn't public (AC-006-14 still holds), and for an Agent, no other account's ticket that isn't `published`.
 
 **The page (Q430, Q431)**
@@ -654,7 +655,7 @@ Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-f
   - "Not public": `show=private`; sends `visibility=private`
 
   Choosing an option shall update the URL at once (keeping `tab` and `q`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more" and the filter keep `show`. Any other `show` value is treated as "All tickets" and never displayed. While sign-in status is loading, or signed out, no menu is rendered; the page still sends what the URL's `show` asks for, so a signed-out `/tickets?show=mine` gets the existing sign-in prompt (AC-006-17) and returns to it after sign-in. The one exception is `show=private`: the page waits for sign-in status before asking for it, and signed out sends no request and shows the empty page AC-006-86 would return (AC-006-44's signed-out empty state).
-- **AC-006-90**: While the visitor is signed in, each ticket row (desktop) and Ticket Card (mobile) whose `isPublic` is true shall show a "Public" badge after its state label: the word "Public" in a pill (`text-caption`, accent tokens, as the KB article's category badge), never color alone. Rows that aren't public show no badge. Signed out, or while sign-in status is loading, no badge is shown, since every ticket there is public.
+- **AC-006-90**: While the visitor is signed in, each ticket row (desktop) and Ticket Card (mobile) whose `isPublic` is true shall show a "Public" badge after its state label: the word "Public" in a pill (`text-caption`, accent tokens, as the KB article's category badge), never color alone. Rows that aren't public show no "Public" badge; a row that isn't published shows its moderation badge instead (AC-006-95). *(Modified by CHG-038.)* Signed out, or while sign-in status is loading, no badge is shown, since every ticket there is public.
 - **AC-006-91**: When a signed-in visitor's list is empty with a `show` other than "All tickets" and no `q`, the empty state's line shall be "No tickets in this tab match “<option label>”." (for example "No tickets in this tab match “My tickets”."), with the existing "No tickets yet" heading and "Submit a Ticket" button. With a `q`, the existing line (AC-006-17) is shown unchanged.
 - **AC-006-92** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
   - as `user`, file an Incident; on `/tickets?tab=all`, choose "My tickets": the URL has `show=mine`, the new ticket is listed without a "Public" badge, and the demo ticket "Human will not boot before coffee, again" isn't listed
@@ -722,6 +723,74 @@ flowchart LR
 | AC-006-16 | `TicketQueuePage.test.tsx`: `AC-006-89 tabs, pagination and the filter keep show`, `AC-006-16 opening a show link restores the view` |
 | AC-006-17 | `TicketQueuePage.test.tsx`: `AC-006-91 empty view names the Show option`, `AC-006-89 signed out or loading renders no menu` (the `show=mine` sign-in prompt) |
 | AC-004-10 | `HomePage.test.tsx`: `AC-004-10 Go to Ticket Queue opens My tickets` (updated); `e2e/home-my-tickets.spec.ts` (updated href, then follows it and sees "My tickets" selected) |
+
+## Queue moderation badges (CHG-038)
+
+Decisions: Q231, Q433, Q434 to Q437. Archived in `changes/archive/CHG-038-queue-moderation-badges/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**The API (Q435)**
+- **AC-006-93**: Each item in a queue page (`GET /api/tickets`) shall carry `moderation`, the ticket's moderation status, one of `pending`, `published`, `held` or `rejected`, with the same name and values as Ticket Detail's `moderation` (AC-009-18), taken from the same row as the item's other fields, for every reader, signed out included. Nothing else is added: no verdict, score, decision, note, appeal, author or subject. A ticket whose text was deleted (AC-009-37) still carries `rejected`.
+- **AC-006-94**: An item's `moderation` shall never tell a reader something Ticket Detail wouldn't: it's sent only on rows `scope_for`'s scope already lists. So signed out, every item is `published`; for a signed-in account without a staff role, every item that isn't the account's own is `published` (it's public); for an Agent, every item that isn't their own is `published`; only Moderators and Admins, who can read every ticket's status on Ticket Detail (AC-009-9), see other accounts' items in another status. This holds for every combination of `tab`, `q`, `page`, `mine` and `visibility`.
+
+**The page (Q436)**
+- **AC-006-95**: While the visitor is signed in, each ticket row (desktop) and Ticket Card (mobile) whose `moderation` isn't `published` shall show a moderation badge after its state label, in the place of the "Public" badge: the label from `MODERATION_LABEL` (AC-009-18), "Checking" for `pending`, "Pending review" for `held` and "Not approved" for `rejected`, as a neutral text badge (`text-caption`, `bg-card`, `text-foreground`, rounded, as the reply badges on Ticket Detail), never color alone. A row shows at most one badge: "Public" or a moderation badge, never both (a public ticket is always published, AC-009-25). A `published` row that isn't public shows no badge, as today. Signed out, or while sign-in status is loading, no badge is shown. An item without `moderation` is treated as `published`. The labels never reuse the ticket state labels (AC-009-18), so "Not approved" never reads as the state "Denied · Obviously".
+- **AC-006-96** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - as `user`, file a ticket whose description has `spicy-hold` and one whose description has `spicy-reject`; on `/tickets?tab=all&show=mine`, after reloading until the worker has decided both, the first row shows "Pending review" and no "Public" badge, and the second shows "Not approved"
+  - as `moderator`, on `/tickets?tab=all&show=private&q=<the held ticket's number>`, the row shows "Pending review"; after approving it in `/moderation`, the same URL lists nothing, and as `user` on `/tickets?tab=all&show=mine` its row shows "Public" and no "Pending review"
+  - signed out, `/tickets` shows no moderation badge
+  - run axe on signed-in `/tickets?tab=all&show=mine` with the "Pending review" and "Not approved" badges showing, in both themes (`e2e/a11y.spec.ts`)
+
+### Delta (MODIFIED: SPEC-006 Tickets)
+- **AC-006-12** (modified): each item also carries `moderation` (AC-006-93).
+- **AC-006-15** (modified): signed in, rows and cards also show the moderation badge (AC-006-95).
+- **AC-006-87** (modified): "Nothing else is added" becomes "Nothing else is added but `moderation` (AC-006-93)".
+- **AC-006-90** (modified): "Rows that aren't public show no badge" becomes "Rows that aren't public show no 'Public' badge; a row that isn't published shows its moderation badge instead (AC-006-95)".
+
+### Design (CHG-038)
+
+```mermaid
+flowchart LR
+  api["GET /api/tickets"] --> scope["scope_for(user, mine)"]
+  scope --> where["WHERE scope AND q AND visibility (unchanged)"]
+  where --> rows["rows + isPublic + moderation"]
+  rows --> page[TicketQueuePage]
+  page -- "isPublic → 'Public'; moderation ≠ published → MODERATION_LABEL" --> badge["one badge after the state label (signed in)"]
+```
+
+- **The status, not a new flag.** The row already has `moderation_status` (`content_deleted_sql` reads it), so the field is one more column in the same `SELECT` and needs no join, index or migration. Sending the raw status with Ticket Detail's name and values lets the page reuse `Moderation` and `MODERATION_LABEL` as they are.
+- **Sent to everyone, shown signed in.** One response shape for every reader keeps the client simple, as `isPublic` does (AC-006-87). Signed out every row is `published`, so it carries nothing.
+- **Three badges, not four.** "Staff only" (published, not public) would sit on most of a User's own tickets whenever the `fake` backend publishes to staff only (Q257), and Ticket Detail already says it in its caption. CHG-037 settled that the queue marks only what's out of the ordinary; "no badge" stays "published, not public".
+- **One slot.** The moderation badge takes the "Public" badge's place after the state label. Since a public ticket is always published (the `CHECK` in AC-009-25), the two never compete.
+- **Neutral style.** A held or rejected ticket isn't an error the reader made, and the badge reports a status, not a warning: the reply badges on Ticket Detail already set that style. Copy is the existing labels, with no jokes (design-spec §6.4, Q231).
+
+**Implementation (CHG-038):** `queue_columns` selects `moderation_status`, which `QueueRow` reads and `fetch_queue` maps to `QueueItem.moderation`; nothing else in the query changes. On the web, `QueueItem` in `lib/tickets-api.ts` gains `moderation?: Moderation`; `TicketQueuePage`'s `StateWithBadge` renders, while signed in, a `ModerationBadge` with `MODERATION_LABEL`'s text when `moderation` is an own key of `MODERATION_LABEL` (so missing, `published` and unknown values, `constructor` included, show nothing), and otherwise `PublicBadge`. The E2E tests narrow `show=mine` with `q` set to the run's unique summary, so tickets other specs file as `user` can't push the run's rows off page 1.
+
+### Security (CHG-038)
+`trust-boundary: true`. STRIDE for the new field.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | A User or Agent learns that another account's ticket is pending, held or rejected | The field is read from rows `scope_for`'s scope already allows; those rows are all published unless they're the reader's own or the reader is a Moderator or Admin, who reads the same status on Ticket Detail (AC-006-94, AC-009-9) | `ac_006_94_moderation_never_shows_another_accounts_unpublished_status` (two Users, an Agent and a Moderator, a ticket in each status, every `visibility` × `mine` × `tab` combination, with `q` set to each ticket's number), `ac_006_94_signed_out_items_are_all_published` |
+| Information disclosure | The item leaks why a ticket was held or rejected (a verdict, scores, a Moderator's note) | Only the status is added; the item's key set is asserted exactly (AC-006-93) | `ac_006_87_items_carry_is_public_and_nothing_else` (updated to the new key set), `ac_006_93_items_carry_moderation_from_the_same_row` |
+| Information disclosure | The status disagrees with Ticket Detail, so a reader sees a ticket as published that isn't, or the reverse | One `SELECT` reads it with the row's other fields, and the test compares it with `GET /api/tickets/:number` for each status (AC-006-93) | `ac_006_93_moderation_matches_ticket_detail_for_each_status` |
+| Tampering | A crafted value reaches the page | The field is serialized from a column with a `CHECK` on its four values (AC-009-5); the page shows only `MODERATION_LABEL`'s fixed strings and treats anything else as `published` (AC-006-95) | `TicketQueuePage.test.tsx`: `AC-006-95 an unknown or missing moderation shows no badge` |
+
+**Accepted:** none new. No parameter, route or query cost is added.
+
+### Test map (CHG-038)
+
+| AC | Tests |
+|---|---|
+| AC-006-93 | `ac_006_93_items_carry_moderation_from_the_same_row`, `ac_006_93_moderation_matches_ticket_detail_for_each_status`, `ac_006_93_deleted_text_is_still_rejected` |
+| AC-006-94 | `ac_006_94_moderation_never_shows_another_accounts_unpublished_status`, `ac_006_94_signed_out_items_are_all_published` |
+| AC-006-95 | `TicketQueuePage.test.tsx`: `AC-006-95 rows and cards show Checking, Pending review and Not approved`, `AC-006-95 a public row shows only the Public badge`, `AC-006-95 a published row that isn't public shows no badge`, `AC-006-95 signed out shows no moderation badge`, `AC-006-95 loading shows no moderation badge`, `AC-006-95 an unknown or missing moderation shows no badge`, `AC-006-95 signed-in queue with moderation badges has no axe violations` (both themes) |
+| AC-006-96 | `e2e/ticket-queue.spec.ts`: `AC-006-96 moderation badges in the queue`; `e2e/a11y.spec.ts`: `AC-006-96 signed-in queue with moderation badges` |
+| AC-006-12 | `ac_006_93_items_carry_moderation_from_the_same_row`, the existing `ac_006_12_*` tests |
+| AC-006-15 | `TicketQueuePage.test.tsx`: the AC-006-95 tests |
+| AC-006-87 | `ac_006_87_items_carry_is_public_and_nothing_else` (updated key set) |
+| AC-006-90 | `TicketQueuePage.test.tsx`: `AC-006-95 a public row shows only the Public badge`, the existing AC-006-90 tests |
 
 ## Modified by CHG-032 (onboarding account type)
 
