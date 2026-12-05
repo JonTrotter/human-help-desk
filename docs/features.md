@@ -414,7 +414,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **AWS (planned):** `infra/aws/stack/observability.tf` (four metric filters, five alarms, two saved Logs Insights queries), the base layer's SNS topic policy, `hhd-tofu`'s policy and boundary in the bootstrap, the "When an alarm fires" section of `infra/aws/README.md`
 - **Data:** none
 - **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`, `ac_013_13`, `ac_002_19`), the checker's tests (`ac_013_5`, `ac_013_13`), `infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl` (`ac_013_9`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy test (`ac_013_11`), `lib/legal-content.test.ts`
-- **Decisions:** Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q393 (this change next), Q394 (CloudWatch now), Q395 (request logs and IDs), Q396 (what never reaches the logs), Q397 (metrics), Q398 (alarms and delivery), Q399 (health checks), Q400 (Privacy Policy), Q401 (what's left out)
+- **Decisions:** Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q397 (this change next), Q398 (CloudWatch now), Q399 (request logs and IDs), Q400 (what never reaches the logs), Q401 (metrics), Q402 (alarms and delivery), Q403 (health checks), Q404 (Privacy Policy), Q405 (what's left out)
 
 ## How to keep this current
 

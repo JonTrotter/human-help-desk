@@ -3,12 +3,12 @@
 - Spec: SPEC-013 (new: Observability), `touches: [api, infra]`, `trust-boundary: true` (logs are a store of what visitors do, and this change decides what may reach them; it also widens `hhd-tofu`'s permissions and lets CloudWatch publish to the alert topic). Adds AC-013-1 to AC-013-13. Modifies AC-002-19 in SPEC-002 (Quality), because the panic line must stop logging the panic's message and the raw path. Modifies AC-012-8 and AC-012-35 in SPEC-012 (AWS stack, CHG-030), because `hhd-tofu` must manage metric filters, alarms and saved queries, and the budget's SNS topic also carries alarms. Modifies AC-011-5 in SPEC-011 (Legal), because the Privacy Policy must say what the server logs hold and for how long (Q266).
 - Status: proposed. **Needs Jon's approval** (Q73: Jon approves specs that touch IaC). The build PR touches a gated path (`infra/aws/`, including the bootstrap's role policy), so it gets `needs-human` and Jon merges it (Q77). It touches no `.github/` file.
 - Depends on: **CHG-030's build** (PR #72, open), which creates SPEC-012, `infra/aws/`, the `/hhd/prod/<service>` log groups (AC-012-34) and the budget's SNS topic (AC-012-35). This build starts after PR #72 merges. The app and checker parts (AC-013-1 to AC-013-5) need no cloud and are tested in Docker like everything else. Independent of CHG-031 and CHG-033 (both specced, not built), apart from both editing `lib/legal-content.ts`: whichever builds later rebases onto the other's text.
-- Decisions: Q102 (one cloud-neutral telemetry backend, later), Q103 (SLOs and burn-rate alerts, later), Q104 (status from synthetic checks), Q105 (an on-call agent, later), Q242 (what chat logs), Q266 and Q270 (the Privacy Policy says only what the code does), Q305 and Q340 (the $15 LLM cap and the $8 chat envelope), Q353 (CloudWatch Logs, 14 days), Q354 (the budget, its SNS topic and the kill switch), Q366 (Keycloak's sign-in records), and Q393 to Q401 (this change). Research: `docs/research/aws-hosting.md` (CloudWatch free tier).
+- Decisions: Q102 (one cloud-neutral telemetry backend, later), Q103 (SLOs and burn-rate alerts, later), Q104 (status from synthetic checks), Q105 (an on-call agent, later), Q242 (what chat logs), Q266 and Q270 (the Privacy Policy says only what the code does), Q305 and Q340 (the $15 LLM cap and the $8 chat envelope), Q353 (CloudWatch Logs, 14 days), Q354 (the budget, its SNS topic and the kill switch), Q366 (Keycloak's sign-in records), and Q397 to Q405 (this change). Research: `docs/research/aws-hosting.md` (CloudWatch free tier).
 
 ## Why
 Q102 and Q103 left observability for later, and four decisions since parked their metrics and alerts on it (Q242, Q332, Q340, Q343). CHG-030 sends every container's output to CloudWatch Logs, but nothing reads those logs. On the live site, Jon would learn that it's down, throwing errors, or spending faster than planned only when a visitor told him, and there's no contact route yet (Q269).
 
-The site is a solo, low-traffic portfolio piece with about $14 a month of headroom (Q305, Q345). So this change does the smallest useful thing with what's already free: it makes the app's logs good enough to count, counts them with CloudWatch metric filters, and emails Jon through five alarms. Everything stays inside CloudWatch's always-free tier (10 custom metrics, 10 alarm metrics, 5 GB of logs). Q102's cloud-neutral OpenTelemetry backend and Q103's SLOs stay later changes; nothing here gets in their way (Q394).
+The site is a solo, low-traffic portfolio piece with about $14 a month of headroom (Q305, Q345). So this change does the smallest useful thing with what's already free: it makes the app's logs good enough to count, counts them with CloudWatch metric filters, and emails Jon through five alarms. Everything stays inside CloudWatch's always-free tier (10 custom metrics, 10 alarm metrics, 5 GB of logs). Q102's cloud-neutral OpenTelemetry backend and Q103's SLOs stay later changes; nothing here gets in their way (Q398).
 
 The app's logs today also have two gaps this change closes:
 - **Requests aren't logged.** `TraceLayer::new_for_http()` creates its request spans and events at `DEBUG`, below the `info` filter, so a request leaves no line, and a `5xx` leaves only a bare "response failed" with no route or status.
@@ -20,22 +20,22 @@ The app's logs today also have two gaps this change closes:
 - **New (app):** a request-log middleware in `apps/api/src/observe.rs` that gives every request an ID, returns it as `x-request-id`, and writes one line per request; a test log capture in `apps/api/src/observe/tests.rs`.
 - **Changed (app):** `main.rs` swaps `TraceLayer` for the new middleware; the checker (`apps/checker/src/main.rs`) writes one structured line per probe, and its levels become upper case like the API's; any existing log line that turns out to carry an account's name, email or subject loses it (AC-013-4). The Privacy Policy's `retention` section.
 - **New (AWS, `stack` layer):** `infra/aws/stack/observability.tf`: four metric filters, five alarms, two saved Logs Insights queries. **Changed:** the bootstrap's `hhd-tofu` policy and boundary (AC-012-8), the base layer's SNS topic policy (AC-012-35), `infra/aws/README.md` (a "When an alarm fires" section), and `infra/aws/infracost-usage.yml`.
-- **Unchanged:** `/api/health` (Q399), every route and response body, the database, `compose.yaml`, the log groups and their 14-day retention (Q353), the budget and kill switch (AC-012-35, AC-012-36), Keycloak's sign-in records (CHG-031, Q366), and every workflow.
+- **Unchanged:** `/api/health` (Q403), every route and response body, the database, `compose.yaml`, the log groups and their 14-day retention (Q353), the budget and kill switch (AC-012-35, AC-012-36), Keycloak's sign-in records (CHG-031, Q366), and every workflow.
 
 ## Delta (ADDED: SPEC-013 Observability)
 
-**Request logs and request IDs (Q395)**
+**Request logs and request IDs (Q399)**
 - **AC-013-1**: When the API finishes a response to any request, it shall write exactly one `INFO` line whose message is `request`, with the fields `method`, `route`, `status` (a number), `latency_ms` (a whole number) and `request_id`. `route` is the matched route's template (for example `/api/tickets/{number}`, and `/api/{*rest}` for an unknown `/api` path), or the fixed string `spa` for anything the SPA's static files or `index.html` answered. The line is written for every outcome, including the `408` timeout (AC-001-34), the `413` body limit, the JSON `404` (AC-002-10), a `405`, and the `500` from a panicking handler (AC-002-19). `TraceLayer` is removed; nothing else logs per request.
 - **AC-013-2**: The API shall give every request a new request ID, 32 lowercase hexadecimal characters from 128 random bits, and return it in an `x-request-id` header on every response, including the ones AC-013-1 lists and SPA files. An `x-request-id` header from the client shall be ignored and replaced, never logged or echoed. Every line written while the request is being handled, by any module, shall carry the ID as `request_id` in its span. Work spawned to run after the response (the moderation worker, a chat reply job) doesn't carry it.
 
-**What never reaches the logs (Q396)**
+**What never reaches the logs (Q400)**
 - **AC-013-3**: No API log line shall contain a request's query string, any request or response header value (`Cookie`, `Set-Cookie`, `Authorization`, `x-request-id` from the client, `User-Agent`, `Referer`, `X-Forwarded-For`, `CF-Connecting-IP` and the rest), a request or response body, an OIDC authorization code, `state`, PKCE verifier, ID token or access token, a session ID or its hash, or a secret from the environment.
 - **AC-013-4**: No API log line shall contain an account's subject, name or email address, a client IP address, or text a person wrote (a ticket, reply, KB revision, appeal reason or chat message). "Account ID" here and in the Privacy Policy means the account's subject, the ID the sign-in service gives the site (what-we-store's "account ID"), and the same rule covers any value that contains, hashes or encodes it. Lines may carry the generated row IDs of **items**: ticket numbers and reply, KB revision, appeal, chat conversation and message, account type change, and (after CHG-033) export and deletion request IDs. They identify the item, not the person. The database links many of them to an author or owner, so someone who can read both the logs and the database (only Jon) can join them, and the Privacy Policy says so (AC-013-12). No other per-account identifier exists in the schema; if a later change adds one, this AC forbids logging it. Any existing line that breaks this rule is changed in the build.
 
-**The checker's probe line (Q399)**
+**The checker's probe line (Q403)**
 - **AC-013-5**: For every probe, whether or not recording its result succeeds, the checker shall write one line `{"timestamp":…,"level":"INFO","target":"hhd_checker","fields":{"message":"probe","service":<key>,"ok":<bool>,"latency_ms":<n>}}`, with `level` `WARN` when `ok` is false. All its other lines shall use the same shape, with `level` in upper case (`INFO`, `WARN`, `ERROR`) and the text in `fields.message`, so one set of filters reads both programs.
 
-**Metrics (Q397)**
+**Metrics (Q401)**
 - **AC-013-6**: The `stack` layer shall create exactly four CloudWatch Logs metric filters, on the `web` service's log group (`/hhd/prod/web`), each publishing to namespace `HHD` with no dimensions:
 
   | Metric | Pattern | Value |
@@ -47,7 +47,7 @@ The app's logs today also have two gaps this change closes:
 
   No filter shall extract a field other than `settled_micros` as a value, and none shall use a field as a dimension.
 
-**Alarms (Q398)**
+**Alarms (Q402)**
 - **AC-013-7**: The `stack` layer shall create exactly five CloudWatch alarms, standard resolution, each with the alert topic (AC-012-35) as its alarm action and its OK action, and thresholds from variables with these defaults:
 
   | Alarm | Metric and statistic | Period × periods | Fires when | Missing data |
@@ -61,17 +61,17 @@ The app's logs today also have two gaps this change closes:
   Each alarm's description shall say in one sentence what it means and point to the README section for it (AC-013-11). They live in `stack`, so they're destroyed by `stop` and recreated by `start`, and a stopped stack sends no alarm.
 - **AC-013-8**: Across `base` and `stack`, the custom metrics in namespace `HHD` shall number at most 10 and the metrics referenced by all alarms at most 10, with no high-resolution alarm, no CloudWatch dashboard, no anomaly detector, no Contributor Insights rule, no CloudWatch agent, and Container Insights still off (AC-012-34). This keeps the change inside CloudWatch's always-free tier.
 
-**Alert delivery (Q398)**
+**Alert delivery (Q402)**
 - **AC-013-9**: The alert topic's policy shall allow `sns:Publish` from `cloudwatch.amazonaws.com` only when `aws:SourceAccount` is the stack's account and `aws:SourceArn` matches `arn:aws:cloudwatch:us-east-1:<account>:alarm:hhd-*`. The budget statement stays as AC-012-35 has it, and no other principal may publish. The topic's email subscription is the one AC-012-35 creates, so Jon confirms no new subscription.
 
-**Finding things (Q395)**
+**Finding things (Q399)**
 - **AC-013-10**: The `stack` layer shall save two CloudWatch Logs Insights queries over the stack's log groups: `hhd/request-by-id` (every line whose `fields.request_id` or `span.request_id` matches a placeholder ID, oldest first) and `hhd/recent-errors` (the last 100 `ERROR` and `WARN` lines, newest first, with `request_id` where there is one).
 - **AC-013-11**: `infra/aws/README.md` shall have a section "When an alarm fires" with one subsection per alarm in AC-013-7: what it means, the first three things to check (with the saved query to run), and how to tell a real problem from a known cause (`hhd-site-down` during a slow `start`, or after the budget action stopped the instance). It also says how to find a request from the `x-request-id` a browser's developer tools show.
 
-**Privacy Policy (Q400)**
+**Privacy Policy (Q404)**
 - **AC-013-12**: The Privacy Policy's `retention` section shall say how long server logs are kept and what they hold and don't hold (the text under "Delta (MODIFIED: SPEC-011 Legal)"), and that text shall be true of AC-013-1 to AC-013-5 and AC-013-13.
 
-**Error lines (Q396)**
+**Error lines (Q400)**
 - **AC-013-13**: No line the API or the checker writes after startup shall contain the `Display` or `Debug` text of an error value (a `sqlx`, `reqwest`, `serde_json`, I/O or OIDC error) or a panic's payload, because those can carry row values, URLs or the text being processed. A failure line shall instead carry a fixed message and an `error_kind` from a closed set: `db_unique_violation`, `db_foreign_key_violation`, `db_check_violation`, `db_other`, `db_unavailable`, `db_pool_timeout`, `http_timeout`, `http_connect`, `http_status`, `decode`, `io`, `panic` and `other`, plus, where there is one, the SQLSTATE `code` or the HTTP `status` as a number. The existing `cause` fields of the moderation and chat lines (Q242, Q332) already follow this rule and stay. Startup lines (before "listening") may keep their current text: they describe configuration, never a request, and AC-013-3 still keeps secrets out of them.
 
 ## Delta (MODIFIED: SPEC-002 Accessibility and end-to-end quality)
@@ -167,13 +167,13 @@ flowchart LR
 | AC-012-8, AC-012-35 | `bootstrap/tests/identity.tftest.hcl`: `ac_012_8_tofu_role_boundary` (extended with the new actions and their scopes), `ac_012_8_boundary_covers_workload_roles` (unchanged, still passes); `base/tests/budget.tftest.hcl`: `ac_012_35_budget_and_alerts` (extended: the topic policy keeps the budget statement) |
 
 ## Delta notes
-- **New living spec `specs/SPEC-013-observability.md`** from `specs/_template.md`, with `touches: [api, infra]`, `trust-boundary: true`, `decisions: [Q102, Q103, Q104, Q242, Q353, Q354, Q393, …, Q401]`, these criteria, the Security table and the test map.
+- **New living spec `specs/SPEC-013-observability.md`** from `specs/_template.md`, with `touches: [api, infra]`, `trust-boundary: true`, `decisions: [Q102, Q103, Q104, Q242, Q353, Q354, Q397, …, Q405]`, these criteria, the Security table and the test map.
 - **New:** `apps/api/src/observe.rs` and `observe/tests.rs`, `infra/aws/stack/observability.tf`, `infra/aws/stack/tests/observability.tftest.hcl`. **Changed:** `apps/api/src/main.rs` (`with_layers`), `apps/checker/src/main.rs`, any log call that fails AC-013-4 or AC-013-13 (every `error = %e` after startup becomes an `error_kind`, through one small `observe::error_kind` mapping for `sqlx` and `reqwest` errors), `catch_panic` in `main.rs` (AC-002-19), `specs/SPEC-002-quality.md` (AC-002-19's wording), `apps/api/Cargo.toml` (drop the `trace` feature of `tower-http` if nothing else uses it), `lib/legal-content.ts`, the bootstrap's role and boundary, the base topic policy, `infra/aws/README.md`, `infra/aws/infracost-usage.yml`.
 - **Gated:** `infra/aws/` (Q77). The build PR gets `needs-human`; Jon merges it and then re-applies the bootstrap by hand ("Needs Jon").
 - **`docs/architecture.md`:** a short "Logs and alarms" part of "Running in AWS". **`docs/features.md`:** CHG-034 moves to Shipped. **`docs/build-journal.md`:** the milestone. **Decision log:** Q102's Research Backlog row says CHG-034 shipped the AWS-native minimum.
 
-## What this leaves out (Q401)
-Q102's cloud-neutral OpenTelemetry backend and a collector; traces and spans exported anywhere; Q103's SLOs, error budgets and burn-rate alerts; Q105's on-call agent; dashboards; host metrics such as memory and disk (they need the CloudWatch agent and paid custom metrics); Keycloak's metrics endpoint; a Route 53 or other external health check (Q399); browser error reporting; ledger reconciliation against OpenRouter (Q340); an alarm on moderation spend (`hhd-chat-spend` counts only the `chat reply` lines' settled cost, so it isn't total LLM spend; moderation's $1 envelope, Q329, is capped by its ledger, and the budget covers the rest); paging by SMS, Slack or phone; log export to S3 or longer retention; and the GCP and Azure equivalents. Each is its own change.
+## What this leaves out (Q405)
+Q102's cloud-neutral OpenTelemetry backend and a collector; traces and spans exported anywhere; Q103's SLOs, error budgets and burn-rate alerts; Q105's on-call agent; dashboards; host metrics such as memory and disk (they need the CloudWatch agent and paid custom metrics); Keycloak's metrics endpoint; a Route 53 or other external health check (Q403); browser error reporting; ledger reconciliation against OpenRouter (Q340); an alarm on moderation spend (`hhd-chat-spend` counts only the `chat reply` lines' settled cost, so it isn't total LLM spend; moderation's $1 envelope, Q329, is capped by its ledger, and the budget covers the rest); paging by SMS, Slack or phone; log export to S3 or longer retention; and the GCP and Azure equivalents. Each is its own change.
 
 ## Needs Jon
 Building and testing need nothing from Jon except approving this spec (Q73: it touches IaC) and later merging the build PR (gated, Q77). **Running it** needs one step:
@@ -181,4 +181,4 @@ Building and testing need nothing from Jon except approving this spec (Q73: it t
 1. **Approve this spec** (merge this PR) and later the build PR.
 2. **Re-apply the bootstrap** once, after the build PR merges and before the next `apply-base` or `start`, because `hhd-tofu`'s policy and boundary change (AC-012-8): as `hhd-prod` admin, `cd infra/aws/bootstrap && tofu init && tofu plan`, check that the plan changes only `hhd-tofu`'s policy and `hhd-tofu-boundary`, then `tofu apply`. About 2 minutes, no cost. The README repeats this.
 
-Nothing else: the alarms email the address Jon already confirmed for the budget (AC-012-35). Q393 to Q401 are logged 🟡 for you to override, in particular Q394 (CloudWatch now, the OpenTelemetry backend later) and Q398 (five alarms, email only).
+Nothing else: the alarms email the address Jon already confirmed for the budget (AC-012-35). Q397 to Q405 are logged 🟡 for you to override, in particular Q398 (CloudWatch now, the OpenTelemetry backend later) and Q402 (five alarms, email only).
