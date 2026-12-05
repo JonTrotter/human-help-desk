@@ -315,3 +315,49 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-001-62 (CHG-039): signed-in /tickets/new with "From the Knowledge Base" showing, 2 themes x 2 viewports.
+for (const theme of THEMES) {
+  test(`AC-001-62 Submit a Ticket with matching articles has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await signInToTicketForm(page)
+    await page.getByLabel('Summary').fill('My human will not boot before coffee')
+    await expect(page.getByRole('region', { name: 'From the Knowledge Base' }).getByRole('link').first()).toBeVisible()
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}
+
+// AC-006-96 (CHG-038): signed-in /tickets?tab=all&show=mine with the "Pending review" and "Not approved" badges
+// showing, 2 themes x 2 viewports. Files a `spicy-hold` and a `spicy-reject` ticket as the seeded `user`, filtered to
+// this run so other specs' tickets can't push them off page 1, and reloads until the worker has decided both.
+for (const theme of THEMES) {
+  test(`AC-006-96 signed-in queue with moderation badges has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({
+    page,
+  }, testInfo) => {
+    const run = `Axe badges ${theme} ${testInfo.project.name} ${Date.now()}`
+    await page.emulateMedia({ colorScheme: theme })
+    await signInToTicketForm(page)
+    for (const marker of ['spicy-hold', 'spicy-reject']) {
+      await page.goto('/tickets/new?type=incident')
+      await page.getByLabel('Name').fill('Dave')
+      await page.getByLabel('Role').fill('Senior Engineer')
+      await page.getByLabel('Tenure (years)').fill('14')
+      await page.getByLabel('Summary').fill(`${run} ${marker}`)
+      await page.getByLabel('Description').fill(`Yells at the printer every morning. ${marker}`)
+      await page.getByRole('button', { name: 'Submit Ticket' }).click()
+      await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
+    }
+    await page.goto(`/tickets?tab=all&show=mine&q=${encodeURIComponent(run)}`)
+    const list = page.getByRole('region', { name: 'Tickets' })
+    await expect(async () => {
+      await page.reload()
+      await expect(list.getByText('Pending review', { exact: true })).toBeVisible({ timeout: 1000 })
+      await expect(list.getByText('Not approved', { exact: true })).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 20_000 })
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}

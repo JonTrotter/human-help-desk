@@ -422,6 +422,12 @@ impl CurrentUser {
     }
 }
 
+/// `is_author` in SQL (AC-003-46, issue #91): `column` equals the bound reader `param` and is never a `system:`
+/// subject. Every query that grants something to a row's author tests authorship through this.
+pub fn is_author_sql(column: &str, param: &str) -> String {
+    format!("({column} = {param} AND {column} NOT LIKE 'system:%')")
+}
+
 /// The one read rule for a ticket or a reply (AC-006-6, AC-006-23, AC-009-9, AC-009-30): anyone, signed in or
 /// not, reads a public item; its author, Moderators and Admins always read it; other staff once it's `published`.
 pub fn can_read(viewer: Option<&CurrentUser>, author_subject: &str, moderation_status: &str, is_public: bool) -> bool {

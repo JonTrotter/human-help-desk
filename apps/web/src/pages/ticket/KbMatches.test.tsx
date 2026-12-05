@@ -1,0 +1,198 @@
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { axe } from 'vitest-axe'
+import { KbMatches } from './KbMatches'
+
+type Answer = { status: number; body: unknown } | 'network-error'
+let answers: Answer[]
+let fetchMock: ReturnType<typeof vi.fn>
+const pending: (() => void)[] = []
+let hold = false
+
+const COFFEE = {
+  number: 'KB0000001',
+  title: 'Human will not boot before coffee',
+  category: 'power-and-caffeine',
+  summary: 'Symptoms: no response to greetings before 09:30.',
+  views: 12408,
+}
+const MUTE = {
+  number: 'KB0000005',
+  title: 'Human is on mute and does not know it',
+  category: 'meetings-and-connectivity',
+  summary: 'Symptoms: lips moving, no audio.',
+  views: 11032,
+}
+
+const respond = (a: Answer) => {
+  if (a === 'network-error') return Promise.reject(new TypeError('offline'))
+  return Promise.resolve(new Response(JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } }))
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  answers = []
+  hold = false
+  pending.length = 0
+  fetchMock = vi.fn(() => {
+    const a = answers.shift() ?? { status: 200, body: { articles: [COFFEE] } }
+    if (hold) return new Promise<Response>((resolve, reject) => pending.push(() => void respond(a).then(resolve, reject)))
+    return respond(a)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const SUMMARY = 'My human will not boot before coffee'
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+const sentTexts = () => fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string).text)
+const section = () => screen.queryByRole('region', { name: 'From the Knowledge Base' })
+const status = () => screen.getByRole('status')
+
+describe('From the Knowledge Base (CHG-039)', () => {
+  it('AC-001-61 asks 600 ms after the summary stops changing, from 12 characters', async () => {
+    const r = render(<KbMatches summary="  eleven chr  " />)
+    await advance(2000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    r.rerender(<KbMatches summary="twelve chars" />)
+    await advance(300)
+    r.rerender(<KbMatches summary="twelve charsx" />)
+    await advance(599)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await advance(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentTexts()).toEqual(['twelve charsx'])
+  })
+
+  it('AC-001-61 one request in flight and never the same summary twice', async () => {
+    hold = true
+    const r = render(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    r.rerender(<KbMatches summary="Human is on mute again" />)
+    await advance(2000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    hold = false
+    await act(async () => pending.shift()!())
+    await advance(600)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sentTexts()).toEqual([SUMMARY, 'Human is on mute again'])
+    // Back to the first summary: its earlier answer is reused, not asked again.
+    r.rerender(<KbMatches summary={`  ${SUMMARY} `} />)
+    await advance(2000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(section()).toBeInTheDocument()
+  })
+
+  it('AC-001-61 sends only the trimmed summary, without credentials', async () => {
+    render(<KbMatches summary={`   ${SUMMARY}   `} />)
+    await advance(600)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/kb/matches')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('omit')
+    expect(new Headers(init.headers).get('content-type')).toBe('application/json')
+    expect(JSON.parse(init.body as string)).toEqual({ text: SUMMARY })
+  })
+
+  it('AC-001-61 shows the heading, caption and each article with a new-tab link and its category', async () => {
+    answers = [{ status: 200, body: { articles: [COFFEE, MUTE] } }]
+    render(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    const region = section()!
+    expect(screen.getByRole('heading', { level: 2, name: 'From the Knowledge Base' })).toBeInTheDocument()
+    expect(region).toHaveTextContent('These might fix it without a ticket.')
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(2)
+    expect(links[0]).toHaveAccessibleName('Human will not boot before coffee (opens in a new tab)')
+    expect(links[0]).toHaveAttribute('href', '/kb/KB0000001')
+    expect(links[0]).toHaveAttribute('target', '_blank')
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(links[0].querySelector('svg')).toHaveAttribute('aria-hidden')
+    expect(links[1]).toHaveAttribute('href', '/kb/KB0000005')
+    expect(region).toHaveTextContent('Power & Caffeine')
+    expect(region).toHaveTextContent('Meetings & Connectivity')
+    expect(screen.getByText(MUTE.summary).tagName).toBe('P')
+  })
+
+  it('AC-001-61 hides on no matches, an error or a short summary', async () => {
+    answers = [{ status: 200, body: { articles: [] } }, { status: 500, body: { error: 'x' } }, 'network-error', { status: 400, body: { error: 'x' } }]
+    const r = render(<KbMatches summary="Zzqx flurble wibblewob" />)
+    await advance(600)
+    expect(section()).not.toBeInTheDocument()
+    for (const text of ['Server is having a moment', 'Network is having a moment', 'Bad request summary here']) {
+      r.rerender(<KbMatches summary={text} />)
+      await advance(600)
+      expect(section()).not.toBeInTheDocument()
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    r.rerender(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    expect(section()).toBeInTheDocument()
+    r.rerender(<KbMatches summary="too short" />)
+    expect(section()).not.toBeInTheDocument()
+    expect(status()).toHaveTextContent('')
+  })
+
+  it('AC-001-61 drops an answer for an old summary', async () => {
+    hold = true
+    answers = [{ status: 200, body: { articles: [COFFEE] } }, { status: 200, body: { articles: [] } }]
+    const r = render(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    r.rerender(<KbMatches summary="Zzqx flurble wibblewob" />)
+    await act(async () => pending.shift()!())
+    expect(section()).not.toBeInTheDocument()
+    hold = false
+    await advance(600)
+    expect(sentTexts()).toEqual([SUMMARY, 'Zzqx flurble wibblewob'])
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it('AC-001-61 the status region counts the matches', async () => {
+    answers = [{ status: 200, body: { articles: [COFFEE] } }, { status: 200, body: { articles: [COFFEE, MUTE] } }]
+    const r = render(<KbMatches summary="Short words" />)
+    expect(status()).toHaveTextContent(/^$/)
+    expect(status()).toHaveClass('sr-only')
+    r.rerender(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    expect(status()).toHaveTextContent(/^1 matching Knowledge Base article$/)
+    r.rerender(<KbMatches summary="Human is on mute again" />)
+    await advance(600)
+    expect(status()).toHaveTextContent(/^2 matching Knowledge Base articles$/)
+  })
+
+  it('AC-001-61 renders titles and summaries as text', async () => {
+    const evil = { ...COFFEE, title: '<img src=x onerror=alert(1)>Evil', summary: '<b>bold</b> & <script>x()</script>' }
+    answers = [{ status: 200, body: { articles: [evil] } }]
+    const { container } = render(<KbMatches summary={SUMMARY} />)
+    await advance(600)
+    expect(container.querySelector('img, b, script')).toBeNull()
+    expect(screen.getByRole('link')).toHaveTextContent('<img src=x onerror=alert(1)>Evil')
+    expect(screen.getByText('<b>bold</b> & <script>x()</script>')).toBeInTheDocument()
+  })
+
+  it('AC-001-61 has no axe violations with matches showing', async () => {
+    vi.useRealTimers()
+    answers = [{ status: 200, body: { articles: [COFFEE, MUTE] } }]
+    const { container } = render(
+      <main>
+        <KbMatches summary={SUMMARY} />
+      </main>,
+    )
+    await screen.findByRole('region', { name: 'From the Knowledge Base' }, { timeout: 2000 })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})

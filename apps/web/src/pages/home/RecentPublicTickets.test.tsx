@@ -9,6 +9,8 @@ import { RecentPublicTickets } from './RecentPublicTickets'
 let mode: 'ok' | 'empty' | 'fail' | 'hang'
 let fetchMock: ReturnType<typeof vi.fn>
 
+let extra: Partial<QueueItem>
+
 const item = (n: number): QueueItem => ({
   number: `INC${String(n).padStart(7, '0')}`,
   type: 'incident',
@@ -17,10 +19,12 @@ const item = (n: number): QueueItem => ({
   state: 'new',
   createdAt: '2026-12-01T09:14:00Z',
   affectedHuman: 'Dave (Engineer, 1 yr)',
+  ...extra,
 })
 
 beforeEach(() => {
   mode = 'ok'
+  extra = {}
   fetchMock = vi.fn(() => {
     if (mode === 'hang') return new Promise<Response>(() => {})
     if (mode === 'fail') return Promise.resolve(new Response('{}', { status: 500 }))
@@ -94,5 +98,15 @@ describe('Home: Recent public tickets (SPEC-004, CHG-022)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await screen.findByRole('link', { name: 'Public summary 1' })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-004-30 Recent public tickets shows no badge', async () => {
+    extra = { isPublic: true, moderation: 'published' }
+    renderIt()
+    const section = screen.getByRole('region', { name: 'Recent public tickets' })
+    await waitFor(() => expect(within(section).getAllByRole('listitem')).toHaveLength(5))
+    for (const w of ['Checking', 'Pending review', 'Not approved', 'Public']) {
+      expect(within(section).queryByText(w)).not.toBeInTheDocument()
+    }
   })
 })

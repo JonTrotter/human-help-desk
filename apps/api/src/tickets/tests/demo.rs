@@ -17,16 +17,6 @@ impl H {
     async fn scalar(&self, sql: &str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
     }
-
-    async fn post_json(&self, cookie: &str, path: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
-        let req = Request::post(path)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ORIGIN, ORIGIN)
-            .header(header::COOKIE, cookie)
-            .body(Body::from(serde_json::to_vec(body).unwrap()))
-            .unwrap();
-        self.send(req).await
-    }
 }
 
 /// Every string anywhere in a JSON value, keys included.

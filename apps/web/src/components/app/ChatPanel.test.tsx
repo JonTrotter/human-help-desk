@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { ChatPanel } from '@/components/app/ChatPanel'
@@ -59,6 +59,42 @@ function Harness() {
     </MemoryRouter>
   )
 }
+
+function Where() {
+  const loc = useLocation()
+  return (
+    <output data-testid="where">
+      {JSON.stringify({
+        path: loc.pathname,
+        search: loc.search,
+        state: loc.state,
+      })}
+    </output>
+  )
+}
+
+/** The panel inside a router, so choosing "Turn into a ticket" can be followed to `/tickets/new` (AC-010-46). */
+function RoutedHarness() {
+  const [open, setOpen] = useState(false)
+  return (
+    <MemoryRouter initialEntries={['/kb']}>
+      <button id="opener" onClick={() => setOpen(true)}>
+        Ask an Agent
+      </button>
+      <Routes>
+        <Route path="*" element={<Where />} />
+      </Routes>
+      <ChatPanel open={open} onClose={() => setOpen(false)} />
+    </MemoryRouter>
+  )
+}
+
+const where = () =>
+  JSON.parse(screen.getByTestId('where').textContent ?? '{}') as {
+    path: string
+    search: string
+    state: unknown
+  }
 
 async function openPanel(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal('fetch', fetchMock)
@@ -289,6 +325,131 @@ describe('ChatPanel', () => {
       document.documentElement.classList.toggle('dark', dark)
       const view = await openPanel(vi.fn(async () => json(state([msg('1', 'user', 'hi'), msg('2', 'agent', 'hello')]))))
       await screen.findByText('hello')
+      expect(await axe(view.container)).toHaveNoViolations()
+      view.unmount()
+    }
+  })
+
+  it('AC-010-46 Turn into a ticket shows with something to copy and hides while streaming, confirming or with nothing', async () => {
+    const turn = () => screen.queryByRole('button', { name: 'Turn into a ticket' })
+    // Nothing to copy: only an agent message and a screened one.
+    let view = await openPanel(
+      vi.fn(async () => json(state([msg('1', 'user', 'flagged'), msg('2', 'agent', '', { status: 'refused', refusal: 'screened' })]))),
+    )
+    await screen.findByText('flagged')
+    expect(turn()).not.toBeInTheDocument()
+    view.unmount()
+    // Empty chat.
+    view = await openPanel(vi.fn(async () => json(state(null))))
+    await screen.findByText('No messages yet.')
+    expect(turn()).not.toBeInTheDocument()
+    view.unmount()
+    // Something to copy: shown after the transcript and before the composer; hidden while confirming Clear chat.
+    let finish: () => void = () => {}
+    view = await openPanel(
+      vi.fn(async (url: string) => {
+        if (url === '/api/chat') return json(state([msg('1', 'user', 'My human types in caps'), msg('2', 'agent', 'Noted.')]))
+        const enc = new TextEncoder()
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(
+                enc.encode(
+                  frame('start', {
+                    userMessage: msg('3', 'user', 'more'),
+                    agentMessage: msg('4', 'agent', '', {
+                      status: 'streaming',
+                    }),
+                    persona: 'tessellate',
+                  }),
+                ),
+              )
+              finish = () => {
+                c.enqueue(
+                  enc.encode(
+                    frame('end', {
+                      status: 'complete',
+                      refusal: null,
+                      body: 'Done.',
+                    }),
+                  ),
+                )
+                c.close()
+              }
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        )
+      }),
+    )
+    const button = await screen.findByRole('button', {
+      name: 'Turn into a ticket',
+    })
+    const list = screen.getByRole('list', { name: 'Messages' })
+    expect(list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.compareDocumentPosition(screen.getByLabelText('Message')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
+    expect(turn()).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(turn()).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Message'), 'more{Enter}')
+    await screen.findByRole('button', { name: 'Stop' })
+    expect(turn()).not.toBeInTheDocument()
+    await act(async () => finish())
+    expect(await screen.findByRole('button', { name: 'Turn into a ticket' })).toBeInTheDocument()
+    view.unmount()
+  })
+
+  it('AC-010-46 choosing it closes the panel and opens Submit a Ticket with the draft and no request', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
+      json(
+        state([
+          msg('1', 'user', 'My human reboots the router hourly'),
+          msg('2', 'agent', 'Have you tried unplugging the human?'),
+          msg('3', 'user', 'screen-flag'),
+          msg('4', 'agent', '', { status: 'refused', refusal: 'screened' }),
+        ]),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RoutedHarness />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn into a ticket' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(where()).toEqual({
+      path: '/tickets/new',
+      search: '',
+      state: {
+        chatDraft: {
+          summary: 'My human reboots the router hourly',
+          description: 'My human reboots the router hourly',
+        },
+      },
+    })
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    // AC-010-17: nothing was sent, and the chat is as it was.
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    expect(await screen.findByText('Have you tried unplugging the human?')).toBeInTheDocument()
+    expect(screen.getByText('screen-flag')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method)).toBe(true)
+  })
+
+  it('AC-010-46 the Unavailable state shows it after the history', async () => {
+    await openPanel(vi.fn(async () => json(state([msg('1', 'user', 'old question')], false))))
+    const button = await screen.findByRole('button', {
+      name: 'Turn into a ticket',
+    })
+    expect(screen.getByRole('list', { name: 'Messages' }).compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.compareDocumentPosition(screen.getByText('Chat is unavailable right now.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-010-46 has no axe violations with the button, in both themes', async () => {
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      const view = await openPanel(vi.fn(async () => json(state([msg('1', 'user', 'hi there'), msg('2', 'agent', 'hello')]))))
+      await screen.findByRole('button', { name: 'Turn into a ticket' })
       expect(await axe(view.container)).toHaveNoViolations()
       view.unmount()
     }

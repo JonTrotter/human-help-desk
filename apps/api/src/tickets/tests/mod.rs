@@ -2080,6 +2080,158 @@ async fn ac_006_34_queue_states_come_from_one_query() {
     .await;
 }
 
+/// Every use of `$6` is cast to `text`, so PostgreSQL never infers its type from whichever use comes first and a
+/// later reordering can't change it (issue #95).
+#[test]
+fn ac_006_85_every_use_of_the_visibility_bind_is_cast_to_text() {
+    let sql = list_where();
+    let uses: Vec<usize> = sql.match_indices("$6").map(|(i, _)| i).collect();
+    assert_eq!(uses.len(), 3, "{sql}");
+    for i in uses {
+        assert!(sql[i + 2..].starts_with("::text"), "{}", &sql[i..]);
+    }
+}
+
+// ---- `is_author` everywhere (issue #91, AC-003-46) ----
+
+impl H {
+    /// Inserts a reply on `number` straight into the table.
+    async fn raw_reply(&self, number: &str, subject: &str, name: &str, body: &str, status: &str, public: bool) {
+        sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, \
+                                       moderation_status, is_public) VALUES ($1, $2, $3, $4, 'agent', $5, $6)",
+        )
+        .bind(number)
+        .bind(body)
+        .bind(subject)
+        .bind(name)
+        .bind(status)
+        .bind(public)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
+    /// A same-origin JSON `POST` as `cookie` (the demo tests use it too).
+    async fn post_json(&self, cookie: &str, path: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
+        let req = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, cookie)
+            .body(Body::from(serde_json::to_vec(body).unwrap()))
+            .unwrap();
+        self.send(req).await
+    }
+
+    /// Hands a ticket to `subject` and sets its moderation status and visibility.
+    async fn retarget(&self, number: &str, subject: &str, status: &str, public: bool) {
+        sqlx::query("UPDATE ticket SET author_subject = $2, moderation_status = $3, is_public = $4 WHERE number = $1")
+            .bind(number)
+            .bind(subject)
+            .bind(status)
+            .bind(public)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+fn reply_with<'a>(ticket: &'a Value, body: &str) -> &'a Value {
+    ticket["replies"].as_array().unwrap().iter().find(|r| r["body"] == body).unwrap_or_else(|| panic!("{body}: {ticket}"))
+}
+
+/// A session carrying a `system:` subject (written straight in; the callback refuses one, AC-003-47) is never the
+/// author of that subject's tickets and replies: not a full reader of its ticket, not the owner of its private
+/// replies, names, queue rows or appeal states, and not allowed to appeal for it. Each assertion failed before the
+/// sweep, which compared subjects directly.
+#[tokio::test]
+async fn ac_003_46_a_system_subject_is_never_the_author_of_tickets_replies_or_appeals() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let seed = h.session("system:seed", "Seed", &["user"]).await;
+        let gen = h.session("system:gen:emp", "Gen", &["employee"]).await;
+        // A Moderator reads rejected items, so it reaches the appeal-state and appeal-filing tests.
+        let modr = h.session("system:demo:mod", "Demo Mod", &["moderator"]).await;
+        let public = h.file_one(&ada).await;
+        let private = h.file_one(&ada).await;
+        let rejected = h.file_one(&ada).await;
+        h.retarget(&public, "system:seed", "published", true).await;
+        h.retarget(&private, "system:seed", "pending", false).await;
+        h.retarget(&rejected, "system:demo:mod", "rejected", false).await;
+        h.raw_reply(&public, "u2", "Bob Bot", "published private reply", "published", false).await;
+        h.raw_reply(&public, "system:gen:emp", "Gen Name", "pending gen reply", "pending", false).await;
+        h.raw_reply(&public, "system:seed", "Seed Name", "public seed reply", "published", true).await;
+        h.raw_reply(&public, "system:demo:mod", "Mod Name", "rejected mod reply", "rejected", false).await;
+
+        // `full_reader` (tickets.rs): not the ticket's author, so only public replies.
+        let (status, _, t) = h.get(Some(&seed), &public).await;
+        assert_eq!(status, StatusCode::OK, "{t}");
+        assert!(!t.to_string().contains("published private reply"), "{t}");
+        // The reply query's name test (replies.rs): no name on its own `system:` reply.
+        assert!(reply_with(&t, "public seed reply")["authorName"].is_null(), "{t}");
+        // `author_appeals` (tickets.rs): no appeal state on its rejected reply or its rejected ticket.
+        let (status, _, t) = h.get(Some(&modr), &public).await;
+        assert_eq!(status, StatusCode::OK, "{t}");
+        assert!(reply_with(&t, "rejected mod reply")["appeal"].is_null(), "{t}");
+        let (status, _, t) = h.get(Some(&modr), &rejected).await;
+        assert_eq!(status, StatusCode::OK, "{t}");
+        assert!(t["appeal"].is_null(), "{t}");
+        // The reply query's visibility test (replies.rs): a staff full reader sees published replies, not its pending one.
+        let (status, _, t) = h.get(Some(&gen), &public).await;
+        assert_eq!(status, StatusCode::OK, "{t}");
+        assert!(t.to_string().contains("published private reply"), "{t}");
+        assert!(!t.to_string().contains("pending gen reply"), "{t}");
+
+        // `list_where` (tickets.rs): its private ticket is not in its queue, `mine` or not.
+        for query in ["?tab=all", "?tab=all&mine=true", "?tab=all&visibility=private"] {
+            let (status, _, body) = h.list(Some(&seed), query).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(!numbers(&body).contains(&private), "{query}: {body}");
+        }
+
+        // `file_appeal` (appeals.rs): only the author appeals, and a `system:` item has none.
+        let path = format!("/api/moderation/items/ticket/{rejected}/appeal");
+        let (status, _, body) = h.post_json(&modr, &path, &json!({ "reason": "Please look again." })).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"], crate::moderation::appeals::ONLY_AUTHOR);
+        let appeals: i64 = sqlx::query_scalar("SELECT count(*) FROM moderation_appeal").fetch_one(&h.pool).await.unwrap();
+        assert_eq!(appeals, 0);
+    })
+    .await
+}
+
+/// The other side of issue #91: "you can't review your own content" is a refusal, so it stays plain subject
+/// equality. Routing it through `is_author` would let a `system:` Moderator decide a `system:` item or its appeal.
+#[tokio::test]
+async fn ac_003_46_own_content_refusals_still_hold_for_a_system_subject() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let seed_mod = h.session("system:seed", "Seed", &["moderator"]).await;
+        let held = h.file_one(&ada).await;
+        h.retarget(&held, "system:seed", "held", false).await;
+        let path = format!("/api/moderation/items/ticket/{held}/decision");
+        let (status, _, body) = h.post_json(&seed_mod, &path, &json!({ "decision": "approve" })).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"], crate::moderation::OWN_CONTENT);
+
+        let rejected = h.file_one(&ada).await;
+        h.retarget(&rejected, "system:seed", "rejected", false).await;
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO moderation_appeal (item_kind, ticket_number, author_subject, author_name, reason, status) \
+             VALUES ('ticket', $1, 'system:seed', 'Seed', 'again', 'open') RETURNING id",
+        )
+        .bind(&rejected)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        let path = format!("/api/moderation/appeals/{id}/decision");
+        let (status, _, body) = h.post_json(&seed_mod, &path, &json!({ "decision": "uphold" })).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"], crate::moderation::OWN_CONTENT);
+    })
+    .await
+}
+
 mod demo;
 mod generator;
 mod public;

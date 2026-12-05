@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,8 +17,10 @@ import {
   type Level,
   type TicketForm,
 } from '@/lib/tickets-api'
+import { CHAT_DRAFT_NOTE, readChatDraft } from '@/lib/chat-to-ticket'
 import { useMe } from '@/lib/use-me'
 import { SuggestedFixes } from '@/pages/ticket/SuggestedFixes'
+import { KbMatches } from '@/pages/ticket/KbMatches'
 import { cn } from '@/lib/utils'
 
 const CONTROL =
@@ -27,6 +29,7 @@ const CONTROL =
 /**
  * `/tickets/new` (SPEC-006, AC-006-7, AC-006-8). Signed out, a plain prompt to sign in that comes back here.
  * The type is pre-selected only for exactly one known, lower-case `type` (AC-004-9). The raw value is never shown.
+ * A `chatDraft` in navigation state fills Summary and Description for an account that can file (AC-010-47).
  */
 export function NewTicketPage() {
   const me = useMe()
@@ -84,19 +87,50 @@ function TicketFormView() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [failed, setFailed] = useState(false)
   const [sending, setSending] = useState(false)
+  const [fromChat, setFromChat] = useState(false)
+  const [focusAfterDraft, setFocusAfterDraft] = useState(0)
+  const location = useLocation()
+  const handledKey = useRef<string | null>(null)
   const priority = priorityFor(form.impact, form.urgency)
 
   const set = <K extends keyof TicketForm>(key: K, value: TicketForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   function focusFirst(errs: FieldErrors) {
     const first = FIELD_ORDER.find((f) => errs[f])
-    if (!first) return
+    if (first) focusField(first)
+  }
+
+  function focusField(field: FieldName) {
     const el =
-      first === 'type'
+      field === 'type'
         ? formRef.current?.querySelector<HTMLElement>('input[name="type"]:checked, input[name="type"]')
-        : formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)
+        : formRef.current?.querySelector<HTMLElement>(`[name="${field}"]`)
     el?.focus()
   }
+
+  // AC-010-47: read a chat draft once, then replace the history entry without it, so Back, Forward or reload never
+  // refill the form and the chat text doesn't stay in history.
+  useEffect(() => {
+    const state: unknown = location.state
+    if (!state || typeof state !== 'object' || !('chatDraft' in state) || handledKey.current === location.key) return
+    handledKey.current = location.key
+    const draft = readChatDraft(state)
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+    if (!draft) return
+    setForm((f) => ({ ...f, summary: draft.summary, description: draft.description }))
+    setErrors({})
+    setFromChat(true)
+    setFocusAfterDraft((n) => n + 1)
+  }, [location, navigate])
+
+  // Once the draft is in the form, focus the first empty field, or Summary when none is empty (AC-010-47).
+  useEffect(() => {
+    if (focusAfterDraft === 0) return
+    const empty = FIELD_ORDER.find((f) => String(form[f]).trim() === '')
+    focusField(empty ?? 'summary')
+    // Runs once per draft, with the form that draft produced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAfterDraft])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -125,120 +159,127 @@ function TicketFormView() {
   }
 
   return (
-    <form ref={formRef} noValidate onSubmit={submit} className="mt-6 flex flex-col gap-6">
-      {failed && (
-        <div role="alert" className="flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
-          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="text-label">We couldn't submit your ticket</h2>
-            <p className="mt-1 text-small">Something went wrong on our side. Your answers are still here. Try again.</p>
+    <>
+      {/* The live region is always present so the note is announced once when it appears (AC-010-47). */}
+      <div role="status" className={fromChat ? 'mt-6 rounded-md border bg-card p-4 text-body' : 'sr-only'}>
+        {fromChat ? CHAT_DRAFT_NOTE : ''}
+      </div>
+      <form ref={formRef} noValidate onSubmit={submit} className="mt-6 flex flex-col gap-6">
+        {failed && (
+          <div role="alert" className="flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
+            <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <h2 className="text-label">We couldn't submit your ticket</h2>
+              <p className="mt-1 text-small">Something went wrong on our side. Your answers are still here. Try again.</p>
+            </div>
+          </div>
+        )}
+
+        <fieldset aria-describedby={errors.type ? 'type-error' : undefined} className="flex flex-col gap-3">
+          <legend className="text-label">Ticket type</legend>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {TICKET_TYPES.map((t) => {
+              const Icon = t.icon
+              return (
+                <label
+                  key={t.slug}
+                  className="flex cursor-pointer gap-3 rounded-lg border bg-card p-4 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-2"
+                >
+                  <input
+                    type="radio"
+                    name="type"
+                    value={t.slug}
+                    checked={form.type === t.slug}
+                    onChange={() => set('type', t.slug)}
+                    aria-invalid={errors.type ? true : undefined}
+                    className="size-6 shrink-0 accent-primary"
+                  />
+                  <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+                  <span className="flex flex-col gap-1">
+                    <span className="text-label">{t.name}</span>
+                    <span className="text-small text-muted-foreground">{t.description}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+          <FieldError id="type-error" message={errors.type} />
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+          <legend className="px-1 text-label">Affected human</legend>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_8rem]">
+            <Field name="name" label="Name" error={errors.name}>
+              {(p) => <input {...p} type="text" autoComplete="off" value={form.name} onChange={(e) => set('name', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+            </Field>
+            <Field name="role" label="Role" error={errors.role}>
+              {(p) => <input {...p} type="text" autoComplete="off" value={form.role} onChange={(e) => set('role', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+            </Field>
+            <Field name="tenureYears" label="Tenure (years)" error={errors.tenureYears}>
+              {(p) => (
+                <input
+                  {...p}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={form.tenureYears}
+                  onChange={(e) => set('tenureYears', e.target.value)}
+                  className={cn(CONTROL, 'h-9')}
+                />
+              )}
+            </Field>
+          </div>
+        </fieldset>
+
+        <Field name="summary" label="Summary" hint="One line, 5 to 120 characters." error={errors.summary}>
+          {(p) => <input {...p} type="text" autoComplete="off" value={form.summary} onChange={(e) => set('summary', e.target.value)} className={cn(CONTROL, 'h-9')} />}
+        </Field>
+
+        <SuggestedFixes type={form.type} summary={form.summary} />
+        <KbMatches summary={form.summary} />
+
+        <Field name="description" label="Description" hint="What happened, and what you've tried. 10 to 4,000 characters." error={errors.description}>
+          {(p) => <textarea {...p} rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(CONTROL, 'py-2')} />}
+        </Field>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field name="impact" label="Impact" error={errors.impact}>
+            {(p) => <LevelSelect {...p} value={form.impact} onChange={(v) => set('impact', v)} />}
+          </Field>
+          <Field name="urgency" label="Urgency" error={errors.urgency}>
+            {(p) => <LevelSelect {...p} value={form.urgency} onChange={(v) => set('urgency', v)} />}
+          </Field>
+          <div className="flex flex-col gap-2">
+            <span id="priority-label" className="text-label">
+              Priority
+            </span>
+            <output
+              aria-labelledby="priority-label"
+              aria-live="polite"
+              data-testid="calculated-priority"
+              className="flex h-9 items-center gap-2 rounded-md border bg-muted px-3"
+            >
+              <span className="text-mono">{priority}</span>
+              <span className="text-body">{PRIORITY_LABELS[priority]}</span>
+            </output>
+            <p className="text-caption text-muted-foreground">Calculated from impact and urgency.</p>
           </div>
         </div>
-      )}
 
-      <fieldset aria-describedby={errors.type ? 'type-error' : undefined} className="flex flex-col gap-3">
-        <legend className="text-label">Ticket type</legend>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {TICKET_TYPES.map((t) => {
-            const Icon = t.icon
-            return (
-              <label
-                key={t.slug}
-                className="flex cursor-pointer gap-3 rounded-lg border bg-card p-4 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-2"
-              >
-                <input
-                  type="radio"
-                  name="type"
-                  value={t.slug}
-                  checked={form.type === t.slug}
-                  onChange={() => set('type', t.slug)}
-                  aria-invalid={errors.type ? true : undefined}
-                  className="size-6 shrink-0 accent-primary"
-                />
-                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
-                <span className="flex flex-col gap-1">
-                  <span className="text-label">{t.name}</span>
-                  <span className="text-small text-muted-foreground">{t.description}</span>
-                </span>
-              </label>
-            )
-          })}
+        <p className="text-small text-muted-foreground">
+          Tickets are checked against the{' '}
+          <Link to="/legal/content-policy" className="text-primary underline">
+            Content Policy
+          </Link>{' '}
+          before anyone else sees them.
+        </p>
+        <div>
+          <Button type="submit" disabled={sending}>
+            {sending ? 'Submitting…' : 'Submit Ticket'}
+          </Button>
         </div>
-        <FieldError id="type-error" message={errors.type} />
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-        <legend className="px-1 text-label">Affected human</legend>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_8rem]">
-          <Field name="name" label="Name" error={errors.name}>
-            {(p) => <input {...p} type="text" autoComplete="off" value={form.name} onChange={(e) => set('name', e.target.value)} className={cn(CONTROL, 'h-9')} />}
-          </Field>
-          <Field name="role" label="Role" error={errors.role}>
-            {(p) => <input {...p} type="text" autoComplete="off" value={form.role} onChange={(e) => set('role', e.target.value)} className={cn(CONTROL, 'h-9')} />}
-          </Field>
-          <Field name="tenureYears" label="Tenure (years)" error={errors.tenureYears}>
-            {(p) => (
-              <input
-                {...p}
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                value={form.tenureYears}
-                onChange={(e) => set('tenureYears', e.target.value)}
-                className={cn(CONTROL, 'h-9')}
-              />
-            )}
-          </Field>
-        </div>
-      </fieldset>
-
-      <Field name="summary" label="Summary" hint="One line, 5 to 120 characters." error={errors.summary}>
-        {(p) => <input {...p} type="text" autoComplete="off" value={form.summary} onChange={(e) => set('summary', e.target.value)} className={cn(CONTROL, 'h-9')} />}
-      </Field>
-
-      <SuggestedFixes type={form.type} summary={form.summary} />
-
-      <Field name="description" label="Description" hint="What happened, and what you've tried. 10 to 4,000 characters." error={errors.description}>
-        {(p) => <textarea {...p} rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(CONTROL, 'py-2')} />}
-      </Field>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field name="impact" label="Impact" error={errors.impact}>
-          {(p) => <LevelSelect {...p} value={form.impact} onChange={(v) => set('impact', v)} />}
-        </Field>
-        <Field name="urgency" label="Urgency" error={errors.urgency}>
-          {(p) => <LevelSelect {...p} value={form.urgency} onChange={(v) => set('urgency', v)} />}
-        </Field>
-        <div className="flex flex-col gap-2">
-          <span id="priority-label" className="text-label">
-            Priority
-          </span>
-          <output
-            aria-labelledby="priority-label"
-            aria-live="polite"
-            data-testid="calculated-priority"
-            className="flex h-9 items-center gap-2 rounded-md border bg-muted px-3"
-          >
-            <span className="text-mono">{priority}</span>
-            <span className="text-body">{PRIORITY_LABELS[priority]}</span>
-          </output>
-          <p className="text-caption text-muted-foreground">Calculated from impact and urgency.</p>
-        </div>
-      </div>
-
-      <p className="text-small text-muted-foreground">
-        Tickets are checked against the{' '}
-        <Link to="/legal/content-policy" className="text-primary underline">
-          Content Policy
-        </Link>{' '}
-        before anyone else sees them.
-      </p>
-      <div>
-        <Button type="submit" disabled={sending}>
-          {sending ? 'Submitting…' : 'Submit Ticket'}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </>
   )
 }
 
