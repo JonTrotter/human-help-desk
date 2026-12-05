@@ -46,21 +46,31 @@ pub async fn list(pool: &PgPool) -> Result<String, sqlx::Error> {
 /// unknown or completed ID is an error and changes nothing.
 pub async fn complete(pool: &PgPool, id: i64) -> Result<String, String> {
     let db = |e: sqlx::Error| format!("database error: {e}");
+    let gone = || format!("no open deletion request with id {id}");
+    let open_subject = "SELECT subject FROM account_deletion WHERE id = $1 AND completed_at IS NULL";
     let mut tx = pool.begin().await.map_err(db)?;
-    let subject: Option<String> =
-        sqlx::query_scalar("SELECT subject FROM account_deletion WHERE id = $1 AND completed_at IS NULL")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-    let Some(subject) = subject else { return Err(format!("no open deletion request with id {id}")) };
+    let subject: Option<String> = sqlx::query_scalar(open_subject).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+    let Some(subject) = subject else { return Err(gone()) };
     super::lock(&mut tx, &subject).await.map_err(db)?;
+    // Read the row again under the lock, and lock it: a concurrent `complete` of the same ID may have finished
+    // while this one waited, and then this one must fail rather than report a second completion.
+    let locked: Option<String> = sqlx::query_scalar(&format!("{open_subject} FOR UPDATE"))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+    if locked.as_deref() != Some(subject.as_str()) {
+        return Err(gone());
+    }
     let counts = super::erase::erase(&mut tx, &subject).await.map_err(db)?;
-    sqlx::query("UPDATE account_deletion SET completed_at = now(), subject = NULL WHERE id = $1 AND completed_at IS NULL")
+    let done = sqlx::query("UPDATE account_deletion SET completed_at = now(), subject = NULL WHERE id = $1 AND completed_at IS NULL")
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+    if done.rows_affected() == 0 {
+        return Err(gone());
+    }
     sqlx::query("DELETE FROM account_deletion WHERE completed_at < now() - interval '90 days'")
         .execute(&mut *tx)
         .await
