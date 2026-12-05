@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449]
 ---
 
 # SPEC-006: Tickets
@@ -68,6 +68,8 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - a submit button
 
   Signed out, the page shall show a plain-language prompt to sign in, with a button that returns here afterwards. This replaces CHG-007's "not open yet" state.
+
+  Modified by CHG-041: Summary and Description may start filled in from a chat, with the note and focus of AC-010-47 (SPEC-010). Tests: the existing AC-006-7 tests, plus `pages/NewTicketPage.test.tsx`, `AC-010-47 a chat draft fills Summary and Description, shows the note and focuses the first empty field`.
 - **AC-006-8**: Every field shall have a visible label. Errors show inline, tied to the field with `aria-describedby`, with focus moved to the first invalid field. Server `400` errors map to the same inline messages.
 - **AC-006-9**: After submitting, the app shall go to `/tickets/:number`. That page shows the breadcrumb, the number in mono, the H1 summary, type, priority and state badges (state uses the deadpan label from the style guide), the description, and a Details panel (affected human formatted as "Name (Role, N yrs)", priority, type, and created time in ISO UTC). It also shows the ticket's moderation note or caption (AC-009-18).
 - **AC-006-19** (CHG-012): When a signed-in visitor requests `GET /api/tickets` with `mine=true`, the API shall limit the rows, `total` and per-tab counts to tickets that visitor authored, whatever their role.

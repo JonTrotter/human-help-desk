@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450]
 ---
 
 # SPEC-011: Legal pages
@@ -220,3 +220,6 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 
 ### CHG-039 (2026-12-05): Knowledge Base matches on Submit a Ticket
 - **AC-011-5** (modified): the Privacy Policy's `what-we-store` section gains one last paragraph (Q441), and its `updated` date is the build's date (2026-12-05): "While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else." Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says what Knowledge Base matching sends`.
+
+### CHG-041 (2026-12-05): Turn a chat into a ticket
+- **AC-011-5** (modified, Q450): the Privacy Policy says a chat becomes part of a ticket only when you copy it into one and submit it. Section `who-can-see-it`, the Chats bullet becomes: "Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket." Its `updated` date is the build's date (2026-12-05, unchanged). Test: `lib/legal-content.test.ts`, `CHG-041 the Privacy Policy says a chat becomes a ticket only when you submit it (AC-011-5)`.

@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -414,3 +414,72 @@ Delta: CHG-028 adds the `moderation` use case to the ledger and to `config/llm.j
 - **AC-010-13** (modified): `llm_usage.use_case` may also be `suggest`. The migration drops and re-adds the named `llm_usage_use_case_check` with every value the check allows when it's built (`chat`, `moderation`, and `seed` if CHG-035's migration is on `main` by then) plus `suggest`, safe to replay (AC-001-18). Chat's, moderation's and seed's budget sums already count every use case in the global cap and daily budget, so suggest spend lowers what they may spend, and the reverse.
 
 Built as specified: the migration is `20261217000001_suggest_use_case.sql` (`chat`, `moderation`, `seed`, `suggest`), and the startup envelope check (CHG-035's `check_envelopes`) now includes `suggest`. Tests: `ac_010_4_suggest_envelope_loads`, `ac_010_4_envelopes_stay_under_the_cap`, `ac_010_13_use_case_migration_replays`, `ac_010_14_suggest_spend_counts_toward_chat_budgets`, `ac_006_79_chat_message_cannot_reach_the_suggest_pool`.
+
+## Turn a chat into a ticket (CHG-041)
+
+Added by CHG-041 (`changes/archive/CHG-041-chat-to-ticket/`). All in the browser: no API route, field, query or migration changes, and the API never copies chat text.
+
+### Delta (ADDED: SPEC-010 Chat)
+
+**What's copied (Q448)**
+- **AC-010-44**: `chatDraft(messages)` in `apps/web/src/lib/chat-to-ticket.ts`, a pure function, shall take the transcript the panel holds and return `{ summary, description }`, or `null` when nothing can be copied. It copies only the bot's own messages (`role` `user`) whose trimmed body isn't empty, oldest first, and skips:
+  - every agent message, whatever its status or refusal (the agent's words are AI-generated and would sit in the ticket as the author's own, unlabelled; design-spec §6.2)
+  - a user message whose next message is an agent message with `refusal` `screened` (the chat screen flagged it, AC-010-35, so it was never sent on and isn't copied either)
+
+  It returns `null` when no message is left.
+- **AC-010-45**: The draft shall fit Submit a Ticket's rules (AC-006-2), counted in Unicode scalar values as `validateTicket` counts them:
+  - **summary**: the first copied message with every run of whitespace (line breaks included) turned into one space and trimmed. Over 120 scalars, it's cut at the last space within the first 119 (or at 119 when there's none), trimmed, and ends with "…", so it's at most 120. It isn't padded: a summary under 5 scalars is left for the form's own check (AC-006-8).
+  - **description**: the copied messages, each trimmed with its line breaks kept, joined by one blank line (`\n\n`), oldest first. Messages are added whole while the total stays at most 4,000 scalars; the first one that doesn't fit, and every one after it, is left out. Nothing is added that the bot didn't write: no heading, no names, no times.
+
+**The panel (Q449)**
+- **AC-010-46**: While the panel shows a transcript (AC-010-19's Transcript or Unavailable state) and `chatDraft` returns a draft, it shall show "Turn into a ticket" (Secondary) right after the transcript and before the composer or the Unavailable text. It's hidden while a reply streams and while "Clear chat" asks to confirm. Choosing it:
+  - sends no request
+  - closes the panel and goes to `/tickets/new` with the draft in the router's navigation state (`{ chatDraft: { summary, description } }`), never in the URL, `localStorage`, `sessionStorage` or a cookie
+  - leaves the chat as it was: reopening the panel shows the same transcript
+
+  Focus goes to the form (AC-010-47), not back to the button that opened the panel.
+
+**Submit a Ticket (Q449)**
+- **AC-010-47**: When `/tickets/new` is reached with a `chatDraft` in its navigation state and the visitor can file (AC-006-7), the form shall:
+  - check the state with `readChatDraft`: anything but an object with string `summary` and `description` is ignored; the summary is put on one line and cut to 120 scalars, and the description cut to 4,000, by AC-010-45's rules
+  - set Summary and Description to the draft, replacing what they held, and keep every other field as it was (the type is never chosen from a chat; `?type=` still pre-selects it, AC-004-9)
+  - show, above the form and in a `role="status"` region, the plain note "We copied your messages from the chat into Summary and Description. The agent's replies weren't copied. Check them before you submit." (no jokes, design-spec §6.4)
+  - move focus to the first empty field in `FIELD_ORDER`, or to Summary when none is empty
+  - replace the history entry with the same path and search and no state, so going back or forward, or reloading, never fills the form again and the chat text doesn't stay in the browser's history
+
+  Signed out, or for an account that can't file, the state is ignored and the page is as today. Suggested fixes (AC-006-70 onward) and KB matches (AC-001-59 onward) start from the copied summary as they would from a typed one. Nothing is filed until the bot chooses "Submit Ticket".
+
+**The suite (Q451)**
+- **AC-010-48** (E2E): The Playwright suite (`e2e/chat-to-ticket.spec.ts`), at both viewports, shall, with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), so no other spec's chat can change its transcript:
+  - open the panel, send a plain message (at least 10 characters, with no `spicy-*` or `llm-*` marker), wait for the reply, then send one with `screen-flag` and see its `screened` caption
+  - see "Turn into a ticket"; run axe on the open panel in both themes
+  - choose it and see `/tickets/new` with no query string, Summary equal to the first message, Description equal to the first message (neither the agent's reply nor the `screen-flag` message), and the note; run axe on the page in both themes
+  - choose a type, fill in the affected human and submit, and see `/tickets/:number` with that description
+  - reopen the panel and see both messages still there
+
+  It sends 2 chat messages per project, under the 6-a-minute limit (AC-010-9).
+
+### Delta (MODIFIED: SPEC-010 Chat)
+
+- **AC-010-17** (modified): no chat text appears in any other API response, the Ticket Queue, Ticket Detail, Home or the Spicy box **unless the bot copies it into Submit a Ticket (AC-010-46) and submits it**; it's then the ticket's text, sent by the bot, and the API treats it like any other ticket. The API still never copies chat text itself.
+- **AC-010-19** (modified): the Transcript and Unavailable states show "Turn into a ticket" when there's something to copy (AC-010-46).
+
+### Security (CHG-041)
+
+What changes is a path from text only its author reads to a ticket others may read, all in the author's browser. Nothing is filed until the bot submits the form, with the text in front of them; the draft travels only in navigation state (never a URL, storage or cookie) and the history entry is replaced without it once read; agent replies and `screened` messages are never copied; `readChatDraft` accepts only two strings, cut to the form's limits; the draft is read only inside the form an account that can file sees. A filed ticket goes through moderation and the visibility rules like any other. **Accepted:** none new.
+
+### Test map (CHG-041)
+
+| AC | Tests |
+|---|---|
+| AC-010-44 | `lib/chat-to-ticket.test.ts`: `AC-010-44 copies only the bot's own messages, oldest first`, `AC-010-44 skips screened messages and agent replies`, `AC-010-44 no message left gives no draft` |
+| AC-010-45 | `lib/chat-to-ticket.test.ts`: `AC-010-45 the summary is the first message on one line, cut to 120 at a word`, `AC-010-45 the description joins messages and stops before the one that would pass 4,000`, `AC-010-45 lengths count Unicode scalar values` |
+| AC-010-46 | `components/app/ChatPanel.test.tsx`: `AC-010-46 Turn into a ticket shows with something to copy and hides while streaming, confirming or with nothing`, `AC-010-46 choosing it closes the panel and opens Submit a Ticket with the draft and no request`, `AC-010-46 the Unavailable state shows it after the history`, `AC-010-46 has no axe violations with the button, in both themes` |
+| AC-010-47 | `pages/NewTicketPage.test.tsx`: `AC-010-47 a chat draft fills Summary and Description, shows the note and focuses the first empty field`, `AC-010-47 already on the page, only Summary and Description are replaced`, `AC-010-47 the draft is cleared from history after use`, `AC-010-47 a malformed or oversized state is ignored or cut` (and `lib/chat-to-ticket.test.ts`), `AC-010-47 signed out or unable to file, the draft is ignored`, `AC-010-47 has no axe violations with the note, in both themes (desktop true/false)` |
+| AC-010-48 | `e2e/chat-to-ticket.spec.ts`: `AC-010-48 turn a chat into a ticket` |
+| AC-010-17 (modified) | the existing `ac_010_17_*` API tests, unchanged; `AC-010-46 choosing it closes the panel and opens Submit a Ticket with the draft and no request` |
+| AC-010-19 (modified) | the existing AC-010-19 tests, plus `AC-010-46 the Unavailable state shows it after the history` |
+
+### Implementation (CHG-041)
+
+`apps/web/src/lib/chat-to-ticket.ts` (`chatDraft`, `readChatDraft`, `CHAT_DRAFT_NOTE`), `components/app/ChatPanel.tsx` (the button, after the transcript), `lib/chat-api.ts` (`CHAT_MESSAGES.turnIntoTicket`), `pages/NewTicketPage.tsx` (reads the draft in an effect keyed on the location, replaces the history entry with `state: null`, then focuses the first empty field in `FIELD_ORDER`; the note's `role="status"` region is always rendered so it's announced when it fills), `lib/legal-content.ts`, `e2e/chat-to-ticket.spec.ts`.
