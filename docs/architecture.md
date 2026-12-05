@@ -121,7 +121,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 ## Background tasks and rejected text retention (CHG-026)
 
-- **Tasks in `main`:** after migrations (and demo seeding), `main` spawns three background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly) and the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly). Each is its own task, so one can't delay another.
+- **Tasks in `main`:** after migrations (and demo seeding), `main` spawns background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly), the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly) and, when `SEED_GENERATOR=on`, the seed generator (`tickets::generator::spawn_generator`, 30 s after startup and then every 5 minutes, at most one run per 6-hour UTC slot through a unique `seed_run` row). Each is its own task, so one can't delay another.
 - **Retention:** rejected text (tickets, replies, KB revisions) is redacted in place 30 days after the decision; the row, its author and times, and every verdict and decision are kept. Reads mask it from day 30 through `retention::content_deleted_sql`, whether or not the purge has run, and return `contentDeleted`.
 
 

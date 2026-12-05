@@ -151,6 +151,26 @@ struct RawUseCases {
     chat: RawChatUseCase,
     /// The Spicy box classifier's envelope (AC-010-4, AC-009-66). Chat ignores it.
     moderation: Option<RawModerationUseCase>,
+    /// The scheduled seed generator's envelope and output limit (AC-010-4, AC-006-65). Chat ignores it.
+    seed: Option<RawSeedUseCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawSeedUseCase {
+    monthly_envelope_usd: f64,
+    max_output_tokens: u32,
+}
+
+/// The envelopes that are set must together stay within the monthly cap (AC-010-4).
+fn check_envelopes(raw: &RawConfig) -> Result<(), String> {
+    let sum = raw.use_cases.chat.monthly_envelope_usd
+        + raw.use_cases.moderation.as_ref().map_or(0.0, |m| m.monthly_envelope_usd)
+        + raw.use_cases.seed.as_ref().map_or(0.0, |s| s.monthly_envelope_usd);
+    if sum > raw.monthly_cap_usd {
+        return Err("config/llm.json: the chat, moderation and seed envelopes together pass monthlyCapUsd".into());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -307,6 +327,7 @@ impl ChatConfig {
     pub fn load(json: &str, backend: &str) -> Result<Self, String> {
         let raw: RawConfig = serde_json::from_str(json).map_err(|e| format!("config/llm.json is invalid: {e}"))?;
         let cap = positive("monthlyCapUsd", raw.monthly_cap_usd)?;
+        check_envelopes(&raw)?;
         let chat = &raw.use_cases.chat;
         let envelope = positive("useCases.chat.monthlyEnvelopeUsd", chat.monthly_envelope_usd)?;
         let daily = positive("useCases.chat.userDailyUsd", chat.user_daily_usd)?;
@@ -364,6 +385,32 @@ impl ChatConfig {
     /// plus the reasoning allowance as output tokens.
     pub fn reserve_micros(&self, req: &ChatRequest) -> i64 {
         self.cost_micros(req.chars().div_ceil(3), u64::from(self.max_output_tokens) + u64::from(self.reasoning_allowance_tokens))
+    }
+}
+
+/// The seed generator's use case (AC-010-4, AC-006-65): the same model entry and prices as chat
+/// (`backends.<backend>.chat`), with the seed envelope and the seed output limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeedConfig {
+    /// The chat entry with `max_output_tokens` replaced by `useCases.seed.maxOutputTokens`, so its
+    /// `reserve_micros` is the seed call's worst case, reasoning allowance included.
+    pub model: ChatConfig,
+    pub envelope_micros: i64,
+}
+
+impl SeedConfig {
+    /// Parses and checks `config/llm.json`'s seed entry for `backend`. A missing entry, an envelope that isn't
+    /// positive or `maxOutputTokens` outside 1 to 4000 is an error, as is anything `ChatConfig::load` refuses.
+    pub fn load(json: &str, backend: &str) -> Result<Self, String> {
+        let mut model = ChatConfig::load(json, backend)?;
+        let raw: RawConfig = serde_json::from_str(json).map_err(|e| format!("config/llm.json is invalid: {e}"))?;
+        let seed = raw.use_cases.seed.as_ref().ok_or("config/llm.json has no useCases.seed entry")?;
+        let envelope = positive("useCases.seed.monthlyEnvelopeUsd", seed.monthly_envelope_usd)?;
+        if !(1..=4000).contains(&seed.max_output_tokens) {
+            return Err("config/llm.json: useCases.seed.maxOutputTokens must be 1 to 4000".into());
+        }
+        model.max_output_tokens = seed.max_output_tokens;
+        Ok(Self { model, envelope_micros: micros(envelope) })
     }
 }
 
@@ -587,6 +634,45 @@ mod tests {
             assert_eq!(ModerationBudget::load(&v.to_string(), "jev").is_ok(), ok, "{path} = {value}");
             assert!(ChatConfig::load(&v.to_string(), "fake").is_ok(), "chat still loads with {path} = {value}");
         }
+    }
+
+    #[test]
+    fn ac_010_4_seed_envelope_loads() {
+        for backend in ["fake", "openrouter"] {
+            let s = SeedConfig::load(CONFIG_JSON, backend).unwrap();
+            let chat = ChatConfig::load(CONFIG_JSON, backend).unwrap();
+            assert_eq!((s.envelope_micros, s.model.max_output_tokens), (1_000_000, 1200));
+            assert_eq!((s.model.model.as_str(), s.model.reasoning_allowance_tokens), (chat.model.as_str(), chat.reasoning_allowance_tokens));
+        }
+        let good: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        for (value, field, ok) in [
+            (serde_json::json!(0), "monthlyEnvelopeUsd", false),
+            (serde_json::json!(0), "maxOutputTokens", false),
+            (serde_json::json!(4001), "maxOutputTokens", false),
+            (serde_json::json!(4000), "maxOutputTokens", true),
+        ] {
+            let mut v = good.clone();
+            v["useCases"]["seed"][field] = value.clone();
+            assert_eq!(SeedConfig::load(&v.to_string(), "fake").is_ok(), ok, "{field} = {value}");
+        }
+        let mut v = good;
+        v["useCases"].as_object_mut().unwrap().remove("seed");
+        assert!(SeedConfig::load(&v.to_string(), "fake").is_err(), "no seed entry");
+        assert!(ChatConfig::load(&v.to_string(), "fake").is_ok(), "chat doesn't need it");
+    }
+
+    #[test]
+    fn ac_010_4_envelopes_stay_under_the_cap() {
+        let v: serde_json::Value = serde_json::from_str(CONFIG_JSON).unwrap();
+        let sum: f64 = ["chat", "moderation", "seed"].iter().map(|u| v["useCases"][u]["monthlyEnvelopeUsd"].as_f64().unwrap()).sum();
+        assert_eq!((sum, v["monthlyCapUsd"].as_f64().unwrap()), (10.0, 15.0), "$5 stays unassigned");
+        let mut over = v.clone();
+        over["useCases"]["seed"]["monthlyEnvelopeUsd"] = 6.5.into();
+        assert!(ChatConfig::load(&over.to_string(), "fake").is_err());
+        assert!(SeedConfig::load(&over.to_string(), "fake").is_err());
+        let mut at = v;
+        at["useCases"]["seed"]["monthlyEnvelopeUsd"] = 6.into();
+        assert!(SeedConfig::load(&at.to_string(), "fake").is_ok(), "reaching the cap is allowed");
     }
 
     #[test]

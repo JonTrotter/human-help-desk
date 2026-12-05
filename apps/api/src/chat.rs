@@ -754,6 +754,8 @@ pub async fn prune_expired(pool: &PgPool) -> Result<(u64, u64), sqlx::Error> {
         .await?
         .rows_affected();
     sqlx::query("DELETE FROM chat_cleared_send WHERE created_at <= now() - interval '60 seconds'").execute(&mut *tx).await?;
+    // The seed generator's runs go with the ledger rows they point to (AC-006-67).
+    sqlx::query(&format!("DELETE FROM seed_run WHERE started_at <= now() - make_interval(days => {USAGE_RETENTION_DAYS})")).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok((chats, usage))
 }
