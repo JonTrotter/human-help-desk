@@ -101,7 +101,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
-            'Chats: only you. Chats aren’t moderated, published, or shown to staff.',
+            'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket.',
           ),
           p([
             'The name of the human a ticket is about is part of the ticket, so it’s public when the ticket is. Don’t use real people’s names. See the ',

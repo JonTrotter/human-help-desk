@@ -42,7 +42,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
-| [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -489,14 +489,14 @@ Shipped. Signed in, each row in Home's "My open tickets" shows the queue's one b
 
 ## CHG-041: Turn a chat into a ticket
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API, adds no migration and needs no keys or cloud.
+Shipped. While the chat panel shows a transcript with something to copy, "Turn into a ticket" closes the panel and opens Submit a Ticket with the bot's own messages in Summary and Description, a note saying where they came from, and focus on the first empty field. All in the browser: no API change, no migration, no gated path.
 
 - **Spec:** SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and AC-010-19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified)
-- **Change:** `changes/CHG-041-chat-to-ticket/`
+- **Change:** `changes/archive/CHG-041-chat-to-ticket/`
 - **API:** none new; the ticket is filed through the unchanged `POST /api/tickets`, and the API never copies chat text
-- **Frontend (planned):** `lib/chat-to-ticket.ts` (`chatDraft`, `readChatDraft`, `CHAT_DRAFT_NOTE`); "Turn into a ticket" in `components/app/ChatPanel.tsx` (copy in `lib/chat-api.ts`); `pages/NewTicketPage.tsx` reads the draft from navigation state and clears it; one Privacy Policy sentence in `lib/legal-content.ts`
-- **Data:** none new; the draft lives only in navigation state, never in the URL or storage
-- **Tests (planned):** `lib/chat-to-ticket.test.ts`, `components/app/ChatPanel.test.tsx`, `pages/NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/chat-to-ticket.spec.ts` (AC-010-48, a fresh account, axe in both themes).
+- **Frontend:** `lib/chat-to-ticket.ts` (`chatDraft`, `readChatDraft`, `CHAT_DRAFT_NOTE`, `SUMMARY_MAX`, `DESCRIPTION_MAX`); the button in `components/app/ChatPanel.tsx`, after the transcript (copy in `CHAT_MESSAGES.turnIntoTicket`, `lib/chat-api.ts`), which navigates to `/tickets/new` with `{ chatDraft }` in router state; `pages/NewTicketPage.tsx` (`TicketFormView` reads the draft in an effect, replaces the history entry with `state: null`, shows the `role="status"` note and focuses the first empty field in `FIELD_ORDER`); one Privacy Policy sentence in `lib/legal-content.ts`
+- **Data:** none new; the draft lives only in navigation state, never in the URL, storage or a cookie, and is removed from history once read
+- **Tests:** `lib/chat-to-ticket.test.ts` (AC-010-44, AC-010-45, `readChatDraft`), `components/app/ChatPanel.test.tsx` (AC-010-46), `pages/NewTicketPage.test.tsx` (AC-010-47), `lib/legal-content.test.ts` (AC-011-5). E2E: `e2e/chat-to-ticket.spec.ts` (AC-010-48, a fresh account per project, axe on the panel and the form in both themes).
 - **Decisions:** Q145, Q239, Q243, Q257, Q343, Q447 (this change next), Q448 (what's copied), Q449 (how it reaches the form), Q450 (the Privacy Policy), Q451 (the E2E), Q452 (what's left out)
 
 ## How to keep this current
