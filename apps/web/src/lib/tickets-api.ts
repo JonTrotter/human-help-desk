@@ -280,6 +280,8 @@ export type QueueItem = {
   contentDeleted?: boolean
   /** Anyone can read it, signed out included (AC-006-87). */
   isPublic?: boolean
+  /** Its moderation status, as on Ticket Detail (AC-006-93). Missing is treated as `published` (AC-006-95). */
+  moderation?: Moderation
 }
 
 /** What's shown in place of deleted text (AC-009-38). Never stored, so the words can change without a migration. */

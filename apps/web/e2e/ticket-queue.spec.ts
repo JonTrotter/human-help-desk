@@ -142,3 +142,70 @@ test('AC-006-92 the Show menu and the Public badge', async ({ page }, testInfo) 
   await page.goto('/tickets?show=mine')
   await expect(page.getByRole('heading', { name: 'Sign in to see your tickets' })).toBeVisible()
 })
+
+// AC-006-96 (CHG-038): moderation badges in the queue. The `fake` classifier holds `spicy-hold` and rejects
+// `spicy-reject` (AC-009-19); the worker decides a few seconds after filing, so the queue is reloaded until it has.
+const MODERATOR = { username: 'moderator', password: 'moderator-password-local-only' }
+
+/** Files an Incident whose description carries `marker`, and returns its number. */
+async function fileMarked(page: Page, summary: string, marker: string) {
+  await page.goto('/tickets/new?type=incident')
+  await page.getByLabel('Name').fill('Dave')
+  await page.getByLabel('Role').fill('Senior Engineer')
+  await page.getByLabel('Tenure (years)').fill('14')
+  await page.getByLabel('Summary').fill(summary)
+  await page.getByLabel('Description').fill(`Yells at the printer every morning. ${marker}`)
+  await page.getByRole('button', { name: 'Submit Ticket' }).click()
+  await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
+  return new URL(page.url()).pathname.split('/').pop()!
+}
+
+async function reloadUntilBadge(page: Page, summary: string, label: string) {
+  await expect(async () => {
+    await page.reload()
+    await expect(rowFor(page, summary).getByText(label, { exact: true })).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 20_000 })
+}
+
+test('AC-006-96 moderation badges in the queue', async ({ page }, testInfo) => {
+  const run = `${testInfo.project.name} ${Date.now()}`
+  const heldSummary = `Badge held ${run}`
+  const rejectedSummary = `Badge rejected ${run}`
+  await signInToQueue(page, USER)
+  const held = await fileMarked(page, heldSummary, 'spicy-hold')
+  await fileMarked(page, rejectedSummary, 'spicy-reject')
+
+  // The run's own tickets, so other specs filing as `user` can't push them off page 1.
+  const mine = `/tickets?tab=all&show=mine&q=${encodeURIComponent(run)}`
+  await page.goto(mine)
+  await reloadUntilBadge(page, heldSummary, 'Pending review')
+  await reloadUntilBadge(page, rejectedSummary, 'Not approved')
+  await expect(rowFor(page, heldSummary).getByText('Public', { exact: true })).toHaveCount(0)
+  await expect(rowFor(page, rejectedSummary).getByText('Public', { exact: true })).toHaveCount(0)
+  await expect(rowFor(page, heldSummary).getByText('Not approved', { exact: true })).toHaveCount(0)
+
+  await signInToQueue(page, MODERATOR)
+  const heldQueue = `/tickets?tab=all&show=private&q=${held}`
+  await page.goto(heldQueue)
+  await expect(rowFor(page, heldSummary).getByText('Pending review', { exact: true })).toBeVisible()
+  await page.goto('/moderation')
+  const card = page.getByRole('article').filter({ has: page.getByRole('link', { name: held }) })
+  await card.getByRole('button', { name: 'Approve' }).click()
+  await expect(card).toHaveCount(0)
+  await page.goto(heldQueue)
+  await expect(page.getByText('No tickets yet')).toBeVisible()
+  await expect(tickets(page).getByRole('link', { name: heldSummary, exact: true })).toHaveCount(0)
+
+  await signInToQueue(page, USER)
+  await page.goto(mine)
+  await expect(rowFor(page, heldSummary).getByText('Public', { exact: true })).toBeVisible()
+  await expect(rowFor(page, heldSummary).getByText('Pending review', { exact: true })).toHaveCount(0)
+  await expect(rowFor(page, rejectedSummary).getByText('Not approved', { exact: true })).toBeVisible()
+
+  await page.context().clearCookies()
+  await page.goto('/tickets')
+  await expect(tickets(page).getByRole('link').first()).toBeVisible()
+  for (const label of ['Checking', 'Pending review', 'Not approved']) {
+    await expect(tickets(page).getByText(label, { exact: true })).toHaveCount(0)
+  }
+})
