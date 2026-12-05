@@ -37,6 +37,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
 | [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -415,6 +416,20 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`, `ac_013_13`, `ac_002_19`), the checker's tests (`ac_013_5`, `ac_013_13`), `infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl` (`ac_013_9`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy test (`ac_013_11`), `lib/legal-content.test.ts`
 - **Decisions:** Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q397 (this change next), Q398 (CloudWatch now), Q399 (request logs and IDs), Q400 (what never reaches the logs), Q401 (metrics), Q402 (alarms and delivery), Q403 (health checks), Q404 (Privacy Policy), Q405 (what's left out)
+
+## CHG-035: Scheduled seed generator
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys or cloud to build and test. Running it against the real model needs CHG-029's `OPENROUTER_API_KEY`; turning it on in AWS is a later gated change after CHG-030.
+
+- **Spec:** SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-6 (modified)
+- **Change:** `changes/CHG-035-scheduled-seed-generator/`
+- **API:** none new. Generated tickets and replies are ordinary tickets on the existing routes, moderated by the existing worker.
+- **Backend (planned):** `tickets/generator.rs` (`SEED_GENERATOR`, slots, plan, `SEED_PROMPT_VERSION`, parser and validator, insert, the periodic task), `tickets/generator/topics.rs` (`TOPICS`), `llm.rs` (`SeedConfig`), `llm/fake.rs` (`SEED_POOL`), `chat/ledger.rs` (`seed_budget`, stale `seed` settlement), `chat.rs` (pruning `seed_run`), `main.rs` (config and spawn)
+- **Config (planned):** `config/llm.json` (`useCases.seed`), `compose.yaml` (`SEED_GENERATOR: ${SEED_GENERATOR:-}`)
+- **Frontend (planned):** the Terms of Use's `about` paragraph in `lib/legal-content.ts`
+- **Data (planned):** `seed_run`; `llm_usage.use_case` allows `seed`
+- **Tests (planned):** `tickets/generator.rs` unit tests, `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (the seed request), `main.rs` tests (AC-006-57), opt-in `ac_006_69_live_smoke`, `lib/legal-content.test.ts` (AC-011-6)
+- **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 (this change next), Q407 (schedule), Q408 (switch), Q409 (prompt and plan), Q410 (moderation and the backlog pause), Q411 (spend), Q412 (authors and records), Q413 (the Terms sentence), Q414 (logs), Q415 (tests), Q416 (what's left out)
 
 ## How to keep this current
 
