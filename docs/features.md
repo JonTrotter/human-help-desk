@@ -35,9 +35,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
+| [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Specced |
-| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
+| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -420,16 +420,15 @@ Shipped, off by default. `SEED_GENERATOR=on` (with `LLM_BACKEND` set) starts it;
 
 ## CHG-036: Suggested fixes
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys or cloud to build and test. Running it against the real model needs the keys chat already uses (CHG-029's `OPENROUTER_API_KEY`, CHG-028's `OPENAI_MODERATION_API_KEY`).
-
+Shipped. While a signed-in bot types, Submit a Ticket asks the model for up to 3 fixes, 600 ms after the type and summary stop changing. Runs on the `fake` backend locally; `openrouter` uses chat's keys.
 - **Spec:** SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
-- **Change:** `changes/CHG-036-suggested-fixes/`
-- **API (planned):** `POST /api/tickets/suggestions` (same-origin, `{ "type", "summary" }`, `200` with `{ "status", "suggestions" }`, `no-store`)
-- **Backend (planned):** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (mounts it), `main.rs` (backend and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_budget`, stale `suggest` settlement)
-- **Config (planned):** `config/llm.json` (`useCases.suggest`)
-- **Frontend (planned):** `pages/ticket/SuggestedFixes.tsx`, rendered after Summary by `pages/NewTicketPage.tsx`; `fetchSuggestions` in `lib/tickets-api.ts`; the Privacy Policy and Terms of Use in `lib/legal-content.ts`
-- **Data (planned):** none new; `llm_usage.use_case` allows `suggest`. No suggestion or summary text is stored.
-- **Tests (planned):** `tickets/suggest.rs` unit tests, `tickets/tests/suggest.rs` (Postgres), `llm/tests/openrouter.rs` (the suggest request), opt-in `ac_006_84_live_smoke`, `pages/ticket/SuggestedFixes.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/ticket-suggestions.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-83).
+- **Change:** `changes/archive/CHG-036-suggested-fixes/`
+- **API:** `POST /api/tickets/suggestions` (same-origin, `{ "type", "summary" }`, `200` with `{ "status", "suggestions" }`, `no-store`)
+- **Backend:** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (declares the module), `main.rs` (merges `tickets::suggest::router` with chat's provider and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_gate`, stale `suggest` settlement)
+- **Config:** `config/llm.json` (`useCases.suggest`)
+- **Frontend:** `pages/ticket/SuggestedFixes.tsx`, rendered after Summary by `pages/NewTicketPage.tsx`; `fetchSuggestions` in `lib/tickets-api.ts`; the Privacy Policy and Terms of Use in `lib/legal-content.ts`
+- **Data:** none new; `llm_usage.use_case` allows `suggest`. No suggestion or summary text is stored.
+- **Tests:** `tickets/suggest.rs` unit tests, `tickets/tests/suggest.rs` (Postgres), `llm/tests/openrouter.rs` (the suggest request), opt-in `ac_006_84_live_smoke`, `pages/ticket/SuggestedFixes.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/ticket-suggestions.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-83).
 - **Decisions:** Q22, Q44, Q50, Q109, Q117, Q156, Q238, Q239, Q240, Q241, Q242, Q266, Q270, Q337, Q340, Q411, Q417 (this change next), Q418 (when and what's sent), Q419 (route and what's kept), Q420 (prompt), Q421 (per-account limits), Q422 (spend), Q423 (checks and screens), Q424 (the panel), Q425 (logs), Q426 (legal text), Q427 (tests), Q428 (what's left out)
 
 ## CHG-037: Queue Show menu and Public badge
