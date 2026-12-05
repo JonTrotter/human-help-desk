@@ -100,6 +100,8 @@ teardown() { rm -rf "$STUB"; }
   run "$SCRIPT" restore
   grep -q "DROP DATABASE IF EXISTS hhd" "$STUB/reset"
   grep -q "CREATE DATABASE keycloak" "$STUB/reset"
+  grep -q "REVOKE ALL ON DATABASE hhd FROM PUBLIC" "$STUB/reset"
+  grep -q "GRANT CONNECT ON DATABASE hhd TO hhd_checker" "$STUB/reset"
   grep -q "REVOKE ALL ON DATABASE keycloak FROM PUBLIC" "$STUB/reset"
 }
 

@@ -80,7 +80,10 @@ Actions → stack → Run workflow → `start` (or `stop`) → approve the `aws-
 - `stop` drains `keycloak` and `web`, writes `shutdown/latest/`, checks both dumps, then destroys `stack`.
   If anything fails, nothing is destroyed; the log says how to bring the services back.
 
-Keycloak's admin console is only on the instance (`KC_HOSTNAME_ADMIN=http://127.0.0.1:8081`):
+The tunnel and the edge never route the admin console or the `master` realm. `KC_HOSTNAME_ADMIN=http://127.0.0.1:8081`
+only sets the console's links to the forwarded port; it doesn't restrict access. Port 8081 is reachable from every
+container on the instance's Docker bridge, so `master` itself has to resist guessing (see "Harden the master realm").
+Open the console with SSM port forwarding:
 
 ```bash
 aws ssm start-session --target "$(aws ec2 describe-instances --filters Name=tag-key,Values=hhd:stack Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)" \
@@ -94,6 +97,15 @@ by hand in the console. For the settings added in PR #72: in realm `hhd`, Client
 access grants and Enabled; Realm settings → Security defenses → Brute force detection (lockout temporarily, 10
 failures, wait increment 1 minute, max wait 15 minutes); Authentication → Policies → Password policy (length 12,
 maximum length 128, not username, not email, password history 3).
+
+## Harden the master realm
+Do this once, after the first `start` that creates Keycloak's database. It lives in the `keycloak` database, so dumps
+and restores keep it. In the console (realm `master`):
+1. Realm settings → Security defenses → Brute force detection: lockout temporarily, 5 failures, wait increment
+   1 minute, max wait 15 minutes.
+2. Users → `admin` → Required user actions → Configure OTP, then sign out and enrol an authenticator app. From then on a
+   password alone can't get an admin token, from the console or from `admin-cli`.
+3. Realm settings → Events: turn on user events and admin events (30-day expiry), in both `master` and `hhd`.
 
 ## Savings Plan
 After a month of stable running: Billing → Savings Plans → Purchase → Compute, 1 year, no upfront, $0.0121/hour.
@@ -111,15 +123,23 @@ for d in hhd keycloak; do aws s3 cp "s3://$B/daily/2026-12-01/$d.dump" "s3://$B/
 Then run `start`. The bucket is versioned, so the replaced shutdown dump stays as a noncurrent version for 30 days.
 
 ## Rotate an internal secret
-Stop the stack first (the database keeps the old password until the next restore recreates the logins).
+Bumping `value_wo_version` rotates only the database passwords. The Keycloak admin password and the OIDC client
+secret live inside the `keycloak` database, which every `start` restores, so they're rotated in Keycloak first.
 
-```bash
-cd infra/aws/base
-# bump value_wo_version for the secret (and db/app-url or db/checker-url if it's a database password)
-tofu apply
-```
+**Database passwords** (`db/password`, `db/app-password`, `db/keycloak-password`, `db/checker-password`): stop the
+stack, bump `value_wo_version` for the secret (and `db/app-url` or `db/checker-url` with it) in `infra/aws/base`, merge,
+run `apply-base`, then `start`. `db-init` sets the new passwords on start.
 
-Merge that change, run `apply-base`, then `start`. `db-init` sets the new passwords on start.
+**`keycloak/admin-password`:** while the stack runs, open the console (above), sign in to `master` and change `admin`'s
+password under Users → `admin` → Credentials. Then write the same value to the parameter:
+`aws ssm put-parameter --name /hhd/prod/keycloak/admin-password --type SecureString --overwrite --value "$NEW"`
+(read `NEW` with `read -rs NEW` so it stays out of shell history). The parameter only matters for a brand-new
+database; `KC_BOOTSTRAP_ADMIN_PASSWORD` is ignored once `admin` exists.
+
+**`oidc/client-secret`:** while the stack runs, in realm `hhd` go to Clients → `hhd-web` → Credentials →
+Regenerate, copy the secret into `/hhd/prod/oidc/client-secret` the same way, then redeploy `web` with
+`aws ecs update-service --cluster hhd --service web --force-new-deployment`. Logins fail between the regenerate and
+the redeploy, and the old secret stops working at the regenerate.
 
 ## Replace the instance
 Run `stop`, then `start`. The data volume is recreated empty and filled from the shutdown dump. For a host that's

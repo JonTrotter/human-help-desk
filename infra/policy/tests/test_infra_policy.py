@@ -281,10 +281,30 @@ def test_ac_012_37_deploy_refuses_reruns_and_old_commits():
     assert '[ "$RUN_ATTEMPT" = 1 ]' in first["run"] and "refs/heads/main" in first["run"] and '[ "$head" = "$SHA" ]' in first["run"]
 
 
+def test_ac_012_14_prod_realm_records_events():
+    realm = json.loads((ROOT / "deploy/keycloak/hhd-realm.prod.json").read_text())
+    assert realm["eventsEnabled"] and realm["adminEventsEnabled"] and realm["eventsExpiration"] == 2592000
+
+
+def test_ac_012_38_runbook_hardens_the_master_realm():
+    # 8081 is reachable from every container on the bridge (Q396), so master itself must resist guessing.
+    readme = (AWS / "README.md").read_text()
+    section = readme.split("## Harden the master realm", 1)[1].split("\n## ", 1)[0]
+    assert "Brute force detection" in section and "Configure OTP" in section and "admin events" in section
+    assert "doesn't restrict access" in readme
+
+
+def test_ac_012_38_rotation_covers_keycloak_held_secrets():
+    readme = (AWS / "README.md").read_text()
+    section = readme.split("## Rotate an internal secret", 1)[1].split("\n## ", 1)[0]
+    for needle in ["rotates only the database passwords", "**`keycloak/admin-password`:**", "**`oidc/client-secret`:**", "Regenerate", "--force-new-deployment"]:
+        assert needle in section, needle
+
+
 def test_ac_012_38_runbook_sections():
     readme = (AWS / "README.md").read_text()
     for heading in ["## Approve and merge", "## Buy the domain", "## AWS Organization and account", "## Bootstrap",
                     "## GitHub environments", "## Cloudflare API token", "## Infracost", "## Budget email",
                     "## Outside keys", "## Start and stop", "## Savings Plan", "## Restore from a daily dump",
-                    "## Rotate an internal secret", "## Replace the instance"]:
+                    "## Rotate an internal secret", "## Replace the instance", "## Harden the master realm"]:
         assert heading in readme, heading

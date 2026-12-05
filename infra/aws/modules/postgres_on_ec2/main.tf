@@ -42,8 +42,10 @@ locals {
     SELECT 'CREATE ROLE hhd_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hhd_app') \gexec
     ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
     ALTER DATABASE hhd OWNER TO hhd_app;
+    REVOKE ALL ON DATABASE hhd FROM PUBLIC;
     SELECT 'CREATE ROLE hhd_checker LOGIN' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hhd_checker') \gexec
     ALTER ROLE hhd_checker WITH LOGIN PASSWORD :'checker_pw';
+    GRANT CONNECT ON DATABASE hhd TO hhd_checker;
     SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname = 'keycloak') \gexec
     REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
   SQL

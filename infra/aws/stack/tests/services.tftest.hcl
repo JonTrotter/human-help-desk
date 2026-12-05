@@ -126,7 +126,7 @@ run "ac_012_22_admin_hostname_is_loopback" {
   command = plan
   assert {
     condition     = contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_HOSTNAME_ADMIN", value = "http://127.0.0.1:8081" })
-    error_message = "AC-012-22: the admin console's hostname is loopback."
+    error_message = "AC-012-22: the admin console's links use the loopback port that SSM port forwarding opens."
   }
 }
 
@@ -189,7 +189,7 @@ run "ac_012_31_app_login_is_not_the_superuser" {
     error_message = "AC-012-31: the app's DATABASE_URL is db/app-url (the hhd_app login)."
   }
   assert {
-    condition     = strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER DATABASE hhd OWNER TO hhd_app;") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;")
+    condition     = strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER ROLE hhd_app WITH LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "ALTER DATABASE hhd OWNER TO hhd_app;") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "REVOKE ALL ON DATABASE hhd FROM PUBLIC;") && strcontains(jsondecode(module.db.task_definition.container_definitions)[1].environment[3].value, "GRANT CONNECT ON DATABASE hhd TO hhd_checker;")
     error_message = "AC-012-31: db-init makes hhd_app a non-superuser owner of hhd with no access to keycloak."
   }
   assert {
