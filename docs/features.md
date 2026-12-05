@@ -43,6 +43,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -498,6 +499,18 @@ Shipped. While the chat panel shows a transcript with something to copy, "Turn i
 - **Data:** none new; the draft lives only in navigation state, never in the URL, storage or a cookie, and is removed from history once read
 - **Tests:** `lib/chat-to-ticket.test.ts` (AC-010-44, AC-010-45, `readChatDraft`), `components/app/ChatPanel.test.tsx` (AC-010-46), `pages/NewTicketPage.test.tsx` (AC-010-47), `lib/legal-content.test.ts` (AC-011-5). E2E: `e2e/chat-to-ticket.spec.ts` (AC-010-48, a fresh account per project, axe on the panel and the form in both themes).
 - **Decisions:** Q145, Q239, Q243, Q257, Q343, Q447 (this change next), Q448 (what's copied), Q449 (how it reaches the form), Q450 (the Privacy Policy), Q451 (the E2E), Q452 (what's left out)
+
+## CHG-042: Compare and restore KB revisions
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API, adds no migration and needs no keys or cloud.
+
+- **Spec:** SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified)
+- **Change:** `changes/CHG-042-kb-compare-and-restore/`
+- **API:** none new; the compare page reads `GET /api/kb/articles/{number}/revisions/{rev}` and `GET .../revisions`, and restore uses `GET` and `PUT /api/kb/articles/{number}/draft`, all unchanged
+- **Frontend (planned):** `/kb/:number/compare?from=&to=` (`pages/KbComparePage.tsx`, route in `App.tsx`); `lib/kb-diff.ts` (`diffParagraphs`, `compareRevisions`, `DIFF_CELL_LIMIT`); "Compare versions" and "Restore as draft" in `pages/KbRevisionPage.tsx`; `revisionFields` and `RESTORE_MESSAGES` in `lib/kb-editor-api.ts`
+- **Data:** none new; a restore saves the caller's own draft through the existing route
+- **Tests (planned):** `lib/kb-diff.test.ts`, `pages/KbComparePage.test.tsx`, `pages/KbRevisionPage.test.tsx`. E2E: `e2e/kb-revisions.spec.ts` (AC-001-68, a fresh Agent account, axe in both themes).
+- **Decisions:** Q247, Q249, Q251, Q252, Q371, Q378, Q453 (this change next), Q454 (compare), Q455 (restore), Q456 (the E2E), Q457 (what's left out)
 
 ## How to keep this current
 
