@@ -392,6 +392,26 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     expect(screen.queryByDisplayValue(DRAFT.summary)).not.toBeInTheDocument()
   })
 
+  it('AC-010-47 signed out or unable to file, the draft is still cleared from history', async () => {
+    me = null
+    let view = renderWithState({ chatDraft: DRAFT }, '?type=incident')
+    // While sign-in status loads, the state is left for an account that can file.
+    expect(where().state).toEqual({ chatDraft: DRAFT })
+    await screen.findByRole('link', { name: 'Sign in to continue' })
+    await waitFor(() => expect(where()).toEqual({ path: '/tickets/new', search: '?type=incident', state: null }))
+    view.unmount()
+    me = { ...ME, roles: ['moderator'] }
+    view = renderWithState({ chatDraft: DRAFT })
+    await screen.findByText("Your account can't submit tickets. Only User and Employee accounts can.")
+    await waitFor(() => expect(where()).toEqual({ path: '/tickets/new', search: '', state: null }))
+    expect(screen.queryByText(CHAT_DRAFT_NOTE)).not.toBeInTheDocument()
+    view.unmount()
+    // Without a draft, nothing is replaced.
+    renderWithState({ other: 1 })
+    await screen.findByText("Your account can't submit tickets. Only User and Employee accounts can.")
+    expect(where().state).toEqual({ other: 1 })
+  })
+
   it.each([true, false])('AC-010-47 has no axe violations with the note, in both themes (desktop %s)', async (desktop) => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: desktop && query.includes('min-width'),

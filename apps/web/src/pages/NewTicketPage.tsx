@@ -29,12 +29,25 @@ const CONTROL =
 /**
  * `/tickets/new` (SPEC-006, AC-006-7, AC-006-8). Signed out, a plain prompt to sign in that comes back here.
  * The type is pre-selected only for exactly one known, lower-case `type` (AC-004-9). The raw value is never shown.
- * A `chatDraft` in navigation state fills Summary and Description for an account that can file (AC-010-47).
+ * A `chatDraft` in navigation state fills Summary and Description for an account that can file (AC-010-47); for
+ * anyone else it's only removed from the history entry.
  */
 export function NewTicketPage() {
   const me = useMe()
-  const { pathname, search } = useLocation()
+  const location = useLocation()
+  const { pathname, search } = location
+  const navigate = useNavigate()
   const canFile = me?.roles.some((r) => r === 'user' || r === 'employee')
+
+  // AC-010-47 (issue #111): signed out (an expired session, say) or for an account that can't file, the draft isn't
+  // used, but the history entry is still replaced without it, so the copied chat text doesn't stay in history. While
+  // sign-in status loads it's left alone: an account that can file reads it in `TicketFormView`.
+  useEffect(() => {
+    if (me === undefined || canFile) return
+    const state: unknown = location.state
+    if (!state || typeof state !== 'object' || !('chatDraft' in state)) return
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+  }, [me, canFile, location, navigate])
 
   return (
     <div className="max-w-3xl">

@@ -809,6 +809,8 @@ async fn ac_006_94_moderation_never_shows_another_accounts_unpublished_status() 
         let bob = h.session("u2", "Bob Bot", &["user"]).await;
         let agent = h.session("e1", "Agent", &["employee"]).await;
         let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        // Admin-only (no Moderator role): shares `sees_unpublished()` with Moderators (issue #99).
+        let admin = h.session("a1", "Admin", &["admin"]).await;
         let mut owned: Vec<(&str, Vec<(&str, String)>)> = Vec::new();
         owned.push(("ada", h.file_each_status(&ada, "Ada", 90).await));
         owned.push(("bob", h.file_each_status(&bob, "Bob", 80).await));
@@ -832,8 +834,11 @@ async fn ac_006_94_moderation_never_shows_another_accounts_unpublished_status() 
         queries.push("?tab=all&page=2".to_owned());
 
         let mut moderator_saw = Vec::new();
-        for (cookie, who) in [(&ada, "ada"), (&bob, "bob"), (&agent, "agent"), (&moderator, "moderator")] {
-            let own = if who == "moderator" { Vec::new() } else { mine_of(who) };
+        let mut admin_saw = Vec::new();
+        for (cookie, who) in
+            [(&ada, "ada"), (&bob, "bob"), (&agent, "agent"), (&moderator, "moderator"), (&admin, "admin")]
+        {
+            let own = if who == "moderator" || who == "admin" { Vec::new() } else { mine_of(who) };
             for query in &queries {
                 let (status, _, body) = h.list(Some(cookie), query).await;
                 assert_eq!(status, StatusCode::OK, "{who} {query}");
@@ -842,6 +847,8 @@ async fn ac_006_94_moderation_never_shows_another_accounts_unpublished_status() 
                     let m = item["moderation"].as_str().unwrap();
                     if who == "moderator" {
                         moderator_saw.push(m.to_owned());
+                    } else if who == "admin" {
+                        admin_saw.push(m.to_owned());
                     } else if !own.contains(&n) {
                         assert_eq!(m, "published", "{who} {query}: {n}");
                     }
@@ -850,6 +857,7 @@ async fn ac_006_94_moderation_never_shows_another_accounts_unpublished_status() 
         }
         for s in STATUSES {
             assert!(moderator_saw.iter().any(|m| m == s), "a Moderator sees {s}");
+            assert!(admin_saw.iter().any(|m| m == s), "an Admin sees {s}");
         }
         // Each author sees their own statuses.
         for (cookie, who) in [(&ada, "ada"), (&bob, "bob"), (&agent, "agent")] {
