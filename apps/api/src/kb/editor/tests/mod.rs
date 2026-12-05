@@ -873,6 +873,55 @@ async fn ac_001_46_public_reads_never_show_unpublished_articles() {
     .await
 }
 
+/// `POST /api/kb/matches` with no session (AC-001-59): the numbers of the matching articles.
+async fn matched(h: &H, text: &str) -> Vec<String> {
+    let (s, _, b) = h.raw("POST", None, None, "/api/kb/matches", serde_json::to_vec(&json!({ "text": text })).unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    b["articles"].as_array().unwrap().iter().map(|a| a["number"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn ac_001_60_matches_only_published_live_content() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        // An unpublished new article, and a pending edit to a published one, whose words match.
+        let (number, draft) = h.create(&r.emp, "Quibblewidget failure").await;
+        assert!(matched(&h, "quibblewidget").await.is_empty());
+        let (_, _, d) = h.save(&r.emp2, "KB0000005", fields("Flumoxicated headset"), Value::Null).await;
+        h.submit(&r.emp2, "KB0000005", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.submit(&r.emp, &number, draft["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.classify().await;
+        assert!(matched(&h, "quibblewidget").await.is_empty(), "submitted but not approved");
+        assert!(matched(&h, "flumoxicated").await.is_empty(), "a waiting revision never matches");
+        assert_eq!(matched(&h, "lips moving no audio").await.first().map(String::as_str), Some("KB0000005"));
+        // Approval makes the approved text, and only it, match.
+        let (s, _, _) = h.decide(&r.modr, h.revision_id(&number, 1).await, "approve").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = h.decide(&r.modr, h.revision_id("KB0000005", 2).await, "approve").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(matched(&h, "quibblewidget").await, [number]);
+        assert_eq!(matched(&h, "flumoxicated").await, ["KB0000005"]);
+        assert!(!matched(&h, "lips").await.contains(&"KB0000005".to_owned()), "the old text no longer matches");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_001_46_matches_keep_reading_live_content() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let (_, _, d) = h.save(&r.emp, "KB0000007", fields("Snorkelwhistle meeting"), Value::Null).await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a draft never matches");
+        h.submit(&r.emp, "KB0000007", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.classify().await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a waiting revision never matches");
+        h.decide(&r.modr, h.revision_id("KB0000007", 2).await, "reject").await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a rejected revision never matches");
+        assert_eq!(matched(&h, "quick call exceeded estimated duration").await.first().map(String::as_str), Some("KB0000007"));
+    })
+    .await
+}
+
 // ---- AC-001-47 ----
 
 #[tokio::test]

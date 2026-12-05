@@ -886,3 +886,11 @@ The queue now says which tickets are still in moderation. Each `GET /api/tickets
 - **What went wrong:** the first page test guessed the scripted state label ("Waiting on Human" instead of "Awaiting Human Feelings"). `Object.hasOwn` isn't in the web app's TypeScript `lib`, so the own-key guard that keeps `constructor` from reading through to `Object.prototype` uses `hasOwnProperty.call`.
 - **Deviation:** the E2E tests narrow `show=mine` with `q` set to the run's unique summary, so tickets other specs file as the shared `user` can't push the run's rows off page 1.
 - **Still open:** Q434 to Q437 for Jon to override; a "Staff only" badge and a moderation-status filter stay out (Q437).
+
+## 2026-12-05 · CHG-039: matching Knowledge Base articles on Submit a Ticket
+
+The help desk finally asks "have you tried this article?" While a signed-in bot types a summary, Submit a Ticket sends the trimmed summary, without cookies, to `POST /api/kb/matches` 600 ms after it stops changing. The API turns it into at most 12 letter-and-digit terms, runs one Postgres full-text query (`websearch_to_tsquery` over title, summary and symptoms, weighted A, B and C) against published live content, and returns up to 3 articles. "From the Knowledge Base" appears after Suggested fixes only when there's a match, with links that open in a new tab so the unsaved form survives. No model, no key, no migration.
+
+- **What worked:** building the terms in Rust from letters and digits only, then handing them to `websearch_to_tsquery` as one bound parameter, made the injection tests boring: every operator, quote and SQL fragment returns `200`. Capturing logs at `TRACE` with span events, through a real `TraceLayer` and a real Postgres query, showed the marker text reaches no log line or span on success, on each error or on a failed query.
+- **What went wrong:** the shape test caught that serde happily reads `["coffee"]` as `{ "text": "coffee" }`, since a struct also deserializes from a sequence. The handler now requires a JSON object with exactly one string field. A full API run hit an unrelated timing flake in `ac_009_5_status_never_changes_ticket_fields` (an SLA second ticked between two reads); it passed alone.
+- **Still open:** Q438 to Q442 for Jon to override; a `GIN` index once the KB reaches about a thousand articles; the items Q442 leaves out.

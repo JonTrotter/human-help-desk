@@ -109,6 +109,38 @@ describe('Submit a Ticket (/tickets/new)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
   })
 
+  it("AC-001-61 the section follows Suggested fixes and is absent signed out or for an account that can't file", async () => {
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/kb/matches'
+        ? json(200, { articles: [{ number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 'Apply coffee.', views: 1 }] })
+        : inner(input, init),
+    )
+    const matchCalls = () => fetchMock.mock.calls.filter(([u]) => String(u) === '/api/kb/matches')
+    const user = userEvent.setup()
+    const { unmount } = renderAt('/tickets/new')
+    await form()
+    expect(screen.queryByRole('region', { name: 'From the Knowledge Base' })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    const kb = await screen.findByRole('region', { name: 'From the Knowledge Base' }, { timeout: 3000 })
+    const fixes = screen.getByRole('region', { name: 'Suggested fixes' })
+    expect(fixes.compareDocumentPosition(kb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(kb.compareDocumentPosition(screen.getByLabelText('Description')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(matchCalls()).toHaveLength(1)
+    expect(JSON.parse(matchCalls()[0][1]!.body as string)).toEqual({ text: 'My human will not boot before coffee' })
+    unmount()
+    for (const who of [null, { name: 'Agent Bot', email: 'agent@hhd.local', roles: ['agent'] }]) {
+      fetchMock.mockClear()
+      me = who
+      const r = renderAt('/tickets/new')
+      await screen.findByRole('heading', { level: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      expect(screen.queryByRole('region', { name: 'From the Knowledge Base' })).not.toBeInTheDocument()
+      expect(matchCalls()).toHaveLength(0)
+      r.unmount()
+    }
+  })
+
   it('AC-006-7: shows the form with type cards, affected human, summary, description, impact, urgency and priority', async () => {
     renderAt('/tickets/new')
     await form()
