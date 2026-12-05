@@ -16,9 +16,7 @@ import {
   QUEUE_TABS,
   SignedOutError,
   showParams,
-  stateLabel,
   DELETED_TEXT,
-  MODERATION_LABEL,
   type QueueItem,
   type QueuePage,
   type QueueShow,
@@ -27,6 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/use-me'
 import { Mascot } from '@/components/app/BotParts'
+import { StateWithBadge } from '@/pages/ticket/TicketBadge'
 
 /** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
 const DESKTOP = '(min-width: 1024px)'
@@ -83,35 +82,6 @@ function PriorityChip({ priority }: { priority: QueueItem['priority'] }) {
 }
 
 const typeName = (slug: string) => ticketTypeFor(slug)?.name ?? slug
-
-/** Marks a ticket anyone can read (AC-006-90): a word in a pill, never color alone. */
-function PublicBadge({ item }: { item: QueueItem }) {
-  if (item.isPublic !== true) return null
-  return <span className="inline-flex rounded-full bg-accent px-2 py-0.5 text-caption text-accent-foreground">Public</span>
-}
-
-/** The label for a status that isn't published (AC-006-95), or `null` for published, missing or unknown values. */
-function moderationLabel(item: QueueItem): string | null {
-  const m = item.moderation
-  if (typeof m !== 'string' || m === 'published' || !Object.prototype.hasOwnProperty.call(MODERATION_LABEL, m)) return null
-  return MODERATION_LABEL[m as keyof typeof MODERATION_LABEL]
-}
-
-/** Marks a ticket that isn't published (AC-006-95): AC-009-18's words in a neutral badge, never color alone. */
-function ModerationBadge({ label }: { label: string }) {
-  return <span className="inline-flex rounded-full bg-card px-2 py-0.5 text-caption text-foreground">{label}</span>
-}
-
-/** One badge at most after the state label, signed in only: a moderation badge, or else "Public" (AC-006-95). */
-function StateWithBadge({ item, badge }: { item: QueueItem; badge: boolean }) {
-  const moderation = badge ? moderationLabel(item) : null
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <span>{stateLabel(item.state)}</span>
-      {badge && (moderation ? <ModerationBadge label={moderation} /> : <PublicBadge item={item} />)}
-    </span>
-  )
-}
 
 function TicketTable({ items, badge }: { items: QueueItem[]; badge: boolean }) {
   const th = 'px-4 py-2 text-left text-caption text-muted-foreground'

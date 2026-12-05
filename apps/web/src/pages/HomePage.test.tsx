@@ -531,3 +531,96 @@ describe('Home ticket rows with deleted text (CHG-026)', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 })
+
+describe('Home: badges in My open tickets (SPEC-004, CHG-040)', () => {
+  const section = () => screen.getByRole('region', { name: 'My open tickets' })
+  const BADGES = ['Checking', 'Pending review', 'Not approved', 'Public']
+  let saved: QueueItem[]
+
+  beforeEach(() => {
+    saved = MY_TICKETS.splice(0, MY_TICKETS.length)
+    MY_TICKETS.push(
+      item(7, { state: 'in_progress', moderation: 'pending' }),
+      item(6, { moderation: 'held', isPublic: true }),
+      item(5, { moderation: 'rejected' }),
+      item(4, { moderation: 'published', isPublic: true }),
+      item(3, { moderation: 'published', isPublic: false }),
+    )
+  })
+
+  afterEach(() => {
+    MY_TICKETS.splice(0, MY_TICKETS.length, ...saved)
+  })
+
+  async function loadedRows() {
+    me = ADA
+    const result = renderAt('/')
+    const rows = await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    return { ...result, rows }
+  }
+
+  it('AC-004-29 AC-004-11 My open tickets shows each row\'s badge after its state label', async () => {
+    const { rows } = await loadedRows()
+    const expected: [string, string | null][] = [
+      ['In Progress', 'Checking'],
+      ['New', 'Pending review'],
+      ['New', 'Not approved'],
+      ['New', 'Public'],
+      ['New', null],
+    ]
+    expected.forEach(([state, badge], i) => {
+      const stateEl = within(rows[i]).getByText(state)
+      const slot = stateEl.parentElement!
+      expect(slot.textContent).toBe(state + (badge ?? ''))
+      for (const w of BADGES.filter((b) => b !== badge)) expect(rows[i]).not.toHaveTextContent(w)
+      if (badge) {
+        const el = within(rows[i]).getByText(badge)
+        expect(el.previousElementSibling).toBe(stateEl)
+        expect(el).toHaveClass('rounded-full', 'text-caption')
+      }
+    })
+  })
+
+  it('AC-004-29 Home asks for the same page and nothing more', async () => {
+    await loadedRows()
+    const calls = ticketCalls()
+    expect(calls).toHaveLength(1)
+    expect(Object.fromEntries(calls[0].searchParams)).toEqual({ tab: 'open', mine: 'true', page: '1' })
+  })
+
+  it('AC-004-30 no badge while sign-in status is loading', () => {
+    me = 'hang'
+    renderAt('/')
+    for (const w of BADGES) expect(screen.queryByText(w)).not.toBeInTheDocument()
+    expect(ticketCalls()).toHaveLength(0)
+  })
+
+  it('AC-004-30 the badge sits with the state label at 390px', async () => {
+    const { rows } = await loadedRows()
+    const slot = within(rows[1]).getByText('Pending review').parentElement!
+    // One inline group that wraps as a unit, on its own line in the stacked mobile row.
+    expect(slot).toHaveClass('inline-flex', 'flex-wrap', 'items-center', 'gap-2')
+    expect(slot.parentElement).toHaveClass('text-small', 'md:shrink-0')
+    expect(slot.parentElement!.parentElement).toBe(rows[1])
+    expect(rows[1]).toHaveClass('flex-col', 'md:flex-row')
+    expect(within(section()).getAllByRole('listitem')).toHaveLength(5)
+  })
+
+  it.each([true, false])('AC-004-29 has no axe violations with badges, in both themes (desktop %s)', async (wide) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: wide && /min-width/.test(query),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const { container } = await loadedRows()
+    await within(screen.getByRole('region', { name: 'Trending articles' })).findAllByRole('listitem')
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
+    document.documentElement.classList.add('dark')
+    try {
+      expect((await axe(container)).violations).toEqual([])
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+})
