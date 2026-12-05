@@ -89,6 +89,26 @@ async function fillValid(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Submit a Ticket (/tickets/new)', () => {
+  it("AC-006-80 the panel follows Summary and submitting doesn't wait", async () => {
+    // The suggestions request never answers: submitting still goes straight through.
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/tickets/suggestions' ? new Promise<Response>(() => {}) : inner(input, init),
+    )
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    const panel = screen.getByRole('region', { name: 'Suggested fixes' })
+    const summary = screen.getByLabelText('Summary')
+    const description = screen.getByLabelText('Description')
+    expect(summary.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(panel.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await fillValid(user)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/tickets/suggestions')).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+  })
+
   it('AC-006-7: shows the form with type cards, affected human, summary, description, impact, urgency and priority', async () => {
     renderAt('/tickets/new')
     await form()
