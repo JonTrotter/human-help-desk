@@ -414,7 +414,7 @@ Shipped, off by default. `SEED_GENERATOR=on` (with `LLM_BACKEND` set) starts it;
 - **Backend:** `apps/api/src/tickets/generator.rs` (`seed_generator`, `slot_start`, `plan`, `user_turn`, `request`, `SEED_PROMPT_VERSION`, `parse`, `Generator::check`, `spawn_generator`), `tickets/generator/topics.rs` (`TOPICS`), `llm.rs` (`SeedConfig`), `llm/fake.rs` (`SEED_POOL`, `seed_reply`), `chat/ledger.rs` (`seed_budget`, `settle_stale_seed`), `chat.rs` (`prune_expired` prunes `seed_run`), `main.rs` (parses `SEED_GENERATOR`, spawns after the purger)
 - **Config:** `config/llm.json` (`useCases.seed`), `compose.yaml` (`SEED_GENERATOR: ${SEED_GENERATOR:-}`)
 - **Frontend:** the Terms of Use's `about` paragraph in `lib/legal-content.ts`
-- **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`). Generated rows are authored by `system:gen:<handle>` and start `pending`.
+- **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`), `20261218000001_seed_run_ticket_delete.sql` (a finished `generated` run may lose its ticket number, so deleting a generated ticket works). Generated rows are authored by `system:gen:<handle>` and start `pending`.
 - **Tests:** `tickets/generator/tests.rs` (pure), `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (`ac_006_65_seed_request_shape_at_the_vendor`, opt-in `ac_006_69_live_smoke`), `llm.rs` and `chat/ledger.rs` tests (AC-010-4, budgets), `main.rs` tests (AC-006-57), `lib/legal-content.test.ts` (AC-011-6)
 - **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 to Q416
 
