@@ -39,7 +39,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
-| [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Specced |
+| [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -147,7 +147,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 
 - **Spec:** SPEC-006, AC-006-12 to AC-006-18
 - **Change:** `changes/archive/CHG-010-ticket-queue/`
-- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`); since CHG-037 also `visibility=public|private`, and each item carries `isPublic`
+- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`); since CHG-037 also `visibility=public|private`, and each item carries `isPublic` (and, since CHG-038, `moderation`)
 - **Show menu (CHG-037):** signed in, a "Show" menu (All tickets, My tickets, Public, Not public) before the filter, kept in the URL as `show`, and a "Public" badge on public rows. See [CHG-037](#chg-037-queue-show-menu-and-public-badge).
 - **Backend:** `tickets.rs` (`list_tickets`, `parse_list_query`, `scope_for`, `like_pattern`, `fetch_queue`, `LIST_WHERE`, `TAB_WHERE`, `PAGE_SIZE`)
 - **Frontend:** `/tickets` route, `pages/TicketQueuePage.tsx` (`TicketTable` from 1024px, `TicketCards` below it, `Pagination`, `PriorityChip`), `lib/tickets-api.ts` (`fetchTicketQueue`, `QUEUE_TABS`, `PRIORITY_BADGE`, `isoDateTime`, `stateLabel`)
@@ -449,15 +449,15 @@ Shipped. Signed in, the Ticket Queue has a "Show" menu (All tickets, My tickets,
 
 ## CHG-038: Queue moderation badges
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no migration and needs no keys or cloud.
+Shipped. Signed in, a Ticket Queue row or card whose ticket isn't published shows its moderation status after the state label, in the "Public" badge's place: "Checking", "Pending review" or "Not approved" (AC-009-18's labels), as a neutral badge. Published rows show "Public" or nothing, as before. No migration, no gated path.
 
 - **Spec:** SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, AC-006-15, AC-006-87 and AC-006-90 (modified)
-- **Change:** `changes/CHG-038-queue-moderation-badges/`
-- **API (planned):** each `GET /api/tickets` item gains `moderation` (`pending`, `published`, `held` or `rejected`), as on Ticket Detail
-- **Backend (planned):** `tickets.rs` (`queue_columns`, `QueueRow`, `QueueItem`, `fetch_queue`)
-- **Frontend (planned):** `pages/TicketQueuePage.tsx` (a moderation badge in `StateWithBadge`, using `MODERATION_LABEL`), `lib/tickets-api.ts` (`QueueItem.moderation`)
+- **Change:** `changes/archive/CHG-038-queue-moderation-badges/`
+- **API:** each `GET /api/tickets` item carries `moderation` (`pending`, `published`, `held` or `rejected`), from the same row, as on Ticket Detail. The scope is unchanged, so other accounts' rows are `published` for everyone but Moderators and Admins.
+- **Backend:** `tickets.rs` (`queue_columns` selects `moderation_status`; `QueueRow.moderation_status`; `QueueItem.moderation`; `fetch_queue` maps it)
+- **Frontend:** `pages/TicketQueuePage.tsx` (`moderationLabel`, `ModerationBadge`, `StateWithBadge` shows at most one badge), `lib/tickets-api.ts` (`QueueItem.moderation`, reusing `Moderation` and `MODERATION_LABEL`)
 - **Data:** none new
-- **Tests (planned):** `tickets/tests/public.rs` (Postgres: values per status, agreement with Ticket Detail, the key set, every scope), `pages/TicketQueuePage.test.tsx` (AC-006-95, axe). E2E: `e2e/ticket-queue.spec.ts` and `e2e/a11y.spec.ts` (AC-006-96).
+- **Tests:** `tickets/tests/public.rs` (`ac_006_93_*` and `ac_006_94_*` against Postgres; `ac_006_87_items_carry_is_public_and_nothing_else` has the new key set), `pages/TicketQueuePage.test.tsx` (AC-006-95, axe in both themes at both widths). E2E: `e2e/ticket-queue.spec.ts` and `e2e/a11y.spec.ts` (AC-006-96).
 - **Decisions:** Q229, Q231, Q257, Q260, Q431, Q433, Q434 (this change next), Q435 (the `moderation` field), Q436 (the badges), Q437 (what's left out)
 
 ## CHG-039: Matching KB articles on Submit a Ticket

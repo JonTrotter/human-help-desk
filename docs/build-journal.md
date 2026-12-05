@@ -877,3 +877,12 @@ The Ticket Queue now says which tickets are out in the open. Signed in, a native
 - **What worked:** testing "only narrows" against the real SQL instead of a model of it: `ac_006_85_visibility_only_narrows_every_scope` calls `fetch_queue` with every `Scope` and checks that public and private split each unfiltered page exactly. The `EXPLAIN` test needed `enable_seqscan = off` and custom plans, since a handful of rows always seq-scans; with the bound `public` folded in, the planner picks `ticket_public_created_idx`.
 - **What went wrong:** the first Rust edit script failed twice because `QueueRow` and the detail row share field runs, so the anchors weren't unique. Running Prettier on the queue page reformatted the whole file to Prettier's defaults (the repo has no Prettier config); the unrelated hunks were put back by hand.
 - **Still open:** Q429 to Q433 for Jon to override; a sort menu and the other filters Q433 leaves out.
+
+## 2026-12-05 · CHG-038: moderation badges in the Ticket Queue
+
+The queue now says which tickets are still in moderation. Each `GET /api/tickets` item carries `moderation`, read from the same row as everything else, and, signed in, a row that isn't published shows "Checking", "Pending review" or "Not approved" after its state label, in the "Public" badge's slot. An author no longer has to open each ticket to learn it was held or rejected, and a Moderator browsing "Not public" can tell Make Public candidates from tickets waiting in the Spicy box.
+
+- **What worked:** the field needed no new rule to stay inside the trust boundary, because the scope already only lists other accounts' tickets when they're published (or the reader is staff who can see the status on Ticket Detail). `ac_006_94_moderation_never_shows_another_accounts_unpublished_status` checks that against Postgres for two Users, an Agent and a Moderator across every `visibility` × `mine` × `tab` combination, with `q` set to each ticket's number.
+- **What went wrong:** the first page test guessed the scripted state label ("Waiting on Human" instead of "Awaiting Human Feelings"). `Object.hasOwn` isn't in the web app's TypeScript `lib`, so the own-key guard that keeps `constructor` from reading through to `Object.prototype` uses `hasOwnProperty.call`.
+- **Deviation:** the E2E tests narrow `show=mine` with `q` set to the run's unique summary, so tickets other specs file as the shared `user` can't push the run's rows off page 1.
+- **Still open:** Q434 to Q437 for Jon to override; a "Staff only" badge and a moderation-status filter stay out (Q437).
