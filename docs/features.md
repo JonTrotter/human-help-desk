@@ -41,7 +41,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
 | [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
-| [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Specced |
+| [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -456,7 +456,7 @@ Shipped. Signed in, a Ticket Queue row or card whose ticket isn't published show
 - **Change:** `changes/archive/CHG-038-queue-moderation-badges/`
 - **API:** each `GET /api/tickets` item carries `moderation` (`pending`, `published`, `held` or `rejected`), from the same row, as on Ticket Detail. The scope is unchanged, so other accounts' rows are `published` for everyone but Moderators and Admins.
 - **Backend:** `tickets.rs` (`queue_columns` selects `moderation_status`; `QueueRow.moderation_status`; `QueueItem.moderation`; `fetch_queue` maps it)
-- **Frontend:** `pages/TicketQueuePage.tsx` (`moderationLabel`, `ModerationBadge`, `StateWithBadge` shows at most one badge), `lib/tickets-api.ts` (`QueueItem.moderation`, reusing `Moderation` and `MODERATION_LABEL`)
+- **Frontend:** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge` shows at most one badge; moved out of `pages/TicketQueuePage.tsx` by CHG-040, shared with Home), `lib/tickets-api.ts` (`QueueItem.moderation`, reusing `Moderation` and `MODERATION_LABEL`)
 - **Data:** none new
 - **Tests:** `tickets/tests/public.rs` (`ac_006_93_*` and `ac_006_94_*` against Postgres; `ac_006_87_items_carry_is_public_and_nothing_else` has the new key set), `pages/TicketQueuePage.test.tsx` (AC-006-95, axe in both themes at both widths). E2E: `e2e/ticket-queue.spec.ts` and `e2e/a11y.spec.ts` (AC-006-96).
 - **Decisions:** Q229, Q231, Q257, Q260, Q431, Q433, Q434 (this change next), Q435 (the `moderation` field), Q436 (the badges), Q437 (what's left out)
@@ -476,14 +476,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-040: Home ticket badges
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API, adds no migration and needs no keys or cloud.
+Shipped. Signed in, each row in Home's "My open tickets" shows the queue's one badge after its state label: "Checking", "Pending review" or "Not approved" while it's in moderation, otherwise "Public" if anyone can read it. Recent public tickets and signed-out Home show none. No API change, no migration, no gated path.
 
 - **Spec:** SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified)
-- **Change:** `changes/CHG-040-home-ticket-badges/`
+- **Change:** `changes/archive/CHG-040-home-ticket-badges/`
 - **API:** none new; Home reads `moderation` and `isPublic` from the `GET /api/tickets?tab=open&mine=true&page=1` response it already fetches
-- **Frontend (planned):** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge`, moved from `pages/TicketQueuePage.tsx`, which imports them); `pages/home/HomeTicketRow.tsx` (a `badge` prop); `pages/HomePage.tsx` (`MyOpenTickets` passes it; `RecentPublicTickets` leaves it off)
+- **Frontend:** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge`, moved from `pages/TicketQueuePage.tsx`, which imports them); `pages/home/HomeTicketRow.tsx` (a `badge` prop); `pages/HomePage.tsx` (`MyOpenTickets` passes it; `RecentPublicTickets` leaves it off)
 - **Data:** none new
-- **Tests (planned):** `pages/ticket/TicketBadge.test.tsx`, `pages/HomePage.test.tsx`, `pages/home/RecentPublicTickets.test.tsx`; `pages/TicketQueuePage.test.tsx` unchanged. E2E: `e2e/home-my-tickets.spec.ts` (AC-004-31, a fresh account, axe in both themes).
+- **Tests:** `pages/ticket/TicketBadge.test.tsx`, `pages/HomePage.test.tsx`, `pages/home/RecentPublicTickets.test.tsx`; `pages/TicketQueuePage.test.tsx` unchanged. E2E: `e2e/home-my-tickets.spec.ts` (AC-004-31, a fresh account, axe in both themes).
 - **Decisions:** Q194, Q231, Q431, Q435, Q436, Q437, Q443 (this change next), Q444 (what a row shows), Q445 (the E2E), Q446 (what's left out)
 
 ## How to keep this current

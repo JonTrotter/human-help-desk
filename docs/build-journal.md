@@ -886,3 +886,12 @@ The queue now says which tickets are still in moderation. Each `GET /api/tickets
 - **What went wrong:** the first page test guessed the scripted state label ("Waiting on Human" instead of "Awaiting Human Feelings"). `Object.hasOwn` isn't in the web app's TypeScript `lib`, so the own-key guard that keeps `constructor` from reading through to `Object.prototype` uses `hasOwnProperty.call`.
 - **Deviation:** the E2E tests narrow `show=mine` with `q` set to the run's unique summary, so tickets other specs file as the shared `user` can't push the run's rows off page 1.
 - **Still open:** Q434 to Q437 for Jon to override; a "Staff only" badge and a moderation-status filter stay out (Q437).
+
+## 2026-12-05 · CHG-040: moderation and "Public" badges on Home
+
+Home now tells an author what the queue already does. Signed in, each row in "My open tickets" shows at most one badge after its state label: "Checking", "Pending review" or "Not approved" while the ticket is in moderation, otherwise "Public" if anyone can read it. Recent public tickets, the loading state and signed-out Home show none. Nothing on the API moved: Home reads `moderation` and `isPublic` from the `tab=open&mine=true&page=1` response it already fetched.
+
+- **What worked:** moving `StateWithBadge` and its parts out of `TicketQueuePage.tsx` into `pages/ticket/TicketBadge.tsx` unchanged, so there's one rule and not two copies. The queue's AC-006-90 and AC-006-95 tests (and its E2E) passed untouched, which is the proof the move was behavior-neutral. `HomeTicketRow` takes a `badge` prop instead of calling `useMe()`, since `MyOpenTickets` only renders once the visitor is known to be signed in.
+- **What went wrong:** the first 390px layout test expected the badge group to be a direct child of the row, but the row keeps its `text-small md:shrink-0` wrapper around the state, so the test now checks that wrapper too. Exporting `moderationLabel` beside components tripped the `react-refresh/only-export-components` lint warning; it carries a one-line disable with a reason, as `BotParts.tsx` does.
+- **E2E:** a fresh Keycloak account per test (as `account-type.spec.ts` does) so the 5-row limit can't be filled by other specs' `user` tickets. It ran green at both viewports against `docker compose up`, as did the queue's AC-006-92 and AC-006-96.
+- **Still open:** Q443 to Q446 for Jon to override; everything Q446 leaves out (badges in Recent public tickets, a "Staff only" badge, an appeal link on Home) is its own change.
