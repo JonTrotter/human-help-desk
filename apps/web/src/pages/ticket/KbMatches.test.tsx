@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
-import { KbMatches } from './KbMatches'
+import { KbMatches, MATCH_CACHE_MAX } from './KbMatches'
 
 type Answer = { status: number; body: unknown } | 'network-error'
 let answers: Answer[]
@@ -92,6 +92,30 @@ describe('From the Knowledge Base (CHG-039)', () => {
     await advance(2000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(section()).toBeInTheDocument()
+  })
+
+  it('AC-001-61 keeps answers for the last 20 summaries only', async () => {
+    expect(MATCH_CACHE_MAX).toBe(20)
+    const summaryN = (i: number) => `Human problem number ${i}`
+    const r = render(<KbMatches summary={summaryN(0)} />)
+    await advance(600)
+    for (let i = 1; i <= MATCH_CACHE_MAX; i++) {
+      r.rerender(<KbMatches summary={summaryN(i)} />)
+      await advance(600)
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(MATCH_CACHE_MAX + 1)
+    // The newest 20 (1 to 20) are still reused, not asked again.
+    for (let i = MATCH_CACHE_MAX; i >= 1; i--) {
+      r.rerender(<KbMatches summary={summaryN(i)} />)
+      await advance(2000)
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(MATCH_CACHE_MAX + 1)
+    expect(section()).toBeInTheDocument()
+    // The oldest was dropped, so it's asked again.
+    r.rerender(<KbMatches summary={summaryN(0)} />)
+    await advance(600)
+    expect(fetchMock).toHaveBeenCalledTimes(MATCH_CACHE_MAX + 2)
+    expect(sentTexts().at(-1)).toBe(summaryN(0))
   })
 
   it('AC-001-61 sends only the trimmed summary, without credentials', async () => {

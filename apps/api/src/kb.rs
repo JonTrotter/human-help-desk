@@ -748,7 +748,8 @@ struct MatchesDto {
 const MATCH_SHAPE: &str = "Send { \"text\": \"…\" } with 1 to 120 characters of text, and nothing else.";
 
 /// `POST /api/kb/matches` (AC-001-59, AC-001-60): published articles that match a draft ticket summary. It reads
-/// no session. Checks run in order: content type (`415`), size (`413`), shape (`400`), length (`400`). The text is
+/// no session. Checks run in order: content type (`415`), size (`413`; any other read error is `400`), shape (`400`),
+/// length (`400`). The text is
 /// an unsubmitted draft: it's never stored, and no log line, span or error message includes it. It travels in the
 /// body, so the request span's URI never holds it.
 async fn match_articles<R: KbRepository>(State(repo): State<Arc<R>>, headers: HeaderMap, body: Body) -> Response {
@@ -759,8 +760,13 @@ async fn match_response<R: KbRepository>(repo: &R, headers: &HeaderMap, body: Bo
     if !is_json(headers) {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send the text as JSON, with Content-Type: application/json.");
     }
-    let Ok(bytes) = to_bytes(body, MATCH_MAX_BYTES).await else {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "That's too much text to match. Send at most 120 characters.");
+    let bytes = match to_bytes(body, MATCH_MAX_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(e) if is_length_limit(&e) => {
+            return error(StatusCode::PAYLOAD_TOO_LARGE, "That's too much text to match. Send at most 120 characters.");
+        }
+        // Any other read failure (a reset or malformed stream) isn't about size (issue #109).
+        Err(_) => return error(StatusCode::BAD_REQUEST, "The request body couldn't be read. Send it again."),
     };
     let Some(text) = match_text(&bytes) else {
         return error(StatusCode::BAD_REQUEST, MATCH_SHAPE);
@@ -783,6 +789,18 @@ async fn match_response<R: KbRepository>(repo: &R, headers: &HeaderMap, body: Bo
         .map(|a| ArticleDto { number: a.number(), title: a.title, category: a.category, summary: a.summary, views: a.views })
         .collect();
     Json(MatchesDto { articles }).into_response()
+}
+
+/// Whether a body read failed because the body went over `to_bytes`' limit, not for another reason (issue #109).
+fn is_length_limit(e: &axum::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = source {
+        if err.is::<http_body_util::LengthLimitError>() {
+            return true;
+        }
+        source = err.source();
+    }
+    false
 }
 
 /// The `/api/kb` routes, already bound to a repository.
@@ -1555,6 +1573,29 @@ mod tests {
             let padded = serde_json::json!({ "text": format!("  {}  ", "é".repeat(120)) }).to_string();
             let (s, _, v) = post(&app, Some("application/json"), padded).await;
             assert_eq!(s, 200, "120 scalars after trimming is fine: {v}");
+        }
+
+        #[tokio::test]
+        async fn ac_001_59_body_read_error_other_than_size_is_400() {
+            let app = seeded_app();
+            let broken = || {
+                Body::from_stream(futures_util::stream::iter([
+                    Ok::<_, std::io::Error>(axum::body::Bytes::from_static(br#"{"text":"cof"#)),
+                    Err(std::io::Error::other("connection reset")),
+                ]))
+            };
+            let (s, headers, v) = post(&app, Some("application/json"), broken()).await;
+            assert_error(s, &v, 400, "a body that fails mid-read isn't too large");
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            assert!(!v.to_string().contains("cof"), "the error never echoes the text: {v}");
+            // A streamed body that goes over 2 KiB is still `413`.
+            let over = Body::from_stream(futures_util::stream::iter(
+                (0..3).map(|_| Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![b'x'; 1024]))),
+            ));
+            let (s, _, v) = post(&app, Some("application/json"), over).await;
+            assert_error(s, &v, 413, "a streamed body over 2 KiB");
+            let (s, _, v) = post(&app, None, broken()).await;
+            assert_error(s, &v, 415, "content type is still checked first");
         }
 
         #[tokio::test]

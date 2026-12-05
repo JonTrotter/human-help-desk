@@ -424,7 +424,11 @@ impl CurrentUser {
 
 /// `is_author` in SQL (AC-003-46, issue #91): `column` equals the bound reader `param` and is never a `system:`
 /// subject. Every query that grants something to a row's author tests authorship through this.
-pub fn is_author_sql(column: &str, param: &str) -> String {
+///
+/// Both arguments are pasted into the SQL text, not bound, so they're `&'static str`: only string literals written
+/// in the source (a column name such as `"r.author_subject"` and a placeholder such as `"$2"`) can reach the query,
+/// never a value built at run time from a request (issue #99). Bind the reader's subject to `param`.
+pub fn is_author_sql(column: &'static str, param: &'static str) -> String {
     format!("({column} = {param} AND {column} NOT LIKE 'system:%')")
 }
 
