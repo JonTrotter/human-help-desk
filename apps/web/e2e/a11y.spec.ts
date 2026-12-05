@@ -295,3 +295,23 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-006-92 (CHG-037): signed-in /tickets?tab=all&show=public, with the Show menu and Public badges, 2 themes x 2
+// viewports. The demo tickets are public in every stack (CHG-024), so the page always has badges.
+for (const theme of THEMES) {
+  test(`AC-006-92 signed-in queue with Public badges has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/api/auth/login?returnTo=%2Ftickets%3Ftab%3Dall%26show%3Dpublic')
+    await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
+    await page.locator('#username').fill('user')
+    await page.locator('#password').fill('user-password-local-only')
+    await page.locator('#kc-login').click()
+    await expect(page).toHaveURL(/\/tickets\?tab=all&show=public$/)
+    await expect(page.getByRole('combobox', { name: 'Show', exact: true })).toHaveValue('public')
+    await expect(page.getByRole('region', { name: 'Tickets' }).getByText('Public', { exact: true }).first()).toBeVisible()
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(background).toBe(themeColor(theme, 'background'))
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}

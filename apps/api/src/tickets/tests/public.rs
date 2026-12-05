@@ -351,3 +351,357 @@ async fn ac_006_42_every_ticket_response_is_private_signed_out_too() {
     })
     .await
 }
+
+// ---- CHG-037: the Show menu's `visibility` and `isPublic` (AC-006-85 to AC-006-88) ----
+
+impl H {
+    /// What Take Down does to visibility (AC-009-28), without the decision row.
+    async fn take_down(&self, number: &str) {
+        sqlx::query("UPDATE ticket SET is_public = false WHERE number = $1").bind(number).execute(&self.pool).await.unwrap();
+    }
+
+    async fn set_moderation(&self, number: &str, status: &str) {
+        sqlx::query("UPDATE ticket SET moderation_status = $2 WHERE number = $1")
+            .bind(number)
+            .bind(status)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+fn is_public_of(body: &Value, number: &str) -> Option<bool> {
+    body["tickets"].as_array().unwrap().iter().find(|t| t["number"] == number).map(|t| t["isPublic"].as_bool().unwrap())
+}
+
+#[tokio::test]
+async fn ac_006_85_visibility_only_narrows_every_scope() {
+    with_h(|h| async move {
+        let ada = h.session("s1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let mut all = Vec::new();
+        for (cookie, who) in [(&ada, "Ada"), (&bob, "Bob")] {
+            let published = h.file(cookie, &format!("{who} published"), "new", 40).await;
+            let public = h.file(cookie, &format!("{who} public"), "resolved", 30).await;
+            h.make_public(&public).await;
+            let pending = h.file(cookie, &format!("{who} pending"), "new", 20).await;
+            h.set_moderation(&pending, "pending").await;
+            all.extend([published, public, pending]);
+        }
+        let numbers_for = |page: &QueuePage| page.tickets.iter().map(|t| t.number.clone()).collect::<Vec<_>>();
+        for scope in [Scope::Public, Scope::OwnOrPublic("s1"), Scope::Own("s1"), Scope::OwnOrPublished("s1"), Scope::All] {
+            for tab in ["open", "resolved", "all"] {
+                let query = |v: Option<&str>| {
+                    let mut pairs = vec![("tab", tab)];
+                    pairs.extend(v.map(|v| ("visibility", v)));
+                    list_query(&pairs).unwrap()
+                };
+                let none = fetch_queue(&h.pool, scope, &query(None)).await.unwrap();
+                let public = fetch_queue(&h.pool, scope, &query(Some("public"))).await.unwrap();
+                let private = fetch_queue(&h.pool, scope, &query(Some("private"))).await.unwrap();
+                let (n, pu, pr) = (numbers_for(&none), numbers_for(&public), numbers_for(&private));
+                assert!(pu.iter().all(|x| n.contains(x)), "{scope:?} {tab}: public ⊆ unfiltered");
+                assert!(pr.iter().all(|x| n.contains(x)), "{scope:?} {tab}: private ⊆ unfiltered");
+                assert!(public.tickets.iter().all(|t| t.is_public), "{scope:?} {tab}");
+                assert!(private.tickets.iter().all(|t| !t.is_public), "{scope:?} {tab}");
+                assert_eq!(pu.len() + pr.len(), n.len(), "{scope:?} {tab}: public and private split the scope");
+                assert_eq!(public.total + private.total, none.total, "{scope:?} {tab}");
+                assert_eq!(public.counts.all + private.counts.all, none.counts.all, "{scope:?} {tab}");
+                assert_eq!(public.counts.open + private.counts.open, none.counts.open, "{scope:?} {tab}");
+            }
+        }
+        let everything = fetch_queue(&h.pool, Scope::All, &list_query(&[("tab", "all")]).unwrap()).await.unwrap();
+        assert_eq!(everything.total, all.len() as i64);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_85_visibility_filters_rows_total_and_counts() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let private_open = h.file(&ada, "Private open", "new", 40).await;
+        let private_done = h.file(&ada, "Private resolved", "resolved", 30).await;
+        let public_open = h.file(&ada, "Public open", "new", 20).await;
+        let public_done = h.file(&ada, "Public resolved", "resolved", 10).await;
+        h.make_public(&public_open).await;
+        h.make_public(&public_done).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        for cookie in [&ada, &moderator] {
+            let (status, headers, body) = h.list(Some(cookie), "?tab=all&visibility=public").await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_private(&headers);
+            assert_eq!(numbers(&body), [public_done.clone(), public_open.clone()]);
+            assert_eq!(body["total"], 2);
+            assert_eq!(body["counts"], json!({ "open": 1, "resolved": 1, "all": 2 }));
+            let (_, _, body) = h.list(Some(cookie), "?tab=all&visibility=private").await;
+            assert_eq!(numbers(&body), [private_done.clone(), private_open.clone()]);
+            assert_eq!(body["counts"], json!({ "open": 1, "resolved": 1, "all": 2 }));
+            let (_, _, body) = h.list(Some(cookie), "?visibility=private").await;
+            assert_eq!((numbers(&body), body["total"].clone()), (vec![private_open.clone()], json!(1)), "the open tab");
+        }
+        for bad in ["?visibility=", "?visibility=all", "?visibility=PUBLIC", "?visibility=public&visibility=private"] {
+            let (status, headers, body) = h.list(Some(&ada), bad).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert_private(&headers);
+            assert_error(&body);
+        }
+        assert_eq!(
+            h.list(Some(&ada), "?visibility=nope").await.2["error"],
+            "Set visibility to public or private, or leave it out."
+        );
+        assert_eq!(
+            h.list(Some(&ada), "?visibility=public&visibility=public").await.2["error"],
+            "Send each of tab, q, page, mine and visibility at most once."
+        );
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_85_visibility_combines_with_mine_tab_q_and_page() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let mut ada_private = Vec::new();
+        for i in 0..22 {
+            ada_private.push(h.file(&ada, &format!("Ada private printer {i:02}"), "new", 100 + i).await);
+        }
+        let ada_public = h.file(&ada, "Ada public printer", "new", 5).await;
+        h.make_public(&ada_public).await;
+        let bob_public = h.file(&bob, "Bob public printer", "new", 4).await;
+        h.make_public(&bob_public).await;
+
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=public").await;
+        assert_eq!(numbers(&body), [bob_public.clone(), ada_public.clone()], "public: own and others'");
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=public&mine=true").await;
+        assert_eq!(numbers(&body), [ada_public.clone()], "both mine and visibility apply");
+        assert_eq!(body["counts"], json!({ "open": 1, "resolved": 0, "all": 1 }));
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=private&mine=true&page=2").await;
+        assert_eq!(numbers(&body), ada_private[20..].to_vec(), "page 2 of 22");
+        assert_eq!(body["total"], 22);
+        let (_, _, body) = h.list(Some(&ada), "?tab=resolved&visibility=private").await;
+        assert_eq!((body["total"].clone(), body["counts"]["all"].clone()), (json!(0), json!(22)));
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=public&q=printer").await;
+        assert_eq!(numbers(&body), [bob_public.clone(), ada_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=private&q=printer%2005").await;
+        assert_eq!(numbers(&body), [ada_private[5].clone()]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_85_public_filter_uses_the_public_index() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        for i in 0..5 {
+            let n = h.file(&ada, &format!("Ticket {i}"), "new", i).await;
+            if i % 2 == 0 {
+                h.make_public(&n).await;
+            }
+        }
+        sqlx::query("ANALYZE ticket").execute(&h.pool).await.unwrap();
+        let mut tx = h.pool.begin().await.unwrap();
+        // With so few rows a sequential scan is cheaper, so take it off the table to see which index the
+        // predicate can use. Custom plans fold the bound values the way the real queries' first runs do.
+        sqlx::query("SET LOCAL enable_seqscan = off").execute(&mut *tx).await.unwrap();
+        sqlx::query("SET LOCAL plan_cache_mode = force_custom_plan").execute(&mut *tx).await.unwrap();
+        let (all, author, published_too, public_too) = Scope::Public.binds();
+        let plan: Vec<String> = sqlx::query_scalar(&format!(
+            "EXPLAIN SELECT number FROM ticket WHERE {} AND {TAB_WHERE} \
+             ORDER BY created_at DESC, number DESC LIMIT $8 OFFSET $9",
+            list_where()
+        ))
+        .bind(all)
+        .bind(author)
+        .bind(published_too)
+        .bind(public_too)
+        .bind(None::<String>)
+        .bind("public")
+        .bind("all")
+        .bind(PAGE_SIZE)
+        .bind(0_i64)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        let plan = plan.join("\n");
+        assert!(plan.contains("ticket_public_created_idx"), "{plan}");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_86_signed_out_private_is_empty() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let hidden = h.file(&ada, "Private ticket", "new", 10).await;
+        let shown = h.file(&ada, "Public ticket", "new", 5).await;
+        h.make_public(&shown).await;
+        for query in ["?visibility=private", "?tab=all&visibility=private", &format!("?tab=all&visibility=private&q={hidden}")] {
+            for cookie in [None, Some("hhd_session=nope")] {
+                let (status, headers, body) = h.list(cookie, query).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                assert_private(&headers);
+                assert_eq!(body["tickets"], json!([]), "{query}");
+                assert_eq!(body["total"], 0, "{query}");
+                assert_eq!(body["counts"], json!({ "open": 0, "resolved": 0, "all": 0 }), "{query}");
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_86_signed_out_public_equals_no_filter() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        h.file(&ada, "Private ticket", "new", 10).await;
+        for i in 0..3 {
+            let n = h.file(&ada, &format!("Public ticket {i}"), if i == 0 { "resolved" } else { "new" }, i).await;
+            h.make_public(&n).await;
+        }
+        for (with, without) in [
+            ("?visibility=public", ""),
+            ("?tab=all&visibility=public", "?tab=all"),
+            ("?tab=resolved&visibility=public", "?tab=resolved"),
+            ("?tab=all&q=Public&visibility=public", "?tab=all&q=Public"),
+        ] {
+            let (status, _, a) = h.list(None, with).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(a, h.list(None, without).await.2, "{with}");
+        }
+        let (status, _, body) = h.list(None, "?visibility=nope").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "validated like any parameter");
+        assert_error(&body);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_86_signed_out_mine_is_still_401_first() {
+    with_h(|h| async move {
+        for query in ["?mine=true&visibility=public", "?mine=true&visibility=private", "?mine=true&visibility=nope"] {
+            let (status, headers, body) = h.list(None, query).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{query}");
+            assert_private(&headers);
+            assert_error(&body);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_87_items_carry_is_public_and_nothing_else() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let private = h.file(&ada, "Private ticket", "new", 10).await;
+        let public = h.file(&ada, "Public ticket", "new", 5).await;
+        h.make_public(&public).await;
+        let keys = [
+            "affectedHuman", "contentDeleted", "createdAt", "isPublic", "number", "priority", "state", "summary", "type",
+        ];
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        for cookie in [None, Some(ada.as_str()), Some(moderator.as_str())] {
+            let (_, _, body) = h.list(cookie, "?tab=all").await;
+            for item in body["tickets"].as_array().unwrap() {
+                let mut got: Vec<&str> = item.as_object().unwrap().keys().map(String::as_str).collect();
+                got.sort_unstable();
+                assert_eq!(got, keys, "{cookie:?}");
+            }
+            assert_eq!(is_public_of(&body, &public), Some(true), "{cookie:?}");
+            if cookie.is_some() {
+                assert_eq!(is_public_of(&body, &private), Some(false), "{cookie:?}");
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_87_is_public_follows_make_public_and_take_down() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let n = h.file(&ada, "Ticket", "new", 5).await;
+        assert_eq!(is_public_of(&h.list(Some(&ada), "?tab=all").await.2, &n), Some(false));
+        h.make_public(&n).await;
+        assert_eq!(is_public_of(&h.list(Some(&ada), "?tab=all").await.2, &n), Some(true));
+        assert_eq!(is_public_of(&h.list(None, "?tab=all").await.2, &n), Some(true));
+        h.take_down(&n).await;
+        assert_eq!(is_public_of(&h.list(Some(&ada), "?tab=all").await.2, &n), Some(false));
+        assert_eq!(is_public_of(&h.list(None, "?tab=all").await.2, &n), None);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_88_private_never_shows_another_accounts_ticket() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent", &["employee"]).await;
+        let mut bobs = Vec::new();
+        for (i, state) in ["new", "resolved", "in_progress"].into_iter().enumerate() {
+            bobs.push(h.file(&bob, &format!("Secret from Bob {i}"), state, i as i32).await);
+        }
+        h.set_moderation(&bobs[2], "pending").await;
+        let agents = h.file(&agent, "Secret from Agent", "new", 7).await;
+        let ada_private = h.file(&ada, "Ada's private ticket", "new", 50).await;
+        let ada_public = h.file(&ada, "Ada's public ticket", "new", 40).await;
+        h.make_public(&ada_public).await;
+        let own = [ada_private.clone(), ada_public.clone()];
+
+        let mut queries = Vec::new();
+        for visibility in ["", "&visibility=public", "&visibility=private"] {
+            for mine in ["", "&mine=true"] {
+                for tab in ["open", "resolved", "all"] {
+                    for q in ["".to_owned(), "&q=Secret".to_owned(), format!("&q={}", bobs[0]), format!("&q={agents}")] {
+                        for page in ["", "&page=2"] {
+                            queries.push(format!("?tab={tab}{visibility}{mine}{q}{page}"));
+                        }
+                    }
+                }
+            }
+        }
+        for query in &queries {
+            let (status, _, body) = h.list(Some(&ada), query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert!(!body.to_string().contains("Secret"), "{query}: no content");
+            assert!(numbers(&body).iter().all(|n| own.contains(n)), "{query}: no numbers");
+            assert!(body["total"].as_i64().unwrap() <= 2, "{query}: no total");
+            assert!(body["counts"]["all"].as_i64().unwrap() <= 2, "{query}: no counts");
+        }
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&visibility=private").await;
+        assert_eq!(numbers(&body), [ada_private.clone()], "only the account's own non-public tickets");
+        assert_eq!(body["counts"], json!({ "open": 1, "resolved": 0, "all": 1 }));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_88_agent_private_shows_only_own_or_published() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent", &["employee"]).await;
+        let published = h.file(&ada, "Published, not public", "new", 40).await;
+        let pending = h.file(&ada, "Pending from Ada", "new", 30).await;
+        h.set_moderation(&pending, "pending").await;
+        let held = h.file(&ada, "Held from Ada", "new", 25).await;
+        h.set_moderation(&held, "held").await;
+        let public = h.file(&ada, "Public from Ada", "new", 20).await;
+        h.make_public(&public).await;
+        let own_pending = h.file(&agent, "Agent's own pending", "new", 10).await;
+        h.set_moderation(&own_pending, "pending").await;
+
+        let (_, _, body) = h.list(Some(&agent), "?tab=all&visibility=private").await;
+        assert_eq!(numbers(&body), [own_pending.clone(), published.clone()]);
+        assert_eq!(body["counts"]["all"], 2);
+        for query in ["?tab=all&visibility=private&q=Ada", &format!("?tab=all&visibility=private&q={pending}")] {
+            let (_, _, body) = h.list(Some(&agent), query).await;
+            assert!(!numbers(&body).contains(&pending) && !numbers(&body).contains(&held), "{query}");
+            assert!(!body.to_string().contains("Pending from Ada"), "{query}");
+        }
+        let (_, _, body) = h.list(Some(&agent), "?tab=all&visibility=public").await;
+        assert_eq!(numbers(&body), [public]);
+    })
+    .await
+}

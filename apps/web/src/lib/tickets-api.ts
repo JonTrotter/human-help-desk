@@ -278,6 +278,8 @@ export type QueueItem = {
   affectedHuman: string
   /** Its text was deleted 30 days after a rejection; `summary` and `affectedHuman` are then `""` (AC-009-37). */
   contentDeleted?: boolean
+  /** Anyone can read it, signed out included (AC-006-87). */
+  isPublic?: boolean
 }
 
 /** What's shown in place of deleted text (AC-009-38). Never stored, so the words can change without a migration. */
@@ -297,19 +299,41 @@ export type QueuePage = {
   counts: Record<QueueTab, number>
 }
 
+/** The queue's `visibility` filter (AC-006-85). */
+export type QueueVisibility = 'public' | 'private'
+
+/** The Ticket Queue's "Show" menu, in order (AC-006-89). "All tickets" is the default and stays out of the URL. */
+export const QUEUE_SHOWS = [
+  { value: 'all', label: 'All tickets' },
+  { value: 'mine', label: 'My tickets' },
+  { value: 'public', label: 'Public' },
+  { value: 'private', label: 'Not public' },
+] as const
+
+export type QueueShow = (typeof QUEUE_SHOWS)[number]['value']
+
+/** What a Show option asks the API for (AC-006-89). */
+export function showParams(show: QueueShow): { mine?: boolean; visibility?: QueueVisibility } {
+  if (show === 'mine') return { mine: true }
+  if (show === 'public' || show === 'private') return { visibility: show }
+  return {}
+}
+
 export class SignedOutError extends Error {}
 
 /**
  * `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff.
- * `mine` narrows any role to the tickets the account filed (AC-006-19).
+ * `mine` narrows any role to the tickets the account filed (AC-006-19); `visibility` to public or non-public
+ * tickets within the reader's scope (AC-006-85).
  */
 export async function fetchTicketQueue(
-  query: { tab: QueueTab; q?: string; page: number; mine?: boolean },
+  query: { tab: QueueTab; q?: string; page: number; mine?: boolean; visibility?: QueueVisibility },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
   const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
   if (query.q) params.set('q', query.q)
   if (query.mine) params.set('mine', 'true')
+  if (query.visibility) params.set('visibility', query.visibility)
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',
