@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { createFreshAccount, signInFrom } from './keycloak-admin'
+import { createFreshAccount, deleteAccount, signInFrom } from './keycloak-admin'
 import { themeColor } from './tokens'
 
 // SPEC-004 (CHG-012): "My open tickets" on Home, against `docker compose up` with Keycloak. Runs in the mobile
@@ -129,54 +129,59 @@ async function reloadHomeUntilBadge(page: Page, summary: string, label: string) 
 test('AC-004-31 moderation and Public badges in My open tickets', async ({ page }, testInfo) => {
   test.setTimeout(90_000)
   const account = await createFreshAccount()
-  const run = `${testInfo.project.name} ${Date.now()}`
-  const heldSummary = `Home badge held ${run}`
-  const rejectedSummary = `Home badge rejected ${run}`
+  // The fresh Keycloak account is removed however the test ends (issue #109), as account.spec.ts removes its own.
+  try {
+    const run = `${testInfo.project.name} ${Date.now()}`
+    const heldSummary = `Home badge held ${run}`
+    const rejectedSummary = `Home badge rejected ${run}`
 
-  await page.context().clearCookies()
-  await signInFrom(page, '/', account.username, account.password)
-  await expect(page).toHaveURL(/\/account-type\?returnTo=%2F$/)
-  await page.getByRole('radio', { name: /^User/ }).check()
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page).toHaveURL(/localhost:\d+\/$/)
+    await page.context().clearCookies()
+    await signInFrom(page, '/', account.username, account.password)
+    await expect(page).toHaveURL(/\/account-type\?returnTo=%2F$/)
+    await page.getByRole('radio', { name: /^User/ }).check()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page).toHaveURL(/localhost:\d+\/$/)
 
-  const held = await fileMarked(page, heldSummary, 'spicy-hold')
-  await fileMarked(page, rejectedSummary, 'spicy-reject')
+    const held = await fileMarked(page, heldSummary, 'spicy-hold')
+    await fileMarked(page, rejectedSummary, 'spicy-reject')
 
-  await page.goto('/')
-  await reloadHomeUntilBadge(page, heldSummary, 'Pending review')
-  await reloadHomeUntilBadge(page, rejectedSummary, 'Not approved')
-  await expect(myRowFor(page, heldSummary).getByText('Public', { exact: true })).toHaveCount(0)
-  await expect(myRowFor(page, rejectedSummary).getByText('Public', { exact: true })).toHaveCount(0)
-  await expect(myRowFor(page, heldSummary).getByText('Not approved', { exact: true })).toHaveCount(0)
-  await expect(myRowFor(page, rejectedSummary).getByText('Pending review', { exact: true })).toHaveCount(0)
+    await page.goto('/')
+    await reloadHomeUntilBadge(page, heldSummary, 'Pending review')
+    await reloadHomeUntilBadge(page, rejectedSummary, 'Not approved')
+    await expect(myRowFor(page, heldSummary).getByText('Public', { exact: true })).toHaveCount(0)
+    await expect(myRowFor(page, rejectedSummary).getByText('Public', { exact: true })).toHaveCount(0)
+    await expect(myRowFor(page, heldSummary).getByText('Not approved', { exact: true })).toHaveCount(0)
+    await expect(myRowFor(page, rejectedSummary).getByText('Pending review', { exact: true })).toHaveCount(0)
 
-  for (const theme of THEMES) {
-    await page.emulateMedia({ colorScheme: theme })
-    await page.reload()
-    await expect(myRowFor(page, heldSummary).getByText('Pending review', { exact: true })).toBeVisible()
+    for (const theme of THEMES) {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.reload()
+      await expect(myRowFor(page, heldSummary).getByText('Pending review', { exact: true })).toBeVisible()
+      await expect(myRowFor(page, rejectedSummary).getByText('Not approved', { exact: true })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Trending articles' }).getByRole('listitem')).toHaveCount(5)
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(background).toBe(themeColor(theme, 'background'))
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(results.violations).toEqual([])
+    }
+    // AC-004-30: at 390px the badge stays with the state label and / has no horizontal scroll.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+    await signIn(page, MODERATOR)
+    await page.goto('/moderation')
+    const card = page.getByRole('article').filter({ has: page.getByRole('link', { name: held }) })
+    await card.getByRole('button', { name: 'Approve' }).click()
+    await expect(card).toHaveCount(0)
+
+    await page.context().clearCookies()
+    await signInFrom(page, '/', account.username, account.password)
+    await expect(page).toHaveURL(/localhost:\d+\/$/)
+    await expect(myRowFor(page, heldSummary).getByText('Public', { exact: true })).toBeVisible()
+    await expect(myRowFor(page, heldSummary).getByText('Pending review', { exact: true })).toHaveCount(0)
     await expect(myRowFor(page, rejectedSummary).getByText('Not approved', { exact: true })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Trending articles' }).getByRole('listitem')).toHaveCount(5)
-    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(background).toBe(themeColor(theme, 'background'))
-    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-    expect(results.violations).toEqual([])
+  } finally {
+    await deleteAccount(account.id)
   }
-  // AC-004-30: at 390px the badge stays with the state label and / has no horizontal scroll.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-
-  await signIn(page, MODERATOR)
-  await page.goto('/moderation')
-  const card = page.getByRole('article').filter({ has: page.getByRole('link', { name: held }) })
-  await card.getByRole('button', { name: 'Approve' }).click()
-  await expect(card).toHaveCount(0)
-
-  await page.context().clearCookies()
-  await signInFrom(page, '/', account.username, account.password)
-  await expect(page).toHaveURL(/localhost:\d+\/$/)
-  await expect(myRowFor(page, heldSummary).getByText('Public', { exact: true })).toBeVisible()
-  await expect(myRowFor(page, heldSummary).getByText('Pending review', { exact: true })).toHaveCount(0)
-  await expect(myRowFor(page, rejectedSummary).getByText('Not approved', { exact: true })).toBeVisible()
 })
 
 test('AC-004-31 signed out, Recent public tickets shows no badge', async ({ page }) => {
