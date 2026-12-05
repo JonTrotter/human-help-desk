@@ -38,6 +38,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
 | [CHG-034](#chg-034-observability-on-aws) | Observability on AWS: request logs with IDs, metric filters and five alarms | SPEC-013 (new), AC-013-1 to AC-013-13; SPEC-002, AC-002-19 (modified); SPEC-012, AC-012-8 and AC-012-35 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Specced |
+| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -430,6 +431,20 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `seed_run`; `llm_usage.use_case` allows `seed`
 - **Tests (planned):** `tickets/generator.rs` unit tests, `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (the seed request), `main.rs` tests (AC-006-57), opt-in `ac_006_69_live_smoke`, `lib/legal-content.test.ts` (AC-011-6)
 - **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 (this change next), Q407 (schedule), Q408 (switch), Q409 (prompt and plan), Q410 (moderation and the backlog pause), Q411 (spend), Q412 (authors and records), Q413 (the Terms sentence), Q414 (logs), Q415 (tests), Q416 (what's left out)
+
+## CHG-036: Suggested fixes
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys or cloud to build and test. Running it against the real model needs the keys chat already uses (CHG-029's `OPENROUTER_API_KEY`, CHG-028's `OPENAI_MODERATION_API_KEY`).
+
+- **Spec:** SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
+- **Change:** `changes/CHG-036-suggested-fixes/`
+- **API (planned):** `POST /api/tickets/suggestions` (same-origin, `{ "type", "summary" }`, `200` with `{ "status", "suggestions" }`, `no-store`)
+- **Backend (planned):** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (mounts it), `main.rs` (backend and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_budget`, stale `suggest` settlement)
+- **Config (planned):** `config/llm.json` (`useCases.suggest`)
+- **Frontend (planned):** `pages/ticket/SuggestedFixes.tsx`, rendered after Summary by `pages/NewTicketPage.tsx`; `fetchSuggestions` in `lib/tickets-api.ts`; the Privacy Policy and Terms of Use in `lib/legal-content.ts`
+- **Data (planned):** none new; `llm_usage.use_case` allows `suggest`. No suggestion or summary text is stored.
+- **Tests (planned):** `tickets/suggest.rs` unit tests, `tickets/tests/suggest.rs` (Postgres), `llm/tests/openrouter.rs` (the suggest request), opt-in `ac_006_84_live_smoke`, `pages/ticket/SuggestedFixes.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/ticket-suggestions.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-83).
+- **Decisions:** Q22, Q44, Q50, Q109, Q117, Q156, Q238, Q239, Q240, Q241, Q242, Q266, Q270, Q337, Q340, Q411, Q417 (this change next), Q418 (when and what's sent), Q419 (route and what's kept), Q420 (prompt), Q421 (per-account limits), Q422 (spend), Q423 (checks and screens), Q424 (the panel), Q425 (logs), Q426 (legal text), Q427 (tests), Q428 (what's left out)
 
 ## How to keep this current
 
