@@ -37,7 +37,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Specced |
-| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Specced |
+| [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -423,7 +423,7 @@ Shipped. While a signed-in bot types, Submit a Ticket asks the model for up to 3
 - **Spec:** SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified)
 - **Change:** `changes/archive/CHG-036-suggested-fixes/`
 - **API:** `POST /api/tickets/suggestions` (same-origin, `{ "type", "summary" }`, `200` with `{ "status", "suggestions" }`, `no-store`)
-- **Backend:** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (declares the module), `main.rs` (merges `tickets::suggest::router` with chat's provider and screen), (backend and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_budget`, stale `suggest` settlement)
+- **Backend:** `tickets/suggest.rs` (checks, per-account limits, `SUGGEST_PROMPT_VERSION`, parser and validator, screens, the log line), `tickets.rs` (declares the module), `main.rs` (merges `tickets::suggest::router` with chat's provider and screen), `llm.rs` (`SuggestConfig`), `llm/fake.rs` (`SUGGEST_POOL`, `llm-suggest-bad`), `chat/ledger.rs` (`suggest_gate`, stale `suggest` settlement)
 - **Config:** `config/llm.json` (`useCases.suggest`)
 - **Frontend:** `pages/ticket/SuggestedFixes.tsx`, rendered after Summary by `pages/NewTicketPage.tsx`; `fetchSuggestions` in `lib/tickets-api.ts`; the Privacy Policy and Terms of Use in `lib/legal-content.ts`
 - **Data:** none new; `llm_usage.use_case` allows `suggest`. No suggestion or summary text is stored.

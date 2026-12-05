@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { BOT_PERSONAS } from '../src/lib/bot-personas'
 import { breakArticle, OFFLINE_TEXT } from './break-article'
 import { themeColor } from './tokens'
@@ -265,4 +265,33 @@ for (const [label, accountType] of [['first choice', null], ['change', 'user']] 
       expect(results.violations).toEqual([])
     })
   }
+}
+
+// AC-006-83 (CHG-036): signed-in /tickets/new with the `fake` suggestions shown, 2 themes x 2 viewports. Signs in as
+// the seeded `user` through Keycloak; other specs share that account and may make a request `busy` (AC-006-72), so the
+// summary is retyped until suggestions arrive, as in ticket-suggestions.spec.ts.
+async function signInToTicketForm(page: Page) {
+  await page.goto('/tickets/new?type=incident')
+  await page.getByRole('link', { name: 'Sign in to continue' }).click()
+  await expect(page).toHaveURL(/^http:\/\/localhost:8081\/realms\/hhd\//)
+  await page.locator('#username').fill('user')
+  await page.locator('#password').fill('user-password-local-only')
+  await page.locator('#kc-login').click()
+  await expect(page.getByRole('button', { name: 'Submit Ticket' })).toBeVisible()
+}
+
+for (const theme of THEMES) {
+  test(`AC-006-83: /tickets/new signed in with suggestions shown has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await signInToTicketForm(page)
+    const panel = page.getByRole('region', { name: 'Suggested fixes' })
+    let n = 0
+    await expect(async () => {
+      n += 1
+      await page.getByLabel('Summary').fill(`Axe check for suggestions in the ${theme} theme ${n}`)
+      await expect(panel.getByText('LLM-generated').first()).toBeVisible({ timeout: 4_000 })
+    }).toPass({ timeout: 45_000, intervals: [5_000] })
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
 }

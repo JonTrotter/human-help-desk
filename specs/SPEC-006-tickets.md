@@ -623,7 +623,7 @@ Built by CHG-036 (`changes/archive/CHG-036-suggested-fixes/`). Code: `apps/api/s
 | AC-006-80 | `SuggestedFixes.test.tsx`: `AC-006-80 waits for a type and 12 characters`, `AC-006-80 requests 600 ms after the last change`, `AC-006-80 one in flight and 4 seconds apart`, `AC-006-80 never repeats a pair and drops stale answers`; `NewTicketPage.test.tsx`: `AC-006-80 the panel follows Summary and submitting doesn't wait` |
 | AC-006-81 | `SuggestedFixes.test.tsx`: `AC-006-81 shows each state's text`, `AC-006-81 labels each suggestion and shows the fine print`, `AC-006-81 off, 401 and 403 remove the panel`, `AC-006-81 renders suggestion text only` |
 | AC-006-82 | `e2e/ticket-suggestions.spec.ts` |
-| AC-006-83 | `e2e/a11y.spec.ts` (signed-in `/tickets/new` with suggestions) |
+| AC-006-83 | `e2e/a11y.spec.ts`: `AC-006-83: /tickets/new signed in with suggestions shown has no WCAG 2.2 AA axe violations in the light theme` (and dark) |
 | AC-006-84 | `ac_006_84_live_smoke` (opt-in) |
 | AC-010-2 | `ac_006_79_chat_message_cannot_reach_the_suggest_pool`, the existing `ac_010_2_*` tests unchanged |
 | AC-010-4 | `ac_010_4_suggest_envelope_loads`, `ac_010_4_envelopes_stay_under_the_cap` |
@@ -631,7 +631,7 @@ Built by CHG-036 (`changes/archive/CHG-036-suggested-fixes/`). Code: `apps/api/s
 | AC-011-5 | `lib/legal-content.test.ts`: `CHG-036 the Privacy Policy says what suggested fixes send` |
 | AC-011-6 | `lib/legal-content.test.ts`: `CHG-036 the Terms say suggested fixes are written by an AI model` |
 
-The signed-in axe check (AC-006-83) lives in `e2e/ticket-suggestions.spec.ts` next to the sign-in it needs, as the other signed-in `/tickets/new` axe checks live in `e2e/tickets.spec.ts`. The vendor-shape test is `ac_006_74_suggest_request_shape_at_the_vendor` in `llm/tests/openrouter.rs`; `ac_006_73_budget_pauses_through_the_route` adds a route-level `paused` check.
+The signed-in axe check (AC-006-83) is in `e2e/a11y.spec.ts`, which signs in as the seeded `user` through Keycloak for it. The vendor-shape test is `ac_006_74_suggest_request_shape_at_the_vendor` in `llm/tests/openrouter.rs`; `ac_006_73_budget_pauses_through_the_route` adds a route-level `paused` check.
 
 ## Modified by CHG-032 (onboarding account type)
 

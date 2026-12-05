@@ -1,12 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
 // SPEC-006 (CHG-036): suggested fixes on Submit a Ticket, against `docker compose up` with LLM_BACKEND=fake.
 // Other specs sign in as the same seeded `user` in parallel and may make a request `busy` (3 seconds apart, AC-006-72),
 // so the checks that need a specific answer retype the summary until it arrives.
 const USER = { username: 'user', password: 'user-password-local-only' }
-const THEMES = ['light', 'dark'] as const
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const NONE = 'No suggestions right now. You can still submit your ticket.'
 
 async function signInToForm(page: Page) {
@@ -63,15 +60,3 @@ test('AC-006-82: submitting while a slow suggestions request is in flight lands 
   await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Human is llm-slow on Mondays' })).toBeVisible()
 })
-
-for (const theme of THEMES) {
-  test(`AC-006-83: /tickets/new signed in with suggestions shown has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme })
-    await signInToForm(page)
-    await typeUntil(page, `Axe check for suggestions in the ${theme} theme`, async () => {
-      await expect(panel(page).getByText('LLM-generated').first()).toBeVisible({ timeout: 4_000 })
-    })
-    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-    expect(results.violations).toEqual([])
-  })
-}
