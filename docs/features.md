@@ -405,17 +405,17 @@ Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no k
 
 ## CHG-035: Scheduled seed generator
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys or cloud to build and test. Running it against the real model needs CHG-029's `OPENROUTER_API_KEY`; turning it on in AWS is a later gated change after CHG-030.
+Shipped, off by default. `SEED_GENERATOR=on` (with `LLM_BACKEND` set) starts it; turning it on in AWS is a later gated change after CHG-030.
 
-- **Spec:** SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-6 (modified)
-- **Change:** `changes/CHG-035-scheduled-seed-generator/`
+- **Spec:** `specs/SPEC-006-tickets.md`, AC-006-57 to AC-006-69 (section "Scheduled seed generator (CHG-035)"); SPEC-010, AC-010-2, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-6 (modified)
+- **Change:** `changes/archive/CHG-035-scheduled-seed-generator/`
 - **API:** none new. Generated tickets and replies are ordinary tickets on the existing routes, moderated by the existing worker.
-- **Backend (planned):** `tickets/generator.rs` (`SEED_GENERATOR`, slots, plan, `SEED_PROMPT_VERSION`, parser and validator, insert, the periodic task), `tickets/generator/topics.rs` (`TOPICS`), `llm.rs` (`SeedConfig`), `llm/fake.rs` (`SEED_POOL`), `chat/ledger.rs` (`seed_budget`, stale `seed` settlement), `chat.rs` (pruning `seed_run`), `main.rs` (config and spawn)
-- **Config (planned):** `config/llm.json` (`useCases.seed`), `compose.yaml` (`SEED_GENERATOR: ${SEED_GENERATOR:-}`)
-- **Frontend (planned):** the Terms of Use's `about` paragraph in `lib/legal-content.ts`
-- **Data (planned):** `seed_run`; `llm_usage.use_case` allows `seed`
-- **Tests (planned):** `tickets/generator.rs` unit tests, `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (the seed request), `main.rs` tests (AC-006-57), opt-in `ac_006_69_live_smoke`, `lib/legal-content.test.ts` (AC-011-6)
-- **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 (this change next), Q407 (schedule), Q408 (switch), Q409 (prompt and plan), Q410 (moderation and the backlog pause), Q411 (spend), Q412 (authors and records), Q413 (the Terms sentence), Q414 (logs), Q415 (tests), Q416 (what's left out)
+- **Backend:** `apps/api/src/tickets/generator.rs` (`seed_generator`, `slot_start`, `plan`, `user_turn`, `request`, `SEED_PROMPT_VERSION`, `parse`, `Generator::check`, `spawn_generator`), `tickets/generator/topics.rs` (`TOPICS`), `llm.rs` (`SeedConfig`), `llm/fake.rs` (`SEED_POOL`, `seed_reply`), `chat/ledger.rs` (`seed_budget`, `settle_stale_seed`), `chat.rs` (`prune_expired` prunes `seed_run`), `main.rs` (parses `SEED_GENERATOR`, spawns after the purger)
+- **Config:** `config/llm.json` (`useCases.seed`), `compose.yaml` (`SEED_GENERATOR: ${SEED_GENERATOR:-}`)
+- **Frontend:** the Terms of Use's `about` paragraph in `lib/legal-content.ts`
+- **Data:** `apps/api/migrations/20261216000001_seed_generator.sql` (`seed_run`, one row per slot; `llm_usage.use_case` allows `seed`). Generated rows are authored by `system:gen:<handle>` and start `pending`.
+- **Tests:** `tickets/generator/tests.rs` (pure), `tickets/tests/generator.rs` (Postgres), `llm/tests/openrouter.rs` (`ac_006_65_seed_request_shape_at_the_vendor`, opt-in `ac_006_69_live_smoke`), `llm.rs` and `chat/ledger.rs` tests (AC-010-4, budgets), `main.rs` tests (AC-006-57), `lib/legal-content.test.ts` (AC-011-6)
+- **Decisions:** Q44, Q51, Q141, Q147, Q151, Q212, Q213, Q238, Q241, Q242, Q257, Q272 to Q275, Q283, Q340, Q343, Q406 to Q416
 
 ## CHG-036: Suggested fixes
 

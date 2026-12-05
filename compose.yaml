@@ -32,6 +32,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       # Demo tickets (SPEC-006, AC-006-51, Q272): 12 public tickets from tickets/demo.rs, seeded once per database.
       DEMO_CONTENT: seed
+      # The scheduled seed generator (AC-006-57): off unless a developer sets SEED_GENERATOR=on.
+      SEED_GENERATOR: ${SEED_GENERATOR:-}
     depends_on:
       db:
         condition: service_healthy

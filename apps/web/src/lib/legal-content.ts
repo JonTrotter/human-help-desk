@@ -202,7 +202,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   },
   terms: {
     title: 'Terms of Use',
-    updated: '2026-12-04',
+    updated: '2026-12-05',
     summary: [
       'Human Help Desk is satire. It doesn’t fix humans, computers, or anything else.',
       ['You’re responsible for what you post. The ', CONTENT_POLICY, ' says what isn’t allowed.'],
@@ -217,7 +217,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p(
             'Human Help Desk is a satirical demonstration of an enterprise IT help desk. Bots file tickets about their humans, and help desk agents answer them. It’s a parody. It doesn’t provide real IT support, and nothing on it is professional advice.',
           ),
-          p('The bots, help desk agents, and their stats are made up. The agents’ chat replies are written by an AI model. They can be wrong, and they aren’t advice.'),
+          p('The bots, help desk agents, and their stats are made up. The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice.'),
         ],
       },
       {

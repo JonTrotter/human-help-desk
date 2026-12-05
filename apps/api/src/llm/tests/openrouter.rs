@@ -261,3 +261,66 @@ async fn ac_010_41_live_smoke() {
     let log = String::from_utf8_lossy(&c.0.lock().unwrap()).into_owned();
     assert!(!log.contains("\"level\":\"ERROR\""), "{log}");
 }
+
+/// AC-006-65, AC-010-4: the seed request through the mock vendor. Same model, reasoning and hosts as chat, the seed
+/// output limit, the fixed system prompt and one user turn, and no extra fields.
+#[tokio::test]
+async fn ac_006_65_seed_request_shape_at_the_vendor() {
+    use crate::tickets::generator::{plan, request, SEED_SYSTEM_PROMPT};
+    let mock = Mock::start().await;
+    mock.chat(Scripted::sse(&fixture("openrouter-stream-ok.sse"), 4096));
+    mock.chat(Scripted::sse(&fixture("openrouter-stream-ok.sse"), 4096));
+    let seed = super::SeedConfig::load(CONFIG_JSON, BACKEND).unwrap();
+    let req = request(&plan(1_796_428_800), &seed);
+    let p = provider(&mock);
+    p.stream(req.clone()).collect::<Vec<_>>().await;
+    run(&p, "hi").await;
+    let seen = mock.seen();
+    let (s, chat) = (&seen[0].body, &seen[1].body);
+    let mut keys: Vec<_> = s.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["max_tokens", "messages", "model", "provider", "reasoning", "stream"]);
+    // The vendor gets maxOutputTokens plus the reasoning allowance, as chat does (AC-010-26).
+    assert_eq!((s["model"].as_str(), s["max_tokens"].as_u64()), (Some("openai/gpt-oss-120b"), Some(1200 + 500)));
+    assert_eq!(chat["max_tokens"].as_u64(), Some(300 + 500));
+    assert_eq!((&s["reasoning"], &s["provider"]), (&chat["reasoning"], &chat["provider"]), "the chat entry's reasoning and hosts");
+    let messages = s["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["content"].as_str(), Some(SEED_SYSTEM_PROMPT));
+    assert_eq!(messages[1]["content"].as_str(), Some(req.turns[0].text.as_str()));
+}
+
+/// AC-006-69: opt-in. Without `HHD_LIVE_LLM=1` and `OPENROUTER_API_KEY` it prints a skip line and passes. It never
+/// fails: it prints each run's outcome and the first failed rule.
+#[tokio::test(flavor = "current_thread")]
+async fn ac_006_69_live_smoke() {
+    use crate::tickets::generator::{parse, plan, request, SLOT_SECS};
+    let live = std::env::var("HHD_LIVE_LLM").as_deref() == Ok("1");
+    let key = std::env::var("OPENROUTER_API_KEY").ok().filter(|v| !v.trim().is_empty());
+    let (Some(key), true) = (key, live) else {
+        println!("ac_006_69_live_smoke skipped: set HHD_LIVE_LLM=1 and OPENROUTER_API_KEY to run it");
+        return;
+    };
+    let (Ok(seed), Ok(cfg)) = (super::SeedConfig::load(CONFIG_JSON, BACKEND), ChatConfig::load(CONFIG_JSON, BACKEND)) else {
+        println!("ac_006_69_live_smoke: config didn't load");
+        return;
+    };
+    let Ok(p) = OpenRouterProvider::new(ApiKey::new(key), OpenRouterSettings::from_config(&cfg)) else {
+        println!("ac_006_69_live_smoke: couldn't build the provider");
+        return;
+    };
+    for i in 0..3 {
+        let plan = plan(1_796_428_800 + i * SLOT_SECS);
+        let items: Vec<_> = tokio::time::timeout(Duration::from_secs(90), p.stream(request(&plan, &seed)).collect()).await.unwrap_or_default();
+        let text: String = items.iter().filter_map(|c| match c { Ok(Chunk::Delta(d)) => Some(d.as_str()), _ => None }).collect();
+        let outcome = if items.iter().any(|c| c.is_err()) || items.is_empty() {
+            "llm_error".to_owned()
+        } else {
+            match parse(&text, &plan) {
+                Ok(_) => "generated".to_owned(),
+                Err(rule) => format!("invalid_output ({rule})"),
+            }
+        };
+        println!("ac_006_69_live_smoke run {i}: {outcome}");
+    }
+}
