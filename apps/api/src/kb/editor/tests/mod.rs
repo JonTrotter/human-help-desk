@@ -1442,3 +1442,59 @@ async fn ac_009_28_kb_revisions_reject_the_new_decisions() {
     })
     .await
 }
+
+// ---- `is_author` in the editor's queries (issue #91, AC-003-46) ----
+
+/// An editor session carrying a `system:` subject (written straight in; the callback refuses one, AC-003-47) never
+/// owns that subject's revisions: it can't see an unpublished article through them, read or change their draft,
+/// submit it, or see their unpublished revisions. Each assertion failed before the sweep.
+#[tokio::test]
+async fn ac_003_46_a_system_subject_is_never_the_author_of_kb_revisions() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let sys = h.session("system:gen:kb", "Gen Editor", &["employee"]).await;
+        // An unpublished new article, and a published one with a pending revision and a draft.
+        let (new, _) = h.create(&r.emp, "Secret new article").await;
+        let (_, _, d) = h.save(&r.emp, "KB0000007", fields("Pending"), Value::Null).await;
+        h.submit(&r.emp, "KB0000007", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.save(&r.emp, "KB0000007", fields("Draft"), Value::Null).await;
+        h.exec_sql("UPDATE kb_revision SET author_subject = 'system:gen:kb' WHERE author_subject = 'emp'").await;
+        h.exec_sql("UPDATE kb_article SET created_by_subject = 'system:gen:kb' WHERE created_by_subject = 'emp'").await;
+
+        // `visible_article`: the unpublished article is 404, like any other editor's.
+        let (s, _, b) = h.get(Some(&sys), &format!("/api/kb/articles/{new}/draft")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{b}");
+        // `load_draft` and the waiting list: none of it is returned.
+        let (s, _, b) = h.get(Some(&sys), "/api/kb/articles/KB0000007/draft").await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert!(b["draft"].is_null(), "{b}");
+        assert_eq!(b["waiting"], json!([]));
+        // The submit's draft lookup: there's no draft to submit.
+        let lock: i32 = sqlx::query_scalar("SELECT lock_version FROM kb_revision WHERE status = 'draft' AND article_id = 7")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        let (s, _, b) = h.submit(&sys, "KB0000007", lock.into(), Value::Null).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{b}");
+        // The save's `UPDATE`: the draft is not changed.
+        let (s, _, b) = h.save(&sys, "KB0000007", fields("Overwritten"), json!(lock)).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{b}");
+        let title: String = sqlx::query_scalar("SELECT title FROM kb_revision WHERE status = 'draft' AND article_id = 7")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(title, "Draft");
+        // The history filter: only the published revision.
+        let (_, _, b) = h.get(Some(&sys), "/api/kb/articles/KB0000007/revisions").await;
+        assert_eq!(b["total"], 1, "{b}");
+        let (s, _, _) = h.get(Some(&sys), "/api/kb/articles/KB0000007/revisions/2").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    })
+    .await
+}
+
+impl H {
+    async fn exec_sql(&self, sql: &str) {
+        sqlx::query(sql).execute(&self.pool).await.unwrap();
+    }
+}
