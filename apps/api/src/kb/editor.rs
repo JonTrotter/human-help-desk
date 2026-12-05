@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use sqlx::postgres::PgPool;
 
 use super::{parse_number, CATEGORIES};
-use crate::auth::{Auth, CurrentUser};
+use crate::auth::{is_author_sql, Auth, CurrentUser};
 
 /// Revisions waiting for review, per author, across the KB (AC-001-45).
 pub const REVIEW_LIMIT: i64 = 10;
@@ -276,12 +276,13 @@ struct ArticleRef {
 
 async fn visible_article(pool: &PgPool, number: &str, user: &CurrentUser) -> Result<Option<ArticleRef>, sqlx::Error> {
     let Some(id) = parse_number(number) else { return Ok(None) };
-    let row: Option<(i32, bool, Option<i64>, Option<i32>)> = sqlx::query_as(
+    let row: Option<(i32, bool, Option<i64>, Option<i32>)> = sqlx::query_as(&format!(
         "SELECT a.id, a.published, a.live_revision_id, l.revision FROM kb_article a \
          LEFT JOIN kb_revision l ON l.id = a.live_revision_id \
          WHERE a.id = $1 AND (a.published OR $3 \
-               OR EXISTS (SELECT 1 FROM kb_revision r WHERE r.article_id = a.id AND r.author_subject = $2))",
-    )
+               OR EXISTS (SELECT 1 FROM kb_revision r WHERE r.article_id = a.id AND {}))",
+        is_author_sql("r.author_subject", "$2")
+    ))
     .bind(id as i32)
     .bind(&user.subject)
     .bind(user.sees_unpublished())
@@ -316,7 +317,8 @@ async fn load_draft<'e, E: sqlx::PgExecutor<'e>>(ex: E, article: i32, subject: &
         "SELECT d.title, d.category, d.summary, d.applies_to, d.symptoms, d.cause, d.resolution, d.note, d.lock_version, \
                 b.revision AS base_revision, to_char(d.updated_at AT TIME ZONE 'UTC', {ISO}) AS saved_at \
          FROM kb_revision d LEFT JOIN kb_revision b ON b.id = d.base_revision_id \
-         WHERE d.article_id = $1 AND d.author_subject = $2 AND d.status = 'draft'"
+         WHERE d.article_id = $1 AND {own} AND d.status = 'draft'",
+        own = is_author_sql("d.author_subject", "$2")
     ))
     .bind(article)
     .bind(subject)
@@ -348,10 +350,11 @@ async fn editor_state(pool: &PgPool, number: &str, user: &CurrentUser) -> Result
         None
     };
     let draft = load_draft(pool, a.id, &user.subject).await?.map(draft_json);
-    let waiting: Vec<(i32, String)> = sqlx::query_as(
-        "SELECT revision, status FROM kb_revision WHERE article_id = $1 AND author_subject = $2 \
+    let waiting: Vec<(i32, String)> = sqlx::query_as(&format!(
+        "SELECT revision, status FROM kb_revision WHERE article_id = $1 AND {} \
          AND status IN ('pending', 'held') ORDER BY revision DESC",
-    )
+        is_author_sql("author_subject", "$2")
+    ))
     .bind(a.id)
     .bind(&user.subject)
     .fetch_all(pool)
@@ -512,11 +515,12 @@ async fn save_tx(pool: &PgPool, a: &ArticleRef, user: &CurrentUser, f: &Fields, 
     let saved = match lock {
         None => insert_draft(&mut tx, a.id, a.live_revision_id, user, f).await?,
         Some(n) => {
-            sqlx::query(
+            sqlx::query(&format!(
                 "UPDATE kb_revision SET title = $4, category = $5, summary = $6, applies_to = $7, symptoms = $8, \
                         cause = $9, resolution = $10, note = $11, lock_version = lock_version + 1, updated_at = now() \
-                 WHERE article_id = $1 AND author_subject = $2 AND status = 'draft' AND lock_version = $3",
-            )
+                 WHERE article_id = $1 AND {} AND status = 'draft' AND lock_version = $3",
+                is_author_sql("author_subject", "$2")
+            ))
             .bind(a.id)
             .bind(&user.subject)
             .bind(n)
@@ -588,10 +592,11 @@ async fn submit_tx(
     .bind(article)
     .fetch_one(&mut *tx)
     .await?;
-    let draft: Option<(i64, i32, Option<i64>)> = sqlx::query_as(
+    let draft: Option<(i64, i32, Option<i64>)> = sqlx::query_as(&format!(
         "SELECT id, lock_version, base_revision_id FROM kb_revision \
-         WHERE article_id = $1 AND author_subject = $2 AND status = 'draft' FOR UPDATE",
-    )
+         WHERE article_id = $1 AND {} AND status = 'draft' FOR UPDATE",
+        is_author_sql("author_subject", "$2")
+    ))
     .bind(article)
     .bind(&user.subject)
     .fetch_optional(&mut *tx)
@@ -678,9 +683,14 @@ fn revision_json(r: &RevisionRow, user: &CurrentUser) -> Value {
     })
 }
 
-/// The visible-revision filter (AC-001-47): no drafts; unpublished ones only for their author or `sees_unpublished`.
-const VISIBLE: &str = "r.article_id = $1 AND r.status <> 'draft' \
-                       AND (r.status = 'published' OR r.author_subject = $2 OR $3)";
+/// The visible-revision filter (AC-001-47): no drafts; unpublished ones only for their author (through
+/// `is_author_sql`, AC-003-46) or `sees_unpublished`.
+fn visible() -> String {
+    format!(
+        "r.article_id = $1 AND r.status <> 'draft' AND (r.status = 'published' OR {} OR $3)",
+        is_author_sql("r.author_subject", "$2")
+    )
+}
 
 fn revision_select() -> String {
     format!(
@@ -690,7 +700,8 @@ fn revision_select() -> String {
          FROM kb_revision r JOIN kb_article a ON a.id = r.article_id \
          LEFT JOIN LATERAL (SELECT moderator_name, created_at FROM moderation_decision md \
                             WHERE md.kb_revision_id = r.id ORDER BY md.created_at DESC, md.id DESC LIMIT 1) d ON true \
-         WHERE {VISIBLE}",
+         WHERE {visible}",
+        visible = visible(),
         deleted = crate::moderation::retention::content_deleted_sql("r.status", false)
     )
 }
@@ -714,7 +725,7 @@ async fn list_revisions(
     let Ok(page) = query.map_err(|_| ()).and_then(|Query(pairs)| crate::moderation::parse_page(&pairs)) else {
         return error(StatusCode::BAD_REQUEST, "Enter a page number of 1 or more.");
     };
-    let total: Result<i64, _> = sqlx::query_scalar(&format!("SELECT count(*) FROM kb_revision r WHERE {VISIBLE}"))
+    let total: Result<i64, _> = sqlx::query_scalar(&format!("SELECT count(*) FROM kb_revision r WHERE {}", visible()))
         .bind(article.id)
         .bind(&user.subject)
         .bind(user.sees_unpublished())

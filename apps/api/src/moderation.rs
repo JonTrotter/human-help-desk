@@ -375,6 +375,7 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
         reasons.push(Reason { code: KB_REVIEW, category: None, score: None, threshold: None });
     }
     QueueItem {
+        // Marks what `decide_item` refuses, so it uses the same plain equality (issue #91).
         is_own: r.author_subject == subject,
         kind: r.kind,
         id: r.id,
@@ -537,6 +538,7 @@ async fn decide_item(
         Ok(None) => return not_found(),
         Err(e) => return unavailable(e),
     };
+    // A refusal, so it stays plain equality: `is_author` would let a `system:` subject decide its own (issue #91).
     if author == user.subject {
         return error(StatusCode::FORBIDDEN, OWN_CONTENT);
     }

@@ -229,7 +229,8 @@ pub async fn file_appeal(
         Ok(_) => return not_found(),
         Err(e) => return unavailable(e),
     };
-    if item.author_subject != user.subject {
+    // Only the author appeals, through `is_author`, so a `system:` item has no one who can (AC-003-46).
+    if !user.is_author(&item.author_subject) {
         return error(StatusCode::FORBIDDEN, ONLY_AUTHOR);
     }
     let Ok(bytes) = to_bytes(body, APPEAL_MAX_BYTES).await else {
@@ -544,6 +545,7 @@ pub async fn decide_appeal(
     let Some((kind, ticket, reply, author, status, original)) = row else {
         return not_found();
     };
+    // A refusal, so it stays plain equality: `is_author` would let a `system:` subject decide its own (issue #91).
     if author == user.subject {
         return error(StatusCode::FORBIDDEN, OWN_CONTENT);
     }

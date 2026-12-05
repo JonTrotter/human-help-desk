@@ -26,6 +26,7 @@ let list401: boolean
 let fetchMock: ReturnType<typeof vi.fn>
 let desktop: boolean
 let deletedFirst = false
+let meHangs = false
 
 const json = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
@@ -45,6 +46,7 @@ beforeEach(() => {
   list401 = false
   desktop = true
   deletedFirst = false
+  meHangs = false
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1024px') ? desktop : false,
     media: query,
@@ -53,7 +55,10 @@ beforeEach(() => {
   }))
   fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
+    if (url.pathname === '/api/me') {
+      if (meHangs) return new Promise<Response>(() => {})
+      return me ? json(200, me) : json(401, { error: 'x' })
+    }
     if (url.pathname === '/api/tickets') {
       if (list401 || (!me && url.searchParams.has('mine'))) return json(401, { error: 'x' })
       if (failList) return json(500, { error: 'x' })
@@ -398,6 +403,29 @@ describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)',
     renderAt('/tickets')
     await screen.findByRole('link', { name: 'Human issue number 2' })
     expect(screen.queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('AC-006-90 shows no badge while sign-in status is loading (desktop %s) (issue #95)', async (wide) => {
+    desktop = wide
+    meHangs = true
+    renderAt('/tickets')
+    await screen.findByRole('link', { name: 'Human issue number 2' })
+    expect(screen.queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
+  })
+
+  it('AC-006-89 AC-006-86 signed out, show=private sends no request and shows the empty page (issue #95)', async () => {
+    me = null
+    renderAt('/tickets?tab=all&show=private')
+    expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: 'All (0)' })).toHaveAttribute('aria-current', 'page')
+    expect(listCalls()).toHaveLength(0)
+  })
+
+  it('AC-006-89 show=private waits for sign-in status, then asks for private once', async () => {
+    renderAt('/tickets?show=private')
+    await screen.findByRole('table')
+    expect(listCalls().map((u) => u.searchParams.get('visibility'))).toEqual(['private'])
   })
 
   it.each([

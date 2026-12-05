@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::postgres::PgPool;
 
-use crate::auth::{can_read, shows_author_name, Auth, CurrentUser};
+use crate::auth::{can_read, is_author_sql, shows_author_name, Auth, CurrentUser};
 use crate::moderation::retention;
 
 /// Ticket bodies over this many bytes get `413` (AC-006-2). A 4000-scalar description of 4-byte characters is
@@ -399,7 +399,7 @@ async fn get_ticket(
     };
     // Replies are read only after the read check passes (AC-006-23).
     // Which replies a reader gets is its own rule, apart from names (AC-006-41 as modified by CHG-032).
-    let full_reader = viewer.is_some_and(|u| u.subject == row.author_subject || u.is_staff());
+    let full_reader = viewer.is_some_and(|u| u.is_author(&row.author_subject) || u.is_staff());
     let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
         Ok(r) => r,
         Err(e) => return unavailable(e),
@@ -463,11 +463,12 @@ async fn author_appeals(
 ) -> Result<Option<crate::moderation::appeals::AuthorAppeal>, sqlx::Error> {
     use crate::moderation::{appeals::author_appeal, Kind};
     let Some(user) = viewer else { return Ok(None) };
-    let own: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND r.author_subject = $2 \
+    let own: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND {} \
            AND (r.moderation_status = 'rejected' \
                 OR EXISTS (SELECT 1 FROM moderation_appeal a WHERE a.item_kind = 'reply' AND a.reply_id = r.id))",
-    )
+        is_author_sql("r.author_subject", "$2")
+    ))
     .bind(&row.number)
     .bind(&user.subject)
     .fetch_all(pool)
@@ -475,7 +476,7 @@ async fn author_appeals(
     for reply in replies.iter_mut().filter(|r| own.contains(&r.id)) {
         reply.appeal = author_appeal(pool, Kind::Reply, None, Some(reply.id)).await?;
     }
-    if row.author_subject != user.subject {
+    if !user.is_author(&row.author_subject) {
         return Ok(None);
     }
     author_appeal(pool, Kind::Ticket, Some(&row.number), None).await
@@ -649,18 +650,20 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
     }
 }
 
-/// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope, `$3` whether published
-/// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the
-/// visibility (`NULL`, `public` or `private`), ANDed after the scope so it only narrows it (AC-006-85). Every value
-/// is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+/// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope (tested through
+/// `is_author_sql`, so a `system:` row is never the reader's own, AC-003-46), `$3` whether published tickets are in
+/// scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the visibility
+/// (`NULL`, `public` or `private`, cast to `text` at every use), ANDed after the scope so it only narrows it
+/// (AC-006-85). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
 fn list_where() -> String {
     format!(
-        "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
+        "($1::bool OR {own} OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
-          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {})) \
-     AND ($6::text IS NULL OR ($6 = 'public' AND is_public) OR ($6 = 'private' AND NOT is_public))",
-        retention::content_deleted_sql("moderation_status", true)
+          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {deleted})) \
+     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public))",
+        own = is_author_sql("author_subject", "$2::text"),
+        deleted = retention::content_deleted_sql("moderation_status", true)
     )
 }
 

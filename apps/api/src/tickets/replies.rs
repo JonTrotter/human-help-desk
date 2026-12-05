@@ -18,7 +18,7 @@ use super::{
     error, is_ticket_number, no_store, not_found, unavailable, ApiError, FieldError,
     TICKET_MAX_BYTES,
 };
-use crate::auth::{can_read, Auth, CurrentUser};
+use crate::auth::{can_read, is_author_sql, Auth, CurrentUser};
 use crate::moderation::retention;
 
 /// Reply bodies over this many bytes get `413` (AC-006-21). 2,000 astral characters sent as `\uXXXX\uXXXX`
@@ -114,14 +114,16 @@ pub async fn fetch_replies(
     full_reader: bool,
 ) -> Result<Vec<ReplyDto>, sqlx::Error> {
     let deleted = retention::content_deleted_sql("moderation_status", true);
+    // The author test is `is_author` in SQL, so a `system:` reply is never the reader's own (AC-003-46).
+    let own = is_author_sql("author_subject", "$2::text");
     // Deleted text is blanked in the read, so it's masked from day 30 even before the purge runs (AC-009-37).
     sqlx::query_as::<_, ReplyDto>(&format!(
         "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \
-                CASE WHEN author_subject <> 'system:deleted' AND ($3::bool OR author_subject = $2::text) THEN author_name END AS author_name, \
+                CASE WHEN author_subject <> 'system:deleted' AND ($3::bool OR {own}) THEN author_name END AS author_name, \
                 author_role, moderation_status, is_public, {deleted} AS content_deleted, \
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
          FROM ticket_reply WHERE ticket_number = $1 \
-           AND (is_public OR ($4::bool AND (moderation_status = 'published' OR author_subject = $2::text OR $3::bool))) \
+           AND (is_public OR ($4::bool AND (moderation_status = 'published' OR {own} OR $3::bool))) \
          ORDER BY created_at, id"
     ))
     .bind(number)
