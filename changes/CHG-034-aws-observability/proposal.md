@@ -11,8 +11,8 @@ Q102 and Q103 left observability for later, and four decisions since parked thei
 The site is a solo, low-traffic portfolio piece with about $14 a month of headroom (Q305, Q345). So this change does the smallest useful thing with what's already free: it makes the app's logs good enough to count, counts them with CloudWatch metric filters, and emails Jon through five alarms. Everything stays inside CloudWatch's always-free tier (10 custom metrics, 10 alarm metrics, 5 GB of logs). Q102's cloud-neutral OpenTelemetry backend and Q103's SLOs stay later changes; nothing here gets in their way (Q394).
 
 The app's logs today also have two gaps this change closes:
-- **Requests aren't logged at all.** `TraceLayer::new_for_http()` writes its request spans at `DEBUG`, below the `info` filter, so a request leaves no line unless it fails with a `5xx`.
-- **When one fails, the line carries the full URI.** The `5xx` line's span holds `uri`, query string included. A failed `GET /api/auth/callback?code=…&state=…` would put an authorization code and its state into CloudWatch for 14 days.
+- **Requests aren't logged.** `TraceLayer::new_for_http()` creates its request spans and events at `DEBUG`, below the `info` filter, so a request leaves no line, and a `5xx` leaves only a bare "response failed" with no route or status.
+- **Turning them on would log the full URI.** The only way to see requests today is raising the level (`RUST_LOG=tower_http=debug`), and then every line carries the span's `uri`, query string included: a `GET /api/auth/callback?code=…&state=…` would put an authorization code and its state into CloudWatch for 14 days.
 
 **Trust boundary.** Logs are a second copy of what visitors do, kept outside the database and outside export and deletion (CHG-033). This change decides what may never reach them, gives `hhd-tofu` new permissions, and lets CloudWatch publish to the alert topic.
 
@@ -105,7 +105,7 @@ flowchart LR
   sns -- email --> jon[Jon]
 ```
 
-- **The request line.** One middleware, outermost, so the `408`, `413`, `404` and panic `500` responses pass through it (it replaces `TraceLayer` in `with_layers`). It reads `MatchedPath` from the response's request extensions (`spa` when there is none), creates a `request` span holding only `request_id`, runs the inner service inside it, then writes the line and sets `x-request-id`. Random bits come from `rand`, already a dependency, so no new crate is added. A sample line:
+- **The request line.** One middleware, outermost, so the `408`, `413`, `404` and panic `500` responses pass through it (it replaces `TraceLayer` in `with_layers`). It reads `MatchedPath` from the request, which axum sets before `Router::layer` middleware runs (`spa` when there is none), creates a `request` span holding only `request_id`, runs the inner service inside it, then writes the line and sets `x-request-id`. Random bits come from `rand`, already a dependency, so no new crate is added. A sample line:
 
   ```json
   {"timestamp":"2026-12-05T10:00:00.000Z","level":"INFO","fields":{"message":"request","method":"GET","route":"/api/tickets/{number}","status":200,"latency_ms":12,"request_id":"4f1c…"},"target":"hhd_api::observe","span":{"request_id":"4f1c…","name":"request"},"spans":[…]}
