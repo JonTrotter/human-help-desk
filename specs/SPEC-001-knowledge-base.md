@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,7 +13,7 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183]
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
@@ -126,7 +126,7 @@ Living criteria are added here by change folders in `changes/`.
   4. the caller already has 10 revisions `pending` or `held` across the KB, counting revisions the classifier rejected in the last 24 hours with no Moderator decision (so a rejected submission doesn't free its slot at once): `409` with `code: "review_limit"` and "You have 10 changes waiting for review. Submit more after a moderator reviews them."
 
   Then the draft becomes `pending` with the next `revision` number for the article, `submitted_at` and `moderation_retry_at` set to now and `moderation_attempts` 0, and the worker is woken after commit (AC-009-6). A submitted revision's fields are never changed again.
-- **AC-001-46**: A revision that isn't approved shall never change the live article. Until a Moderator approves a revision (AC-009-23), `GET /api/kb/articles`, `GET /api/kb/categories`, `GET` and `HEAD /api/kb/articles/:number`, related articles and feedback keep reading `kb_article`'s live content, whatever drafts, `pending`, `held` or `rejected` revisions exist. Approval copies the revision's fields into `kb_article`, sets `published = true`, `live_revision_id` and `updated_at`, and leaves `views`, `helpful_yes` and `helpful_no` unchanged.
+- **AC-001-46**: A revision that isn't approved shall never change the live article. Until a Moderator approves a revision (AC-009-23), `GET /api/kb/articles`, `GET /api/kb/categories`, `GET` and `HEAD /api/kb/articles/:number`, related articles, feedback and `POST /api/kb/matches` (AC-001-60, CHG-039) keep reading `kb_article`'s live content, whatever drafts, `pending`, `held` or `rejected` revisions exist. Approval copies the revision's fields into `kb_article`, sets `published = true`, `live_revision_id` and `updated_at`, and leaves `views`, `helpful_yes` and `helpful_no` unchanged.
 - **AC-001-47**: When an editor, or an account that `sees_unpublished()`, requests `GET /api/kb/articles/:number/revisions?page=N`, the API shall return `200` with `{ items, total, page }`, newest revision first, 20 per page, each item `{ revision, status, live, authorName, submittedAt, reviewedBy, reviewedAt }`. `GET /api/kb/articles/:number/revisions/:rev` shall return one revision: those keys plus `number`, `baseRevision` and the fields, with `category` as `{ slug, name }`.
   - `published` revisions are visible to every caller who passes AC-001-39.
   - `pending`, `held` and `rejected` revisions are visible only to their author and to accounts that `sees_unpublished()` (AC-009-9). Anyone else gets no row and no count, and the same `404` for `:rev`.
@@ -209,8 +209,57 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-004 (archived in `changes/archive/CHG-004-kb-article/`): added AC-001-21 to AC-001-31 (the article API, view counts, feedback, seed bodies and the `/kb/:number` page) and set `trust-boundary: true`.
 - CHG-005 (archived in `changes/archive/CHG-005-api-hardening/`): added AC-001-32 to AC-001-36 (feedback content type, `HEAD` without a view and `no-store`, the request timeout, JSON 404 for bad path encoding, and a not-found page that doesn't echo malformed numbers). Still `trust-boundary: true`.
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): extended AC-001-9 so the `/kb` search is driven by `q` in the URL, and added AC-001-37 and AC-001-38 (cleaning and capping that `q`, from the PR #38 security review).
+- CHG-039 (archived in `changes/archive/CHG-039-kb-matches-on-submit/`): added AC-001-59 to AC-001-62 (`POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket) and modified AC-001-46. See "Matching articles on Submit a Ticket (CHG-039)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
 - **AC-001-47** (modified): who may read revision history doesn't change (`can_edit_kb()` or `sees_unpublished()`). Each item's `authorName` is `null` unless the reader is that revision's author or `sees_unpublished()` (a Moderator or an Admin), and `reviewedBy` is `null` unless the reader `sees_unpublished()`. So an Agent reads the history of an article, with every status, time and field, but sees only their own name on it (Q378).
 - **AC-001-53 and AC-001-55** (modified): when `authorName` is `null`, the KB Editor's Revision history entry and the revision page's meta caption leave the name and its middle dot out, rendering no "Unknown" or placeholder, like AC-006-45. When `reviewedBy` is `null`, the revision page shows "Reviewed · time" instead of "Reviewed by Name · time".
+
+## Matching articles on Submit a Ticket (CHG-039)
+
+Change: `changes/archive/CHG-039-kb-matches-on-submit/`. Still `trust-boundary: true`: the route is public, takes free text and reads the live articles.
+
+**The API (Q439)**
+- **AC-001-59**: When a client sends `POST /api/kb/matches` with `{ "text": string }`, the API shall return `200` with `{ "articles": [...] }`, at most 3 items, each with exactly `number`, `title`, `category`, `summary` and `views`, the same fields as `GET /api/kb/articles` (AC-001-1), and `Cache-Control: no-store`. The route needs no session and reads none, so it answers the same signed in or out. It checks, in order: the content type's essence is `application/json` (`415`); the body is at most 2 KiB (`413`); the body parses with exactly the one field `text`, a string (`400`); `text`, trimmed, is 1 to 120 Unicode scalars, the length of a ticket summary (AC-006-2) (`400`). Every error uses the JSON error body. The text is never stored, and never written to a log line, a span or an error message.
+- **AC-001-60**: The API shall turn `text` into search terms by lowercasing it, splitting it on every character that isn't a Unicode letter or digit, keeping terms of 3 or more scalars, dropping repeats and keeping the first 12. If no term is left, it shall return `{ "articles": [] }` without querying. Otherwise it shall match with one query that binds the terms as data: the query is `websearch_to_tsquery('english', <the terms joined with " or ">)`, so an article matches if it contains any term after English stemming and stop words; the document is the article's `title` (weight A), `summary` (weight B) and `symptoms` (weight C). Only published articles, read from `kb_article`'s live content, can match (AC-001-46). Items are ordered by `ts_rank` descending, then `views` descending, then id. A match doesn't count as a view.
+
+**The page (Q440)**
+- **AC-001-61**: While a signed-in visitor who can file (AC-006-1) fills in Submit a Ticket, the page shall show a "From the Knowledge Base" section directly after Suggested fixes, at every width, whenever the latest answer has at least one article:
+  - **When it asks:** 600 ms after the summary stops changing, once the trimmed summary has 12 or more characters, at most one request in flight, and never the same trimmed summary twice (an earlier answer is reused). Only the trimmed summary is sent, as `{ "text" }` with `credentials: "omit"`: never the type, description, affected human, impact, urgency or any cookie. It asks whether or not Suggested fixes is on.
+  - **What it shows:** an `h2` "From the Knowledge Base", the caption "These might fix it without a ticket.", and a list with, for each article, its title as a link to `/kb/:number` that opens in a new tab (`target="_blank"`, `rel="noopener noreferrer"`, a visually hidden "(opens in a new tab)" and an `aria-hidden` icon), the category's name from `KB_CATEGORIES`, and the summary as a paragraph. Titles and summaries are React text, never HTML.
+  - **When it hides:** with no matches, a non-`200` answer or a network error, or a summary under 12 characters, the section isn't rendered. An answer for a summary the form no longer holds is dropped. A polite `role="status"` region, always present and visually hidden, says "1 matching Knowledge Base article" or "N matching Knowledge Base articles" when the list changes, and nothing when it hides.
+  - It never changes the form, never holds up submitting, and isn't shown signed out, while sign-in status is loading, or to an account that can't file.
+- **AC-001-62** (E2E): The Playwright suite, at both viewports, shall:
+  - as `user` on `/tickets/new` (`e2e/kb-matches.spec.ts`), type the summary "My human will not boot before coffee" and see "From the Knowledge Base" with "Human will not boot before coffee" first, linking `/kb/KB0000001` with `target="_blank"`; replace it with "Zzqx flurble wibblewob" and see the section go; then submit the ticket and land on its detail page
+  - signed out on `/tickets/new`, see no "From the Knowledge Base" and send no `POST /api/kb/matches`
+  - run axe on signed-in `/tickets/new` with the section showing, in both themes (`e2e/a11y.spec.ts`)
+
+**AC-001-46** (modified): the list of reads that keep using `kb_article`'s live content gains `POST /api/kb/matches` (AC-001-60).
+
+### Security (CHG-039)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | A match reveals an unpublished article, or a pending, held or rejected revision's text | The query reads only `kb_article` rows with `published`, whose columns hold only approved content (AC-001-46, AC-001-60) | `ac_001_60_matches_only_published_live_content` (an unpublished article and a pending revision whose words match; neither appears until approval, then only the approved text matches), `ac_001_46_matches_keep_reading_live_content` |
+| Information disclosure | The filer's unsubmitted summary is kept or logged | Nothing is stored; the text is in the body, not the URI; the handler logs nothing about it and error messages never echo it; the page sends no cookie (AC-001-59, AC-001-61) | `ac_001_59_match_text_is_never_logged` (captures every log line and span for a request with a marker text, on success and on each error), `KbMatches.test.tsx`: `AC-001-61 sends only the trimmed summary, without credentials` |
+| Tampering | The text changes the query: tsquery operators, SQL, or a parse error | Terms are letters and digits only, bound as one parameter and parsed by `websearch_to_tsquery`, which never raises a syntax error (AC-001-60) | `ac_001_60_operator_and_quote_characters_are_ignored` (`& \| ! ( ) : * ' "`, `<->`, `--`, a backslash and `or`, each returning `200`), `match_terms` unit tests |
+| Denial of service | Large or many requests make the search expensive | Checks run before any query (`415`, a 2 KiB body, 120 scalars); at most 12 terms and 3 rows; text with no term doesn't query; the 10 s request timeout (CHG-005) still applies | `ac_001_59_rejects_bad_content_type_size_and_shape`, `ac_001_60_uses_at_most_12_terms`, `ac_001_60_no_terms_answers_empty_without_querying` |
+| Tampering | An article title or summary injects markup into Submit a Ticket | Rendered as React text, never HTML (AC-001-61) | `KbMatches.test.tsx`: `AC-001-61 renders titles and summaries as text` |
+
+**Accepted:** no per-client rate limit on the route, as for `GET /api/kb/articles` and feedback (CHG-004): it reads public data at a bounded cost, and rate limiting stays with the platform's edge protection. Spoofing and repudiation don't apply: the route reads no identity and changes nothing.
+
+### Tests (CHG-039)
+
+| AC | Tests |
+|---|---|
+| AC-001-59 | `ac_001_59_returns_at_most_three_items_with_the_list_fields`, `ac_001_59_needs_no_session_and_is_no_store`, `ac_001_59_rejects_bad_content_type_size_and_shape` (`415`, `413`, `400` for unknown fields, a non-string, empty and 121-scalar text, in that order of precedence), `ac_001_59_match_text_is_never_logged` |
+| AC-001-60 | `match_terms` unit tests (splitting, 3-scalar minimum, lowercase, repeats, the 12-term cap, non-ASCII letters), `ac_001_60_coffee_summary_finds_kb0000001_first`, `ac_001_60_stemming_matches_boot_and_booting`, `ac_001_60_title_outranks_summary_outranks_symptoms`, `ac_001_60_ties_order_by_views_then_id`, `ac_001_60_matches_only_published_live_content`, `ac_001_60_operator_and_quote_characters_are_ignored`, `ac_001_60_uses_at_most_12_terms`, `ac_001_60_no_terms_answers_empty_without_querying`, `ac_001_60_a_match_is_not_a_view` |
+| AC-001-61 | `KbMatches.test.tsx`: `AC-001-61 asks 600 ms after the summary stops changing, from 12 characters`, `AC-001-61 one request in flight and never the same summary twice`, `AC-001-61 sends only the trimmed summary, without credentials`, `AC-001-61 shows the heading, caption and each article with a new-tab link and its category`, `AC-001-61 hides on no matches, an error or a short summary`, `AC-001-61 drops an answer for an old summary`, `AC-001-61 the status region counts the matches`, `AC-001-61 renders titles and summaries as text`, `AC-001-61 has no axe violations with matches showing` (both themes); `NewTicketPage.test.tsx`: `AC-001-61 the section follows Suggested fixes and is absent signed out or for an account that can't file` |
+| AC-001-62 | `e2e/kb-matches.spec.ts`: `AC-001-62 matching articles on Submit a Ticket`, `AC-001-62 signed out sends no match request`; `e2e/a11y.spec.ts`: `AC-001-62 Submit a Ticket with matching articles` |
+| AC-001-46 | `ac_001_46_matches_keep_reading_live_content`, the existing `ac_001_46_*` tests |
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says what Knowledge Base matching sends` |
+
+**Index note:** no index and no migration. The document is built per row, which is cheap for 14 seed articles and the ones editors add through moderation. A `GIN` expression index on the same weighted `tsvector` is the upgrade path when the KB reaches about a thousand articles.
+
+**Implementation (CHG-039):** in `apps/api/src/kb.rs`, `match_terms` (lowercase, split on non-alphanumeric characters, 3 or more scalars, no repeats, at most `MATCH_MAX_TERMS`), `KbRepository::matching_articles` (Postgres: one query, `websearch_to_tsquery('english', $1)` with the terms joined by ` or ` as one bound parameter, weights A/B/C on title, summary and symptoms, `published` only, `ts_rank` desc, views desc, id, `LIMIT 3`; in memory: a prefix-match stand-in that counts calls), `match_text` (a JSON object with exactly one string field, `text`; serde alone would also accept `["…"]`) and the `match_articles` handler (`415`, `413` at 2 KiB, `400`, then terms; no terms answers `[]` without querying; every response `no-store`; no log line mentions the text). The web side is `fetchMatches` in `lib/kb-api.ts` (`credentials: "omit"`, `null` on any non-`200` or network error) and `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` in `pages/NewTicketPage.tsx`. Answers are kept by trimmed summary, so a summary is never asked twice.

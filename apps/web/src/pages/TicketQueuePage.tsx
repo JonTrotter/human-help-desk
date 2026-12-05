@@ -16,7 +16,6 @@ import {
   QUEUE_TABS,
   SignedOutError,
   showParams,
-  stateLabel,
   DELETED_TEXT,
   type QueueItem,
   type QueuePage,
@@ -26,6 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/use-me'
 import { Mascot } from '@/components/app/BotParts'
+import { StateWithBadge } from '@/pages/ticket/TicketBadge'
 
 /** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
 const DESKTOP = '(min-width: 1024px)'
@@ -82,21 +82,6 @@ function PriorityChip({ priority }: { priority: QueueItem['priority'] }) {
 }
 
 const typeName = (slug: string) => ticketTypeFor(slug)?.name ?? slug
-
-/** Marks a ticket anyone can read (AC-006-90): a word in a pill, never color alone. */
-function PublicBadge({ item }: { item: QueueItem }) {
-  if (item.isPublic !== true) return null
-  return <span className="inline-flex rounded-full bg-accent px-2 py-0.5 text-caption text-accent-foreground">Public</span>
-}
-
-function StateWithBadge({ item, badge }: { item: QueueItem; badge: boolean }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <span>{stateLabel(item.state)}</span>
-      {badge && <PublicBadge item={item} />}
-    </span>
-  )
-}
 
 function TicketTable({ items, badge }: { items: QueueItem[]; badge: boolean }) {
   const th = 'px-4 py-2 text-left text-caption text-muted-foreground'
@@ -292,9 +277,19 @@ export function TicketQueuePage() {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
   const viewRef = useRef<View | null>(null)
+  // Signed out, `visibility=private` can only return an empty page (AC-006-86), so that request is never sent: the
+  // page waits for `me` before asking for `private`, then shows the empty page itself when signed out (issue #95).
+  const privateGate = show !== 'private' ? 'fetch' : me === undefined ? 'wait' : me === null ? 'empty' : 'fetch'
 
   useEffect(() => {
-    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${reload}`
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${reload}|${privateGate}`
+    if (privateGate !== 'fetch') {
+      setLoadingMore(false)
+      const view: View = { key, pages: page, items: [], total: 0, counts: { open: 0, resolved: 0, all: 0 } }
+      viewRef.current = privateGate === 'empty' ? view : null
+      setLoad(privateGate === 'empty' ? { status: 'ok', view } : { status: 'loading' })
+      return
+    }
     const prev = viewRef.current
     // Mobile keeps what it has and appends (AC-006-16). Anything else loads afresh.
     const appending = !desktop && prev?.key === key && prev.pages < page
@@ -333,7 +328,7 @@ export function TicketQueuePage() {
       setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
     })
     return () => ctrl.abort()
-  }, [desktop, tab, q, show, page, reload])
+  }, [desktop, tab, q, show, page, reload, privateGate])
 
   function setFilter(next: string, options?: { replace?: boolean }) {
     wanted.current = { ...wanted.current, q: next }
@@ -498,12 +493,12 @@ export function TicketQueuePage() {
           </Panel>
         ) : view && desktop ? (
           <>
-            <TicketTable items={view.items} badge={!signedOut} />
+            <TicketTable items={view.items} badge={!!me} />
             <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, show, page: p })} />
           </>
         ) : view ? (
           <>
-            <TicketCards items={view.items} badge={!signedOut} />
+            <TicketCards items={view.items} badge={!!me} />
             {view.items.length < view.total && (
               <div className="mt-4 flex justify-center">
                 <Button

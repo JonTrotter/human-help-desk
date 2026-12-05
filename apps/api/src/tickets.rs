@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::postgres::PgPool;
 
-use crate::auth::{can_read, shows_author_name, Auth, CurrentUser};
+use crate::auth::{can_read, is_author_sql, shows_author_name, Auth, CurrentUser};
 use crate::moderation::retention;
 
 /// Ticket bodies over this many bytes get `413` (AC-006-2). A 4000-scalar description of 4-byte characters is
@@ -399,7 +399,7 @@ async fn get_ticket(
     };
     // Replies are read only after the read check passes (AC-006-23).
     // Which replies a reader gets is its own rule, apart from names (AC-006-41 as modified by CHG-032).
-    let full_reader = viewer.is_some_and(|u| u.subject == row.author_subject || u.is_staff());
+    let full_reader = viewer.is_some_and(|u| u.is_author(&row.author_subject) || u.is_staff());
     let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
         Ok(r) => r,
         Err(e) => return unavailable(e),
@@ -463,11 +463,12 @@ async fn author_appeals(
 ) -> Result<Option<crate::moderation::appeals::AuthorAppeal>, sqlx::Error> {
     use crate::moderation::{appeals::author_appeal, Kind};
     let Some(user) = viewer else { return Ok(None) };
-    let own: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND r.author_subject = $2 \
+    let own: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND {} \
            AND (r.moderation_status = 'rejected' \
                 OR EXISTS (SELECT 1 FROM moderation_appeal a WHERE a.item_kind = 'reply' AND a.reply_id = r.id))",
-    )
+        is_author_sql("r.author_subject", "$2")
+    ))
     .bind(&row.number)
     .bind(&user.subject)
     .fetch_all(pool)
@@ -475,7 +476,7 @@ async fn author_appeals(
     for reply in replies.iter_mut().filter(|r| own.contains(&r.id)) {
         reply.appeal = author_appeal(pool, Kind::Reply, None, Some(reply.id)).await?;
     }
-    if row.author_subject != user.subject {
+    if !user.is_author(&row.author_subject) {
         return Ok(None);
     }
     author_appeal(pool, Kind::Ticket, Some(&row.number), None).await
@@ -649,18 +650,20 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
     }
 }
 
-/// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope, `$3` whether published
-/// tickets are in scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the
-/// visibility (`NULL`, `public` or `private`), ANDed after the scope so it only narrows it (AC-006-85). Every value
-/// is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+/// The filter every queue query shares. `$1` is "every ticket", `$2` the author scope (tested through
+/// `is_author_sql`, so a `system:` row is never the reader's own, AC-003-46), `$3` whether published tickets are in
+/// scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the visibility
+/// (`NULL`, `public` or `private`, cast to `text` at every use), ANDed after the scope so it only narrows it
+/// (AC-006-85). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
 fn list_where() -> String {
     format!(
-        "($1::bool OR author_subject = $2::text OR ($3::bool AND moderation_status = 'published') \
+        "($1::bool OR {own} OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
-          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {})) \
-     AND ($6::text IS NULL OR ($6 = 'public' AND is_public) OR ($6 = 'private' AND NOT is_public))",
-        retention::content_deleted_sql("moderation_status", true)
+          OR (summary ILIKE $5 ESCAPE '\\' AND NOT {deleted})) \
+     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public))",
+        own = is_author_sql("author_subject", "$2::text"),
+        deleted = retention::content_deleted_sql("moderation_status", true)
     )
 }
 
@@ -680,6 +683,7 @@ struct QueueRow {
     state: String,
     content_deleted: bool,
     is_public: bool,
+    moderation_status: String,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -690,7 +694,7 @@ struct QueueRow {
 fn queue_columns() -> String {
     format!(
         "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
-        priority, state, {} AS content_deleted, is_public, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        priority, state, {} AS content_deleted, is_public, moderation_status, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch",
         retention::content_deleted_sql("moderation_status", true)
@@ -713,6 +717,9 @@ struct QueueItem {
     content_deleted: bool,
     /// Whether anyone can read it, signed out included (AC-006-87), from the same row.
     is_public: bool,
+    /// The moderation status, as Ticket Detail's `moderation` (AC-006-93), from the same row. The scope only lists
+    /// rows whose status the reader may already read, so it tells them nothing new (AC-006-94).
+    moderation: String,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -825,6 +832,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
             summary: if r.content_deleted { String::new() } else { r.summary },
             content_deleted: r.content_deleted,
             is_public: r.is_public,
+            moderation: r.moderation_status,
             priority: r.priority,
             created_at: r.created_at,
         })

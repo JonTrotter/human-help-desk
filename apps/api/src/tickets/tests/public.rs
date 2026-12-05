@@ -598,7 +598,8 @@ async fn ac_006_87_items_carry_is_public_and_nothing_else() {
         let public = h.file(&ada, "Public ticket", "new", 5).await;
         h.make_public(&public).await;
         let keys = [
-            "affectedHuman", "contentDeleted", "createdAt", "isPublic", "number", "priority", "state", "summary", "type",
+            "affectedHuman", "contentDeleted", "createdAt", "isPublic", "moderation", "number", "priority", "state", "summary",
+            "type",
         ];
         let moderator = h.session("m1", "Mod", &["moderator"]).await;
         for cookie in [None, Some(ada.as_str()), Some(moderator.as_str())] {
@@ -702,6 +703,188 @@ async fn ac_006_88_agent_private_shows_only_own_or_published() {
         }
         let (_, _, body) = h.list(Some(&agent), "?tab=all&visibility=public").await;
         assert_eq!(numbers(&body), [public]);
+    })
+    .await
+}
+
+// ---- CHG-038: the queue's `moderation` (AC-006-93, AC-006-94) ----
+
+const STATUSES: [&str; 4] = ["pending", "published", "held", "rejected"];
+
+fn moderation_of(body: &Value, number: &str) -> Option<String> {
+    body["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["number"] == number)
+        .map(|t| t["moderation"].as_str().unwrap().to_owned())
+}
+
+impl H {
+    /// Files one ticket per moderation status, oldest first, and returns `(status, number)` pairs.
+    async fn file_each_status(&self, cookie: &str, who: &str, minutes_ago: i32) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        for (i, status) in STATUSES.into_iter().enumerate() {
+            let n = self.file(cookie, &format!("{who} {status}"), "new", minutes_ago - i as i32).await;
+            self.set_moderation(&n, status).await;
+            out.push((status, n));
+        }
+        out
+    }
+}
+
+#[tokio::test]
+async fn ac_006_93_items_carry_moderation_from_the_same_row() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let filed = h.file_each_status(&ada, "Ada", 50).await;
+        let public = h.file(&ada, "Ada public", "new", 5).await;
+        h.make_public(&public).await;
+        for cookie in [&ada, &moderator] {
+            let (status, _, body) = h.list(Some(cookie), "?tab=all").await;
+            assert_eq!(status, StatusCode::OK);
+            for (s, n) in &filed {
+                assert_eq!(moderation_of(&body, n).as_deref(), Some(*s), "{n}");
+            }
+            assert_eq!(moderation_of(&body, &public).as_deref(), Some("published"));
+            for item in body["tickets"].as_array().unwrap() {
+                assert!(STATUSES.contains(&item["moderation"].as_str().unwrap()), "{item}");
+            }
+        }
+        // The value follows the row as it changes.
+        let (_, n) = &filed[2];
+        h.make_public(n).await;
+        assert_eq!(moderation_of(&h.list(Some(&ada), "?tab=all").await.2, n).as_deref(), Some("published"));
+        assert_eq!(moderation_of(&h.list(None, "?tab=all").await.2, n).as_deref(), Some("published"));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_93_moderation_matches_ticket_detail_for_each_status() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let filed = h.file_each_status(&ada, "Ada", 50).await;
+        for cookie in [&ada, &moderator] {
+            let (_, _, body) = h.list(Some(cookie), "?tab=all").await;
+            for (s, n) in &filed {
+                let (status, _, detail) = h.get(Some(cookie), n).await;
+                assert_eq!(status, StatusCode::OK, "{n}");
+                assert_eq!(detail["moderation"], *s, "{n}");
+                assert_eq!(moderation_of(&body, n).as_deref(), detail["moderation"].as_str(), "{n}");
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_93_deleted_text_is_still_rejected() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let n = h.file(&ada, "Rejected long ago", "new", 5).await;
+        sqlx::query(
+            "UPDATE ticket SET moderation_status = 'rejected', moderation_decided_at = now() - interval '40 days' \
+             WHERE number = $1",
+        )
+        .bind(&n)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        let (_, _, body) = h.list(Some(&ada), "?tab=all").await;
+        let item = body["tickets"].as_array().unwrap().iter().find(|t| t["number"] == n.as_str()).unwrap().clone();
+        assert_eq!(item["contentDeleted"], true);
+        assert_eq!(item["summary"], "");
+        assert_eq!(item["moderation"], "rejected");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_94_moderation_never_shows_another_accounts_unpublished_status() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent", &["employee"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let mut owned: Vec<(&str, Vec<(&str, String)>)> = Vec::new();
+        owned.push(("ada", h.file_each_status(&ada, "Ada", 90).await));
+        owned.push(("bob", h.file_each_status(&bob, "Bob", 80).await));
+        owned.push(("agent", h.file_each_status(&agent, "Agent", 70).await));
+        let public = h.file(&bob, "Bob public", "new", 10).await;
+        h.make_public(&public).await;
+        let mine_of = |who: &str| owned.iter().find(|(w, _)| *w == who).unwrap().1.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>();
+
+        let mut qs = vec![String::new()];
+        qs.extend(owned.iter().flat_map(|(_, f)| f.iter().map(|(_, n)| format!("&q={n}"))));
+        let mut queries = Vec::new();
+        for visibility in ["", "&visibility=public", "&visibility=private"] {
+            for mine in ["", "&mine=true"] {
+                for tab in ["open", "resolved", "all"] {
+                    for q in &qs {
+                        queries.push(format!("?tab={tab}{visibility}{mine}{q}"));
+                    }
+                }
+            }
+        }
+        queries.push("?tab=all&page=2".to_owned());
+
+        let mut moderator_saw = Vec::new();
+        for (cookie, who) in [(&ada, "ada"), (&bob, "bob"), (&agent, "agent"), (&moderator, "moderator")] {
+            let own = if who == "moderator" { Vec::new() } else { mine_of(who) };
+            for query in &queries {
+                let (status, _, body) = h.list(Some(cookie), query).await;
+                assert_eq!(status, StatusCode::OK, "{who} {query}");
+                for item in body["tickets"].as_array().unwrap() {
+                    let n = item["number"].as_str().unwrap().to_owned();
+                    let m = item["moderation"].as_str().unwrap();
+                    if who == "moderator" {
+                        moderator_saw.push(m.to_owned());
+                    } else if !own.contains(&n) {
+                        assert_eq!(m, "published", "{who} {query}: {n}");
+                    }
+                }
+            }
+        }
+        for s in STATUSES {
+            assert!(moderator_saw.iter().any(|m| m == s), "a Moderator sees {s}");
+        }
+        // Each author sees their own statuses.
+        for (cookie, who) in [(&ada, "ada"), (&bob, "bob"), (&agent, "agent")] {
+            let (_, _, body) = h.list(Some(cookie), "?tab=all&mine=true").await;
+            for (s, n) in &owned.iter().find(|(w, _)| *w == who).unwrap().1 {
+                assert_eq!(moderation_of(&body, n).as_deref(), Some(*s), "{who} {n}");
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_94_signed_out_items_are_all_published() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let filed = h.file_each_status(&ada, "Ada", 50).await;
+        let public = h.file(&ada, "Ada public", "new", 5).await;
+        h.make_public(&public).await;
+        let mut seen = 0;
+        for visibility in ["", "&visibility=public", "&visibility=private"] {
+            for tab in ["open", "resolved", "all"] {
+                let mut qs = vec![String::new(), format!("&q={public}")];
+                qs.extend(filed.iter().map(|(_, n)| format!("&q={n}")));
+                for q in qs {
+                    let (status, _, body) = h.list(None, &format!("?tab={tab}{visibility}{q}")).await;
+                    assert_eq!(status, StatusCode::OK);
+                    for item in body["tickets"].as_array().unwrap() {
+                        assert_eq!(item["moderation"], "published", "{item}");
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 0);
     })
     .await
 }

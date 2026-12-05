@@ -26,6 +26,8 @@ let list401: boolean
 let fetchMock: ReturnType<typeof vi.fn>
 let desktop: boolean
 let deletedFirst = false
+let meHangs = false
+let patch: ((t: QueueItem, i: number) => QueueItem) | null = null
 
 const json = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
@@ -34,6 +36,7 @@ function listResponse(url: URL) {
   const page = Number(url.searchParams.get('page'))
   const tickets = Array.from({ length: total }, (_, i) => item(i + 1))
     .map((t, i) => (deletedFirst && i === 0 ? { ...t, summary: '', affectedHuman: '', contentDeleted: true } : t))
+    .map((t, i) => (patch ? patch(t, i) : t))
     .slice((page - 1) * 20, page * 20)
   return { tickets, total, page, pageSize: 20, counts: { open: total, resolved: 1, all: total + 1 } }
 }
@@ -45,6 +48,8 @@ beforeEach(() => {
   list401 = false
   desktop = true
   deletedFirst = false
+  meHangs = false
+  patch = null
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1024px') ? desktop : false,
     media: query,
@@ -53,7 +58,10 @@ beforeEach(() => {
   }))
   fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
+    if (url.pathname === '/api/me') {
+      if (meHangs) return new Promise<Response>(() => {})
+      return me ? json(200, me) : json(401, { error: 'x' })
+    }
     if (url.pathname === '/api/tickets') {
       if (list401 || (!me && url.searchParams.has('mine'))) return json(401, { error: 'x' })
       if (failList) return json(500, { error: 'x' })
@@ -400,6 +408,29 @@ describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)',
     expect(screen.queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
   })
 
+  it.each([true, false])('AC-006-90 shows no badge while sign-in status is loading (desktop %s) (issue #95)', async (wide) => {
+    desktop = wide
+    meHangs = true
+    renderAt('/tickets')
+    await screen.findByRole('link', { name: 'Human issue number 2' })
+    expect(screen.queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
+  })
+
+  it('AC-006-89 AC-006-86 signed out, show=private sends no request and shows the empty page (issue #95)', async () => {
+    me = null
+    renderAt('/tickets?tab=all&show=private')
+    expect(await screen.findByText('No public tickets yet.')).toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: 'All (0)' })).toHaveAttribute('aria-current', 'page')
+    expect(listCalls()).toHaveLength(0)
+  })
+
+  it('AC-006-89 show=private waits for sign-in status, then asks for private once', async () => {
+    renderAt('/tickets?show=private')
+    await screen.findByRole('table')
+    expect(listCalls().map((u) => u.searchParams.get('visibility'))).toEqual(['private'])
+  })
+
   it.each([
     ['mine', 'My tickets'],
     ['public', 'Public'],
@@ -436,6 +467,99 @@ describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)',
     const { container } = renderAt('/tickets?tab=all&show=public')
     await showMenu()
     await screen.findByRole('link', { name: 'Human issue number 2' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Queue: moderation badges (SPEC-006, CHG-038)', () => {
+  // Rows 1 to 3 are pending, held and rejected and not public; row 4 is public; rows 5 and 6 are published, not public.
+  const statuses = ['pending', 'held', 'rejected', 'published', 'published', 'published'] as const
+  const withStatuses = () => {
+    total = 6
+    patch = (t, i) => ({ ...t, moderation: statuses[i], isPublic: i === 3 })
+  }
+  const rowsOrCards = (wide: boolean) =>
+    wide
+      ? within(screen.getByRole('table')).getAllByRole('row').slice(1)
+      : within(screen.getByRole('list', { name: 'Tickets' })).getAllByRole('listitem')
+  const BADGES = /^(Checking|Pending review|Not approved|Public)$/
+
+  it.each([true, false])('AC-006-95 AC-006-15 rows and cards show Checking, Pending review and Not approved (desktop %s)', async (wide) => {
+    desktop = wide
+    withStatuses()
+    renderAt('/tickets?tab=all&show=mine')
+    await screen.findByRole('link', { name: 'Human issue number 6' })
+    const items = rowsOrCards(wide)
+    const expected = ['Checking', 'Pending review', 'Not approved']
+    expected.forEach((label, i) => {
+      const badge = within(items[i]).getByText(label, { selector: 'span' })
+      expect(badge).toHaveClass('text-caption', 'bg-card', 'text-foreground', 'rounded-full')
+      expect(within(items[i]).queryByText('Public', { selector: 'span' })).not.toBeInTheDocument()
+      if (wide) expect(within(items[i]).getAllByRole('cell')[4]).toHaveTextContent(new RegExp(`^(New|Awaiting Human Feelings)\\s*${label}$`))
+    })
+    // Never the state's wording.
+    expect(screen.queryByText(/Denied/)).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('AC-006-95 AC-006-90 a public row shows only the Public badge (desktop %s)', async (wide) => {
+    desktop = wide
+    withStatuses()
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('link', { name: 'Human issue number 6' })
+    const items = rowsOrCards(wide)
+    expect(within(items[3]).getAllByText(BADGES, { selector: 'span' }).map((b) => b.textContent)).toEqual(['Public'])
+    // Every row has at most one badge.
+    for (const it of items) expect(within(it).queryAllByText(BADGES, { selector: 'span' }).length).toBeLessThanOrEqual(1)
+  })
+
+  it.each([true, false])("AC-006-95 a published row that isn't public shows no badge (desktop %s)", async (wide) => {
+    desktop = wide
+    withStatuses()
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('link', { name: 'Human issue number 6' })
+    const items = rowsOrCards(wide)
+    expect(within(items[4]).queryByText(BADGES, { selector: 'span' })).not.toBeInTheDocument()
+    expect(within(items[5]).queryByText(BADGES, { selector: 'span' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['signed out', true],
+    ['signed out', false],
+    ['loading', true],
+    ['loading', false],
+  ])('AC-006-95 %s shows no moderation badge (desktop %s)', async (mode, wide) => {
+    desktop = wide
+    withStatuses()
+    if (mode === 'signed out') me = null
+    else meHangs = true
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('link', { name: 'Human issue number 6' })
+    for (const label of ['Checking', 'Pending review', 'Not approved', 'Public']) {
+      expect(screen.queryByText(label, { selector: 'span' })).not.toBeInTheDocument()
+    }
+  })
+
+  it.each([true, false])('AC-006-95 an unknown or missing moderation shows no badge (desktop %s)', async (wide) => {
+    desktop = wide
+    total = 3
+    const values = [undefined, 'spicy', 'constructor']
+    patch = (t, i) => ({ ...t, isPublic: false, moderation: values[i] as QueueItem['moderation'] })
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('link', { name: 'Human issue number 3' })
+    for (const it of rowsOrCards(wide)) {
+      expect(within(it).queryByText(BADGES, { selector: 'span' })).not.toBeInTheDocument()
+      expect(within(it).queryByText(/spicy|constructor|function/i)).not.toBeInTheDocument()
+    }
+  })
+
+  it.each([true, false])('AC-006-95 signed-in queue with moderation badges has no axe violations, in both themes (desktop %s)', async (wide) => {
+    desktop = wide
+    withStatuses()
+    const { container } = renderAt('/tickets?tab=all&show=mine')
+    await screen.findByText('Not approved', { selector: 'span' })
     expect((await axe(container)).violations).toEqual([])
     document.documentElement.classList.add('dark')
     expect((await axe(container)).violations).toEqual([])

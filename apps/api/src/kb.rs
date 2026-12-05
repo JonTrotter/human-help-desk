@@ -136,6 +136,37 @@ pub trait KbRepository: Send + Sync + 'static {
     /// Adds 1 to the article's `helpful_yes` or `helpful_no` in one atomic update (AC-001-24).
     /// `false` if no published article has this id.
     fn record_feedback(&self, id: u32, helpful: bool) -> impl Future<Output = Result<bool, RepoError>> + Send;
+
+    /// At most `MATCH_LIMIT` published articles whose live content matches any of `terms`, best match first
+    /// (AC-001-60). `terms` comes from `match_terms`, is never empty and is never stored or logged.
+    fn matching_articles(&self, terms: &[String]) -> impl Future<Output = Result<Vec<Article>, RepoError>> + Send;
+}
+
+/// The most articles `POST /api/kb/matches` returns (AC-001-59).
+pub const MATCH_LIMIT: usize = 3;
+/// The most search terms a match uses; later terms are dropped (AC-001-60).
+pub const MATCH_MAX_TERMS: usize = 12;
+/// The shortest term, in Unicode scalars (AC-001-60).
+pub const MATCH_MIN_TERM_CHARS: usize = 3;
+/// Match bodies over this many bytes get `413` (AC-001-59).
+pub const MATCH_MAX_BYTES: usize = 2048;
+/// The longest match text, trimmed, in Unicode scalars: the length of a ticket summary (AC-001-59, AC-006-2).
+pub const MATCH_MAX_CHARS: usize = 120;
+
+/// The search terms for a match (AC-001-60): lowercased, split on every character that isn't a Unicode letter or
+/// digit, 3 or more scalars each, without repeats, at most 12. Only letters and digits survive, so no term can be a
+/// tsquery operator, a quote or SQL.
+pub fn match_terms(text: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for term in text.to_lowercase().split(|c: char| !c.is_alphanumeric()) {
+        if term.chars().count() >= MATCH_MIN_TERM_CHARS && !terms.iter().any(|t| t == term) {
+            terms.push(term.to_owned());
+            if terms.len() == MATCH_MAX_TERMS {
+                break;
+            }
+        }
+    }
+    terms
 }
 
 #[cfg(test)]
@@ -143,6 +174,8 @@ pub struct InMemoryKbRepository {
     articles: std::sync::Mutex<Vec<Article>>,
     /// `(helpful_yes, helpful_no)` by article id.
     feedback: std::sync::Mutex<std::collections::HashMap<u32, (u64, u64)>>,
+    /// How many times `matching_articles` ran, so tests can see that a text with no terms doesn't query.
+    pub match_calls: std::sync::atomic::AtomicUsize,
 }
 
 /// The in-memory body for an article: the real bodies live in the migration (AC-001-25).
@@ -164,7 +197,7 @@ pub const TEST_UPDATED_AT: &str = "2026-11-30T09:14:00Z";
 #[cfg(test)]
 impl InMemoryKbRepository {
     pub fn new(articles: Vec<Article>) -> Self {
-        Self { articles: std::sync::Mutex::new(articles), feedback: Default::default() }
+        Self { articles: std::sync::Mutex::new(articles), feedback: Default::default(), match_calls: Default::default() }
     }
 
     fn snapshot(&self) -> Vec<Article> {
@@ -252,6 +285,25 @@ impl KbRepository for InMemoryKbRepository {
             counts.1 += 1;
         }
         Ok(true)
+    }
+
+    /// A stand-in for full-text search: a term matches if a title or summary word starts with it. Titles weigh
+    /// more than summaries. Ranking and stemming are checked against Postgres.
+    async fn matching_articles(&self, terms: &[String]) -> Result<Vec<Article>, RepoError> {
+        self.match_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let hits = |text: &str| {
+            let words: Vec<String> = match_terms(text);
+            terms.iter().filter(|t| words.iter().any(|w| w.starts_with(t.as_str()))).count()
+        };
+        let mut found: Vec<(usize, Article)> = self
+            .snapshot()
+            .into_iter()
+            .filter(|a| a.published)
+            .map(|a| (hits(&a.title) * 2 + hits(&a.summary), a))
+            .filter(|(score, _)| *score > 0)
+            .collect();
+        found.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then(b.views.cmp(&a.views)).then(a.id.cmp(&b.id)));
+        Ok(found.into_iter().take(MATCH_LIMIT).map(|(_, a)| a).collect())
     }
 }
 
@@ -380,6 +432,30 @@ impl KbRepository for PgKbRepository {
             .fetch_optional(&self.pool)
             .await?;
         Ok(found.is_some())
+    }
+
+    /// One full-text query over the live content of published articles (AC-001-46, AC-001-60). The terms are one
+    /// bound parameter, parsed by `websearch_to_tsquery`, which never raises a syntax error.
+    async fn matching_articles(&self, terms: &[String]) -> Result<Vec<Article>, RepoError> {
+        let rows: Vec<ArticleRow> = sqlx::query_as(
+            r"WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+              SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+              FROM kb_article a
+              CROSS JOIN q
+              CROSS JOIN LATERAL (
+                  SELECT setweight(to_tsvector('english', a.title), 'A')
+                      || setweight(to_tsvector('english', a.summary), 'B')
+                      || setweight(to_tsvector('english', a.symptoms), 'C') AS doc
+              ) d
+              WHERE a.published AND d.doc @@ q.query
+              ORDER BY ts_rank(d.doc, q.query) DESC, a.views DESC, a.id
+              LIMIT $2",
+        )
+        .bind(terms.join(" or "))
+        .bind(MATCH_LIMIT as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(article_from_row).collect()
     }
 
     async fn record_feedback(&self, id: u32, helpful: bool) -> Result<bool, RepoError> {
@@ -654,6 +730,61 @@ async fn post_feedback<R: KbRepository>(
     }
 }
 
+/// The text of the only accepted match body: a JSON object with exactly one field, `text`, a string (AC-001-59).
+/// An array such as `["…"]` is refused, though serde would read it as the struct's fields in order.
+fn match_text(bytes: &[u8]) -> Option<String> {
+    let mut body = serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes).ok()?;
+    match (body.len(), body.remove("text")) {
+        (1, Some(serde_json::Value::String(text))) => Some(text),
+        _ => None,
+    }
+}
+
+#[derive(Serialize)]
+struct MatchesDto {
+    articles: Vec<ArticleDto>,
+}
+
+const MATCH_SHAPE: &str = "Send { \"text\": \"…\" } with 1 to 120 characters of text, and nothing else.";
+
+/// `POST /api/kb/matches` (AC-001-59, AC-001-60): published articles that match a draft ticket summary. It reads
+/// no session. Checks run in order: content type (`415`), size (`413`), shape (`400`), length (`400`). The text is
+/// an unsubmitted draft: it's never stored, and no log line, span or error message includes it. It travels in the
+/// body, so the request span's URI never holds it.
+async fn match_articles<R: KbRepository>(State(repo): State<Arc<R>>, headers: HeaderMap, body: Body) -> Response {
+    no_store(match_response(&*repo, &headers, body).await)
+}
+
+async fn match_response<R: KbRepository>(repo: &R, headers: &HeaderMap, body: Body) -> Response {
+    if !is_json(headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Send the text as JSON, with Content-Type: application/json.");
+    }
+    let Ok(bytes) = to_bytes(body, MATCH_MAX_BYTES).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "That's too much text to match. Send at most 120 characters.");
+    };
+    let Some(text) = match_text(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, MATCH_SHAPE);
+    };
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MATCH_MAX_CHARS {
+        return error(StatusCode::BAD_REQUEST, MATCH_SHAPE);
+    }
+    let terms = match_terms(text);
+    let articles = if terms.is_empty() {
+        Vec::new()
+    } else {
+        match repo.matching_articles(&terms).await {
+            Ok(articles) => articles,
+            Err(e) => return unavailable(e),
+        }
+    };
+    let articles = articles
+        .into_iter()
+        .map(|a| ArticleDto { number: a.number(), title: a.title, category: a.category, summary: a.summary, views: a.views })
+        .collect();
+    Json(MatchesDto { articles }).into_response()
+}
+
 /// The `/api/kb` routes, already bound to a repository.
 pub fn router<R: KbRepository>(repo: Arc<R>) -> Router {
     Router::new()
@@ -661,6 +792,7 @@ pub fn router<R: KbRepository>(repo: Arc<R>) -> Router {
         .route("/api/kb/articles/{number}", get(get_article::<R>).head(head_article::<R>))
         .route("/api/kb/articles/{number}/feedback", post(post_feedback::<R>))
         .route("/api/kb/categories", get(list_categories::<R>))
+        .route("/api/kb/matches", post(match_articles::<R>))
         .with_state(repo)
 }
 
@@ -1295,6 +1427,157 @@ mod tests {
         }
     }
 
+    /// `POST /api/kb/matches` (CHG-039): the checks, the shape and the term rules.
+    mod matches {
+        use super::*;
+        use axum::http::Method;
+
+        pub async fn post(app: &Router, content_type: Option<&str>, body: impl Into<Body>) -> (u16, axum::http::HeaderMap, Value) {
+            let (status, headers, bytes) =
+                article_api::send_with(app.clone(), Method::POST, "/api/kb/matches", content_type, body).await;
+            (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+
+        pub async fn find(app: &Router, text: &str) -> Vec<String> {
+            let (status, _, v) = post(app, Some("application/json"), serde_json::json!({ "text": text }).to_string()).await;
+            assert_eq!(status, 200, "{text:?}: {v}");
+            v["articles"].as_array().unwrap().iter().map(|a| a["number"].as_str().unwrap().to_owned()).collect()
+        }
+
+        fn assert_error(status: u16, v: &Value, expected: u16, what: &str) {
+            assert_eq!(status, expected, "{what}: {v}");
+            let obj = v.as_object().unwrap_or_else(|| panic!("{what}: not a JSON error body"));
+            assert_eq!(obj.len(), 1, "{what}: {v}");
+            assert!(!obj["error"].as_str().unwrap().is_empty());
+        }
+
+        #[test]
+        fn ac_001_60_match_terms_split_lowercase_and_drop_short_terms() {
+            assert_eq!(match_terms("My human will NOT boot-before_coffee!"), ["human", "will", "not", "boot", "before", "coffee"]);
+            assert_eq!(match_terms("a an to of it"), Vec::<String>::new());
+            assert_eq!(match_terms("abc ab"), ["abc"]);
+            assert_eq!(match_terms("P1 is up, 404 down"), ["404", "down"]);
+        }
+
+        #[test]
+        fn ac_001_60_match_terms_drop_repeats_and_keep_12() {
+            assert_eq!(match_terms("Coffee coffee COFFEE tea"), ["coffee", "tea"]);
+            let text = (1..=20).map(|i| format!("w{i:02}")).collect::<Vec<_>>().join(" ");
+            let terms = match_terms(&text);
+            assert_eq!(terms.len(), MATCH_MAX_TERMS);
+            assert_eq!(terms.first().map(String::as_str), Some("w01"));
+            assert_eq!(terms.last().map(String::as_str), Some("w12"));
+        }
+
+        #[test]
+        fn ac_001_60_match_terms_keep_non_ascii_letters_and_only_letters_and_digits() {
+            assert_eq!(match_terms("Café für Ärger"), ["café", "für", "ärger"]);
+            assert_eq!(match_terms("日本語 ok"), ["日本語"]);
+            let hostile = r#"coffee & !boot | (x:*) 'quote' "dq" <-> -- back\slash or OR"#;
+            for t in match_terms(hostile) {
+                assert!(t.chars().all(char::is_alphanumeric), "{t}");
+            }
+            assert_eq!(match_terms(hostile), ["coffee", "boot", "quote", "back", "slash"]);
+        }
+
+        #[tokio::test]
+        async fn ac_001_59_returns_at_most_three_items_with_the_list_fields() {
+            let app = seeded_app();
+            let (status, headers, v) = post(&app, Some("application/json"), r#"{"text":"human"}"#).await;
+            assert_eq!(status, 200);
+            assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+            assert_eq!(v.as_object().unwrap().len(), 1, "only articles: {v}");
+            let items = v["articles"].as_array().unwrap();
+            assert_eq!(items.len(), MATCH_LIMIT);
+            for item in items {
+                let mut keys: Vec<_> = item.as_object().unwrap().keys().cloned().collect();
+                keys.sort();
+                assert_eq!(keys, ["category", "number", "summary", "title", "views"]);
+            }
+            let coffee = find(&app, "  Human will not boot before coffee  ").await;
+            assert_eq!(coffee[0], "KB0000001");
+            assert!(find(&app, "zzqx flurble wibblewob").await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn ac_001_59_needs_no_session_and_is_no_store() {
+            let app = seeded_app();
+            let body = r#"{"text":"coffee"}"#;
+            let signed_out = post(&app, Some("application/json"), body).await;
+            let req = Request::post("/api/kb/matches")
+                .header("content-type", "application/json; charset=utf-8")
+                .header("cookie", "hhd_session=whatever")
+                .body(Body::from(body))
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), 200);
+            assert!(res.headers().get(header::SET_COOKIE).is_none());
+            assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+            let signed_in: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            assert_eq!(signed_out.0, 200);
+            assert_eq!(signed_out.1[header::CACHE_CONTROL], "no-store");
+            assert_eq!(signed_out.2, signed_in);
+            let (status, headers, _) = post(&app, Some("text/plain"), body).await;
+            assert_eq!(status, 415);
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store", "errors aren't cached either");
+            let (status, _, _) = article_api::send_with(app, Method::GET, "/api/kb/matches", None, Body::empty()).await;
+            assert_eq!(status, 405, "POST only");
+        }
+
+        #[tokio::test]
+        async fn ac_001_59_rejects_bad_content_type_size_and_shape() {
+            let app = seeded_app();
+            let huge = serde_json::json!({ "text": "x".repeat(3000), "extra": 1 }).to_string();
+            let (s, _, v) = post(&app, None, huge.clone()).await;
+            assert_error(s, &v, 415, "no content type, before size");
+            let (s, _, v) = post(&app, Some("text/plain"), r#"{"text":"coffee"}"#).await;
+            assert_error(s, &v, 415, "text/plain");
+            let (s, _, v) = post(&app, Some("application/json"), huge).await;
+            assert_error(s, &v, 413, "over 2 KiB, before shape");
+            let ok_size = serde_json::json!({ "text": "x".repeat(MATCH_MAX_BYTES - 20) }).to_string();
+            assert!(ok_size.len() <= MATCH_MAX_BYTES);
+            let (s, _, v) = post(&app, Some("application/json"), ok_size).await;
+            assert_error(s, &v, 400, "within 2 KiB but over 120 characters");
+            for (body, what) in [
+                (r#"{"text":"coffee","type":"x"}"#.to_owned(), "unknown field"),
+                (r#"{}"#.to_owned(), "missing text"),
+                (r#"{"text":42}"#.to_owned(), "non-string"),
+                (r#"{"text":null}"#.to_owned(), "null"),
+                (r#"["coffee"]"#.to_owned(), "not an object"),
+                ("not json".to_owned(), "not JSON"),
+                (r#"{"text":""}"#.to_owned(), "empty"),
+                (r#"{"text":"   "}"#.to_owned(), "blank after trimming"),
+                (serde_json::json!({ "text": "é".repeat(121) }).to_string(), "121 scalars"),
+            ] {
+                let (s, _, v) = post(&app, Some("application/json"), body).await;
+                assert_error(s, &v, 400, what);
+            }
+            let padded = serde_json::json!({ "text": format!("  {}  ", "é".repeat(120)) }).to_string();
+            let (s, _, v) = post(&app, Some("application/json"), padded).await;
+            assert_eq!(s, 200, "120 scalars after trimming is fine: {v}");
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_no_terms_answers_empty_without_querying() {
+            let repo = Arc::new(InMemoryKbRepository::seeded());
+            let app = router(repo.clone());
+            for text in ["a b c", "?? !! --", "it is ok", "<-> & | !"] {
+                assert!(find(&app, text).await.is_empty(), "{text}");
+            }
+            assert_eq!(repo.match_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            find(&app, "coffee").await;
+            assert_eq!(repo.match_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_in_memory_matches_only_published() {
+            let mut articles = seed();
+            articles[0].published = false;
+            let app = router(Arc::new(InMemoryKbRepository::new(articles)));
+            assert_eq!(find(&app, "boot before coffee").await.first().map(String::as_str), Some("KB0000014"));
+        }
+    }
+
     mod in_memory {
         use super::*;
 
@@ -1580,6 +1863,209 @@ mod tests {
                     assert_eq!(body[5]["articleCount"], 2);
                 })
                 .await
+        }
+
+        async fn seeded_pg<F, Fut>(test: F)
+        where
+            F: FnOnce(Router, PgPool) -> Fut + Send + 'static,
+            Fut: std::future::Future<Output = ()> + Send + 'static,
+        {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    test(router(Arc::new(PgKbRepository::new(pool.clone()))), pool).await
+                })
+                .await
+        }
+
+        /// Replaces the seed with `articles`, setting each one's symptoms too.
+        async fn custom_pg<F, Fut>(articles: Vec<(Article, &'static str)>, test: F)
+        where
+            F: FnOnce(Router) -> Fut + Send + 'static,
+            Fut: std::future::Future<Output = ()> + Send + 'static,
+        {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let rows: Vec<Article> = articles.iter().map(|(a, _)| a.clone()).collect();
+                    let pool = pool_with(&url, &rows).await;
+                    for (a, symptoms) in &articles {
+                        sqlx::query("UPDATE kb_article SET symptoms = $1 WHERE id = $2")
+                            .bind(symptoms)
+                            .bind(a.id as i32)
+                            .execute(&pool)
+                            .await
+                            .unwrap();
+                    }
+                    test(router(Arc::new(PgKbRepository::new(pool)))).await
+                })
+                .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_coffee_summary_finds_kb0000001_first() {
+            seeded_pg(|app, _| async move {
+                let found = matches::find(&app, "My human will not boot before coffee").await;
+                assert_eq!(found.first().map(String::as_str), Some("KB0000001"), "{found:?}");
+                assert!(found.len() <= MATCH_LIMIT);
+                assert!(matches::find(&app, "Zzqx flurble wibblewob").await.is_empty());
+                let (_, _, v) = matches::post(&app, Some("application/json"), r#"{"text":"before coffee"}"#).await;
+                assert_eq!(v["articles"][0]["title"], "Human will not boot before coffee");
+                assert_eq!(v["articles"][0]["category"], "power-and-caffeine");
+                assert_eq!(v["articles"][0]["views"], 12408);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_stemming_matches_boot_and_booting() {
+            seeded_pg(|app, _| async move {
+                for text in ["booting", "boots", "boot", "Booted"] {
+                    assert_eq!(matches::find(&app, text).await, ["KB0000001"], "{text}");
+                }
+                assert!(matches::find(&app, "the and before will").await.is_empty(), "stop words alone match nothing");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_title_outranks_summary_outranks_symptoms() {
+            let articles = vec![
+                (art(1, "peripherals", 10, "Gadget outage", "Nothing here."), "Nothing."),
+                (art(2, "peripherals", 20, "Something else", "The gadget broke."), "Nothing."),
+                (art(3, "peripherals", 30, "Another thing", "Nothing here either."), "The gadget hums."),
+                (art(4, "peripherals", 40, "Unrelated", "Unrelated."), "Unrelated."),
+            ];
+            custom_pg(articles, |app| async move {
+                assert_eq!(matches::find(&app, "gadget").await, ["KB0000001", "KB0000002", "KB0000003"]);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_ties_order_by_views_then_id() {
+            let articles = vec![
+                (art(1, "peripherals", 5, "Widget fault", "Same."), ""),
+                (art(2, "peripherals", 9, "Widget fault", "Same."), ""),
+                (art(3, "peripherals", 9, "Widget fault", "Same."), ""),
+                (art(4, "peripherals", 1, "Widget fault", "Same."), ""),
+            ];
+            custom_pg(articles, |app| async move {
+                assert_eq!(matches::find(&app, "widget").await, ["KB0000002", "KB0000003", "KB0000001"]);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_operator_and_quote_characters_are_ignored() {
+            seeded_pg(|app, pool| async move {
+                for text in [
+                    "coffee & !boot", "coffee | tea", "(coffee)", "coffee:*", "'coffee'", "\"coffee\"", "coffee <-> boot",
+                    "-- coffee", "coffee\\boot", "or or or", "coffee or", "or coffee", "'; DROP TABLE kb_article; --",
+                    "!!!", "&|!():*'\"<->--\\", "-coffee", "coffee OR -boot",
+                ] {
+                    let (status, _, v) =
+                        matches::post(&app, Some("application/json"), serde_json::json!({ "text": text }).to_string()).await;
+                    assert_eq!(status, 200, "{text:?}: {v}");
+                }
+                assert_eq!(matches::find(&app, "coffee & !boot").await.first().map(String::as_str), Some("KB0000001"));
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_article").fetch_one(&pool).await.unwrap();
+                assert_eq!(count, 14);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_uses_at_most_12_terms() {
+            seeded_pg(|app, _| async move {
+                let filler = "aaq bbq ccq ddq eeq ffq ggq hhq iiq jjq kkq llq";
+                assert!(matches::find(&app, &format!("{filler} coffee")).await.is_empty(), "the 13th term is dropped");
+                assert!(!matches::find(&app, &format!("coffee {filler}")).await.is_empty());
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_a_match_is_not_a_view() {
+            seeded_pg(|app, pool| async move {
+                let views = "SELECT sum(views)::bigint FROM kb_article";
+                let before: i64 = sqlx::query_scalar(views).fetch_one(&pool).await.unwrap();
+                for _ in 0..3 {
+                    assert!(!matches::find(&app, "human coffee meeting").await.is_empty());
+                }
+                let after: i64 = sqlx::query_scalar(views).fetch_one(&pool).await.unwrap();
+                assert_eq!(before, after);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_60_matches_only_published_articles() {
+            seeded_pg(|app, pool| async move {
+                pool.execute("UPDATE kb_article SET published = false WHERE id = 1").await.unwrap();
+                let found = matches::find(&app, "boot before coffee").await;
+                assert!(!found.contains(&"KB0000001".to_owned()), "{found:?}");
+                assert_eq!(found.first().map(String::as_str), Some("KB0000014"));
+            })
+            .await
+        }
+
+        #[derive(Clone, Default)]
+        struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Capture {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn ac_001_59_match_text_is_never_logged() {
+            use tracing_subscriber::fmt::format::FmtSpan;
+            let capture = Capture::default();
+            let writer = capture.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_span_events(FmtSpan::FULL)
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || writer.clone())
+                .finish();
+            let _guard = tracing::subscriber::set_default(subscriber);
+            let marker = "zebraquokkamarker";
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    let app = router(Arc::new(PgKbRepository::new(pool.clone())))
+                        .layer(tower_http::trace::TraceLayer::new_for_http());
+                    let json = Some("application/json");
+                    let cases: Vec<(Option<&str>, String, u16)> = vec![
+                        (json, serde_json::json!({ "text": format!("{marker} coffee") }).to_string(), 200),
+                        (Some("text/plain"), serde_json::json!({ "text": marker }).to_string(), 415),
+                        (json, serde_json::json!({ "text": marker.repeat(200) }).to_string(), 413),
+                        (json, serde_json::json!({ "text": marker, "extra": marker }).to_string(), 400),
+                        (json, serde_json::json!({ "text": [marker] }).to_string(), 400),
+                        (json, serde_json::json!({ "text": marker.repeat(8) }).to_string(), 400),
+                    ];
+                    for (ct, body, expected) in cases {
+                        let (status, _, v) = matches::post(&app, ct, body).await;
+                        assert_eq!(status, expected, "{v}");
+                        assert!(!v.to_string().contains(marker), "the response never echoes the text: {v}");
+                    }
+                    // A failing query: the error log line names the failure, never the text.
+                    pool.close().await;
+                    let (status, _, v) = matches::post(&app, json, serde_json::json!({ "text": marker }).to_string()).await;
+                    assert_eq!(status, 500);
+                    assert!(!v.to_string().contains(marker));
+                })
+                .await;
+            let log = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
+            assert!(!log.contains(marker), "the match text was logged: {log}");
         }
 
         #[tokio::test]
