@@ -853,3 +853,11 @@ People can now download everything the site stores about them and delete their a
 - **Deviation:** the three pages share one file, `pages/AccountPages.tsx`, and the API calls live in `lib/auth-api.ts` next to `setAccountType`, instead of separate files.
 - **Still open:** the `account` Playwright suite (AC-003-54) isn't written yet, so the ac-trace gate should hold this PR for it. The runbook (`docs/account-deletion.md`) covers the Admin's side.
 
+## 2026-12-05 · CHG-035: the scheduled seed generator
+
+The public queue can now grow on its own. With `SEED_GENERATOR=on`, the API claims each 6-hour UTC slot with a unique `seed_run` row, plans a ticket from the slot alone (type, levels, personas, topic, reply count and timing), asks the model only for prose, and checks the JSON it returns against fixed rules before inserting anything `pending`. The moderation pipeline then decides who sees it, exactly as for a visitor's ticket.
+
+- **What worked:** keeping the prompt a pure function of the slot made the prompt-injection test simple: seed canaries in tickets, replies and the KB, then assert the recorded request equals `request(plan(slot))`. The `fake` backend recognizes the seed prompt by its system prompt, so a chat message can't reach the seed pool.
+- **What went wrong:** the first validator ran the handle check before the name check, so an affected human named after a bot failed as `persona_handle`; the test now uses a two-word name to reach `persona_name`. The mock-vendor test showed the OpenRouter request's `max_tokens` is 1,700, not 1,200: the backend adds the reasoning allowance, as it does for chat, and the reservation already counts it.
+- **Still open:** turning it on in AWS (a gated `infra/aws/` change after PR #72), and the live smoke run with Jon's key.
+

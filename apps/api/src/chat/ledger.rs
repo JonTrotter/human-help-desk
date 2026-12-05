@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 
-use crate::llm::{ChatConfig, ModerationBudget};
+use crate::llm::{ChatConfig, ModerationBudget, SeedConfig};
 
 /// Serializes every budget check, across accounts (AC-010-14).
 const BUDGET_LOCK: &str = "llm-budget";
@@ -114,6 +114,44 @@ pub async fn moderation_budget(tx: &mut PgConnection, reserve: i64, b: &Moderati
     Ok(moderation_over(month_all, day_all, month_moderation, reserve, b))
 }
 
+/// The pure seed budget rule (AC-006-59): the global monthly cap, the global daily budget and the `seed`
+/// envelope. Spend plus the reservation may reach a limit but not pass it. `true` means over budget.
+pub fn seed_over(month_all: i64, day_all: i64, month_seed: i64, reserve: i64, c: &SeedConfig) -> bool {
+    let over = |spent: i64, limit: i64| spent + reserve > limit;
+    over(month_all, c.model.monthly_cap_micros) || over(day_all, c.model.global_daily_micros()) || over(month_seed, c.envelope_micros)
+}
+
+/// Takes the same global budget lock as chat and moderation for the rest of the transaction, then checks the
+/// seed budgets (AC-006-59, AC-006-65). Returns `true` when this reservation would go over any of them.
+pub async fn seed_budget(tx: &mut PgConnection, reserve: i64, c: &SeedConfig) -> Result<bool, sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").bind(BUDGET_LOCK).execute(&mut *tx).await?;
+    let (month_all, day_all, month_seed): (i64, i64, i64) = sqlx::query_as(
+        "WITH w AS (SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS month_start, \
+                           date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day_start), \
+              u AS (SELECT l.*, CASE WHEN l.status = 'settled' THEN l.cost_micros ELSE l.reserved_micros END AS spent \
+                    FROM llm_usage l, w WHERE l.created_at >= w.month_start) \
+         SELECT COALESCE(sum(spent), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE created_at >= (SELECT day_start FROM w)), 0)::bigint, \
+                COALESCE(sum(spent) FILTER (WHERE use_case = 'seed'), 0)::bigint \
+         FROM u",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(seed_over(month_all, day_all, month_seed, reserve, c))
+}
+
+/// Settles, at their reserved amounts, `seed` rows still `reserved` 5 minutes after they were made: a crashed
+/// run (AC-006-65). Returns how many it settled.
+pub async fn settle_stale_seed(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE llm_usage SET status = 'settled', settled_at = now(), cost_micros = reserved_micros, usage_source = 'reserved' \
+         WHERE use_case = 'seed' AND status = 'reserved' AND created_at < now() - interval '5 minutes'",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
 /// Settles a row at `0` with null tokens and `usage_source = 'none'`: no provider call was made (AC-010-13,
 /// AC-010-35). A row that is already settled is left alone. Returns `Some(0)` if this call settled it.
 pub async fn settle_none(tx: &mut PgConnection, usage_id: i64) -> Result<Option<i64>, sqlx::Error> {
@@ -221,6 +259,19 @@ mod tests {
         // When the account's allowance and a global budget are both exceeded, it's paused.
         let s = Spend { day_user: c.user_daily_micros, month_chat: c.chat_envelope_micros, ..Spend::default() };
         assert_eq!(decide(s, r, &c), Some(Refusal::Paused));
+    }
+
+    #[test]
+    fn ac_006_59_seed_budget_at_under_and_over_each_limit() {
+        let c = SeedConfig::load(CONFIG_JSON, "fake").unwrap();
+        let r = 700;
+        for (name, limit, which) in [("cap", c.model.monthly_cap_micros, 0), ("daily", c.model.global_daily_micros(), 1), ("seed", c.envelope_micros, 2)] {
+            for (spent, want) in [(limit - r, false), (limit - r + 1, true)] {
+                let mut s = [0i64; 3];
+                s[which] = spent;
+                assert_eq!(seed_over(s[0], s[1], s[2], r, &c), want, "{name} at {spent}");
+            }
+        }
     }
 
     #[test]

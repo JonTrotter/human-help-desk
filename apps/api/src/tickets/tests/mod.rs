@@ -2046,4 +2046,5 @@ async fn ac_006_34_queue_states_come_from_one_query() {
 }
 
 mod demo;
+mod generator;
 mod public;
