@@ -142,6 +142,13 @@ describe('/account/deleted and sign-in', () => {
     expect(await axe(container)).toHaveNoViolations()
   })
 
+  it('AC-003-52 links Home when the end-session URL is not http(s) or an app path (issue #77)', async () => {
+    stub(null)
+    renderAt({ pathname: '/account/deleted', state: { endSessionUrl: 'javascript:alert(1)' } })
+    expect(screen.queryByRole('link', { name: 'Finish signing out' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/')
+  })
+
   it('AC-003-11 says the account is being deleted, with no way to try again', async () => {
     stub(null)
     const { container } = renderAt('/sign-in?error=deleted')
