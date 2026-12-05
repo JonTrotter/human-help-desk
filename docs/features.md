@@ -43,7 +43,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Specced |
+| [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -502,14 +502,14 @@ Shipped. While the chat panel shows a transcript with something to copy, "Turn i
 
 ## CHG-042: Compare and restore KB revisions
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API, adds no migration and needs no keys or cloud.
+Shipped. A revision page links to "Compare versions", a paragraph diff of two revisions at `/kb/:number/compare?from=&to=`, and editors get "Restore as draft" on a published revision that isn't live, which saves its text as their own draft (asking first if they have one). Restore never submits: the draft goes through review like any edit. All in the browser: no API change, no migration, no gated path.
 
 - **Spec:** SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified)
-- **Change:** `changes/CHG-042-kb-compare-and-restore/`
+- **Change:** `changes/archive/CHG-042-kb-compare-and-restore/`
 - **API:** none new; the compare page reads `GET /api/kb/articles/{number}/revisions/{rev}` and `GET .../revisions`, and restore uses `GET` and `PUT /api/kb/articles/{number}/draft`, all unchanged
-- **Frontend (planned):** `/kb/:number/compare?from=&to=` (`pages/KbComparePage.tsx`, route in `App.tsx`); `lib/kb-diff.ts` (`diffParagraphs`, `compareRevisions`, `DIFF_CELL_LIMIT`); "Compare versions" and "Restore as draft" in `pages/KbRevisionPage.tsx`; `revisionFields` and `RESTORE_MESSAGES` in `lib/kb-editor-api.ts`
+- **Frontend:** `/kb/:number/compare` (`pages/KbComparePage.tsx`, route in `App.tsx` with Knowledge Base current); `lib/kb-diff.ts` (`splitParagraphs`, `diffParagraphs`, `DIFF_CELL_LIMIT`, `COMPARE_FIELDS`, `compareRevisions`); "Compare versions" and `RestoreAsDraft` in `pages/KbRevisionPage.tsx`; `revisionFields` and `RESTORE_MESSAGES` in `lib/kb-editor-api.ts`. The editor (`KbEditorPage.tsx`) is unchanged: it starts from the draft and announces `announce` from navigation state.
 - **Data:** none new; a restore saves the caller's own draft through the existing route
-- **Tests (planned):** `lib/kb-diff.test.ts`, `pages/KbComparePage.test.tsx`, `pages/KbRevisionPage.test.tsx`. E2E: `e2e/kb-revisions.spec.ts` (AC-001-68, a fresh Agent account, axe in both themes).
+- **Tests:** `lib/kb-diff.test.ts` (AC-001-63), `pages/KbComparePage.test.tsx` (AC-001-64, AC-001-67), `pages/KbRevisionPage.test.tsx` (AC-001-65, AC-001-66). E2E: `e2e/kb-revisions.spec.ts` (AC-001-68, a fresh Agent account, axe on the compare page and the revision page in both themes).
 - **Decisions:** Q247, Q249, Q251, Q252, Q371, Q378, Q453 (this change next), Q454 (compare), Q455 (restore), Q456 (the E2E), Q457 (what's left out)
 
 ## How to keep this current
