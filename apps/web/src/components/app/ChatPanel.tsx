@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
@@ -15,6 +15,7 @@ import {
   type ChatMessage,
   type Refusal,
 } from '@/lib/chat-api'
+import { chatDraft } from '@/lib/chat-to-ticket'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 
@@ -87,6 +88,7 @@ function MessageItem({ m, persona, typing, onRetry }: { m: ChatMessage; persona:
 export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const me = useMe()
   const location = useLocation()
+  const navigate = useNavigate()
   const here = location.pathname + location.search
   const titleId = useId()
   const fieldId = useId()
@@ -271,6 +273,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
     )
   } else if (load.status === 'ok') {
     const invalid = !!fieldError
+    const draft = streaming || confirming ? null : chatDraft(messages)
     body = (
       <>
         {messages.length === 0 ? (
@@ -298,6 +301,21 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
               />
             ))}
           </ol>
+        )}
+        {draft && (
+          // AC-010-46: no request; the draft travels only in navigation state, and the chat stays as it was.
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                onClose()
+                navigate('/tickets/new', { state: { chatDraft: draft } })
+              }}
+            >
+              {M.turnIntoTicket}
+            </Button>
+          </div>
         )}
         {!load.available ? (
           <div className="mt-4">

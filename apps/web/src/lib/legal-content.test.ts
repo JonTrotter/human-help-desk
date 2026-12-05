@@ -278,3 +278,13 @@ describe('CHG-036 suggested fixes in the legal text', () => {
     expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('the suggested fixes on Submit a Ticket')
   })
 })
+
+describe('CHG-041 turning a chat into a ticket in the legal text', () => {
+  it('CHG-041 the Privacy Policy says a chat becomes a ticket only when you submit it (AC-011-5)', () => {
+    const who = sectionText(LEGAL_DOCUMENTS.privacy, 'who-can-see-it')
+    expect(who).toContain(
+      'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket.',
+    )
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+  })
+})
