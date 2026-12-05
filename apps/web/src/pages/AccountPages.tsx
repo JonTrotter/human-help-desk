@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { deleteAccount, exportData, roleLabel, type Me } from '@/lib/auth-api'
+import { deleteAccount, exportData, roleLabel, safeEndSessionUrl, type Me } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
 
 /** Auth copy is plain language, no jokes (style guide §3). */
@@ -221,7 +221,7 @@ function DeleteForm({ recent }: { recent: boolean }) {
 /** `/account/deleted` (AC-003-52). */
 export function AccountDeletedPage() {
   const location = useLocation()
-  const endSessionUrl = (location.state as { endSessionUrl?: unknown } | null)?.endSessionUrl
+  const endSessionUrl = safeEndSessionUrl((location.state as { endSessionUrl?: unknown } | null)?.endSessionUrl)
   return (
     <div className="max-w-xl">
       <h1 className="text-h1">Your account is deleted</h1>
@@ -229,7 +229,7 @@ export function AccountDeletedPage() {
         We’ve deleted your data. Published tickets, replies, and Knowledge Base edits stay on the site without your
         name. Your sign-in details are removed within 30 days.
       </p>
-      {typeof endSessionUrl === 'string' ? (
+      {endSessionUrl ? (
         <Button asChild className="mt-6">
           <a href={endSessionUrl}>Finish signing out</a>
         </Button>

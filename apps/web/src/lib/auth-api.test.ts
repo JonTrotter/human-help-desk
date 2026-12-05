@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchMe, roleLabel, setAccountType } from '@/lib/auth-api'
+import { fetchMe, roleLabel, safeEndSessionUrl, setAccountType } from '@/lib/auth-api'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -7,6 +7,12 @@ const json = (status: number, body: unknown) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('auth-api', () => {
+  it('AC-003-52: safeEndSessionUrl keeps http(s) URLs and app paths only (issue #77)', () => {
+    for (const ok of ['http://kc/logout', 'https://id.example/end?x=1', '/', '/account']) expect(safeEndSessionUrl(ok)).toBe(ok)
+    for (const bad of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,x', '//evil.example', '/\\evil.example', 'kc/logout', '', 42, null, undefined])
+      expect(safeEndSessionUrl(bad)).toBeNull()
+  })
+
   it('AC-003-7: fetchMe reads signedInRecently (CHG-033)', async () => {
     vi.stubGlobal('fetch', async () => json(200, { name: 'A', email: 'a@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: true }))
     expect(await fetchMe()).toMatchObject({ signedInRecently: true })

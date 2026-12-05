@@ -132,6 +132,22 @@ export async function exportData(): Promise<ExportResult> {
   return { ok: true, blob: await res.blob(), filename }
 }
 
+/**
+ * The end-session link on `/account/deleted` (AC-003-52) comes from history state, so it's checked before it
+ * reaches an `href`: only an absolute `http:` or `https:` URL, or an app path starting with one `/`. Anything else
+ * is `null`, and the page links Home instead. Defense in depth: only the app sets that state (issue #77).
+ */
+export function safeEndSessionUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value === '') return null
+  if (value.startsWith('/')) return safeReturnTo(value) === value ? value : null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
+}
+
 export type DeletionResult =
   | { ok: true; endSessionUrl: string }
   | { ok: false; status: number; code: string | null; message: string | null }
