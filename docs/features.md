@@ -41,6 +41,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
 | [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
 | [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -472,6 +473,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none new; nothing about a match is stored
 - **Tests (planned):** `kb.rs` tests (checks, terms, ranking, log capture), `kb/editor/tests/mod.rs` (published live content only), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
 - **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
+
+## CHG-040: Home ticket badges
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API, adds no migration and needs no keys or cloud.
+
+- **Spec:** SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified)
+- **Change:** `changes/CHG-040-home-ticket-badges/`
+- **API:** none new; Home reads `moderation` and `isPublic` from the `GET /api/tickets?tab=open&mine=true&page=1` response it already fetches
+- **Frontend (planned):** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge`, moved from `pages/TicketQueuePage.tsx`, which imports them); `pages/home/HomeTicketRow.tsx` (a `badge` prop); `pages/HomePage.tsx` (`MyOpenTickets` passes it; `RecentPublicTickets` leaves it off)
+- **Data:** none new
+- **Tests (planned):** `pages/ticket/TicketBadge.test.tsx`, `pages/HomePage.test.tsx`, `pages/home/RecentPublicTickets.test.tsx`; `pages/TicketQueuePage.test.tsx` unchanged. E2E: `e2e/home-my-tickets.spec.ts` (AC-004-31, a fresh account, axe in both themes).
+- **Decisions:** Q194, Q231, Q431, Q435, Q436, Q437, Q443 (this change next), Q444 (what a row shows), Q445 (the E2E), Q446 (what's left out)
 
 ## How to keep this current
 
