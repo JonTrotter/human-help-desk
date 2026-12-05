@@ -11,6 +11,8 @@ export type Me = {
   accountType: AccountType | null
   /** True when an administrator made the account an Agent in Keycloak, so the choice can't be changed here. */
   accountTypeLocked: boolean
+  /** The person authenticated in the last 10 minutes, so they can delete the account (AC-003-7, AC-003-43). */
+  signedInRecently: boolean
 }
 
 /** Highest role first. The top bar shows the account's highest role (AC-003-10). */
@@ -42,7 +44,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
 /** Reads a `GET /api/me` body (AC-003-7). An unknown `accountType` reads as `null`. */
 export function toMe(body: unknown): Me | null {
   if (typeof body !== 'object' || body === null) return null
-  const { name, email, roles, accountType, accountTypeLocked } = body as Record<string, unknown>
+  const { name, email, roles, accountType, accountTypeLocked, signedInRecently } = body as Record<string, unknown>
   if (typeof name !== 'string' || typeof email !== 'string' || !Array.isArray(roles) || !roles.every((r) => typeof r === 'string')) {
     return null
   }
@@ -52,6 +54,7 @@ export function toMe(body: unknown): Me | null {
     roles,
     accountType: accountType === 'user' || accountType === 'employee' ? accountType : null,
     accountTypeLocked: accountTypeLocked === true,
+    signedInRecently: signedInRecently === true,
   }
 }
 
@@ -104,4 +107,54 @@ export async function signOut(): Promise<string> {
   if (!res.ok) return '/'
   const body = (await res.json()) as { logoutUrl?: string }
   return body.logoutUrl ?? '/'
+}
+
+/** The API's error message, if the body has one. */
+async function errorMessage(res: Response): Promise<string | null> {
+  const body: unknown = await res.json().catch(() => null)
+  const error = (body as { error?: unknown } | null)?.error
+  return typeof error === 'string' ? error : null
+}
+
+export type ExportResult = { ok: true; blob: Blob; filename: string } | { ok: false; status: number; message: string | null }
+
+/** `POST /api/me/export` (AC-003-40). Never throws: a network failure is status `0`. */
+export async function exportData(): Promise<ExportResult> {
+  let res: Response
+  try {
+    res = await fetch('/api/me/export', { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json' } })
+  } catch {
+    return { ok: false, status: 0, message: null }
+  }
+  if (!res.ok) return { ok: false, status: res.status, message: await errorMessage(res) }
+  const disposition = res.headers.get('content-disposition') ?? ''
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'human-help-desk-data.json'
+  return { ok: true, blob: await res.blob(), filename }
+}
+
+export type DeletionResult =
+  | { ok: true; endSessionUrl: string }
+  | { ok: false; status: number; code: string | null; message: string | null }
+
+/** `POST /api/me/deletion` (AC-003-44). Never throws: a network failure is status `0`. */
+export async function deleteAccount(confirm: string): Promise<DeletionResult> {
+  let res: Response
+  try {
+    res = await fetch('/api/me/deletion', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ confirm }),
+    })
+  } catch {
+    return { ok: false, status: 0, code: null, message: null }
+  }
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
+  if (res.ok && typeof body?.endSessionUrl === 'string') return { ok: true, endSessionUrl: body.endSessionUrl }
+  return {
+    ok: false,
+    status: res.status,
+    code: typeof body?.code === 'string' ? body.code : null,
+    message: typeof body?.error === 'string' ? body.error : null,
+  }
 }

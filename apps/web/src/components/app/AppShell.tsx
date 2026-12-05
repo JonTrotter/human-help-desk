@@ -160,7 +160,13 @@ function Account() {
   return (
     <div className="flex items-center gap-2">
       <div className="flex min-w-0 flex-col items-end">
-        <span className="max-w-32 truncate text-label xl:max-w-60">{me.name}</span>
+        <Link
+          to="/account"
+          aria-label={`Your account: ${me.name}`}
+          className="inline-flex min-h-6 max-w-32 items-center truncate text-label hover:underline focus-visible:outline-2 focus-visible:outline-ring xl:max-w-60"
+        >
+          {me.name}
+        </Link>
         <Link
           to="/account-type"
           aria-label={`Account type: ${roleLabel(me.roles)}. Change it.`}

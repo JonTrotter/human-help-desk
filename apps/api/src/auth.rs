@@ -39,8 +39,16 @@ pub const ROLES: [&str; 4] = ["user", "employee", "moderator", "admin"];
 /// A sign-in must come back from Keycloak within this long (AC-003-3).
 const LOGIN_TTL_SECS: i64 = 600;
 /// Sessions end 8 hours after sign-in, or after 1 hour without a request, whichever is first (AC-003-6).
-const SESSION_ABSOLUTE_SECS: i64 = 8 * 60 * 60;
-const SESSION_IDLE_SECS: i64 = 60 * 60;
+pub(crate) const SESSION_ABSOLUTE_SECS: i64 = 8 * 60 * 60;
+pub(crate) const SESSION_IDLE_SECS: i64 = 60 * 60;
+/// A sign-in is recent for 10 minutes after the person authenticated (AC-003-43).
+pub const RECENT_SIGN_IN_SECS: i64 = 10 * 60;
+/// A re-authentication must have happened no earlier than this before the attempt started (AC-003-43).
+const REAUTH_SKEW_SECS: i64 = 60;
+/// Where the callback sends an account whose deletion is under way (AC-003-47).
+const SIGN_IN_DELETED: &str = "/sign-in?error=deleted";
+/// The reason the callback gives for that case. Never includes the subject.
+const DELETION_PENDING: &str = "account deletion pending";
 /// The longest `returnTo` the API keeps. Longer values are ignored, so a login can't store an arbitrary blob (AC-003-3).
 const MAX_RETURN_TO_BYTES: usize = 2048;
 /// The most clock skew the `iat` check allows (AC-003-4). `exp` gets none.
@@ -164,7 +172,7 @@ impl Auth {
         Self { settings, pool, http, provider: RwLock::new(None) }
     }
 
-    fn secure(&self) -> bool {
+    pub(crate) fn secure(&self) -> bool {
         self.settings.as_ref().is_none_or(|s| secure_cookies(&s.public_url))
     }
 
@@ -221,34 +229,52 @@ impl Auth {
         let pool = self.pool.as_ref()?;
         // The account type is read in the same query, so a change applies to every session's next request
         // (AC-003-30).
-        let row: Option<(String, String, String, Vec<String>, Option<String>)> = sqlx::query_as(
+        type Row = (String, String, String, Vec<String>, Option<String>, bool, Option<String>);
+        let row: Option<Row> = sqlx::query_as(
             "UPDATE auth_session s SET last_seen_at = now() \
              WHERE id_hash = $1 \
                AND created_at > now() - make_interval(secs => $2) \
                AND last_seen_at > now() - make_interval(secs => $3) \
              RETURNING s.subject, s.name, s.email, s.roles, \
-                       (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject)",
+                       (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+                       coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
+                       to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
         )
         .bind(hash(session_id))
         .bind(SESSION_ABSOLUTE_SECS as f64)
         .bind(SESSION_IDLE_SECS as f64)
+        .bind(RECENT_SIGN_IN_SECS as f64)
         .fetch_optional(pool)
         .await
         .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
         .ok()?;
-        row.map(|(subject, name, email, token_roles, chosen)| CurrentUser {
+        row.map(|(subject, name, email, token_roles, chosen, signed_in_recently, authenticated_at)| CurrentUser {
             subject,
             name,
             email,
             roles: account_type::effective_roles(&token_roles, chosen.as_deref()),
             account_type_locked: account_type::locked(&token_roles),
             account_type: chosen,
+            signed_in_recently,
+            authenticated_at,
         })
     }
 
     /// The signed-in visitor for a request's session cookie, if any. The `CurrentUser` extractor uses this.
     pub async fn user_from_headers(&self, headers: &HeaderMap) -> Option<CurrentUser> {
         self.session_user(cookie(headers, SESSION_COOKIE)?).await
+    }
+
+    /// Keycloak's end-session URL for an ID token, or Home without one (AC-003-8, AC-003-44).
+    pub(crate) async fn end_session_url_for(&self, id_token: &str) -> String {
+        let Some(s) = self.settings.as_ref() else { return "/".into() };
+        match self.provider().await.map(|p| p.end_session.clone()) {
+            Ok(Some(endpoint)) => end_session_url(&endpoint, id_token, s),
+            Ok(None) | Err(_) => {
+                tracing::warn!("no end-session endpoint, signing out of the app only");
+                s.home_url()
+            }
+        }
     }
 
     /// True if `Origin` is exactly the app's own public origin (ADR 0002). State-changing requests need it.
@@ -266,7 +292,7 @@ fn random_id() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn hash(id: &str) -> Vec<u8> {
+pub(crate) fn hash(id: &str) -> Vec<u8> {
     Sha256::digest(id.as_bytes()).to_vec()
 }
 
@@ -283,7 +309,7 @@ pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// A `Set-Cookie` value: `HttpOnly`, `SameSite=Lax`, and `Secure` by configuration (AC-003-3, AC-003-6).
-fn set_cookie(name: &str, value: &str, path: &str, max_age: i64, secure: bool) -> HeaderValue {
+pub(crate) fn set_cookie(name: &str, value: &str, path: &str, max_age: i64, secure: bool) -> HeaderValue {
     let secure = if secure { "; Secure" } else { "" };
     let v = format!("{name}={value}; HttpOnly; SameSite=Lax; Path={path}; Max-Age={max_age}{secure}");
     HeaderValue::from_str(&v).expect("cookie values are base64url")
@@ -294,13 +320,13 @@ struct ApiError {
     error: &'static str,
 }
 
-fn json_error(status: StatusCode, error: &'static str) -> Response {
+pub(crate) fn json_error(status: StatusCode, error: &'static str) -> Response {
     let mut res = (status, Json(ApiError { error })).into_response();
     res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
 }
 
-fn not_signed_in() -> Response {
+pub(crate) fn not_signed_in() -> Response {
     json_error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in and try again.")
 }
 
@@ -320,6 +346,11 @@ pub struct CurrentUser {
     pub account_type: Option<String>,
     /// True when the ID token carried `employee`, so the choice can't be changed here (AC-003-7, AC-003-33).
     pub account_type_locked: bool,
+    /// The person authenticated at the identity provider in the last 10 minutes (AC-003-7, AC-003-43).
+    pub signed_in_recently: bool,
+    /// The session's `authenticated_at`, RFC 3339 UTC. Only the export sends it (AC-003-6).
+    #[serde(skip)]
+    pub authenticated_at: Option<String>,
 }
 
 impl<S> FromRequestParts<S> for CurrentUser
@@ -382,7 +413,12 @@ impl CurrentUser {
     /// Replying is for the ticket's author, while they can still file tickets, and for any Employee (AC-006-20,
     /// Q204). Moderators and Admins can read every ticket but can't reply without one of those.
     pub fn can_reply_to(&self, ticket_author_subject: &str) -> bool {
-        self.has("employee") || (self.subject == ticket_author_subject && self.can_file_tickets())
+        self.has("employee") || (self.is_author(ticket_author_subject) && self.can_file_tickets())
+    }
+
+    /// Whether this visitor wrote a row. Never true for a deleted account's rows (AC-003-46).
+    pub fn is_author(&self, author_subject: &str) -> bool {
+        self.subject == author_subject && !author_subject.starts_with("system:")
     }
 }
 
@@ -400,7 +436,7 @@ pub fn can_read(viewer: Option<&CurrentUser>, author_subject: &str, moderation_s
 /// Whether a reader sees an item's author name (AC-009-30 as modified by CHG-032, Q258, Q378): only its author,
 /// Moderators and Admins. Everyone else, signed out, a User or an Agent, reads it without the name.
 pub fn shows_author_name(viewer: Option<&CurrentUser>, author_subject: &str) -> bool {
-    viewer.is_some_and(|u| u.subject == author_subject || u.sees_unpublished())
+    author_subject != crate::account::DELETED_SUBJECT && viewer.is_some_and(|u| u.is_author(author_subject) || u.sees_unpublished())
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {
@@ -410,13 +446,16 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
         .route("/api/me/account-type", post(account_type::set_account_type))
+        .route("/api/me/export", post(crate::account::export_route))
+        .route("/api/me/deletion", post(crate::account::deletion_route))
         .with_state(auth)
 }
 
 fn sign_in_failed(reason: &str, secure: bool) -> Response {
     // The reason never includes a token or a code (AC-003-5).
     tracing::warn!(reason, "sign-in failed");
-    let mut res = Redirect::to(SIGN_IN_FAILED).into_response();
+    let to = if reason == DELETION_PENDING { SIGN_IN_DELETED } else { SIGN_IN_FAILED };
+    let mut res = Redirect::to(to).into_response();
     res.headers_mut().append(header::SET_COOKIE, set_cookie(LOGIN_COOKIE, "", "/api/auth", 0, secure));
     res
 }
@@ -425,12 +464,15 @@ fn sign_in_failed(reason: &str, secure: bool) -> Response {
 struct LoginQuery {
     #[serde(rename = "returnTo")]
     return_to: Option<String>,
+    /// `1` asks the person to sign in again (AC-003-43). Any other value is ignored (AC-003-3).
+    reauth: Option<String>,
 }
 
 /// `GET /api/auth/login` (AC-003-3): starts Authorization Code with PKCE S256.
 async fn login(State(auth): State<Arc<Auth>>, Query(q): Query<LoginQuery>) -> Response {
     let secure = auth.secure();
-    match start_login(&auth, q.return_to.as_deref()).await {
+    let reauth = q.reauth.as_deref() == Some("1");
+    match start_login(&auth, q.return_to.as_deref(), reauth).await {
         Ok((url, login_id)) => {
             let mut res = Redirect::to(&url).into_response();
             res.headers_mut()
@@ -442,25 +484,30 @@ async fn login(State(auth): State<Arc<Auth>>, Query(q): Query<LoginQuery>) -> Re
     }
 }
 
-async fn start_login(auth: &Auth, return_to: Option<&str>) -> Result<(String, String), String> {
+async fn start_login(auth: &Auth, return_to: Option<&str>, reauth: bool) -> Result<(String, String), String> {
     let pool = auth.pool()?;
     let provider = auth.provider().await?;
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-    let (url, state, nonce) = provider
+    let mut request = provider
         .client
         .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
         .add_scope(Scope::new("profile".into()))
         .add_scope(Scope::new("email".into()))
-        .set_pkce_challenge(challenge)
-        .url();
+        .set_pkce_challenge(challenge);
+    if reauth {
+        // Keycloak asks for the credentials again even with a live session (AC-003-43).
+        request = request.add_extra_param("prompt", "login").add_extra_param("max_age", "0");
+    }
+    let (url, state, nonce) = request.url();
     prune_expired(pool).await?;
     let login_id = random_id();
-    sqlx::query("INSERT INTO auth_login (id_hash, state, nonce, pkce_verifier, return_to) VALUES ($1, $2, $3, $4, $5)")
+    sqlx::query("INSERT INTO auth_login (id_hash, state, nonce, pkce_verifier, return_to, reauth) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(hash(&login_id))
         .bind(state.secret())
         .bind(nonce.secret())
         .bind(verifier.secret())
         .bind(return_to.and_then(safe_return_to))
+        .bind(reauth)
         .execute(pool)
         .await
         .map_err(|e| format!("couldn't store the login attempt: {e}"))?;
@@ -517,17 +564,18 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
     let pool = auth.pool()?;
     let login_id = login_id.ok_or("no login cookie")?;
     // Single use: the attempt is deleted whatever happens next.
-    type Attempt = (String, String, String, Option<String>, bool);
+    type Attempt = (String, String, String, Option<String>, bool, bool, i64);
     let attempt: Option<Attempt> = sqlx::query_as(
         "DELETE FROM auth_login WHERE id_hash = $1 RETURNING state, nonce, pkce_verifier, return_to, \
-         created_at > now() - make_interval(secs => $2) AS fresh",
+         created_at > now() - make_interval(secs => $2) AS fresh, reauth, \
+         floor(EXTRACT(EPOCH FROM created_at))::bigint",
     )
     .bind(hash(login_id))
     .bind(LOGIN_TTL_SECS as f64)
     .fetch_optional(pool)
     .await
     .map_err(|e| format!("login attempt lookup failed: {e}"))?;
-    let (state, nonce, verifier, return_to, fresh) = attempt.ok_or("unknown login attempt")?;
+    let (state, nonce, verifier, return_to, fresh, reauth, attempt_at) = attempt.ok_or("unknown login attempt")?;
     if !fresh {
         return Err("expired login attempt".into());
     }
@@ -581,17 +629,43 @@ async fn complete_sign_in(auth: &Auth, login_id: Option<&str>, q: CallbackQuery)
         .or_else(|| claims.preferred_username().map(|u| u.as_str().to_owned()))
         .unwrap_or_else(|| email.clone());
     let subject = claims.subject().as_str();
+    // No identity can claim a reserved subject such as `system:deleted` (AC-003-47).
+    if subject.starts_with("system:") {
+        return Err("reserved subject".into());
+    }
+    let auth_time = claims.auth_time().map(|t| t.timestamp());
+    if reauth && !auth_time.is_some_and(|t| t >= attempt_at - REAUTH_SKEW_SECS) {
+        return Err("re-authentication not fresh".into());
+    }
+    // The pending check and the session insert run in one transaction under the account's lock, the lock a
+    // deletion takes: a deletion either sees this session and erases it, or this sees its open row (AC-003-47).
+    let mut tx = pool.begin().await.map_err(|e| format!("couldn't start the sign-in: {e}"))?;
+    crate::account::lock(&mut tx, subject).await.map_err(|e| format!("account lock failed: {e}"))?;
+    let pending: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM account_deletion WHERE subject = $1 AND completed_at IS NULL)")
+            .bind(subject)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("deletion lookup failed: {e}"))?;
+    if pending {
+        return Err(DELETION_PENDING.into());
+    }
     let session_id = random_id();
-    sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token) VALUES ($1, $2, $3, $4, $5, $6)")
+    sqlx::query(
+        "INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token, authenticated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7::float8))",
+    )
         .bind(hash(&session_id))
         .bind(subject)
         .bind(&name)
         .bind(&email)
         .bind(&roles)
         .bind(&raw)
-        .execute(pool)
+        .bind(auth_time.map(|t| t as f64))
+        .execute(&mut *tx)
         .await
         .map_err(|e| format!("couldn't store the session: {e}"))?;
+    tx.commit().await.map_err(|e| format!("couldn't store the session: {e}"))?;
     tracing::info!("signed in");
     let return_to = return_to.unwrap_or_else(|| "/".into());
     // A first-time account chooses its type before going on (AC-003-31). `return_to` was checked by AC-003-3.

@@ -7,11 +7,16 @@ const json = (status: number, body: unknown) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('auth-api', () => {
+  it('AC-003-7: fetchMe reads signedInRecently (CHG-033)', async () => {
+    vi.stubGlobal('fetch', async () => json(200, { name: 'A', email: 'a@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: true }))
+    expect(await fetchMe()).toMatchObject({ signedInRecently: true })
+  })
+
   it('AC-003-7: fetchMe reads accountType and accountTypeLocked', async () => {
     vi.stubGlobal('fetch', async () =>
       json(200, { name: 'Ada', email: 'a@hhd.local', roles: ['user', 'employee'], accountType: 'employee', accountTypeLocked: false }),
     )
-    expect(await fetchMe()).toEqual({ name: 'Ada', email: 'a@hhd.local', roles: ['user', 'employee'], accountType: 'employee', accountTypeLocked: false })
+    expect(await fetchMe()).toEqual({ name: 'Ada', email: 'a@hhd.local', roles: ['user', 'employee'], accountType: 'employee', accountTypeLocked: false, signedInRecently: false })
     vi.stubGlobal('fetch', async () => json(200, { name: 'Ada', email: 'a@hhd.local', roles: ['employee'], accountType: 'admin', accountTypeLocked: true }))
     expect(await fetchMe()).toMatchObject({ accountType: null, accountTypeLocked: true })
     vi.stubGlobal('fetch', async () => json(200, { name: 'Ada', email: 'a@hhd.local', roles: ['user'] }))

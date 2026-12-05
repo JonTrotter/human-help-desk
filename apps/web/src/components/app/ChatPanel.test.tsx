@@ -8,7 +8,7 @@ import { ChatPanel } from '@/components/app/ChatPanel'
 import type { Me } from '@/lib/auth-api'
 import type { ChatMessage, ChatState } from '@/lib/chat-api'
 
-let me: Me | null | undefined = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false }
+let me: Me | null | undefined = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: false }
 vi.mock('@/lib/use-me', () => ({ useMe: () => me }))
 
 const msg = (id: string, role: 'user' | 'agent', body: string, over: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -69,7 +69,7 @@ async function openPanel(fetchMock: ReturnType<typeof vi.fn>) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  me = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false }
+  me = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: false }
   document.documentElement.classList.remove('dark')
 })
 
@@ -100,7 +100,7 @@ describe('ChatPanel', () => {
     expect(screen.getByText('Sign in to chat with an agent.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', expect.stringContaining('/api/auth/login?returnTo='))
     unmount()
-    me = { name: 'Mod', email: 'm@x', roles: ['moderator'], accountType: null, accountTypeLocked: false }
+    me = { name: 'Mod', email: 'm@x', roles: ['moderator'], accountType: null, accountTypeLocked: false, signedInRecently: false }
     await openPanel(fetchMock)
     expect(screen.getByText("You don't have access to this.")).toBeInTheDocument()
     expect(screen.getByText('Chat needs the User or Agent role.')).toBeInTheDocument()

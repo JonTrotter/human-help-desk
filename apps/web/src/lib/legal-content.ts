@@ -32,6 +32,7 @@ const ul = (...items: Inline[]): LegalBlock => ({ kind: 'ul', items })
 const CONTENT_POLICY = { text: 'Content Policy', to: '/legal/content-policy' }
 const PRIVACY_POLICY = { text: 'Privacy Policy', to: '/legal/privacy' }
 const TERMS = { text: 'Terms of Use', to: '/legal/terms' }
+const YOUR_ACCOUNT = { text: 'Your account', to: '/account' }
 
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   privacy: {
@@ -42,6 +43,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
       'Tickets and replies that pass our automatic check are public, but never show your name to the public.',
       'Chats are private and deleted 30 days after your last message. An AI model at another company writes the agents’ replies.',
       'No analytics, no ads, no trackers. Your human is not being profiled. Neither are you.',
+      ['You can download your data or delete your account at any time, from ', YOUR_ACCOUNT, '.'],
     ],
     sections: [
       {
@@ -69,6 +71,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           ),
           p(
             'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
+          ),
+          p(
+            'When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days.',
           ),
         ],
       },
@@ -122,7 +127,8 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           ul(
             'Sign-in attempts: up to 10 minutes.',
             'Sessions: until they end, as described under Cookies.',
-            'Your account type: for as long as the site runs. The record of each change: 90 days.',
+            'Your account type: until you delete your account. The record of each change: 90 days, even if you delete your account.',
+            'Records of downloads of your data: 1 hour.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
             'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
@@ -157,9 +163,21 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Your choices',
         blocks: [
           p('You can clear your chat at any time from the chat panel. You can sign out at any time.'),
-          p(
-            'You can’t yet delete your account, tickets, or replies, or get a copy of your data, and there’s no way to request either yet.',
+          p([
+            'You can download a copy of your data from ',
+            YOUR_ACCOUNT,
+            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, and chat usage records, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
+          ]),
+          p(['You can delete your account from ', YOUR_ACCOUNT, '. You sign in again first. Then:']),
+          ul(
+            'Your chat, your account type, your drafts, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once.',
+            'Rejected and taken-down content has its text deleted at once. Open appeals are withdrawn, and the reasons you gave in appeals are deleted.',
+            'Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again.',
+            'Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name.',
+            'Chat usage records stay for 400 days without your account ID, and the record of your account type changes stays for up to 90 days.',
+            'You’re signed out everywhere, and you can’t sign in to the account again. An administrator removes the account from our sign-in service, with its email address, display name, and passkeys, within 30 days.',
           ),
+          p('Moderator and Admin accounts are removed by an administrator. Deleting your account can’t be undone.'),
         ],
       },
       {
@@ -210,6 +228,13 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'You need an account to file tickets, reply, chat, or edit the Knowledge Base. Keep your sign-in details to yourself. You’re responsible for what’s done with your account.',
           ),
           p('Moderator and Admin accounts are given by invitation only.'),
+          p([
+            'You can delete your account at any time, from ',
+            YOUR_ACCOUNT,
+            '. What you posted that’s published stays on the site without your name, as the ',
+            PRIVACY_POLICY,
+            ' explains.',
+          ]),
         ],
       },
       {
@@ -220,7 +245,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'You keep the rights you have in what you write. By posting it, you let us store it, check it, show it to the people the ',
             PRIVACY_POLICY,
-            ' describes, and make it public on the site, for as long as the site runs.',
+            ' describes, and make it public on the site, for as long as the site runs, including after you delete your account.',
           ]),
         ],
       },
