@@ -25,7 +25,7 @@ export type ChatEvent =
 
 export const MAX_CHARS = 1000
 
-/** The panel's copy (AC-010-18 to AC-010-22). */
+/** The panel's copy (AC-010-18 to AC-010-22, AC-010-46). */
 export const CHAT_MESSAGES = {
   title: 'Ask an Agent',
   queue: 'You are #4,812 in queue.',
@@ -53,6 +53,7 @@ export const CHAT_MESSAGES = {
   clearConfirm: "Clear this chat? This can't be undone.",
   cleared: 'Chat cleared.',
   clearError: "We couldn't clear the chat. Try again.",
+  turnIntoTicket: 'Turn into a ticket',
 } as const
 
 export class ChatHttpError extends Error {

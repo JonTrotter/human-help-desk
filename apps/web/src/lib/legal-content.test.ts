@@ -224,6 +224,14 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(doc.summary.join(' ')).toContain('An AI model at another company writes')
   })
 
+  it('AC-011-5 the Privacy Policy says what Knowledge Base matching sends', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    expect(sectionText(doc, 'what-we-store')).toContain(
+      'While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.',
+    )
+    expect(doc.updated).toBe('2026-12-05')
+  })
+
   it('AC-011-6: the Terms say chat replies are written by an AI model', () => {
     expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('written by an AI model')
   })
@@ -268,5 +276,15 @@ describe('CHG-036 suggested fixes in the legal text', () => {
 
   it('CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)', () => {
     expect(sectionText(LEGAL_DOCUMENTS.terms, 'about')).toContain('the suggested fixes on Submit a Ticket')
+  })
+})
+
+describe('CHG-041 turning a chat into a ticket in the legal text', () => {
+  it('CHG-041 the Privacy Policy says a chat becomes a ticket only when you submit it (AC-011-5)', () => {
+    const who = sectionText(LEGAL_DOCUMENTS.privacy, 'who-can-see-it')
+    expect(who).toContain(
+      'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket.',
+    )
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
   })
 })

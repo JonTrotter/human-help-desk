@@ -873,6 +873,55 @@ async fn ac_001_46_public_reads_never_show_unpublished_articles() {
     .await
 }
 
+/// `POST /api/kb/matches` with no session (AC-001-59): the numbers of the matching articles.
+async fn matched(h: &H, text: &str) -> Vec<String> {
+    let (s, _, b) = h.raw("POST", None, None, "/api/kb/matches", serde_json::to_vec(&json!({ "text": text })).unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    b["articles"].as_array().unwrap().iter().map(|a| a["number"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn ac_001_60_matches_only_published_live_content() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        // An unpublished new article, and a pending edit to a published one, whose words match.
+        let (number, draft) = h.create(&r.emp, "Quibblewidget failure").await;
+        assert!(matched(&h, "quibblewidget").await.is_empty());
+        let (_, _, d) = h.save(&r.emp2, "KB0000005", fields("Flumoxicated headset"), Value::Null).await;
+        h.submit(&r.emp2, "KB0000005", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.submit(&r.emp, &number, draft["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.classify().await;
+        assert!(matched(&h, "quibblewidget").await.is_empty(), "submitted but not approved");
+        assert!(matched(&h, "flumoxicated").await.is_empty(), "a waiting revision never matches");
+        assert_eq!(matched(&h, "lips moving no audio").await.first().map(String::as_str), Some("KB0000005"));
+        // Approval makes the approved text, and only it, match.
+        let (s, _, _) = h.decide(&r.modr, h.revision_id(&number, 1).await, "approve").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = h.decide(&r.modr, h.revision_id("KB0000005", 2).await, "approve").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(matched(&h, "quibblewidget").await, [number]);
+        assert_eq!(matched(&h, "flumoxicated").await, ["KB0000005"]);
+        assert!(!matched(&h, "lips").await.contains(&"KB0000005".to_owned()), "the old text no longer matches");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_001_46_matches_keep_reading_live_content() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let (_, _, d) = h.save(&r.emp, "KB0000007", fields("Snorkelwhistle meeting"), Value::Null).await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a draft never matches");
+        h.submit(&r.emp, "KB0000007", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.classify().await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a waiting revision never matches");
+        h.decide(&r.modr, h.revision_id("KB0000007", 2).await, "reject").await;
+        assert!(matched(&h, "snorkelwhistle").await.is_empty(), "a rejected revision never matches");
+        assert_eq!(matched(&h, "quick call exceeded estimated duration").await.first().map(String::as_str), Some("KB0000007"));
+    })
+    .await
+}
+
 // ---- AC-001-47 ----
 
 #[tokio::test]
@@ -1441,4 +1490,60 @@ async fn ac_009_28_kb_revisions_reject_the_new_decisions() {
         assert_eq!(h.status_of(id).await, "published");
     })
     .await
+}
+
+// ---- `is_author` in the editor's queries (issue #91, AC-003-46) ----
+
+/// An editor session carrying a `system:` subject (written straight in; the callback refuses one, AC-003-47) never
+/// owns that subject's revisions: it can't see an unpublished article through them, read or change their draft,
+/// submit it, or see their unpublished revisions. Each assertion failed before the sweep.
+#[tokio::test]
+async fn ac_003_46_a_system_subject_is_never_the_author_of_kb_revisions() {
+    with_db(|h| async move {
+        let r = roles(&h).await;
+        let sys = h.session("system:gen:kb", "Gen Editor", &["employee"]).await;
+        // An unpublished new article, and a published one with a pending revision and a draft.
+        let (new, _) = h.create(&r.emp, "Secret new article").await;
+        let (_, _, d) = h.save(&r.emp, "KB0000007", fields("Pending"), Value::Null).await;
+        h.submit(&r.emp, "KB0000007", d["lockVersion"].as_i64().unwrap(), Value::Null).await;
+        h.save(&r.emp, "KB0000007", fields("Draft"), Value::Null).await;
+        h.exec_sql("UPDATE kb_revision SET author_subject = 'system:gen:kb' WHERE author_subject = 'emp'").await;
+        h.exec_sql("UPDATE kb_article SET created_by_subject = 'system:gen:kb' WHERE created_by_subject = 'emp'").await;
+
+        // `visible_article`: the unpublished article is 404, like any other editor's.
+        let (s, _, b) = h.get(Some(&sys), &format!("/api/kb/articles/{new}/draft")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{b}");
+        // `load_draft` and the waiting list: none of it is returned.
+        let (s, _, b) = h.get(Some(&sys), "/api/kb/articles/KB0000007/draft").await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert!(b["draft"].is_null(), "{b}");
+        assert_eq!(b["waiting"], json!([]));
+        // The submit's draft lookup: there's no draft to submit.
+        let lock: i32 = sqlx::query_scalar("SELECT lock_version FROM kb_revision WHERE status = 'draft' AND article_id = 7")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        let (s, _, b) = h.submit(&sys, "KB0000007", lock.into(), Value::Null).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{b}");
+        // The save's `UPDATE`: the draft is not changed.
+        let (s, _, b) = h.save(&sys, "KB0000007", fields("Overwritten"), json!(lock)).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{b}");
+        let title: String = sqlx::query_scalar("SELECT title FROM kb_revision WHERE status = 'draft' AND article_id = 7")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(title, "Draft");
+        // The history filter: only the published revision.
+        let (_, _, b) = h.get(Some(&sys), "/api/kb/articles/KB0000007/revisions").await;
+        assert_eq!(b["total"], 1, "{b}");
+        let (s, _, _) = h.get(Some(&sys), "/api/kb/articles/KB0000007/revisions/2").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    })
+    .await
+}
+
+impl H {
+    async fn exec_sql(&self, sql: &str) {
+        sqlx::query(sql).execute(&self.pool).await.unwrap();
+    }
 }

@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { ModerationNote } from '@/pages/TicketPage'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
+import { CHAT_DRAFT_NOTE } from '@/lib/chat-to-ticket'
 import { priorityFor, type Level } from '@/lib/tickets-api'
 
 const ME = { name: 'Ada Bot', email: 'user@hhd.local', roles: ['user'] }
@@ -107,6 +108,38 @@ describe('Submit a Ticket (/tickets/new)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/tickets/suggestions')).toBe(true))
     await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
     expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+  })
+
+  it("AC-001-61 the section follows Suggested fixes and is absent signed out or for an account that can't file", async () => {
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/kb/matches'
+        ? json(200, { articles: [{ number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 'Apply coffee.', views: 1 }] })
+        : inner(input, init),
+    )
+    const matchCalls = () => fetchMock.mock.calls.filter(([u]) => String(u) === '/api/kb/matches')
+    const user = userEvent.setup()
+    const { unmount } = renderAt('/tickets/new')
+    await form()
+    expect(screen.queryByRole('region', { name: 'From the Knowledge Base' })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    const kb = await screen.findByRole('region', { name: 'From the Knowledge Base' }, { timeout: 3000 })
+    const fixes = screen.getByRole('region', { name: 'Suggested fixes' })
+    expect(fixes.compareDocumentPosition(kb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(kb.compareDocumentPosition(screen.getByLabelText('Description')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(matchCalls()).toHaveLength(1)
+    expect(JSON.parse(matchCalls()[0][1]!.body as string)).toEqual({ text: 'My human will not boot before coffee' })
+    unmount()
+    for (const who of [null, { name: 'Agent Bot', email: 'agent@hhd.local', roles: ['agent'] }]) {
+      fetchMock.mockClear()
+      me = who
+      const r = renderAt('/tickets/new')
+      await screen.findByRole('heading', { level: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      expect(screen.queryByRole('region', { name: 'From the Knowledge Base' })).not.toBeInTheDocument()
+      expect(matchCalls()).toHaveLength(0)
+      r.unmount()
+    }
   })
 
   it('AC-006-7: shows the form with type cards, affected human, summary, description, impact, urgency and priority', async () => {
@@ -249,6 +282,130 @@ describe('Submit a Ticket (/tickets/new)', () => {
     const out = renderAt('/tickets/new')
     await screen.findByRole('link', { name: 'Sign in to continue' })
     expect((await axe(out.container)).violations).toEqual([])
+  })
+})
+
+describe('Submit a Ticket from a chat (CHG-041)', () => {
+  const DRAFT = { summary: 'My human reboots the router hourly', description: 'My human reboots the router hourly\n\nIt started on Monday.' }
+
+  /** Shows where the router is and offers a second "Turn into a ticket" while already on the page. */
+  function Probe() {
+    const loc = useLocation()
+    const navigate = useNavigate()
+    return (
+      <>
+        <output data-testid="where">{JSON.stringify({ path: loc.pathname, search: loc.search, state: loc.state })}</output>
+        <button
+          type="button"
+          onClick={() => navigate('/tickets/new', { state: { chatDraft: { summary: 'Second chat', description: 'Second chat text' } } })}
+        >
+          Again
+        </button>
+      </>
+    )
+  }
+  const where = () => JSON.parse(screen.getByTestId('where').textContent ?? '{}') as { path: string; search: string; state: unknown }
+
+  function renderWithState(state: unknown, search = '') {
+    return render(
+      <MemoryRouter initialEntries={['/kb', { pathname: '/tickets/new', search, state }]} initialIndex={1}>
+        <AppRoutes />
+        <Probe />
+      </MemoryRouter>,
+    )
+  }
+
+  it('AC-010-47 a chat draft fills Summary and Description, shows the note and focuses the first empty field', async () => {
+    renderWithState({ chatDraft: DRAFT })
+    await form()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveValue(DRAFT.summary))
+    expect(screen.getByLabelText('Description')).toHaveValue(DRAFT.description)
+    const note = screen.getByText(CHAT_DRAFT_NOTE)
+    expect(note).toHaveAttribute('role', 'status')
+    expect(note.compareDocumentPosition(screen.getByRole('group', { name: 'Ticket type' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Type is never chosen from a chat, so the first type card is the first empty field.
+    expect(screen.getAllByRole('radio')[0]).toHaveFocus()
+    expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true)
+    // AC-006-7: nothing is filed until the bot submits.
+    expect(fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/tickets' && init?.method === 'POST')).toBe(false)
+  })
+
+  it('AC-010-47 already on the page, only Summary and Description are replaced', async () => {
+    const user = userEvent.setup()
+    renderWithState(undefined, '?type=change')
+    await form()
+    expect(screen.queryByText(CHAT_DRAFT_NOTE)).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Name'), 'Dave')
+    await user.type(screen.getByLabelText('Role'), 'CTO')
+    await user.type(screen.getByLabelText('Tenure (years)'), '3')
+    await user.type(screen.getByLabelText('Summary'), 'Typed by hand')
+    await user.type(screen.getByLabelText('Description'), 'Half a description')
+    await user.selectOptions(screen.getByLabelText('Impact'), 'high')
+    await user.click(screen.getByRole('button', { name: 'Again' }))
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveValue('Second chat'))
+    expect(screen.getByLabelText('Description')).toHaveValue('Second chat text')
+    expect(screen.getByRole('radio', { name: /^Change/ })).toBeChecked()
+    expect(screen.getByLabelText('Name')).toHaveValue('Dave')
+    expect(screen.getByLabelText('Impact')).toHaveValue('high')
+    expect(screen.getByText(CHAT_DRAFT_NOTE)).toBeInTheDocument()
+    // No field is empty, so focus goes to Summary.
+    expect(screen.getByLabelText('Summary')).toHaveFocus()
+  })
+
+  it('AC-010-47 the draft is cleared from history after use', async () => {
+    renderWithState({ chatDraft: DRAFT }, '?type=incident')
+    await form()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveValue(DRAFT.summary))
+    await waitFor(() => expect(where()).toEqual({ path: '/tickets/new', search: '?type=incident', state: null }))
+    // The draft was read once; the type from the query string is still pre-selected (AC-004-9).
+    expect(screen.getByRole('radio', { name: /^Incident/ })).toBeChecked()
+    expect(screen.getByLabelText('Name')).toHaveFocus()
+  })
+
+  it('AC-010-47 a malformed or oversized state is ignored or cut', async () => {
+    for (const bad of [{ chatDraft: 'text' }, { chatDraft: { summary: 1, description: 'x' } }, { chatDraft: { summary: 'x' } }, 'chatDraft']) {
+      const view = renderWithState(bad)
+      await form()
+      expect(screen.getByLabelText('Summary')).toHaveValue('')
+      expect(screen.getByLabelText('Description')).toHaveValue('')
+      expect(screen.queryByText(CHAT_DRAFT_NOTE)).not.toBeInTheDocument()
+      view.unmount()
+    }
+    renderWithState({ chatDraft: { summary: `line one\nline two ${'w'.repeat(200)}`, description: 'd'.repeat(5000) } })
+    await form()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveValue('line one line two…'))
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toHaveLength(4000)
+    await waitFor(() => expect(where().state).toBeNull())
+  })
+
+  it('AC-010-47 signed out or unable to file, the draft is ignored', async () => {
+    me = null
+    let view = renderWithState({ chatDraft: DRAFT })
+    await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect(screen.queryByText(CHAT_DRAFT_NOTE)).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue(DRAFT.summary)).not.toBeInTheDocument()
+    view.unmount()
+    me = { ...ME, roles: ['moderator'] }
+    view = renderWithState({ chatDraft: DRAFT })
+    await screen.findByText("Your account can't submit tickets. Only User and Employee accounts can.")
+    expect(screen.queryByText(CHAT_DRAFT_NOTE)).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue(DRAFT.summary)).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('AC-010-47 has no axe violations with the note, in both themes (desktop %s)', async (desktop) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: desktop && query.includes('min-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const { container } = renderWithState({ chatDraft: DRAFT })
+    await screen.findByText(CHAT_DRAFT_NOTE)
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
+    document.documentElement.classList.remove('dark')
   })
 })
 

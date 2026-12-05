@@ -40,6 +40,10 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
+| [CHG-038](#chg-038-queue-moderation-badges) | Ticket Queue: moderation-status badges ("Checking", "Pending review", "Not approved") | SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, -15, -87 and -90 (modified) | Shipped |
+| [CHG-039](#chg-039-matching-kb-articles-on-submit-a-ticket) | Matching Knowledge Base articles on Submit a Ticket | SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
+| [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -146,7 +150,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 
 - **Spec:** SPEC-006, AC-006-12 to AC-006-18
 - **Change:** `changes/archive/CHG-010-ticket-queue/`
-- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`); since CHG-037 also `visibility=public|private`, and each item carries `isPublic`
+- **API:** `GET /api/tickets?tab=open|resolved|all&q=&page=` (20 per page, with per-tab `counts`); since CHG-037 also `visibility=public|private`, and each item carries `isPublic` (and, since CHG-038, `moderation`)
 - **Show menu (CHG-037):** signed in, a "Show" menu (All tickets, My tickets, Public, Not public) before the filter, kept in the URL as `show`, and a "Public" badge on public rows. See [CHG-037](#chg-037-queue-show-menu-and-public-badge).
 - **Backend:** `tickets.rs` (`list_tickets`, `parse_list_query`, `scope_for`, `like_pattern`, `fetch_queue`, `LIST_WHERE`, `TAB_WHERE`, `PAGE_SIZE`)
 - **Frontend:** `/tickets` route, `pages/TicketQueuePage.tsx` (`TicketTable` from 1024px, `TicketCards` below it, `Pagination`, `PriorityChip`), `lib/tickets-api.ts` (`fetchTicketQueue`, `QUEUE_TABS`, `PRIORITY_BADGE`, `isoDateTime`, `stateLabel`)
@@ -401,7 +405,7 @@ Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no k
 - **Change:** `changes/archive/CHG-033-account-deletion-and-export/`
 - **API:** `POST /api/me/export` (same-origin, JSON attachment, 3 an hour), `POST /api/me/deletion` (same-origin, `{ "confirm": "delete my account" }`, recent sign-in, no staff), `GET /api/auth/login?reauth=1` (`prompt=login`, `max_age=0`), `signedInRecently` on `GET /api/me`; the callback sends an account being deleted to `/sign-in?error=deleted` and refuses `system:` subjects
 - **CLI:** `hhd-api account-deletions list` and `hhd-api account-deletions complete <id>` (`account/cli.rs`, dispatched at the top of `main.rs`)
-- **Backend:** `account.rs` (routes, `DELETED_SUBJECT`, the shared advisory lock, `warn_waiting`), `account/registry.rs` (`SUBJECT_COLUMNS`), `account/export.rs` (one SQL `json_build_object`, `REPEATABLE READ READ ONLY`), `account/erase.rs` (ordered statements, per-table counts), `auth.rs` (`authenticated_at`, `signed_in_recently`, `is_author`, `shows_author_name` false for `system:deleted`, `end_session_url_for`), `moderation/retention.rs` (calls `warn_waiting` hourly); deleted authors show no name in `moderation.rs`, `moderation/appeals.rs`, `tickets/replies.rs` and `kb/editor.rs`
+- **Backend:** `account.rs` (routes, `DELETED_SUBJECT`, the shared advisory lock, `warn_waiting`), `account/registry.rs` (`SUBJECT_COLUMNS`), `account/export.rs` (one SQL `json_build_object`, `REPEATABLE READ READ ONLY`), `account/erase.rs` (ordered statements, per-table counts), `auth.rs` (`authenticated_at`, `signed_in_recently`, `is_author` and its SQL form `is_author_sql`, which every author grant in tickets, replies, appeals and the KB editor goes through, `shows_author_name` false for `system:deleted`, `end_session_url_for`), `moderation/retention.rs` (calls `warn_waiting` hourly); deleted authors show no name in `moderation.rs`, `moderation/appeals.rs`, `tickets/replies.rs` and `kb/editor.rs`
 - **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
 - **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
 - **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
@@ -459,6 +463,56 @@ Shipped. Signed in, the Ticket Queue has a "Show" menu (All tickets, My tickets,
 - **Data:** none new; `ticket_public_created_idx` (CHG-022) serves the public filter
 - **Tests:** `tickets/tests/mod.rs` (`ac_006_85_visibility_accepts_only_public_or_private_once`, `ac_006_13` and `ac_006_14` extended), `tickets/tests/public.rs` (`ac_006_85` to `ac_006_88` against Postgres, including the `EXPLAIN` index check), `pages/TicketQueuePage.test.tsx` (AC-006-89 to AC-006-91, AC-006-16, axe in both themes), `pages/HomePage.test.tsx` (AC-004-10). E2E: `e2e/ticket-queue.spec.ts` (AC-006-92), `e2e/home-my-tickets.spec.ts` (AC-004-10), `e2e/a11y.spec.ts` (AC-006-92).
 - **Decisions:** Q191, Q195, Q229, Q260, Q262, Q429 (this change next), Q430 (the menu and the `visibility` parameter), Q431 (the badge), Q432 (Home's link), Q433 (what's left out)
+
+## CHG-038: Queue moderation badges
+
+Shipped. Signed in, a Ticket Queue row or card whose ticket isn't published shows its moderation status after the state label, in the "Public" badge's place: "Checking", "Pending review" or "Not approved" (AC-009-18's labels), as a neutral badge. Published rows show "Public" or nothing, as before. No migration, no gated path.
+
+- **Spec:** SPEC-006, AC-006-93 to AC-006-96, and AC-006-12, AC-006-15, AC-006-87 and AC-006-90 (modified)
+- **Change:** `changes/archive/CHG-038-queue-moderation-badges/`
+- **API:** each `GET /api/tickets` item carries `moderation` (`pending`, `published`, `held` or `rejected`), from the same row, as on Ticket Detail. The scope is unchanged, so other accounts' rows are `published` for everyone but Moderators and Admins.
+- **Backend:** `tickets.rs` (`queue_columns` selects `moderation_status`; `QueueRow.moderation_status`; `QueueItem.moderation`; `fetch_queue` maps it)
+- **Frontend:** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge` shows at most one badge; moved out of `pages/TicketQueuePage.tsx` by CHG-040, shared with Home), `lib/tickets-api.ts` (`QueueItem.moderation`, reusing `Moderation` and `MODERATION_LABEL`)
+- **Data:** none new
+- **Tests:** `tickets/tests/public.rs` (`ac_006_93_*` and `ac_006_94_*` against Postgres; `ac_006_87_items_carry_is_public_and_nothing_else` has the new key set), `pages/TicketQueuePage.test.tsx` (AC-006-95, axe in both themes at both widths). E2E: `e2e/ticket-queue.spec.ts` and `e2e/a11y.spec.ts` (AC-006-96).
+- **Decisions:** Q229, Q231, Q257, Q260, Q431, Q433, Q434 (this change next), Q435 (the `moderation` field), Q436 (the badges), Q437 (what's left out)
+
+## CHG-039: Matching KB articles on Submit a Ticket
+
+Shipped. While a signed-in bot who can file writes a ticket, "From the Knowledge Base" appears after Suggested fixes with up to 3 published articles that match the summary, each opening in a new tab. Postgres full-text search, no model, no key, no migration, no gated path.
+
+- **Spec:** SPEC-001, AC-001-59 to AC-001-62, and AC-001-46 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-039-kb-matches-on-submit/`
+- **API:** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3 items with the list fields, `no-store`; `415`, `413` over 2 KiB, `400` for any other shape or text outside 1 to 120 characters)
+- **Backend:** `kb.rs` (`match_terms`, `MATCH_*` constants, `KbRepository::matching_articles` for `PgKbRepository` and `InMemoryKbRepository`, `match_text`, `match_articles`, the route in `router`)
+- **Frontend:** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` and `MATCH_MIN_CHARS` in `lib/kb-api.ts`; category names from `KB_CATEGORIES` in `lib/kb-editor-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
+- **Data:** none new; nothing about a match is stored, logged or counted as a view
+- **Tests:** `kb.rs` (`tests::matches`: `match_terms` units, the checks and shape over HTTP, no terms without a query; `tests::postgres`: coffee first, stemming, weights, ties, operator characters, the 12-term cap, not a view, published only, the log capture), `kb/editor/tests/mod.rs` (`ac_001_60_matches_only_published_live_content`, `ac_001_46_matches_keep_reading_live_content`), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
+- **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
+
+## CHG-040: Home ticket badges
+
+Shipped. Signed in, each row in Home's "My open tickets" shows the queue's one badge after its state label: "Checking", "Pending review" or "Not approved" while it's in moderation, otherwise "Public" if anyone can read it. Recent public tickets and signed-out Home show none. No API change, no migration, no gated path.
+
+- **Spec:** SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified)
+- **Change:** `changes/archive/CHG-040-home-ticket-badges/`
+- **API:** none new; Home reads `moderation` and `isPublic` from the `GET /api/tickets?tab=open&mine=true&page=1` response it already fetches
+- **Frontend:** `pages/ticket/TicketBadge.tsx` (`moderationLabel`, `ModerationBadge`, `PublicBadge`, `StateWithBadge`, moved from `pages/TicketQueuePage.tsx`, which imports them); `pages/home/HomeTicketRow.tsx` (a `badge` prop); `pages/HomePage.tsx` (`MyOpenTickets` passes it; `RecentPublicTickets` leaves it off)
+- **Data:** none new
+- **Tests:** `pages/ticket/TicketBadge.test.tsx`, `pages/HomePage.test.tsx`, `pages/home/RecentPublicTickets.test.tsx`; `pages/TicketQueuePage.test.tsx` unchanged. E2E: `e2e/home-my-tickets.spec.ts` (AC-004-31, a fresh account, axe in both themes).
+- **Decisions:** Q194, Q231, Q431, Q435, Q436, Q437, Q443 (this change next), Q444 (what a row shows), Q445 (the E2E), Q446 (what's left out)
+
+## CHG-041: Turn a chat into a ticket
+
+Shipped. While the chat panel shows a transcript with something to copy, "Turn into a ticket" closes the panel and opens Submit a Ticket with the bot's own messages in Summary and Description, a note saying where they came from, and focus on the first empty field. All in the browser: no API change, no migration, no gated path.
+
+- **Spec:** SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and AC-010-19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-041-chat-to-ticket/`
+- **API:** none new; the ticket is filed through the unchanged `POST /api/tickets`, and the API never copies chat text
+- **Frontend:** `lib/chat-to-ticket.ts` (`chatDraft`, `readChatDraft`, `CHAT_DRAFT_NOTE`, `SUMMARY_MAX`, `DESCRIPTION_MAX`); the button in `components/app/ChatPanel.tsx`, after the transcript (copy in `CHAT_MESSAGES.turnIntoTicket`, `lib/chat-api.ts`), which navigates to `/tickets/new` with `{ chatDraft }` in router state; `pages/NewTicketPage.tsx` (`TicketFormView` reads the draft in an effect, replaces the history entry with `state: null`, shows the `role="status"` note and focuses the first empty field in `FIELD_ORDER`); one Privacy Policy sentence in `lib/legal-content.ts`
+- **Data:** none new; the draft lives only in navigation state, never in the URL, storage or a cookie, and is removed from history once read
+- **Tests:** `lib/chat-to-ticket.test.ts` (AC-010-44, AC-010-45, `readChatDraft`), `components/app/ChatPanel.test.tsx` (AC-010-46), `pages/NewTicketPage.test.tsx` (AC-010-47), `lib/legal-content.test.ts` (AC-011-5). E2E: `e2e/chat-to-ticket.spec.ts` (AC-010-48, a fresh account per project, axe on the panel and the form in both themes).
+- **Decisions:** Q145, Q239, Q243, Q257, Q343, Q447 (this change next), Q448 (what's copied), Q449 (how it reaches the form), Q450 (the Privacy Policy), Q451 (the E2E), Q452 (what's left out)
 
 ## How to keep this current
 
