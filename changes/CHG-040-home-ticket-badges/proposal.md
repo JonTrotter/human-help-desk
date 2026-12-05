@@ -28,7 +28,7 @@ It's chosen over the other candidates (Q443). An Admin page for Agent grants (Q3
 
 **The suite (Q445)**
 - **AC-004-31** (E2E): The Playwright suite (`e2e/home-my-tickets.spec.ts`), at both viewports, shall:
-  - with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), so no other spec's tickets can push its rows out of the 5, file a ticket whose description has `spicy-hold` and one whose description has `spicy-reject`; on `/`, after reloading until the worker has decided both, "My open tickets" shows "Pending review" on the first row and "Not approved" on the second, and neither shows "Public"
+  - with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), so no other spec's tickets can push its rows out of the 5, file a ticket whose description has `spicy-hold` and one whose description has `spicy-reject`; on `/`, after reloading until the worker has decided both, "My open tickets" shows "Pending review" on the held ticket's row and "Not approved" on the rejected one's, each row found by its summary (as `rowFor` does in `ticket-queue.spec.ts`), never by its position, and neither row shows "Public"
   - run axe on `/` with both badges showing, in both themes
   - as `moderator`, approve the held ticket in `/moderation`; then, as the fresh account, `/` shows "Public" on that row and no "Pending review"
   - signed out, `/` shows none of "Checking", "Pending review", "Not approved" or "Public" in "Recent public tickets"
