@@ -28,6 +28,10 @@ run "ac_012_26_backup_bucket" {
     error_message = "AC-012-26: block public access."
   }
   assert {
+    condition     = aws_ebs_snapshot_block_public_access.this.state == "block-all-sharing"
+    error_message = "AC-012-26: no EBS snapshot can be shared publicly."
+  }
+  assert {
     condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.backup.rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256"
     error_message = "AC-012-26: SSE-S3."
   }

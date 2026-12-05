@@ -85,6 +85,11 @@ resource "aws_ssm_parameter" "image" {
 }
 
 # ---- Backups (AC-012-26) ----
+# No EBS snapshot in the account can be shared publicly (the data volume holds every password hash).
+resource "aws_ebs_snapshot_block_public_access" "this" {
+  state = "block-all-sharing"
+}
+
 resource "aws_s3_bucket" "backup" {
   bucket = "hhd-backups-${data.aws_caller_identity.current.account_id}"
 }

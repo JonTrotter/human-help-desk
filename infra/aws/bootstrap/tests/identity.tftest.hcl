@@ -85,6 +85,10 @@ run "ac_012_8_tofu_role_boundary" {
     condition     = alltrue([for s in data.aws_iam_policy_document.tofu.statement : !anytrue([for r in s.resources : strcontains(r, "hhd-backups-") && strcontains(r, "/")]) if s.effect != "Deny"])
     error_message = "AC-012-8: hhd-tofu has no backup-bucket object access."
   }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.tofu.statement : s if s.sid == "DenySharingSnapshotsAndImages"]).effect == "Deny" && one([for s in data.aws_iam_policy_document.tofu.statement : s.actions if s.sid == "DenySharingSnapshotsAndImages"]) == toset(["ec2:ModifySnapshotAttribute", "ec2:ModifyImageAttribute", "ec2:DisableSnapshotBlockPublicAccess", "ec2:DisableImageBlockPublicAccess"])
+    error_message = "AC-012-8: hhd-tofu can't share snapshots or images, or turn off their block on public access."
+  }
 }
 
 run "ac_012_8_role_creation_requires_boundary" {

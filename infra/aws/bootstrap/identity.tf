@@ -195,6 +195,13 @@ data "aws_iam_policy_document" "tofu" {
     resources = ["*"]
   }
   statement {
+    # The data volume holds every password hash and all app data: no public or cross-account snapshots or images.
+    sid       = "DenySharingSnapshotsAndImages"
+    effect    = "Deny"
+    actions   = ["ec2:ModifySnapshotAttribute", "ec2:ModifyImageAttribute", "ec2:DisableSnapshotBlockPublicAccess", "ec2:DisableImageBlockPublicAccess"]
+    resources = ["*"]
+  }
+  statement {
     sid       = "DenyBoundaryEdits"
     effect    = "Deny"
     actions   = ["iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:TagPolicy", "iam:UntagPolicy"]

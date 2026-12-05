@@ -113,7 +113,10 @@ jobs:
             aws ssm put-parameter --name "/hhd/prod/images/$p" --type String --overwrite \
               --value "$(python3 infra/aws/scripts/mirror-images.py --ref infra/aws/images.lock.json "$p" "$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com")" > /dev/null
           done
-          running=$(aws ecs describe-services --cluster hhd --services web --query 'services[?status==`ACTIVE`].desiredCount' --output text 2>/dev/null || true)
+          if ! running=$(aws ecs describe-services --cluster hhd --services web --query 'services[?status==`ACTIVE`].desiredCount' --output text 2>/dev/null); then
+            echo "::warning::Couldn't describe the hhd cluster (expected while the stack is stopped); treating it as not running."
+            running=""
+          fi
           if [ -z "$running" ] || [ "$running" = "0" ]; then
             echo "The stack isn't running: pushed and recorded only."
             exit 0
