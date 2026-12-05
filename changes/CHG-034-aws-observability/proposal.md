@@ -30,7 +30,7 @@ The app's logs today also have two gaps this change closes:
 
 **What never reaches the logs (Q396)**
 - **AC-013-3**: No API log line shall contain a request's query string, any request or response header value (`Cookie`, `Set-Cookie`, `Authorization`, `x-request-id` from the client, `User-Agent`, `Referer`, `X-Forwarded-For`, `CF-Connecting-IP` and the rest), a request or response body, an OIDC authorization code, `state`, PKCE verifier, ID token or access token, a session ID or its hash, or a secret from the environment.
-- **AC-013-4**: No API log line shall contain an account's subject, name or email address, a client IP address, or text a person wrote (a ticket, reply, KB revision, appeal reason or chat message). Lines may carry the IDs that already appear (ticket numbers, reply, revision, appeal, conversation and message IDs, row IDs), which point to rows the database already protects. Any existing line that breaks this rule is changed in the build.
+- **AC-013-4**: No API log line shall contain an account's subject, name or email address, a client IP address, or text a person wrote (a ticket, reply, KB revision, appeal reason or chat message). "Account ID" here and in the Privacy Policy means the account's subject, the ID the sign-in service gives the site (what-we-store's "account ID"), and the same rule covers any value that contains, hashes or encodes it. Lines may carry the generated row IDs of **items**: ticket numbers and reply, KB revision, appeal, chat conversation and message, account type change, and (after CHG-033) export and deletion request IDs. They identify the item, not the person. The database links many of them to an author or owner, so someone who can read both the logs and the database (only Jon) can join them, and the Privacy Policy says so (AC-013-12). No other per-account identifier exists in the schema; if a later change adds one, this AC forbids logging it. Any existing line that breaks this rule is changed in the build.
 
 **The checker's probe line (Q399)**
 - **AC-013-5**: For every probe, whether or not recording its result succeeds, the checker shall write one line `{"timestamp":…,"level":"INFO","target":"hhd_checker","fields":{"message":"probe","service":<key>,"ok":<bool>,"latency_ms":<n>}}`, with `level` `WARN` when `ok` is false. All its other lines shall use the same shape, with `level` in upper case (`INFO`, `WARN`, `ERROR`) and the text in `fields.message`, so one set of filters reads both programs.
@@ -89,7 +89,7 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031 and CHG-033 h
 
 **Privacy Policy** (`privacy`), `retention`, new bullet after "Sessions: until they end, as described under Cookies.":
 
-"Server logs: 14 days. For each request, they record when it happened, which page or part of the site it was for, whether it worked, and how long it took. They don’t record your IP address, name, email address, or account ID, or anything you write. Some lines record the number or ID of the ticket, reply, or other item involved."
+"Server logs: 14 days. For each request, they record when it happened, which page or part of the site it was for, whether it worked, and how long it took. They don’t record your IP address, name, email address, or account ID, or anything you write. Some lines record the number or ID of the item involved, such as a ticket, a reply, a chat message, or a request to download your data. Those IDs name the item, not you, but our database links each item to the account that made it."
 
 If CHG-031's bullet ("Sign-in records … and up to 14 days in our logs.") is already there, this bullet goes after it and both stay: the sign-in service's records are Keycloak's, which this change doesn't touch.
 
@@ -152,7 +152,7 @@ flowchart LR
 | AC-013-1 | `ac_013_1_one_line_per_request` (fields and types), `ac_013_1_unmatched_paths_log_a_template` (`/api/nope?x=1` logs `/api/{*rest}`), `ac_013_1_spa_routes_log_spa`, `ac_013_1_timeout_413_405_and_panic_are_logged`, `ac_013_1_no_trace_layer` |
 | AC-013-2 | `ac_013_2_request_id_on_every_response`, `ac_013_2_request_id_is_32_hex_characters`, `ac_013_2_client_request_id_is_replaced`, `ac_013_2_lines_inside_a_request_carry_its_id` |
 | AC-013-3 | `ac_013_3_no_secrets_in_logs` |
-| AC-013-4 | `ac_013_4_no_personal_data_in_logs` |
+| AC-013-4 | `ac_013_4_no_personal_data_in_logs` (signs in, chooses an account type, files a ticket, replies and chats with a known subject, name, email and text, then asserts that none of them appears in any line, nor the subject's SHA-256 or base64, and that every numeric or ID field on the captured lines is one of the allowed item IDs) |
 | AC-013-5 | `ac_013_5_probe_line_shape`, `ac_013_5_probe_line_written_when_record_fails`, `ac_013_5_levels_are_upper_case` |
 | AC-013-6 | `observability.tftest.hcl`: `ac_013_6_metric_filters` (exactly four, patterns, namespace, no dimensions); API: `ac_013_6_log_lines_match_the_filter_fields` (a `5xx` request line, a chat reply line and an `ERROR` line have the fields and types the patterns read: `fields.status` and `fields.settled_micros` are numbers, `level` is `ERROR`) |
 | AC-013-7 | `observability.tftest.hcl`: `ac_013_7_alarms` (names, metrics, periods, thresholds, missing-data rules, alarm and OK actions, fixed descriptions) |
