@@ -288,3 +288,13 @@ describe('CHG-041 turning a chat into a ticket in the legal text', () => {
     expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
   })
 })
+
+describe('Issue #111 the copied chat summary in the legal text', () => {
+  it('AC-011-5 the Privacy Policy says the copied summary is sent for suggested fixes and KB matches while the form is open', () => {
+    const who = sectionText(LEGAL_DOCUMENTS.privacy, 'who-can-see-it')
+    expect(who).toContain(
+      'Then they’re checked and shown like any other ticket. While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it.',
+    )
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+  })
+})

@@ -1111,6 +1111,34 @@ async fn ac_010_35_flagged_input_is_never_sent() {
     .await
 }
 
+/// The web's `chatDraft` (AC-010-44) finds a screened message by the agent reply right after it: no user message
+/// carries a marker of its own. This fails if `GET /api/chat` ever stops listing each user message directly
+/// followed by its own reply (issue #111).
+#[tokio::test]
+async fn ac_010_44_each_user_message_is_followed_by_its_own_reply() {
+    with_db(|url| async move {
+        let h = H::new(&url).await;
+        let c = h.session("u1", &["user"]).await;
+        h.post(&c, "first, fine").await;
+        assert_eq!(h.post(&c, "please screen-flag this").await.end()["refusal"], "screened");
+        h.post(&c, "a normal follow-up").await;
+        let r = h.get(Some(&c)).await;
+        let msgs = r.json["conversation"]["messages"].as_array().unwrap().clone();
+        let roles: Vec<_> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["user", "agent", "user", "agent", "user", "agent"]);
+        let bodies: Vec<_> = msgs.iter().step_by(2).map(|m| m["body"].as_str().unwrap()).collect();
+        assert_eq!(bodies, ["first, fine", "please screen-flag this", "a normal follow-up"]);
+        let refusals: Vec<_> = msgs.iter().map(|m| m["refusal"].clone()).collect();
+        assert_eq!(refusals, [Value::Null, Value::Null, Value::Null, json!("screened"), Value::Null, Value::Null]);
+        // No user message has a field of its own that marks it screened: the shape stays AC-010-7's.
+        for m in msgs.iter().step_by(2) {
+            let keys: Vec<_> = m.as_object().unwrap().keys().cloned().collect();
+            assert_eq!(keys, ["body", "createdAt", "id", "refusal", "role", "status"]);
+        }
+    })
+    .await
+}
+
 #[tokio::test]
 async fn ac_010_35_screened_refusal_and_zero_settlement() {
     with_db(|url| async move {

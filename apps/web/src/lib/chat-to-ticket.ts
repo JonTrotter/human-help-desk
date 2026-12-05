@@ -44,6 +44,9 @@ export function chatDraft(messages: readonly ChatMessage[]): ChatDraft | null {
   const copied: string[] = []
   messages.forEach((m, i) => {
     if (m.role !== 'user') return
+    // The API has no screened marker on a user message: it lists each one directly followed by its own reply, and
+    // a screened refusal is on that reply (AC-010-44; `ac_010_44_each_user_message_is_followed_by_its_own_reply`
+    // fails if that shape changes).
     const next = messages[i + 1]
     if (next && next.role === 'agent' && next.refusal === 'screened') return
     const body = m.body.trim()
