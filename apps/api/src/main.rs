@@ -161,6 +161,11 @@ fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
     limit: Duration,
     extra: Router,
 ) -> Router {
+    // Suggested fixes use chat's provider and screen with the suggest entry (AC-006-73, AC-010-4); main checks
+    // at startup that the entry loads.
+    let suggest_backend = chat_backend.as_ref().and_then(|(provider, _, screen)| {
+        llm::SuggestConfig::load(llm::CONFIG_JSON, provider.backend()).ok().map(|cfg| (provider.clone(), cfg, screen.clone()))
+    });
     let spa = ServeDir::new(static_dir)
         .fallback(ServeFile::new(format!("{static_dir}/index.html")));
     let routes = Router::new()
@@ -169,6 +174,7 @@ fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(kb::router(kb_repo))
         .merge(status::router(status_repo))
         .merge(tickets::router(auth.clone()))
+        .merge(tickets::suggest::router(auth.clone(), suggest_backend))
         .merge(moderation::router(auth.clone()))
         .merge(kb::editor::router(auth.clone()))
         .merge(chat::router(auth.clone(), chat_backend))
@@ -252,6 +258,14 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    // Suggested fixes need the suggest entry for the chat backend (AC-010-4, AC-006-73).
+    if let Some((provider, _, _)) = &chat_backend {
+        if let Err(e) = llm::SuggestConfig::load(llm::CONFIG_JSON, provider.backend()) {
+            tracing::error!(error = %e, "startup failed, not serving requests");
+            return ExitCode::FAILURE;
+        }
+    }
 
     // The scheduled seed generator (AC-006-57): `on` needs a backend and the seed entry in config/llm.json.
     let seed_generator = match tickets::generator::seed_generator(

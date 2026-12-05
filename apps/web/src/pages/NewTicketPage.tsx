@@ -18,6 +18,7 @@ import {
   type TicketForm,
 } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
+import { SuggestedFixes } from '@/pages/ticket/SuggestedFixes'
 import { cn } from '@/lib/utils'
 
 const CONTROL =
@@ -194,6 +195,8 @@ function TicketFormView() {
       <Field name="summary" label="Summary" hint="One line, 5 to 120 characters." error={errors.summary}>
         {(p) => <input {...p} type="text" autoComplete="off" value={form.summary} onChange={(e) => set('summary', e.target.value)} className={cn(CONTROL, 'h-9')} />}
       </Field>
+
+      <SuggestedFixes type={form.type} summary={form.summary} />
 
       <Field name="description" label="Description" hint="What happened, and what you've tried. 10 to 4,000 characters." error={errors.description}>
         {(p) => <textarea {...p} rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(CONTROL, 'py-2')} />}
