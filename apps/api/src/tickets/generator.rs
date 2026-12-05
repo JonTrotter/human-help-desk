@@ -272,7 +272,7 @@ pub fn parse(output: &str, p: &Plan) -> Result<Accepted, &'static str> {
         if ["!", "...", "\"", "<", ">", "spicy-"].iter().any(|bad| lower.contains(bad)) {
             return Err("forbidden_characters");
         }
-        if ["http", "www.", "@"].iter().any(|bad| lower.contains(bad)) || longest_digit_run(&lower) >= 7 {
+        if ["http", "www.", "@"].iter().any(|bad| lower.contains(bad)) || longest_digit_run(&lower) >= 7 || lower.chars().any(is_format_char) {
             return Err("forbidden_text");
         }
         if personas().any(|(handle, _)| lower.contains(handle)) {
@@ -286,14 +286,60 @@ pub fn parse(output: &str, p: &Plan) -> Result<Accepted, &'static str> {
     Ok(Accepted { ticket, replies: bodies })
 }
 
+/// The longest run of digits once whitespace, `-`, `.`, `(` and `)` are removed, so `555-123-4567` and
+/// `(555) 123 4567` count as one 10-digit run (issue #86, L1).
 fn longest_digit_run(s: &str) -> usize {
-    s.split(|c: char| !c.is_ascii_digit()).map(str::len).max().unwrap_or(0)
+    let (mut longest, mut run) = (0, 0);
+    for c in s.chars().filter(|c| !(c.is_whitespace() || matches!(c, '-' | '.' | '(' | ')'))) {
+        run = if c.is_numeric() { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// Unicode general category Cf (format characters), as of Unicode 15.1: zero-width spaces and joiners, bidi
+/// controls and overrides, the BOM, the soft hyphen, tags and the like. They're invisible, so they can split a link
+/// or handle past the literal checks, or reorder what a reader sees (issue #86, L1).
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
 }
 
 /// Seconds after the ticket's `created_at` for reply `i` of `n` (0-based): spread evenly over the span, strictly
 /// increasing, and the last one minute before the end of the span, which is the database's `now()` (AC-006-63).
 pub fn reply_offset_secs(span_minutes: i64, i: usize, n: usize) -> i64 {
     (span_minutes * 60 - 60) * (i as i64 + 1) / n as i64
+}
+
+/// Bytes of answer allowed per output token. A token of English prose is about 4 bytes; 16 leaves room for
+/// multi-byte characters and JSON escapes while still bounding the buffer (issue #86, L4).
+pub const RESPONSE_BYTES_PER_TOKEN: usize = 16;
+
+/// The most bytes of answer `call` keeps for a request with this `maxOutputTokens`.
+pub fn response_cap_bytes(max_tokens: u32) -> usize {
+    max_tokens as usize * RESPONSE_BYTES_PER_TOKEN
 }
 
 /// The one `seed run` line (AC-006-66). Never the generated text, the prompt or an error's text.
@@ -477,7 +523,11 @@ impl Generator {
 
     /// Streams the call with a limit on the first chunk and on the whole call (AC-006-65). A timeout drops the
     /// stream, which cancels the call.
+    ///
+    /// The answer is also capped at `response_cap_bytes(maxOutputTokens)`: a backend that streams past it ends the
+    /// run `llm_error` instead of growing the buffer without limit (issue #86, L4).
     async fn call(&self, req: ChatRequest) -> Called {
+        let cap = response_cap_bytes(req.max_tokens);
         let deadline = tokio::time::Instant::now() + self.total;
         let first = (tokio::time::Instant::now() + self.first_chunk).min(deadline);
         let mut stream = self.provider.stream(req);
@@ -486,7 +536,12 @@ impl Generator {
             match tokio::time::timeout_at(limit, stream.next()).await {
                 Err(_) | Ok(Some(Err(_))) => return Err(usage),
                 Ok(None) => return Ok((text, usage)),
-                Ok(Some(Ok(Chunk::Delta(d)))) => text.push_str(&d),
+                Ok(Some(Ok(Chunk::Delta(d)))) => {
+                    if text.len() + d.len() > cap {
+                        return Err(usage);
+                    }
+                    text.push_str(&d);
+                }
                 Ok(Some(Ok(Chunk::Usage { tokens_in, tokens_out, .. }))) => usage = Some((tokens_in, tokens_out)),
             }
             limit = deadline;
