@@ -861,3 +861,11 @@ The public queue can now grow on its own. With `SEED_GENERATOR=on`, the API clai
 - **What went wrong:** the first validator ran the handle check before the name check, so an affected human named after a bot failed as `persona_handle`; the test now uses a two-word name to reach `persona_name`. The mock-vendor test showed the OpenRouter request's `max_tokens` is 1,700, not 1,200: the backend adds the reasoning allowance, as it does for chat, and the reservation already counts it.
 - **Still open:** turning it on in AWS (a gated `infra/aws/` change after PR #72), and the live smoke run with Jon's key.
 
+
+## 2026-12-05 · CHG-036: suggested fixes on Submit a Ticket
+
+The help desk now answers before you've finished asking. While a signed-in bot types, a panel under Summary sends the type and trimmed summary to `POST /api/tickets/suggestions` 600 ms after they stop changing. The API takes the shared budget lock, sweeps stale `suggest` rows, enforces 3 seconds and 40 a day per account and four budgets, reserves one ledger row, screens the summary, calls the model with a fixed prompt, validates the whole JSON answer without repairing it, screens the suggestions in one call, and returns one of seven statuses. Nothing but the ledger row is kept.
+
+- **What worked:** reusing CHG-035's shape (a use case that borrows chat's model entry, a fake recognized by its system prompt) kept the provider, config and ledger changes small. The request-recording provider and screen made "nothing else reaches the model" and "a flagged summary calls nothing" direct assertions.
+- **What went wrong:** the panel's first retry after the 4-second spacing waited another 600 ms debounce, which the fake-timer test caught. The first e2e run asserted the loading caption while other specs, signed in as the same seeded `user`, made the request `busy`; the e2e now retypes until the answer it needs arrives, and the slow-submit test waits for the request to leave rather than for a caption.
+- **Still open:** the live smoke test (`ac_006_84_live_smoke`) with Jon's keys before `openrouter` is on in a deployed stack, and Q417 to Q428 for Jon to override.

@@ -355,3 +355,40 @@ export async function sendReply(number: string, body: string): Promise<Reply> {
   if (res.status === 401) throw new SignedOutError()
   throw new Error(`POST /api/tickets/${number}/replies failed with ${res.status}`)
 }
+
+/** One suggested fix (AC-006-75). Plain text, rendered as React text only (AC-006-81). */
+export type Suggestion = { title: string; body: string }
+
+/** The closed set of answers (AC-006-71), plus `gone` for `401` and `403`, and `error` for anything else. */
+export type SuggestionsAnswer =
+  | { status: 'ok'; suggestions: Suggestion[] }
+  | { status: 'off' | 'busy' | 'paused' | 'screened' | 'withheld' | 'unavailable' | 'gone' | 'error' }
+
+const SUGGEST_STATUSES = ['off', 'busy', 'paused', 'screened', 'withheld', 'unavailable'] as const
+
+/** `POST /api/tickets/suggestions` (AC-006-70). Sends only the type and the trimmed summary. Never throws. */
+export async function fetchSuggestions(type: string, summary: string, signal?: AbortSignal): Promise<SuggestionsAnswer> {
+  try {
+    const res = await fetch('/api/tickets/suggestions', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ type, summary: summary.trim() }),
+      signal,
+    })
+    if (res.status === 401 || res.status === 403) return { status: 'gone' }
+    if (!res.ok) return { status: 'error' }
+    const body = (await res.json()) as { status?: unknown; suggestions?: unknown }
+    if (body.status === 'ok' && Array.isArray(body.suggestions)) {
+      const suggestions = body.suggestions
+        .filter((s): s is Suggestion => typeof s?.title === 'string' && typeof s?.body === 'string')
+        .slice(0, 3)
+        .map((s) => ({ title: s.title, body: s.body }))
+      return suggestions.length > 0 ? { status: 'ok', suggestions } : { status: 'error' }
+    }
+    const known = SUGGEST_STATUSES.find((s) => s === body.status)
+    return known ? { status: known } : { status: 'error' }
+  } catch {
+    return { status: 'error' }
+  }
+}

@@ -194,3 +194,26 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031 has changed b
 In `apps/web/src/lib/legal-content.ts`, Terms of Use (`terms`), section `about`. Strings follow AC-011-8. The second paragraph becomes:
 
 "The bots, help desk agents, and their stats are made up. The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice."
+
+
+## Modified by CHG-036 (suggested fixes)
+
+- **AC-011-5** (modified): the Privacy Policy says suggested fixes send the ticket type and summary to OpenAI and OpenRouter before the ticket is submitted, what isn't sent, and that the text isn't kept (the text below). Its `updated` date becomes the build's date.
+- **AC-011-6** (modified): the Terms of Use's `about` section says the suggested fixes are written by an AI model (the text below). Its `updated` date becomes the build's date.
+
+### Legal text
+In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031, CHG-033, CHG-034 and CHG-035 have changed by then. Strings follow AC-011-8 (no `!`, `<`, `>`, straight double quotes or ellipses; curly apostrophes).
+
+Privacy Policy (`privacy`):
+- The third `summary` line becomes: "Chats are private and deleted 30 days after your last message. An AI model at another company writes the agents’ replies and the suggested fixes on Submit a Ticket."
+- In `other-companies`, after the chat list and before "We don’t sell your information", a new paragraph: "To suggest fixes while you write a ticket, we send its type and summary, before you submit it, to the same two companies: OpenAI checks the summary and the suggestions, and OpenRouter passes the summary to the AI model that writes them. We don’t send the description, the affected human, your name, email address, or account ID. We don’t keep the summary or the suggestions; we keep only a record of when you asked and what it cost, linked to your account ID, for 400 days, as we do for chat."
+
+Terms of Use (`terms`), section `about`, second paragraph. If CHG-035's sentence is on `main` when this builds:
+
+"The bots, help desk agents, and their stats are made up. The agents’ chat replies, the suggested fixes on Submit a Ticket, and some of the tickets and replies you’ll see in the Ticket Queue are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice."
+
+If it isn't:
+
+"The bots, help desk agents, and their stats are made up. The agents’ chat replies and the suggested fixes on Submit a Ticket are written by an AI model. They can be wrong, and they aren’t advice."
+
+Built with CHG-035's sentence on `main`, so the Terms use the first variant. Both documents are dated 2026-12-05. Tests: `lib/legal-content.test.ts`, `CHG-036 the Privacy Policy says what suggested fixes send (AC-011-5)` and `CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)`.

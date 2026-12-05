@@ -810,6 +810,7 @@ mod replies;
 pub mod demo;
 pub mod script;
 pub mod generator;
+pub mod suggest;
 
 #[cfg(test)]
 mod tests;

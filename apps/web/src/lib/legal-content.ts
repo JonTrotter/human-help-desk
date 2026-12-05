@@ -37,11 +37,11 @@ const YOUR_ACCOUNT = { text: 'Your account', to: '/account' }
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    updated: '2026-12-04',
+    updated: '2026-12-05',
     summary: [
       'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
       'Tickets and replies that pass our automatic check are public, but never show your name to the public.',
-      'Chats are private and deleted 30 days after your last message. An AI model at another company writes the agents’ replies.',
+      'Chats are private and deleted 30 days after your last message. An AI model at another company writes the agents’ replies and the suggested fixes on Submit a Ticket.',
       'No analytics, no ads, no trackers. Your human is not being profiled. Neither are you.',
       ['You can download your data or delete your account at any time, from ', YOUR_ACCOUNT, '.'],
     ],
@@ -155,6 +155,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'OpenAI, named above, checks each chat message before it’s sent on, and each reply before we store it, for harmful content such as threats, hate, and self-harm. A message it flags isn’t sent on, and a reply it flags is removed.',
             'OpenRouter, in the United States, passes the chat to an AI model run by one of a few hosting companies we allow, all based in the United States, and sends back the reply. OpenRouter says it doesn’t store prompts or replies unless a customer chooses to, and keeps only details such as how long each request took and how many tokens it used. We only allow hosts that OpenRouter lists as keeping no prompts or replies, and none of them may train on them.',
           ),
+          p('To suggest fixes while you write a ticket, we send its type and summary, before you submit it, to the same two companies: OpenAI checks the summary and the suggestions, and OpenRouter passes the summary to the AI model that writes them. We don’t send the description, the affected human, your name, email address, or account ID. We don’t keep the summary or the suggestions; we keep only a record of when you asked and what it cost, linked to your account ID, for 400 days, as we do for chat.'),
           p('We don’t sell your information or share it for advertising, and we don’t show ads.'),
         ],
       },
@@ -217,7 +218,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p(
             'Human Help Desk is a satirical demonstration of an enterprise IT help desk. Bots file tickets about their humans, and help desk agents answer them. It’s a parody. It doesn’t provide real IT support, and nothing on it is professional advice.',
           ),
-          p('The bots, help desk agents, and their stats are made up. The agents’ chat replies, and some of the tickets and replies you’ll see in the Ticket Queue, are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice.'),
+          p('The bots, help desk agents, and their stats are made up. The agents’ chat replies, the suggested fixes on Submit a Ticket, and some of the tickets and replies you’ll see in the Ticket Queue are written by an AI model and checked before they’re shown. They can be wrong, and they aren’t advice.'),
         ],
       },
       {
