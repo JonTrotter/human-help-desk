@@ -366,3 +366,111 @@ describe('AppShell offline banner', () => {
     expect(region).toHaveTextContent("You're offline. Pages won't load and changes won't save until you're back.")
   })
 })
+
+describe('AppShell search (CHG-049)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 401 }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const palette = () => screen.queryByRole('dialog', { name: 'Search' })
+
+  it('AC-002-22 the desktop trigger replaces the field and opens the palette', async () => {
+    const user = userEvent.setup()
+    const { container } = renderShell()
+    expect(container.querySelector('header input')).toBeNull()
+    const trigger = container.querySelector<HTMLButtonElement>('[data-search-trigger]')!
+    expect(trigger.tagName).toBe('BUTTON')
+    expect(trigger).toHaveAccessibleName('Search the help desk')
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+    expect(trigger).toHaveClass('hidden', 'xl:flex', 'h-9', 'w-[460px]')
+    expect(trigger).toHaveTextContent('Search tickets, articles and bots…')
+    expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    await user.click(trigger)
+    expect(palette()).toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveFocus()
+  })
+
+  it('AC-002-22 the mobile icon button opens the palette', async () => {
+    const user = userEvent.setup()
+    const { container } = renderShell()
+    const icon = container.querySelector<HTMLButtonElement>('[data-search-icon]')!
+    expect(icon).toHaveAccessibleName('Search the help desk')
+    expect(icon).toHaveClass('xl:hidden')
+    // It sits in the top bar before the account area.
+    expect(icon.parentElement?.lastElementChild).not.toBe(icon)
+    expect(screen.getAllByRole('button', { name: 'Search the help desk' })).toHaveLength(2)
+    await user.click(icon)
+    expect(palette()).toBeInTheDocument()
+  })
+
+  it('AC-002-22 Ctrl+K and Meta+K open and close it, also from a text field', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <input aria-label="Some field" />
+        </AppShell>
+      </MemoryRouter>,
+    )
+    const input = screen.getByRole('textbox', { name: 'Some field' })
+    await user.click(input)
+    await user.keyboard('{Control>}k{/Control}')
+    expect(palette()).toBeInTheDocument()
+    expect(input).toHaveValue('')
+    await user.keyboard('{Control>}k{/Control}')
+    expect(palette()).not.toBeInTheDocument()
+    expect(input).toHaveFocus()
+    await user.keyboard('{Meta>}k{/Meta}')
+    expect(palette()).toBeInTheDocument()
+    await user.keyboard('{Meta>}k{/Meta}')
+    expect(palette()).not.toBeInTheDocument()
+    await user.keyboard('{Control>}{Shift>}k{/Shift}{/Control}')
+    await user.keyboard('{Control>}{Alt>}k{/Alt}{/Control}')
+    expect(palette()).not.toBeInTheDocument()
+
+    const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(await screen.findByRole('dialog', { name: 'Search' })).toBeInTheDocument()
+  })
+
+  it('AC-002-22 the shortcut is ignored while the drawer or chat panel is open', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.keyboard('{Control>}k{/Control}')
+    expect(palette()).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    expect(screen.getAllByRole('dialog').length).toBeGreaterThan(0)
+    await user.keyboard('{Control>}k{/Control}')
+    expect(palette()).not.toBeInTheDocument()
+  })
+
+  it('AC-002-22 the shortcut is ignored when already handled or composing', () => {
+    renderShell()
+    const handled = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    handled.preventDefault()
+    document.body.dispatchEvent(handled)
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, isComposing: true, bubbles: true }))
+    expect(palette()).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['MacIntel', '⌘ K'],
+    ['iPhone', '⌘ K'],
+    ['iPad', '⌘ K'],
+    ['Win32', 'Ctrl K'],
+    ['Linux x86_64', 'Ctrl K'],
+  ])('AC-002-22 the hint says ⌘ K on Apple platforms and Ctrl K elsewhere (%s)', (platform, hint) => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+    const { container } = renderShell()
+    expect(container.querySelector('[data-search-trigger] kbd')).toHaveTextContent(hint)
+  })
+})

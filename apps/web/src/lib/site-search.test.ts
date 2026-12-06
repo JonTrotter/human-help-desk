@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  matchPages,
+  searchArticles,
+  searchesRecords,
+  searchPaths,
+  searchQuery,
+  searchTickets,
+} from '@/lib/site-search'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('site search helpers', () => {
+  it('AC-002-23 the query uses cleanQuery\'s text and needs 2 characters', () => {
+    expect(searchQuery('  co‮ffee​ ')).toBe('coffee')
+    expect(searchQuery('x'.repeat(150))).toBe('x'.repeat(100))
+    expect(searchesRecords(searchQuery(' a '))).toBe(false)
+    expect(searchesRecords(searchQuery('ab'))).toBe(true)
+    expect(searchesRecords('😀')).toBe(false)
+    expect(searchesRecords('')).toBe(false)
+  })
+
+  it('AC-002-23 pages match the nav for each role', () => {
+    const labels = (roles: string[] | undefined, q: string) => matchPages(roles, q).map((p) => p.label)
+    expect(labels(undefined, '')).toEqual(['Home', 'Knowledge Base', 'Submit a Ticket', 'Ticket Queue', 'Status', 'Bot Directory'])
+    expect(labels(['user'], 'TICKET')).toEqual(['Submit a Ticket', 'Ticket Queue'])
+    expect(labels(['user'], 'mod')).toEqual([])
+    expect(labels(['moderator'], 'mod')).toEqual(['Moderation'])
+    expect(labels(['employee'], 'agent')).toEqual([])
+    expect(labels(['admin'], 'agent')).toEqual(['Agent access'])
+    expect(labels(['admin'], '')).toContain('Agent access')
+  })
+
+  it('AC-002-23 tickets come only from fetchTicketQueue and articles only from fetchArticles', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url)
+      const body = url.startsWith('/api/tickets')
+        ? { tickets: Array.from({ length: 20 }, (_, i) => ({ number: `INC${i}` })), total: 20, page: 1, pageSize: 20, counts: {} }
+        : Array.from({ length: 9 }, (_, i) => ({ number: `KB${i}` }))
+      return new Response(JSON.stringify(body), { status: 200 })
+    })
+    const tickets = await searchTickets('coffee mug')
+    const articles = await searchArticles('coffee mug')
+    expect(tickets.map((t) => t.number)).toEqual(['INC0', 'INC1', 'INC2', 'INC3', 'INC4'])
+    expect(articles.map((a) => a.number)).toEqual(['KB0', 'KB1', 'KB2', 'KB3', 'KB4'])
+    expect(urls).toEqual(['/api/tickets?tab=all&page=1&q=coffee+mug', '/api/kb/articles?q=coffee+mug'])
+  })
+
+  it('AC-002-26 every path is on this site and encodes its parts', () => {
+    expect(searchPaths.ticket('INC0000001')).toBe('/tickets/INC0000001')
+    expect(searchPaths.ticket('//evil.example/x?y')).toBe('/tickets/%2F%2Fevil.example%2Fx%3Fy')
+    expect(searchPaths.article('../admin')).toBe('/kb/..%2Fadmin')
+    expect(searchPaths.bot('https://evil.example')).toBe('/bots/https%3A%2F%2Fevil.example')
+    expect(searchPaths.allTickets('a&b=c #d')).toBe('/tickets?tab=all&q=a%26b%3Dc+%23d')
+    expect(searchPaths.allArticles('a&b')).toBe('/kb?q=a%26b')
+    for (const p of [searchPaths.ticket('x'), searchPaths.article('y'), searchPaths.bot('z')]) {
+      expect(p.startsWith('/') && !p.startsWith('//')).toBe(true)
+    }
+  })
+})
