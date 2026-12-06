@@ -140,6 +140,12 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Table:** `notification_read` (per-item read marks, no foreign key; exported and deleted by erasure).
 - **Client:** `NotificationBell` in the top bar polls the count on route change, every 60 s while visible, on visibility and on `hhd:notifications-changed`; `/notifications` is `NotificationsPage`.
 
+## Theme and device storage (CHG-055)
+
+- **Themes:** `tokens.css` applies the dark tokens for `<html data-theme="dark">`, or for `prefers-color-scheme: dark` unless `data-theme="light"`. Only `lib/theme.ts` and `apps/web/public/theme-init.js` set `data-theme`, and only to one of the two literals.
+- **Before the first paint:** `index.html` loads `/theme-init.js`, a classic blocking script in `<head>` before the module bundle, so a stored choice applies with no flash. It's a file in `public/`, not inline, so a future `script-src 'self'` policy allows it.
+- **Device storage:** `localStorage` holds only per-device preferences under the `hhd.` prefix: `hhd.theme` (CHG-055) and `hhd.kb.feedback.<number>` (`lib/kb-feedback.ts`, Q182). Every read and write is in `try`; failures count as no stored value. Nothing in storage is sent to the server.
+
 ## Background tasks and rejected text retention (CHG-026)
 
 - **Tasks in `main`:** after migrations (and demo seeding), `main` spawns background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly), the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly) and, when `SEED_GENERATOR=on`, the seed generator (`tickets::generator::spawn_generator`, 30 s after startup and then every 5 minutes, at most one run per 6-hour UTC slot through a unique `seed_run` row). Each is its own task, so one can't delay another.

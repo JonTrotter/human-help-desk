@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450, Q532]
 ---
 
 # SPEC-011: Legal pages
@@ -77,7 +77,7 @@ Every criterion needs at least one test tagged with its ID. The three texts live
 | Tampering | Legal text renders as markup, or a later edit to the module injects HTML | Content is plain strings rendered as React text; no `dangerouslySetInnerHTML`, Markdown or HTML parsing. A test fails on `<` or `>` in any string. | `ac_011_4` and `ac_011_8` in `lib/legal-content.test.ts`; `LegalPage.test.tsx` (AC-011-4: renders text, not markup) |
 | Spoofing | A link in legal text sends visitors off-site, or to a `javascript:` URL | Links are typed `{ text, to }` segments; every `to` must be an internal path that matches a route, with no `//` or `:`. Rendered with the router's `Link`. | `lib/legal-content.test.ts` (AC-011-4: every link is internal and routed) |
 | Information disclosure | The Privacy Policy says something false about what the site stores or shares, so visitors trust it with more than they should | The text is written from the code (session columns, cookie lifetimes, retention constants, read rules), the builder checks each statement against the code in the PR, and a test pins the numbers. Q266 makes any change that alters storage, retention, sharing or visibility update the policy in the same PR. CHG-026 updated the retention and appeals text in the same PR as the purge it describes (Q266). | `lib/legal-content.test.ts` (AC-011-5: the 8-hour, 1-hour, 10-minute, 30-day and 400-day figures and the cookie names appear) |
-| Information disclosure | The legal pages or footer add tracking (a cookie, storage or a request) | AC-011-12: no storage, no `fetch`, no banner. | `LegalPage.test.tsx` and `AppShell.test.tsx` (AC-011-12: no `fetch`, storage untouched), `e2e/legal.spec.ts` (AC-011-13: cookies and storage unchanged) |
+| Information disclosure | The legal pages or footer add tracking (a cookie, storage or a request) | AC-011-12: no storage, no `fetch`, no banner. | `LegalPage.test.tsx` and `AppShell.test.tsx` (AC-011-12: no `fetch`, storage untouched; the `AppShell.test.tsx` check covers `SiteFooter` only, since the shell reads `hhd.theme` for the theme, AC-002-28, apart from the legal pages), `e2e/legal.spec.ts` (AC-011-13: cookies and storage unchanged) |
 | Repudiation | **Accepted.** A visitor denies accepting the terms, because acceptance isn't recorded | The site is a demonstration with no fees or contracts. Recording acceptance would store more personal data for no reader's benefit (Q268). | none (by design) |
 
 ## Test map
@@ -244,3 +244,8 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 ## Modified by CHG-051
 
 - **AC-011-5** (modified): the Privacy Policy says, in `what-we-store`, that notifications are shown for 30 days, aren't stored, and that read marks are stored with their time; in `who-can-see-it`, "Notifications: only you. They say what happened and to which ticket, never who did it."; in `retention`, "Which notifications you've read: 30 days."; and in `your-choices`, that the download includes which notifications you've read and deletion removes that record at once. `other-companies` and `cookies` don't change. Test: `AC-011-5 the policy says what notifications are, who sees them and how long read marks are kept`.
+
+## Modified by CHG-055
+
+- **AC-011-5** (modified): the Privacy Policy's `cookies` section gains a last bullet: "If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us." Its `updated` date is 2026-12-06 (unchanged: the build's date). The closing line ("These are needed for the site to work, so there’s no cookie banner…") stays true: a remembered display preference is part of the service the visitor asked for. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says the theme choice stays in the browser`.
+- **AC-011-12** (modified): "No legal page, footer or entry-point line shall set or read … `localStorage`" stays true of those parts. The app shell's theme (SPEC-002, AC-002-28 and AC-002-29) reads `hhd.theme` on every page, legal pages included, and writes it only when the visitor presses the toggle. `LegalPage.test.tsx`'s storage check is unchanged (the page itself touches no storage), and AC-011-13's E2E check that cookies and storage are unchanged still holds, because nothing is written without a press. Archived in `changes/archive/CHG-055-theme-toggle/`.

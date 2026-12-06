@@ -1025,3 +1025,13 @@ Bot Profile was the one design-spec page still missing a component: "Recent acti
 - **What went wrong:** a test used a temp table to share one timestamp across statements, but each query can take a different pool connection; a literal timestamp fixed it. Testing Library's accessible name for a link ending in a `<span>` then "." didn't match the exact string, so one test matches by pattern. Erasure's export test pinned `notIncluded` at 4 lines; it's 5 now.
 - **Tests:** 963 Rust tests green against Postgres; 805 web tests green, `tsc` and ESLint clean. The new E2E spec (`e2e/notifications.spec.ts`) and the `/notifications` a11y check typecheck but weren't run in this session; CI runs them.
 - **Still open:** Q507 to Q515 for Jon to override, especially Q508 (who hears what), Q509 (computed feed, 30 days), Q510 (a page, not a panel) and Q511 (polling, not a push channel).
+
+## 2026-12-06 · CHG-055: a theme toggle in the top bar
+
+Q124's toggle, the last top-bar control in design-spec §4 with a defined behavior. "Dark theme" sits after the bell from 1280 px and at the foot of the nav drawer below, pressed while dark is in effect. A choice is stored on the device only while it differs from the system, so pressing twice follows the system again.
+
+- **Why this shape:** the tokens already had both themes keyed on `data-theme`, so the change is one attribute and no color. A small classic script in `public/` applies a stored choice before the first paint without an inline script, which keeps a future `script-src 'self'` policy possible. `themeInEffect` reads the attribute first, so a switch still holds for the visit when storage throws.
+- **What went wrong:** one existing test, KB's AC-001-8, counted every unpressed button on the page to find the 6 category cards; the shell's toggle made it 7. It now counts inside `main`. Testing the pre-paint script with `new Function` would have hidden a leaked global, so the test runs it with indirect `eval`, as a classic script runs.
+- **Tests:** 872 web unit tests green, `tsc` and ESLint clean, and the build adds no warning. Against `docker compose up --build`, `e2e/theme.spec.ts` (5 tests) ran green at both viewports, with axe in both themes, and so did `a11y`, `legal`, `global-search`, `notifications`, `home`, `kb` and `nav-drawer`.
+- **Still open:** Q531 to Q535 for Jon to override, in particular Q532 (two states, cleared when it matches the system).
+
