@@ -117,10 +117,6 @@ struct Facts {
     edit_original_deleted: bool,
 }
 
-/// Whether appeal `a` uses up its item's one appeal (AC-009-40): every appeal does, except one of an edit that a
-/// take-down closed (`closed`, AC-009-79), which was never decided on its merits.
-const COUNTS: &str = "a.status <> 'closed'";
-
 /// One item's facts, optionally locking its row (AC-009-42). Every value is bound.
 fn facts_sql(kind: Kind, lock: bool) -> String {
     let (table, alias, key, appeal_match, verdict_match, parent, internal, text, join) = match kind {
@@ -150,10 +146,16 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
     let deleted = retention::content_deleted_sql(&format!("{alias}.moderation_status"), true);
     let edit_deleted = retention::edit_original_deleted_sql("e", &format!("{alias}.appeal_open"));
     let edit_match = appeal_match.replace("a.", "e.");
+    // One appeal per item and kind (AC-009-40, AC-009-79): of the edit while it's published and edited, otherwise of
+    // the rejection or take-down. Each kind's appeal is a review of a different Moderator decision.
+    let on_now = format!(
+        "CASE WHEN {alias}.moderation_status = 'published' AND {alias}.moderator_edited_at IS NOT NULL \
+         THEN 'edit' ELSE 'rejection' END"
+    );
     format!(
         "SELECT {alias}.author_subject, {alias}.moderation_status, {alias}.is_public, \
                 {parent} AS parent, {internal} AS internal, {deleted} AS content_deleted, \
-                EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match} AND {COUNTS}) AS has_appeal, \
+                EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match} AND a.appeal_on = {on_now}) AS has_appeal, \
                 (SELECT max((mv.scores -> 'categories' ->> '{NOT_APPEALABLE_CATEGORY}')::float8) \
                  FROM moderation_verdict mv WHERE {verdict_match}) AS minors, \
                 {text} AS text, {alias}.moderator_edited_at IS NOT NULL AS edited, \
@@ -899,41 +901,49 @@ pub struct AuthorAppeal {
 }
 
 /// The `appeal` Ticket Detail shows the item's author, or `None` when the item is neither `rejected` nor appealed.
-/// The caller checks that the viewer is the author.
+/// The caller checks that the viewer is the author. It shows the appeal of the kind the item can be appealed on now
+/// (an edit while it's published and edited, otherwise a rejection), or, when there's none, whether one can be filed;
+/// otherwise the latest appeal that wasn't `closed` (AC-009-48, AC-009-79).
 pub async fn author_appeal(
     pool: &PgPool,
     kind: Kind,
     ticket: Option<&str>,
     reply: Option<i64>,
 ) -> Result<Option<AuthorAppeal>, sqlx::Error> {
-    let row: Option<(String, Option<String>, String)> = sqlx::query_as(&format!(
+    let Some(f) = facts(pool, kind, ticket, reply, false).await? else { return Ok(None) };
+    let on_now = if f.on_edit() { "edit" } else { "rejection" };
+    let sql = format!(
         "SELECT a.status, to_char(a.decided_at AT TIME ZONE 'UTC', {ISO}), a.appeal_on FROM moderation_appeal a \
          WHERE ((a.item_kind = 'ticket' AND a.ticket_number = $1) OR (a.item_kind = 'reply' AND a.reply_id = $2)) \
-           AND {COUNTS} \
-         ORDER BY a.status = 'open' DESC, a.created_at DESC, a.id DESC LIMIT 1"
-    ))
-    .bind(if kind == Kind::Ticket { ticket } else { None })
-    .bind(if kind == Kind::Reply { reply } else { None })
-    .fetch_optional(pool)
-    .await?;
-    if let Some((status, decided_at, on)) = row {
+           AND a.status <> 'closed' AND ($3::text IS NULL OR a.appeal_on = $3) \
+         ORDER BY a.created_at DESC, a.id DESC LIMIT 1"
+    );
+    let row = |on: Option<&'static str>| {
+        sqlx::query_as::<_, (String, Option<String>, String)>(&sql)
+        .bind(if kind == Kind::Ticket { ticket } else { None })
+        .bind(if kind == Kind::Reply { reply } else { None })
+        .bind(on)
+        .fetch_optional(pool)
+    };
+    let shown = |(status, decided_at, on): (String, Option<String>, String)| {
         let on = if on == "edit" { "edit" } else { "rejection" };
         let status = match status.as_str() {
             "open" => "open",
             "upheld" => "upheld",
             _ => "overturned",
         };
-        return Ok(Some(AuthorAppeal { status, on, decided_at }));
-    }
-    let Some(f) = facts(pool, kind, ticket, reply, false).await? else { return Ok(None) };
-    if f.moderation_status != "rejected" && !f.on_edit() {
-        return Ok(None);
-    }
-    let on = if f.on_edit() { "edit" } else { "rejection" };
-    let status = match f.appealability(kind) {
-        Appealability::Available => "available",
-        Appealability::Closed => "closed",
-        Appealability::NotAppealable => "not_appealable",
+        AuthorAppeal { status, on, decided_at }
     };
-    Ok(Some(AuthorAppeal { status, on, decided_at: None }))
+    if let Some(r) = row(Some(on_now)).await? {
+        return Ok(Some(shown(r)));
+    }
+    if f.moderation_status == "rejected" || f.on_edit() {
+        let status = match f.appealability(kind) {
+            Appealability::Available => "available",
+            Appealability::Closed => "closed",
+            Appealability::NotAppealable => "not_appealable",
+        };
+        return Ok(Some(AuthorAppeal { status, on: on_now, decided_at: None }));
+    }
+    Ok(row(None).await?.map(shown))
 }

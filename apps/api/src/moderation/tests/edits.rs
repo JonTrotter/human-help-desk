@@ -654,6 +654,61 @@ async fn ac_009_79_editing_moderator_take_down_doesnt_consume_the_edit_appeal() 
 }
 
 #[tokio::test]
+async fn ac_009_79_editing_moderator_pre_emptive_take_down_doesnt_consume_the_edit_appeal() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        // The editing Moderator takes the item down before the author appeals the edit.
+        assert_eq!(h.decide(&m, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        let appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // Published again with the edit: the rejection appeal doesn't use up the edit's, so the author can appeal it.
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "available", "on": "edit", "decidedAt": null }));
+        let (s, _, b) = h.file_edit_appeal(&u, &n).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CONFLICT, "still once per kind");
+        // And a Moderator other than the editing one decides it.
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        assert_eq!(list["items"][0]["appealOn"], json!("edit"));
+        let edit_appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let path = format!("/api/moderation/appeals/{edit_appeal}/decision");
+        assert_eq!(h.post(&m, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.post(&m2, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::OK);
+        assert_eq!(h.ticket_detail_any(None, &n).await["description"], json!(DESC));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_an_upheld_edit_appeal_doesnt_use_up_the_take_downs_appeal() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        let appeal = h.edit_appeal_id(&n).await;
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "uphold" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(h.ticket_detail_any(Some(&u), &n).await["appeal"]["status"], json!("upheld"));
+        // A later take-down is a different decision, with its own appeal.
+        assert_eq!(h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "available", "on": "rejection", "decidedAt": null }));
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        let (s, _, b) = h.post(&u, &path, &json!({ "reason": "Again." })).await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("already_appealed")));
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_009_79_a_closed_edit_appeal_stays_closed_once_the_original_is_deleted() {
     with_h(|h| async move {
         let (u, m, m2) = three(&h).await;
