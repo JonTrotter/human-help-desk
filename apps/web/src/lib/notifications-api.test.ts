@@ -15,6 +15,22 @@ describe('notifications-api', () => {
     expect(await fetchUnreadCount()).toEqual({ ok: false, status: 401 })
   })
 
+  it('AC-014-7 fetchUnreadCount maps a network error, an abort and a bad body to status 0', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(await fetchUnreadCount()).toEqual({ ok: false, status: 0 })
+    const controller = new AbortController()
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      init?.signal?.throwIfAborted()
+      return json({ unread: 1 })
+    })
+    controller.abort()
+    expect(await fetchUnreadCount(controller.signal)).toEqual({ ok: false, status: 0 })
+    vi.stubGlobal('fetch', async () => new Response('<html>', { status: 200 }))
+    expect(await fetchUnreadCount()).toEqual({ ok: false, status: 0 })
+  })
+
   it('AC-014-9 markRead and markAllRead send same-origin JSON and map each status', async () => {
     const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ marked: 1 }))
     vi.stubGlobal('fetch', fetchMock)

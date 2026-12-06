@@ -18,12 +18,16 @@ export type NotificationsList = { items: NotificationItem[]; unread: number }
 
 export type Fetched<T> = { ok: true; value: T } | { ok: false; status: number }
 
-/** `GET /api/notifications/count` (AC-014-3). A network failure is status 0. */
+/** `GET /api/notifications/count` (AC-014-3). A network failure, an abort or a body that isn't JSON is status 0. */
 export async function fetchUnreadCount(signal?: AbortSignal): Promise<Fetched<number>> {
-  const res = await fetch('/api/notifications/count', { credentials: 'same-origin', signal })
-  if (!res.ok) return { ok: false, status: res.status }
-  const body = (await res.json()) as { unread?: unknown }
-  return typeof body.unread === 'number' ? { ok: true, value: body.unread } : { ok: false, status: 0 }
+  try {
+    const res = await fetch('/api/notifications/count', { credentials: 'same-origin', signal })
+    if (!res.ok) return { ok: false, status: res.status }
+    const body = (await res.json()) as { unread?: unknown }
+    return typeof body.unread === 'number' ? { ok: true, value: body.unread } : { ok: false, status: 0 }
+  } catch {
+    return { ok: false, status: 0 }
+  }
 }
 
 /** `GET /api/notifications` (AC-014-2). */
