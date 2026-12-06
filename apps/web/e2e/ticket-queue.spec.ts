@@ -260,7 +260,12 @@ test('AC-006-108 sort the queue by priority and oldest first', async ({ page }) 
   await page.reload()
   await expect(sortMenu(page).locator('option:checked')).toHaveText('Oldest first')
   await expect(rows(page).first()).toBeVisible()
-  expect(await createdInOrder(page)).toEqual(created)
+  // Other workers can make a ticket public between the two reads, and oldest first puts it at the end, so the
+  // reload must keep the earlier rows, in the same order, at the top, and stay oldest first.
+  const reloaded = await createdInOrder(page)
+  expect(reloaded.every(Boolean)).toBe(true)
+  expect(reloaded).toEqual([...reloaded].sort())
+  expect(reloaded.slice(0, created.length)).toEqual(created)
 
   // Signed in, both menus keep their values, and Show keeps sort.
   await signInToQueue(page, USER)
