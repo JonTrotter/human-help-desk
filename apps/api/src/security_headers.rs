@@ -62,7 +62,9 @@ mod tests {
             assert!(!CONTENT_SECURITY_POLICY.contains(banned), "{banned}");
         }
         for directive in CONTENT_SECURITY_POLICY.split("; ") {
-            let sources: Vec<&str> = directive.split(' ').skip(1).collect();
+            let mut parts = directive.split(' ');
+            parts.next(); // the directive name
+            let sources: Vec<&str> = parts.collect();
             assert!(sources == ["'self'"] || sources == ["'none'"], "{directive}");
         }
     }
