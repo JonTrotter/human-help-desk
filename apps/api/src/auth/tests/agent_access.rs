@@ -101,6 +101,15 @@ async fn agent(h: &Harness) -> (String, i64) {
     (cookie, h.id_of("user-1").await)
 }
 
+/// An Agent signed in as `subject`, and its `account_type.id`. The race tests use subjects of their own: the
+/// advisory lock key is the subject alone, and the tests share one database, so a lock on `user-1` or `admin-1`
+/// would also hold up other tests running at the same time and make the "exactly one waiter" check unreliable.
+async fn race_agent(h: &Harness, subject: &'static str) -> (String, i64) {
+    let cookie = h.sign_in_as(subject, "Rae Race", &[]).await;
+    assert_eq!(h.choose(&cookie, "employee").await.0, StatusCode::OK);
+    (cookie, h.id_of(subject).await)
+}
+
 fn err(r: &(StatusCode, HeaderMap, Value)) -> (StatusCode, Option<&str>) {
     (r.0, r.2["error"].as_str())
 }
@@ -608,12 +617,12 @@ async fn ac_003_58_revoke_and_switch_race_ends_revoked() {
 #[tokio::test]
 async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
     with_harness(ORIGIN, |h| async move {
-        let (_, id) = agent(&h).await;
+        let (_, id) = race_agent(&h, "race-142-target").await;
         let admin = h.admin().await;
         let mut tx = h.pool.begin().await.unwrap();
-        crate::account::lock(&mut tx, "user-1").await.unwrap();
+        crate::account::lock(&mut tx, "race-142-target").await.unwrap();
         let eraser: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
-        crate::account::erase::erase(&mut tx, "user-1").await.unwrap();
+        crate::account::erase::erase(&mut tx, "race-142-target").await.unwrap();
         let revoke = h.revoke(&admin, id, "race");
         tokio::pin!(revoke);
         // Drive the revoke until its backend is blocked by the erasure's (up to 60 s, for a loaded test run): by
@@ -638,7 +647,7 @@ async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
         assert_eq!(err(&r), (StatusCode::NOT_FOUND, Some("No account with that ID.")));
         assert_eq!(h.count("SELECT count(*) FROM agent_revocation").await, 0, "no orphan revocation");
         assert_eq!(h.count("SELECT count(*) FROM agent_access_change").await, 0);
-        assert_eq!(h.count("SELECT count(*) FROM account_type WHERE subject = 'user-1'").await, 0);
+        assert_eq!(h.count("SELECT count(*) FROM account_type WHERE subject = 'race-142-target'").await, 0);
     })
     .await
 }
@@ -650,10 +659,10 @@ async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
 #[tokio::test]
 async fn ac_003_58_revoke_racing_the_admins_erasure_leaves_no_revoked_by() {
     with_harness(ORIGIN, |h| async move {
-        let (_, id) = agent(&h).await;
-        let admin = h.admin().await;
+        let (_, id) = race_agent(&h, "race-142-target2").await;
+        let admin = h.sign_in_as("race-142-admin", "Rex Admin", &["admin"]).await;
         let mut tx = h.pool.begin().await.unwrap();
-        crate::account::lock(&mut tx, "admin-1").await.unwrap();
+        crate::account::lock(&mut tx, "race-142-admin").await.unwrap();
         let eraser: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
         let revoke = h.revoke(&admin, id, "race");
         tokio::pin!(revoke);
@@ -672,7 +681,7 @@ async fn ac_003_58_revoke_racing_the_admins_erasure_leaves_no_revoked_by() {
             }
         }
         assert!(blocked, "the revoke never waited on the Admin's lock");
-        crate::account::erase::erase(&mut tx, "admin-1").await.unwrap();
+        crate::account::erase::erase(&mut tx, "race-142-admin").await.unwrap();
         tx.commit().await.unwrap();
         let r = revoke.await;
         assert_eq!(err(&r), (StatusCode::UNAUTHORIZED, Some("You're not signed in. Sign in and try again.")));
