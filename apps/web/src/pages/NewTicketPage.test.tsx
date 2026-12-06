@@ -46,6 +46,15 @@ const DELETED = {
   canReply: false,
 }
 
+const PUBLIC = {
+  ...TICKET,
+  number: 'INC0000044',
+  state: 'waiting_on_human',
+  moderation: 'published',
+  isPublic: true,
+  sla: { targetSeconds: 28800, elapsedSeconds: 3600, pausedNote: null },
+}
+
 let me: typeof ME | null
 let postResponse: { status: number; body: unknown }
 let fetchMock: ReturnType<typeof vi.fn>
@@ -62,6 +71,7 @@ beforeEach(() => {
     if (url === '/api/tickets' && init?.method === 'POST') return json(postResponse.status, postResponse.body)
     if (url === '/api/tickets/INC0000042') return json(200, TICKET)
     if (url === '/api/tickets/INC0000043') return json(200, DELETED)
+    if (url === '/api/tickets/INC0000044') return json(200, PUBLIC)
     return json(404, { error: 'not found' })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -486,6 +496,64 @@ describe('Ticket Detail with deleted text (CHG-026)', () => {
     expect((await axe(container)).violations).toEqual([])
     document.documentElement.classList.add('dark')
     expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('State stepper on Ticket Detail (CHG-048)', () => {
+  const progress = () => screen.getByRole('list', { name: 'Ticket progress' })
+  const current = () => progress().querySelector('[aria-current="step"]')
+
+  it('AC-006-109 the stepper shows signed out', async () => {
+    me = null
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    expect(current()).toHaveTextContent('Awaiting Human Feelings, current')
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('Awaiting Human Feelings')
+  })
+
+  it('AC-006-109 the stepper shows on a ticket with deleted text', async () => {
+    renderAt('/tickets/INC0000043')
+    await screen.findByRole('heading', { level: 1, name: 'Ticket text deleted' })
+    expect(current()).toHaveTextContent('New, current')
+  })
+
+  it('AC-006-109 a rejected state shows the badge and no stepper', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, ME)
+      if (url === '/api/tickets/INC0000042') return json(200, { ...TICKET, state: 'rejected' })
+      return json(404, { error: 'not found' })
+    })
+    renderAt('/tickets/INC0000042')
+    await screen.findByRole('heading', { level: 1, name: TICKET.summary })
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('rejected')
+    expect(screen.queryByRole('list', { name: 'Ticket progress' })).not.toBeInTheDocument()
+  })
+
+  it('AC-006-110 the stepper sits after the moderation note and before the SLA meter', async () => {
+    me = null
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const badges = screen.getByTestId('ticket-state-badge')
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const meter = screen.getByRole('region', { name: 'Time to resolution' })
+    const description = screen.getByTestId('ticket-description')
+    expect(follows(badges, caption)).toBe(true)
+    expect(follows(caption, progress())).toBe(true)
+    expect(follows(progress(), meter)).toBe(true)
+    expect(follows(progress(), description)).toBe(true)
+  })
+
+  it('AC-006-110 has no axe violations on Ticket Detail with the stepper, in both themes', async () => {
+    me = null
+    const { container } = renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
     document.documentElement.classList.remove('dark')
   })
 })
