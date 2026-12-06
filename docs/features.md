@@ -846,7 +846,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Frontend (planned):** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (the "Actions" group, the `onAskAgent` prop, `choose` running an action), `apps/web/src/components/app/AppShell.tsx` (`SearchHost` passes `onAskAgent`: close the palette, then `chatApi.open` with the palette's focus-return target)
 - **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
 - **Tests (planned):** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
-- **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q609 (this change next), Q610 (which actions, how they match, and SPEC-010), Q611 (what an action does, focus and storage), Q612 (how it looks and is tested), Q613 (what's left out)
+- **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q612 (this change next), Q613 (which actions, how they match, and SPEC-010), Q614 (what an action does, focus and storage), Q615 (how it looks and is tested), Q616 (what's left out)
 
 ## How to keep this current
 
