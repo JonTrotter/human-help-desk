@@ -93,6 +93,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'The hhd_login cookie exists only while you sign in, for up to 10 minutes.',
             'If you answer “Was this helpful?” on an article, your browser remembers your answer in its own storage, so you don’t vote twice. We store only the count, not who voted.',
             'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+            'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
           ),
           p(
             'These are needed for the site to work, so there’s no cookie banner. We don’t use analytics, advertising, or tracking cookies.',
