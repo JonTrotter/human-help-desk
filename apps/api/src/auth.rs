@@ -427,6 +427,12 @@ impl CurrentUser {
         self.has("employee") && !self.is_author(ticket_author_subject)
     }
 
+    /// Changing a ticket's state as an Agent (AC-006-112, Q499): the `can_add_note` rule. Moderators and Admins act
+    /// as Agents only with `employee`, and an Agent on their own ticket acts only as its requester (Q464).
+    pub fn can_change_state(&self, ticket_author_subject: &str) -> bool {
+        self.can_add_note(ticket_author_subject)
+    }
+
     /// Who reads a ticket's internal notes (AC-006-98, Q464): Moderators and Admins, and Agents who didn't file
     /// it. The ticket's own author never does, unless they're a Moderator or Admin.
     pub fn reads_notes(&self, ticket_author_subject: &str) -> bool {

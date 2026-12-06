@@ -331,6 +331,8 @@ struct SlaDto {
     target_seconds: i64,
     elapsed_seconds: i64,
     paused_note: Option<String>,
+    /// True while the reported state is closed (AC-006-117).
+    stopped: bool,
 }
 
 #[derive(Serialize)]
@@ -375,6 +377,12 @@ struct TicketDto {
     /// Scripted events due now, in step order (AC-006-33).
     events: Vec<EventDto>,
     sla: SlaDto,
+    /// The caller's capacity, `"agent"` or `"requester"`, or `null` (AC-006-114).
+    state_actor: Option<&'static str>,
+    /// The states the caller may move the ticket to (AC-006-113, AC-006-114).
+    state_targets: Vec<&'static str>,
+    /// Every recorded state change, oldest first (AC-006-114).
+    state_changes: Vec<state::StateChangeDto>,
 }
 
 /// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
@@ -415,13 +423,22 @@ async fn get_ticket(
     };
     let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
     let can_add_note = viewer.is_some_and(|u| u.can_add_note(&row.author_subject));
-    // The script is computed only after the read check passes (AC-006-33).
+    // State changes are read only after the read check passes, like replies (AC-006-114).
+    let state_changes = match state::fetch_changes(pool, &row.number, viewer).await {
+        Ok(c) => c,
+        Err(e) => return unavailable(e),
+    };
+    let changes: Vec<script::Change<'_>> = state_changes.iter().map(state::StateChangeDto::change).collect();
+    // The script is computed only after the read check passes (AC-006-33), and stops at the cutoff (AC-006-117).
     let s = script::script(&row.number, &row.priority, row.created_epoch);
-    let events = script::due_events(&s, row.now_epoch)
+    let events = script::due_events_until(&s, row.now_epoch, &changes)
         .map(|e| EventDto { step: e.step, kind: e.kind, at: script::iso_utc(e.at), text: e.text.clone() })
         .collect();
-    let sla = script::sla_at(&s, row.now_epoch);
     let state = script::effective_state(&row.state, &s, row.now_epoch).to_owned();
+    let sla = script::sla_with_changes(&s, &changes, row.now_epoch, &state);
+    drop(changes);
+    let (actor, state_targets) =
+        state::actor_and_targets(viewer, &row.author_subject, &row.moderation_status, &row.ticket_type, &state);
     // Deleted text is blanked here too, so it's masked from day 30 even before the purge runs (AC-009-37).
     let deleted = row.content_deleted;
     let blank = |t: String| if deleted { String::new() } else { t };
@@ -454,7 +471,11 @@ async fn get_ticket(
                 target_seconds: sla.target_seconds,
                 elapsed_seconds: sla.elapsed_seconds,
                 paused_note: sla.paused_note,
+                stopped: sla.stopped,
             },
+            state_actor: actor.map(state::Capacity::as_str),
+            state_targets,
+            state_changes,
         })
         .into_response(),
     )
@@ -884,10 +905,12 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/tickets/{number}", get(get_ticket))
         .route("/api/tickets/{number}/replies", post(replies::create_reply))
         .route("/api/tickets/{number}/notes", post(replies::create_note))
+        .route("/api/tickets/{number}/state", post(state::change_state))
         .with_state(auth)
 }
 
 mod replies;
+pub mod state;
 pub mod demo;
 pub mod script;
 pub mod generator;

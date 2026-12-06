@@ -36,7 +36,7 @@ fn text(alias: &str, col: &str, del: &str) -> String {
 /// The fixed list of what isn't in the file (AC-003-41).
 pub const NOT_INCLUDED: [&str; 4] = [
     "Your account at the sign-in service (GitHub, Google or Human Help Desk's sign-in page). See its account settings.",
-    "Other people's replies and edits, even on your own tickets and articles. Read them on the site.",
+    "Other people's replies, edits and state changes, even on your own tickets and articles. Read them on the site.",
     "Moderators' names and notes on your content.",
     "The reason an administrator gave for turning off Agent, and who did it.",
 ];
@@ -119,6 +119,9 @@ fn sql() -> String {
                ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.subject = $1), '[]'), \
            'agentAccessChangesMade', (SELECT json_agg(json_build_object('action', g.action, 'changedAt', {gc}) \
                ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.admin_subject = $1), \
+           'ticketStateChanges', coalesce((SELECT json_agg(json_build_object('ticketNumber', z.ticket_number, \
+               'from', z.from_state, 'to', z.to_state, 'role', z.actor_role, 'at', {zc}) ORDER BY z.created_at, z.id) \
+               FROM ticket_state_change z WHERE z.actor_subject = $1), '[]'), \
            'tickets', ({tickets}), 'replies', ({replies}), 'appeals', ({appeals}), 'kbRevisions', ({kb}), \
            'kbArticlesCreated', coalesce((SELECT json_agg('KB' || lpad(a.id::text, 7, '0') ORDER BY a.id) \
                FROM kb_article a WHERE a.created_by_subject = $1), '[]'), \
@@ -141,6 +144,7 @@ fn sql() -> String {
         uc = t("u.created_at"),
         cs = t("x.created_at"),
         dc = t("d.created_at"),
+        zc = t("z.created_at"),
         now = t("now()"),
     )
 }
