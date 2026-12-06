@@ -20,6 +20,7 @@ import { SignInPage } from '@/pages/SignInPage'
 import { AccountDeletePage, AccountDeletedPage, AccountPage } from '@/pages/AccountPages'
 import { NotificationsPage } from '@/pages/NotificationsPage'
 import { AccountTypePage } from '@/pages/AccountTypePage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { StatusPage } from '@/pages/StatusPage'
 import { TicketPage } from '@/pages/TicketPage'
 import { TicketQueuePage } from '@/pages/TicketQueuePage'
@@ -44,6 +45,7 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/sign-in', element: <SignInPage /> },
   { path: '/account-type', element: <AccountTypePage /> },
   { path: '/account', element: <AccountPage /> },
+  { path: '/settings', element: <SettingsPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
   { path: '/account/delete', element: <AccountDeletePage /> },
   { path: '/account/deleted', element: <AccountDeletedPage /> },

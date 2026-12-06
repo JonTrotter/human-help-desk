@@ -58,7 +58,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Self-assignment: an Agent assigns a ticket to themself, takes it over or unassigns it from Details, and filters the queue by Assignee | SPEC-006, AC-006-132 to AC-006-140 (and modified criteria); SPEC-003, AC-003-41, -45, -46; SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Specced |
+| [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Shipped |
 | [CHG-058](#chg-058-notifications-for-the-assignee) | Notifications for the assignee: an Agent hears when the requester or another Agent replies to or changes the state of a ticket assigned to them, and when another Agent takes it over | SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -692,14 +692,15 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-057: The account menu and a Settings page
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Its build shares no code file with the CHG-056 build or PR #175.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request or table in the API.
 
 - **Spec:** SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified)
-- **Change:** `changes/CHG-057-account-menu-and-settings/`
-- **API:** none
-- **Frontend (planned):** `components/app/AccountMenu.tsx` (the avatar, `initials`, the disclosure panel), `components/app/AppShell.tsx` (`Account` renders it signed in), `pages/SettingsPage.tsx` (`/settings`: Theme and Account type), `App.tsx` (the route), `pages/AccountPages.tsx` (exports `SignedIn`), `lib/theme.ts` (`ThemeChoice`, `themeChoice`, `setThemeChoice`, `useThemeChoice`), `pages/AccountTypePage.tsx` (the intro line)
+- **Change:** `changes/archive/CHG-057-account-menu-and-settings/`
+- **API:** none. The menu and `/settings` read only `GET /api/me` (the shell's `useMe`); "Sign out" is `POST /api/auth/logout` as before (AC-003-8).
+- **Route:** `/settings` (SPA only, no nav item)
+- **Frontend:** `components/app/AccountMenu.tsx` (`AccountMenu`: the initials avatar, "Account menu: <name>", a disclosure panel with the name, the role link to `/account-type`, "Your account", "Settings" and "Sign out"; `initials`), `components/app/AppShell.tsx` (`Account` renders `AccountMenu` signed in, "Sign in" signed out), `pages/SettingsPage.tsx` (Theme: "Match my device", "Light", "Dark"; Account type), `App.tsx` (the `/settings` route), `pages/AccountPages.tsx` (exports `SignedIn`), `lib/theme.ts` (`ThemeChoice`, `themeChoice`, `setThemeChoice`, `useThemeChoice`), `pages/AccountTypePage.tsx` (the intro line)
 - **Data:** none on the server. The browser keeps `hhd.theme` as before; a Settings choice of Light or Dark is kept even when it matches the system.
-- **Tests (planned):** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
+- **Tests:** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67, and the AC-014-7 and AC-002-31 order checks), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35), `pages/LegalPage.test.tsx` (AC-011-12); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
 - **Decisions:** Q119, Q124, Q182, Q208, Q209, Q220, Q371, Q451, Q492 to Q496, Q510, Q531 to Q535, Q544 (this change next), Q545 (the menu), Q546 (Settings and the theme choice), Q547 (tests), Q548 (what's left out)
 
 ## CHG-058: Notifications for the assignee

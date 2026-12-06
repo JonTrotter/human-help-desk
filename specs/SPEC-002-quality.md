@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -193,6 +193,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-025 (archived in `changes/archive/CHG-025-error-and-offline-states/`): added AC-002-13 to AC-002-21, and the Something went wrong page, the offline banner and the API panic handler to the scope.
 - CHG-049 (archived in `changes/archive/CHG-049-global-search/`): added AC-002-22 to AC-002-27, and the top bar's global search to the scope.
 - CHG-055 (archived in `changes/archive/CHG-055-theme-toggle/`): added AC-002-28 to AC-002-32, the theme toggle.
+- CHG-057 (archived in `changes/archive/CHG-057-account-menu-and-settings/`): modified AC-002-28 (`themeChoice` and `setThemeChoice`, the Settings page's three-way choice).
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -203,7 +204,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 Q124's "Light and dark, following the system setting, with a toggle" (design-spec §2 and §4). The tokens already carry both themes, and `tokens.css` honors `data-theme` on `<html>`; this adds what sets it.
 
 **The choice (Q532)**
-- **AC-002-28**: `lib/theme.ts` shall decide the theme in effect, on every page, signed in or out:
+- **AC-002-28** (modified by CHG-057): `lib/theme.ts` shall decide the theme in effect, on every page, signed in or out:
   1. the stored choice, when `localStorage` holds exactly `"light"` or `"dark"` under the key `hhd.theme`
   2. otherwise the system setting (`matchMedia('(prefers-color-scheme: dark)')`), and `"light"` where `matchMedia` doesn't exist
 
@@ -242,3 +243,15 @@ Q124's "Light and dark, following the system setting, with a toggle" (design-spe
 | AC-002-32 | `e2e/theme.spec.ts`: `AC-002-32 switching to dark sticks after a reload`, `… switching back to the system theme clears the choice`, `… the pre-paint script applies the choice before the app runs`, `… axe with the toggle in both themes` (light and dark), at both viewports |
 
 **Implementation (CHG-055):** `apps/web/src/lib/theme.ts` (`THEME_KEY`, `systemTheme`, `themeInEffect`, `setTheme`, `subscribeTheme`, `useTheme` over `useSyncExternalStore`). `themeInEffect` reads `<html data-theme>` first, so a switch survives storage that can't be written for the rest of the page view. `subscribeTheme` adds one `storage` listener and one `matchMedia` `change` listener while anything is subscribed. `apps/web/public/theme-init.js` is an IIFE, loaded by `apps/web/index.html` before the module script; Vite copies it to `dist/` as is and the build adds no warning. `apps/web/src/components/app/ThemeToggle.tsx` has an `icon` variant (the top bar, `hidden xl:inline-flex`, after `NotificationBell`) and a `drawer` variant (`min-h-11 w-full`, at the foot of `NavDrawer`'s panel). `KnowledgeBasePage.test.tsx`'s AC-001-8 test now counts its unpressed category cards inside `main`, since the shell's toggle is a pressed-state button too.
+
+## Modified by CHG-057 (account menu and Settings)
+
+Archived in `changes/archive/CHG-057-account-menu-and-settings/`.
+
+- **AC-002-28** (modified): `lib/theme.ts` shall also offer the three-way choice the Settings page shows:
+  - `themeChoice()`: `"light"` or `"dark"` when `<html>` carries that `data-theme` (the stored choice, or this page view's when storage can't be written), otherwise `"system"`; `useThemeChoice()` keeps it current through `subscribeTheme`
+  - `setThemeChoice(choice)`: `"system"` removes the key and `data-theme`; `"light"` or `"dark"` writes the key and sets `data-theme` **even when it's the theme the system gives**, so a visitor who picks "Light" in Settings stays light if the system later turns dark. It notifies every subscriber, so the toggle and the Settings page agree at once.
+
+  `setTheme`, the toggle's switch, is unchanged: choosing the system's own theme there still clears the choice, so pressing the toggle on a pinned "Light" that matches the system makes it follow the system again, which the Settings page then shows as "Match my device". The stored values, the key, the literal-only `data-theme`, the storage-failure handling, the `storage` event and the pre-paint script are unchanged. The Privacy Policy's bullet ("…until you switch back to your device's setting") stays true, so AC-011-5 is unchanged.
+
+Tests: `lib/theme.test.ts`: the existing AC-002-28 tests, unchanged, plus `AC-002-28 themeChoice is system with no choice and the choice otherwise`, `AC-002-28 themeChoice ignores any other stored value`, `AC-002-28 setThemeChoice system clears the key and data-theme`, `AC-002-28 setThemeChoice pins a theme that matches the system`, `AC-002-28 setThemeChoice writes only the two literals`, `AC-002-28 setThemeChoice with storage that throws still applies for the visit`, `AC-002-28 setThemeChoice notifies subscribers`. The Settings page uses them (AC-003-67).

@@ -67,6 +67,35 @@ export function setTheme(theme: Theme) {
   notify()
 }
 
+/** What the reader chose on the Settings page (AC-002-28 as modified by CHG-057): follow the system, or pin a theme. */
+export type ThemeChoice = 'system' | Theme
+
+/**
+ * `"light"` or `"dark"` when `<html>` carries that `data-theme` (the stored choice, or this page view's when storage
+ * can't be written), otherwise `"system"`. Only the two literals count.
+ */
+export function themeChoice(): ThemeChoice {
+  const attr = document.documentElement.getAttribute('data-theme')
+  return attr === 'light' || attr === 'dark' ? attr : 'system'
+}
+
+/**
+ * The Settings page's choice. `"system"` clears it; `"light"` or `"dark"` is stored and applied even when it's the
+ * theme the system gives, so it holds if the system changes. Unlike `setTheme`, nothing is cleared for matching.
+ */
+export function setThemeChoice(choice: ThemeChoice) {
+  const pinned: Theme | null = choice === 'dark' ? 'dark' : choice === 'light' ? 'light' : null
+  try {
+    if (pinned === 'dark') localStorage.setItem(THEME_KEY, 'dark')
+    else if (pinned === 'light') localStorage.setItem(THEME_KEY, 'light')
+    else localStorage.removeItem(THEME_KEY)
+  } catch {
+    // Storage is unavailable. The choice still applies for this page view.
+  }
+  applyToDocument(pinned)
+  notify()
+}
+
 function onStorage(event: StorageEvent) {
   // A null key means another tab cleared all of this origin's storage.
   if (event.key !== THEME_KEY && event.key !== null) return
@@ -94,4 +123,9 @@ export function subscribeTheme(onChange: () => void): () => void {
 /** The theme in effect, kept current. */
 export function useTheme(): Theme {
   return useSyncExternalStore(subscribeTheme, themeInEffect)
+}
+
+/** The Settings page's choice, kept current with the toggle, other tabs and the system. */
+export function useThemeChoice(): ThemeChoice {
+  return useSyncExternalStore(subscribeTheme, themeChoice)
 }
