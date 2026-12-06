@@ -206,9 +206,14 @@ async fn record_verdict(
         }
         (_, status) => status,
     };
-    // Tickets and replies carry the public flag, set in the same guarded update (AC-009-26).
+    // Tickets and replies carry the public flag, set in the same guarded update (AC-009-26). An internal note
+    // never becomes public (AC-006-101).
     let public = match item.kind {
         Kind::KbRevision => String::new(),
+        Kind::Reply => format!(
+            ", is_public = ({} AND NOT internal)",
+            status == "published" && super::policy::public_on_publish(verdict)
+        ),
         _ => format!(", is_public = {}", status == "published" && super::policy::public_on_publish(verdict)),
     };
     let mut tx = pool.begin().await?;

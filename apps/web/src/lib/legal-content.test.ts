@@ -229,7 +229,18 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(sectionText(doc, 'what-we-store')).toContain(
       'While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.',
     )
-    expect(doc.updated).toBe('2026-12-05')
+    expect(doc.updated).toBe('2026-12-06')
+  })
+
+  it('AC-011-5 the Privacy Policy says who reads internal notes', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const text = sectionText(doc, 'who-can-see-it')
+    expect(text).toContain('Agents can add internal notes to a ticket.')
+    expect(text).toContain('The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin.')
+    expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent.')
+    expect(text).toContain('Notes are never public.')
+    expect(text).toContain('They’re checked, kept and deleted like replies.')
+    expect(doc.updated).toBe('2026-12-06')
   })
 
   it('AC-011-6: the Terms say chat replies are written by an AI model', () => {
@@ -247,7 +258,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
     expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
-    expect(doc.updated).toBe('2026-12-05')
+    expect(doc.updated).toBe('2026-12-06')
   })
 })
 
@@ -271,7 +282,7 @@ describe('CHG-036 suggested fixes in the legal text', () => {
     expect(all).toContain('We don’t keep the summary or the suggestions')
     const others = sectionText(LEGAL_DOCUMENTS.privacy, 'other-companies')
     expect(others.indexOf('To suggest fixes')).toBeLessThan(others.indexOf('We don’t sell your information'))
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
   })
 
   it('CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)', () => {
@@ -285,7 +296,7 @@ describe('CHG-041 turning a chat into a ticket in the legal text', () => {
     expect(who).toContain(
       'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket.',
     )
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
   })
 })
 
@@ -295,6 +306,6 @@ describe('Issue #111 the copied chat summary in the legal text', () => {
     expect(who).toContain(
       'Then they’re checked and shown like any other ticket. While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it.',
     )
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-05')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
   })
 })

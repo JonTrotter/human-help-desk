@@ -91,6 +91,16 @@ describe('ModerationPage', () => {
     expect(within(r).getByText('The classifier was unavailable. Review it by hand.')).toBeInTheDocument()
   })
 
+  it("AC-009-15 a held note's card says Internal note and that approval keeps it internal", async () => {
+    stub(['moderator'], () => queue([reply, { ...reply, id: '8', internal: true }]))
+    renderPage()
+    const [r, n] = await screen.findAllByRole('article')
+    expect(within(r).getByRole('heading', { level: 2 })).toHaveTextContent('Reply on INC0000124')
+    expect(within(r).queryByText('Approving it keeps it internal. It never becomes public.')).not.toBeInTheDocument()
+    expect(within(n).getByRole('heading', { level: 2 })).toHaveTextContent('Internal note on INC0000124')
+    expect(within(n).getByText('Approving it keeps it internal. It never becomes public.')).toBeInTheDocument()
+  })
+
   it('AC-009-15: content with markup renders as text', async () => {
     stub(['moderator'], () => queue([ticket]))
     const { container } = renderPage()

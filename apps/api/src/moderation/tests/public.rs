@@ -441,3 +441,94 @@ fn ac_009_30_shows_author_name_only_to_author_moderators_and_admins() {
         assert_eq!(shows_author_name(Some(&who("v", roles)), "a"), staff, "{roles:?}");
     }
 }
+
+// ---- CHG-044: internal notes are never public (AC-006-101, AC-009-11) ----
+
+impl H {
+    /// Adds an internal note as `cookie` and returns its id.
+    async fn note(&self, cookie: &str, number: &str, text: &str) -> i64 {
+        let (status, _, r) = self.post(cookie, &format!("/api/tickets/{number}/notes"), &json!({ "body": text })).await;
+        assert_eq!(status, StatusCode::CREATED, "{r}");
+        r["id"].as_i64().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn ac_006_101_real_backend_publish_leaves_a_note_private() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let n = h.file(&u, "").await;
+        run_once(&h.pool, Some(&RealBackend), T).await;
+        assert!(h.ticket_public(&n).await);
+        let note = h.note(&e, &n, "plain note").await;
+        let reply = h.reply(&e, &n, "plain reply").await;
+        run_once(&h.pool, Some(&RealBackend), T).await;
+        let status: String =
+            sqlx::query_scalar("SELECT moderation_status FROM ticket_reply WHERE id = $1").bind(note).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(status, "published");
+        assert!(!h.reply_public(note).await, "a note is never public");
+        assert!(h.reply_public(reply).await, "the reply beside it still is");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_101_approve_leaves_a_note_private() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.staff_only(&u).await;
+        let note = h.note(&e, &n, "spicy-hold").await;
+        h.run().await;
+        let (s, _, b) = h.decide(&m, "reply", &note.to_string(), &json!({ "decision": "approve" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b, json!({ "kind": "reply", "id": note.to_string(), "moderation": "published", "isPublic": false }));
+        assert!(!h.reply_public(note).await);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_101_make_public_on_a_note_is_409_with_no_decision() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.staff_only(&u).await;
+        let note = h.note(&e, &n, "plain note").await;
+        h.run().await;
+        let before = h.decisions("make_public").await;
+        let (s, headers, b) = h.decide(&m, "reply", &note.to_string(), &json!({ "decision": "make_public" })).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{b}");
+        assert_private(&headers);
+        assert_eq!(b, json!({ "error": "Internal notes can't be made public." }));
+        assert_eq!(b["error"], crate::moderation::NOTE_NOT_PUBLIC);
+        assert_eq!(h.decisions("make_public").await, before, "no decision row");
+        assert!(!h.reply_public(note).await);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_11_queue_marks_a_held_note() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.staff_only(&u).await;
+        let note = h.note(&e, &n, "spicy-hold").await;
+        let reply = h.reply(&e, &n, "spicy-hold").await;
+        let held_ticket = h.file(&u, "spicy-hold").await;
+        h.run().await;
+        let (s, _, b) = h.get(Some(&m), "/api/moderation/queue").await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let items = b["items"].as_array().unwrap();
+        let find = |id: &str| items.iter().find(|i| i["id"] == id).unwrap_or_else(|| panic!("{id} in {b}"));
+        assert_eq!(find(&note.to_string())["internal"], true);
+        assert_eq!(find(&reply.to_string())["internal"], false);
+        assert_eq!(find(&held_ticket)["internal"], false);
+    })
+    .await
+}

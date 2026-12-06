@@ -158,6 +158,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
           events={ticket.events ?? []}
           replies={ticket.replies ?? []}
           canReply={ticket.canReply === true}
+          canAddNote={ticket.canAddNote === true}
           ticketPublic={ticket.isPublic === true}
           moderatorName={moderator ? (me?.name ?? null) : null}
           className="xl:col-start-1"

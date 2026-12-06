@@ -37,7 +37,7 @@ const YOUR_ACCOUNT = { text: 'Your account', to: '/account' }
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    updated: '2026-12-05',
+    updated: '2026-12-06',
     summary: [
       'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
       'Tickets and replies that pass our automatic check are public, but never show your name to the public.',
@@ -98,6 +98,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         blocks: [
           ul(
             'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent.',
+            'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent. Notes are never public. They’re checked, kept and deleted like replies.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
