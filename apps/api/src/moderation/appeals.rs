@@ -764,6 +764,11 @@ async fn write_appeal_decision(
 /// (AC-009-79), in the overturn's transaction and under its row lock: back to `open` with no outcome, and the item's
 /// `appeal_open` set, so a Moderator other than the editing one still decides the edit (AC-009-45 step 6). Only
 /// while the original is kept: once it's deleted there's nothing to restore, and the appeal stays closed.
+///
+/// Whether or not there was an appeal to reopen, a kept original restarts its 30 days here, so the author has the
+/// full window to appeal the edit once it's published again. A kept original is never past its 30 days: the
+/// take-down deleted any that was (`settle_edit_original`) and restarted the rest, the take-down's appeal was filed
+/// before the item's text, taken down at the same moment, was due, and the open appeal paused both clocks.
 async fn reopen_edit_appeal(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     kind: Kind,
@@ -771,6 +776,17 @@ async fn reopen_edit_appeal(
     reply: Option<i64>,
 ) -> Result<(), sqlx::Error> {
     let (table, key) = item_table(kind);
+    sqlx::query(&format!(
+        "UPDATE moderation_edit e SET retain_from = now() \
+         WHERE e.original_purged_at IS NULL \
+           AND ((e.item_kind = 'ticket' AND e.ticket_number = $1) OR (e.item_kind = 'reply' AND e.reply_id = $2)) \
+           AND EXISTS (SELECT 1 FROM {table} WHERE {key} AND moderation_status = 'published' \
+                       AND moderator_edited_at IS NOT NULL)"
+    ))
+    .bind(ticket)
+    .bind(reply)
+    .execute(&mut **tx)
+    .await?;
     let reopened: Option<i64> = sqlx::query_scalar(&format!(
         "UPDATE moderation_appeal a SET status = 'open', decided_at = NULL, decision_id = NULL \
          WHERE a.appeal_on = 'edit' AND a.status = 'closed' \

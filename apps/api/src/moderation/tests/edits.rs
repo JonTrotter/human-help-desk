@@ -157,8 +157,12 @@ async fn ac_009_73_checks_run_in_order_and_the_first_failure_wins() {
         let good = serde_json::to_vec(&json!({ "summary": "Human unresponsive after 3pm", "description": REDACTED, "reason": "personal_data" })).unwrap();
         assert_eq!(h.post_raw(Some("http://evil.test"), None, &path, good.clone()).await.0, StatusCode::FORBIDDEN);
         assert_eq!(h.post_raw(None, Some(&m), &path, good.clone()).await.0, StatusCode::FORBIDDEN);
-        assert_eq!(h.post_raw(Some(ORIGIN), None, &path, good.clone()).await.0, StatusCode::UNAUTHORIZED);
-        assert_eq!(h.post_raw(Some(ORIGIN), Some(&e), &path, good.clone()).await.0, StatusCode::FORBIDDEN);
+        let (s, headers, _) = h.post_raw(Some(ORIGIN), None, &path, good.clone()).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        assert_private(&headers);
+        let (s, headers, _) = h.post_raw(Some(ORIGIN), Some(&e), &path, good.clone()).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert_private(&headers);
         for bad in ["/api/moderation/items/kb_revision/1/edit", "/api/moderation/items/ticket/INC1/edit", "/api/moderation/items/reply/0/edit", "/api/moderation/items/reply/999/edit"] {
             assert_eq!(h.post_raw(Some(ORIGIN), Some(&m), bad, good.clone()).await.0, StatusCode::NOT_FOUND, "{bad}");
         }
@@ -172,8 +176,9 @@ async fn ac_009_73_checks_run_in_order_and_the_first_failure_wins() {
         assert_eq!(h.post_raw(Some(ORIGIN), Some(&m), &path, big).await.0, StatusCode::PAYLOAD_TOO_LARGE);
         let (s, _, _) = h.edit(&m, "ticket", &n, &json!({ "summary": "x", "description": "y", "reason": "personal_data", "isPublic": true })).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
-        let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": "Stares at the monitor. Call me", "reason": "personal_data" })).await;
+        let (s, headers, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": "Stares at the monitor. Call me", "reason": "personal_data" })).await;
         assert_eq!((s, b["field"].as_str(), b["error"].as_str()), (StatusCode::BAD_REQUEST, Some("description"), Some(ed::NOT_REDACTION)));
+        assert_private(&headers);
         let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": DESC, "reason": "personal_data" })).await;
         assert_eq!((s, b["field"].as_str(), b["error"].as_str()), (StatusCode::BAD_REQUEST, Some("summary"), Some(ed::UNCHANGED)));
         let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": REDACTED, "reason": "x" })).await;
@@ -681,6 +686,63 @@ async fn ac_009_79_editing_moderator_pre_emptive_take_down_doesnt_consume_the_ed
         assert_eq!(h.post(&m, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::FORBIDDEN);
         assert_eq!(h.post(&m2, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::OK);
         assert_eq!(h.ticket_detail_any(None, &n).await["description"], json!(DESC));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_pre_emptive_take_down_of_an_old_edit_keeps_the_original() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        // Day 25 of the original's 30: the editing Moderator takes the item down before the author appeals the edit.
+        h.exec("UPDATE moderation_edit SET retain_from = now() - interval '25 days' WHERE ticket_number = $1", &n).await;
+        assert_eq!(h.decide(&m, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let fresh = "SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NULL AND retain_from > now() - interval '1 minute'";
+        assert_eq!(h.n(fresh).await, 1, "every take-down of an edited item restarts the original's 30 days");
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        // The appeal waits past the original's 30 days; the open appeal keeps it.
+        h.exec("UPDATE moderation_edit SET retain_from = now() - interval '40 days' WHERE ticket_number = $1", &n).await;
+        rt::purge_rejected(&h.pool).await.unwrap();
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NULL").await, 1);
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        let appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // Published again: the overturn restarts the 30 days, so the edit is appealable and the original is kept.
+        assert_eq!(h.n(fresh).await, 1);
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "available", "on": "edit", "decidedAt": null }));
+        assert_eq!(t["moderatorEdit"]["original"]["description"], json!(DESC));
+        rt::purge_rejected(&h.pool).await.unwrap();
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NULL").await, 1);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_76_take_down_deletes_an_original_already_past_its_30_days() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        // Due, and masked from reads, but not purged yet: the take-down deletes it rather than restarting it.
+        h.exec("UPDATE moderation_edit SET retain_from = now() - interval '31 days' WHERE ticket_number = $1", &n).await;
+        assert_eq!(h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let (purged, desc): (bool, Option<String>) =
+            sqlx::query_as("SELECT original_purged_at IS NOT NULL, original_description FROM moderation_edit WHERE ticket_number = $1")
+                .bind(&n)
+                .fetch_one(&h.pool)
+                .await
+                .unwrap();
+        assert_eq!((purged, desc.as_deref()), (true, Some("")));
+        // So an appeal of the take-down can't bring it back.
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        assert_eq!(h.ticket_detail_any(Some(&u), &n).await["moderatorEdit"]["original"], Value::Null);
     })
     .await
 }

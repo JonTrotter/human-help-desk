@@ -418,7 +418,7 @@ describe('Moderation edits in the legal text (CHG-061)', () => {
     expect(who.indexOf('Content that hasn’t passed review')).toBeLessThan(who.indexOf(edited))
     const retention = sectionText(privacy, 'retention')
     const original =
-      'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided. If the content is taken down while your appeal is open, it’s deleted 30 days after the take-down.'
+      'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided. If the content is taken down, it’s deleted 30 days after the take-down, or 30 days after an appeal puts it back.'
     expect(retention).toContain(original)
     expect(retention.indexOf('Rejected and taken-down tickets')).toBeLessThan(retention.indexOf(original))
     const choices = sectionText(privacy, 'your-choices')

@@ -647,6 +647,7 @@ async fn write_decision(
                 let q = sqlx::query(&lock);
                 let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
                 q.execute(&mut *tx).await?;
+                settle_edit_original(&mut tx, kind, ticket, reply).await?;
             }
             let clear_appeal = if decision == "take_down" { ", appeal_open = false" } else { "" };
             let public = status == "published";
@@ -675,9 +676,46 @@ async fn write_decision(
     Ok(Written::Moved)
 }
 
+/// Take Down of an edited item, under its row lock and before the item changes (AC-009-76, AC-009-79): an original
+/// whose 30 days have run out (by the item's `appeal_open` before the take-down) is deleted now, so no later appeal
+/// brings it back; any other kept original restarts its 30 days. So after a take-down the original is either gone or
+/// kept for 30 days from it, which outlives an appeal of the take-down, and an overturn can restart it again
+/// (`appeals::reopen_edit_appeal`). Without this, a take-down late in the original's 30 days, overturned after they
+/// ran out, would leave the edit published with no one but its Moderator ever deciding it (AC-009-45 step 6).
+async fn settle_edit_original(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    // The item, as `x`, with the ticket number as `$1` and the reply id as `$2`.
+    let item = if kind == Kind::Ticket {
+        "ticket x WHERE x.number = $1 AND $2::bigint IS NULL AND e.item_kind = 'ticket' AND e.ticket_number = x.number"
+    } else {
+        "ticket_reply x WHERE x.id = $2 AND $1::text IS NULL AND e.item_kind = 'reply' AND e.reply_id = x.id"
+    };
+    let due = retention::edit_original_deleted_sql("e", "x.appeal_open");
+    for (set, only) in [
+        (
+            "original_summary = CASE WHEN e.item_kind = 'ticket' THEN '' END, \
+             original_description = CASE WHEN e.item_kind = 'ticket' THEN '' END, \
+             original_body = CASE WHEN e.item_kind = 'reply' THEN '' END, original_purged_at = now()",
+            format!(" AND {due}"),
+        ),
+        ("retain_from = now()", String::new()),
+    ] {
+        sqlx::query(&format!("UPDATE moderation_edit e SET {set} FROM {item} AND e.original_purged_at IS NULL{only}"))
+            .bind(if kind == Kind::Ticket { ticket } else { None })
+            .bind(if kind == Kind::Reply { reply } else { None })
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Closes an open appeal of an edit when its item is taken down, in Take Down's transaction (AC-009-79): `closed`,
-/// not decided on its merits, at now, with the take-down as its decision, and the original's 30 days restart so it
-/// outlives an appeal of the take-down. The take-down's decision row is what tells the author (AC-014-2). A closed
+/// not decided on its merits, at now, with the take-down as its decision. (`settle_edit_original` has already
+/// restarted the original's 30 days.) The take-down's decision row is what tells the author (AC-014-2). A closed
 /// appeal doesn't use up the item's appeal (AC-009-40), so the take-down can still be appealed; if that appeal
 /// publishes the item again, the edit's appeal reopens (`appeals::reopen_edit_appeal`), so the editing Moderator can
 /// never settle it by taking the item down (AC-009-45 step 6).
@@ -700,14 +738,6 @@ async fn close_edit_appeal(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(appeal_id) = closed {
-        sqlx::query(
-            "UPDATE moderation_edit SET retain_from = now() WHERE original_purged_at IS NULL \
-               AND ((item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2))",
-        )
-        .bind(if kind == Kind::Ticket { ticket } else { None })
-        .bind(if kind == Kind::Reply { reply } else { None })
-        .execute(&mut **tx)
-        .await?;
         tracing::info!(appeal_id, kind = kind.as_str(), "moderation appeal of an edit closed by a take-down");
     }
     Ok(())
