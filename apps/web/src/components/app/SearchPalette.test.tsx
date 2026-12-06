@@ -61,6 +61,7 @@ function Where() {
 
 function renderPalette(roles?: string[]) {
   const onClose = vi.fn()
+  const onAskAgent = vi.fn()
   const user = userEvent.setup()
   const view = render(
     <MemoryRouter initialEntries={['/start']}>
@@ -69,7 +70,7 @@ function renderPalette(roles?: string[]) {
           path="*"
           element={
             <>
-              <SearchPalette roles={roles} onClose={onClose} />
+              <SearchPalette roles={roles} onClose={onClose} onAskAgent={onAskAgent} />
               <Where />
             </>
           }
@@ -78,7 +79,7 @@ function renderPalette(roles?: string[]) {
     </MemoryRouter>,
   )
   const field = screen.getByRole('combobox')
-  return { user, onClose, view, field }
+  return { user, onClose, onAskAgent, view, field }
 }
 
 /** The shell with the palette closed, for open and focus-return tests. */
@@ -133,10 +134,10 @@ describe('SearchPalette opening (AC-002-22)', () => {
 })
 
 describe('SearchPalette results (AC-002-23)', () => {
-  it('AC-002-23 shows pages for an empty query', () => {
+  it('AC-002-23 shows pages, then actions, for an empty query', () => {
     stubFetch()
     renderPalette(['moderator'])
-    expect(groupNames()).toEqual(['Pages'])
+    expect(groupNames()).toEqual(['Pages', 'Actions'])
     expect(options().map((o) => o.textContent)).toEqual([
       'Home',
       'Knowledge Base',
@@ -145,6 +146,8 @@ describe('SearchPalette results (AC-002-23)', () => {
       'Moderation',
       'Status',
       'Bot Directory',
+      'Ask an Agent',
+      'Switch to dark theme',
     ])
     expect(status()).toHaveTextContent(/^$/)
   })
@@ -466,7 +469,7 @@ describe('SearchPalette keeps nothing (AC-002-26)', () => {
     await user.keyboard('{Escape}')
     await user.click(trigger)
     expect(screen.getByRole('combobox')).toHaveValue('')
-    expect(groupNames()).toEqual(['Pages'])
+    expect(groupNames()).toEqual(['Pages', 'Actions'])
     expect(screen.queryByText(/Coffee/)).not.toBeInTheDocument()
   })
 
@@ -692,6 +695,170 @@ describe('SearchPalette ticket badges look (AC-002-48)', () => {
         expect(await axe(view.container), `desktop=${desktop} dark=${dark}`).toHaveNoViolations()
         view.unmount()
         vi.unstubAllGlobals()
+      }
+    }
+  })
+})
+
+describe('SearchPalette actions (CHG-068)', () => {
+  const names = () => options().map((o) => o.textContent)
+
+  it('AC-002-53 a query shows only the matching actions, from one character', async () => {
+    const calls = stubFetch()
+    const { user, field } = renderPalette()
+    await user.type(field, 'n')
+    // Nothing waits for 2 characters or a request: "Ask an Agent" matches "n" at once.
+    expect(groupNames()).toContain('Actions')
+    expect(within(screen.getByRole('group', { name: 'Actions' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Ask an Agent'])
+    await user.clear(field)
+    await user.type(field, 'chat')
+    expect(names()).toContain('Ask an Agent')
+    expect(names()).not.toContain('Switch to dark theme')
+    await user.clear(field)
+    await user.type(field, 'LIGHT')
+    expect(names()).toContain('Switch to dark theme')
+    expect(names()).not.toContain('Ask an Agent')
+    await user.clear(field)
+    await typeAndWait(user, field, 'coffee')
+    expect(groupNames()).not.toContain('Actions')
+    // The Actions group sits after Pages and before Tickets.
+    await user.clear(field)
+    await typeAndWait(user, field, 'agent')
+    expect(groupNames()).toEqual(['Actions', 'Tickets', 'Knowledge Base'])
+    expect(searchCalls(calls).length).toBeGreaterThan(0)
+  })
+
+  it('AC-002-53 actions show signed out, signed in and while loading', () => {
+    stubFetch()
+    for (const roles of [undefined, ['user'], ['admin']]) {
+      const { view } = renderPalette(roles)
+      expect(names()).toEqual(expect.arrayContaining(['Ask an Agent', 'Switch to dark theme']))
+      view.unmount()
+    }
+  })
+
+  it('AC-002-53 the theme action follows the theme while the palette is open', async () => {
+    stubFetch()
+    renderPalette()
+    expect(screen.getByRole('option', { name: 'Switch to dark theme' })).toBeInTheDocument()
+    act(() => {
+      localStorage.setItem('hhd.theme', 'dark')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'hhd.theme' }))
+    })
+    expect(screen.getByRole('option', { name: 'Switch to light theme' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Switch to dark theme' })).not.toBeInTheDocument()
+  })
+
+  it('AC-002-54 choosing Ask an Agent calls onAskAgent and goes nowhere', async () => {
+    stubFetch()
+    const { user, onAskAgent, onClose } = renderPalette()
+    await user.click(screen.getByRole('option', { name: 'Ask an Agent' }))
+    expect(onAskAgent).toHaveBeenCalledTimes(1)
+    // The shell closes the palette for this action (AC-002-54), so the palette doesn't call onClose too.
+    expect(onClose).not.toHaveBeenCalled()
+    expect(where()).toBe('/start')
+  })
+
+  it('AC-002-54 the theme action switches the theme, closes and stays on the page', async () => {
+    stubFetch()
+    const { user, onClose, onAskAgent } = renderPalette()
+    await user.click(screen.getByRole('option', { name: 'Switch to dark theme' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onAskAgent).not.toHaveBeenCalled()
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(Object.keys(localStorage)).toEqual(['hhd.theme'])
+    expect(localStorage.getItem('hhd.theme')).toBe('dark')
+    expect(sessionStorage.length).toBe(0)
+    expect(where()).toBe('/start')
+    await user.click(screen.getByRole('option', { name: 'Switch to light theme' }))
+    // Light is the system's theme here, so the choice is cleared, as the toggle does (AC-002-28).
+    expect(localStorage.getItem('hhd.theme')).toBeNull()
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+  })
+
+  it('AC-002-54 Enter on the active action runs it', async () => {
+    stubFetch()
+    const { user, field, onAskAgent, onClose } = renderPalette()
+    await user.type(field, 'theme')
+    await user.keyboard('{Enter}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    await user.clear(field)
+    await user.type(field, 'chat')
+    await user.keyboard('{Enter}')
+    expect(onAskAgent).toHaveBeenCalledTimes(1)
+    expect(where()).toBe('/start')
+  })
+
+  it('AC-002-54 actions make no request', async () => {
+    const calls = stubFetch()
+    const { user } = renderPalette()
+    await user.click(screen.getByRole('option', { name: 'Switch to dark theme' }))
+    await user.click(screen.getByRole('option', { name: 'Ask an Agent' }))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(searchCalls(calls)).toEqual([])
+  })
+
+  it('AC-002-55 action options carry their icon, data-action and no path', () => {
+    stubFetch()
+    renderPalette()
+    const ask = screen.getByRole('option', { name: 'Ask an Agent' })
+    const theme = screen.getByRole('option', { name: 'Switch to dark theme' })
+    expect(ask).toHaveAttribute('data-action', 'ask-agent')
+    expect(theme).toHaveAttribute('data-action', 'theme')
+    for (const o of [ask, theme]) {
+      expect(o).not.toHaveAttribute('data-path')
+      expect(o).not.toHaveAttribute('aria-pressed')
+      expect(o).toHaveClass('min-h-11', 'border-s-2')
+      expect(o.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+      expect(o.querySelector('.text-body')).toHaveTextContent(o.textContent!)
+      expect(o.querySelector('.text-small')).toBeNull()
+    }
+    expect(ask.querySelector('svg')).toHaveClass('lucide-message-square')
+    expect(theme.querySelector('svg')).toHaveClass('lucide-moon')
+    expect(screen.getByRole('option', { name: 'Home' })).not.toHaveAttribute('data-action')
+  })
+
+  it("AC-002-55 an action's name is its label and it has no focusable child", () => {
+    stubFetch()
+    document.documentElement.setAttribute('data-theme', 'dark')
+    renderPalette()
+    const theme = screen.getByRole('option', { name: 'Switch to light theme' })
+    expect(theme.querySelector('svg')).toHaveClass('lucide-sun')
+    for (const o of [screen.getByRole('option', { name: 'Ask an Agent' }), theme]) {
+      expect(o).toHaveAccessibleName(o.textContent!)
+      expect(o.querySelector('a, button, input, [tabindex]')).toBeNull()
+    }
+  })
+
+  it('AC-002-55 actions count in the status', async () => {
+    stubFetch((url) => (url.startsWith('/api/tickets') ? json({ tickets: [], total: 0, page: 1, pageSize: 20, counts: {} }) : json([])))
+    const { user, field } = renderPalette()
+    await typeAndWait(user, field, 'theme')
+    expect(status()).toHaveTextContent('1 result')
+    await user.clear(field)
+    await typeAndWait(user, field, 'ag')
+    // "ag": Agent access is admin-only, so the action and one bot match, and the status counts both.
+    expect(names()).toEqual(['Ask an Agent', 'PageretteHelp desk agent'])
+    expect(status()).toHaveTextContent('2 results')
+  })
+
+  it('AC-002-55 has no axe violations with actions', async () => {
+    for (const desktop of [true, false]) {
+      for (const dark of [false, true]) {
+        for (const query of ['', 'theme']) {
+          stubFetch()
+          stubWidth(desktop)
+          document.documentElement.classList.toggle('dark', dark)
+          const { user, field, view } = renderPalette()
+          // Empty: the actions are inactive (Home is active). "theme": the theme action is the active option.
+          if (query) await typeAndWait(user, field, query)
+          if (query) expect(screen.getByRole('option', { name: /^Switch to (dark|light) theme$/ })).toHaveAttribute('aria-selected', 'true')
+          else expect(screen.getByRole('option', { name: 'Ask an Agent' })).toHaveAttribute('aria-selected', 'false')
+          expect(await axe(view.container), `desktop=${desktop} dark=${dark} query=${query}`).toHaveNoViolations()
+          view.unmount()
+          vi.unstubAllGlobals()
+        }
       }
     }
   })

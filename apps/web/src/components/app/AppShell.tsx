@@ -156,9 +156,9 @@ function Account() {
  * Holds the reader's roles for the palette's Pages group, read with the nav's, so opening it sends no request
  * (AC-002-23). It sits before `main` so the shell's requests keep their order.
  */
-function SearchHost({ open, onClose }: { open: boolean; onClose: () => void }) {
+function SearchHost({ open, onClose, onAskAgent }: { open: boolean; onClose: () => void; onAskAgent: () => void }) {
   const me = useMe()
-  return open ? <SearchPalette roles={me?.roles} onClose={onClose} /> : null
+  return open ? <SearchPalette roles={me?.roles} onClose={onClose} onAskAgent={onAskAgent} /> : null
 }
 
 /**
@@ -243,12 +243,19 @@ export function AppShell({
     searchOpener.current = opener instanceof HTMLElement && opener !== document.body ? opener : null
     setSearchOpen(true)
   }
-  function closeSearch() {
+  /** Closes the palette and returns the element focus goes back to: its opener if still in the page, else the trigger. */
+  function dropSearch(): HTMLElement | null {
     setSearchOpen(false)
     const opener = searchOpener.current
     searchOpener.current = null
-    const target = opener?.isConnected ? opener : isDesktopWidth() ? searchTriggerRef.current : searchIconRef.current
-    target?.focus()
+    return opener?.isConnected ? opener : isDesktopWidth() ? searchTriggerRef.current : searchIconRef.current
+  }
+  function closeSearch() {
+    dropSearch()?.focus()
+  }
+  // The palette's "Ask an Agent" (AC-002-54): the chat panel takes focus, and gives it back to the palette's opener.
+  function askAgentFromSearch() {
+    chatApi.open(dropSearch())
   }
   const closeSearchRef = useRef(closeSearch)
   closeSearchRef.current = closeSearch
@@ -282,7 +289,7 @@ export function AppShell({
       </aside>
 
       {open && <NavDrawer active={active} onClose={closeDrawer} />}
-      <SearchHost open={searchOpen} onClose={closeSearch} />
+      <SearchHost open={searchOpen} onClose={closeSearch} onAskAgent={askAgentFromSearch} />
 
       <div className="xl:pl-[var(--layout-sidebar-width)]">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-2 xl:h-[var(--layout-topbar-height)] xl:px-10">
