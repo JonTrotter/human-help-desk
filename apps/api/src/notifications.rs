@@ -170,9 +170,10 @@ async fn list(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
     }
 }
 
-/// `GET /api/notifications/count` (AC-014-3).
+/// `GET /api/notifications/count` (AC-014-3). Never touches `last_seen_at` (AC-002-58).
 async fn count(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
-    let Some(user) = auth.user_from_headers(&headers).await else {
+    // Polled in the background, so it doesn't count as activity for the idle limit (AC-002-58, AC-003-6).
+    let Some(user) = auth.user_from_headers_untouched(&headers).await else {
         return error(StatusCode::UNAUTHORIZED, SIGNED_OUT);
     };
     let Ok(pool) = auth.pool() else {

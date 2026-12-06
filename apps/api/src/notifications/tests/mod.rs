@@ -408,6 +408,23 @@ async fn ac_014_2_unread_reflects_read_rows() {
 }
 
 #[tokio::test]
+async fn ac_002_58_count_route_never_refreshes_the_session_idle_time() {
+    with_h(|h| async move {
+        let (req, _) = setup(&h).await;
+        // Background polling isn't activity: the count leaves last_seen_at alone, so the 1-hour idle limit
+        // (AC-003-6) still ends a session whose tab only polls.
+        h.run("UPDATE auth_session SET last_seen_at = now() - interval '30 minutes'").await;
+        let (status, _, body) = h.get("/api/notifications/count", Some(&req)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let idle = h.n_of("SELECT count(*) FROM auth_session WHERE last_seen_at < now() - interval '29 minutes'").await;
+        assert_eq!(idle, h.n_of("SELECT count(*) FROM auth_session").await, "the count route touched last_seen_at");
+        h.run("UPDATE auth_session SET last_seen_at = now() - interval '61 minutes'").await;
+        assert_eq!(h.get("/api/notifications/count", Some(&req)).await.0, StatusCode::UNAUTHORIZED);
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_014_2_fifty_items_and_count_capped_at_100() {
     with_h(|h| async move {
         let (req, _) = setup(&h).await;

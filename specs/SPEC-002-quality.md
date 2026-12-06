@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,7 +13,7 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), per-page document titles, and focus, scroll and an announcement when the page changes, security headers on every response (CHG-066), and fixes for real violations axe finds.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, security headers on every response (CHG-066), and fixes for real violations axe finds.
 - Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), offline caching or queued changes, and `Strict-Transport-Security` (the TLS edge's), CSP violation reports and Trusted Types (CHG-066).
 
 ## Acceptance criteria (EARS)
@@ -200,6 +200,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-065 (archived in `changes/archive/CHG-065-search-palette-ticket-badges/`): added AC-002-47 to AC-002-49, the priority chip and the one badge on the palette's ticket options, and modified AC-002-23 and AC-002-25.
 - CHG-066 (archived in `changes/archive/CHG-066-security-headers/`): added AC-002-50 to AC-002-52, security headers on every response, and modified AC-002-45.
 - CHG-068 (archived in `changes/archive/CHG-068-search-palette-actions/`): added AC-002-53 to AC-002-56, the palette's "Actions" group, modified AC-002-23 to AC-002-26, and added the palette's actions to the scope.
+- CHG-071 (archived in `changes/archive/CHG-071-unread-count-in-title/`): added AC-002-57 to AC-002-59, the unread count in the browser tab's title and a hidden tab's 5-minute poll, modified AC-002-33 and AC-002-34, and added the count in the title to the scope.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -298,12 +299,14 @@ Archived in `changes/archive/CHG-062-page-titles-and-navigation/`. Decisions Q57
 
   The title depends only on the path: a change to the query string or hash (a queue filter, a page number, `?view=appeals`, a legal page's `#section`) keeps it.
 
-- **AC-002-34**: A title shall hold only fixed text and URL parameters that pass the page's own check, and never text loaded from the API:
+  While an account is signed in with unread notifications, the title starts with the count in parentheses (AC-002-57); the page name and format after it are unchanged. (Modified by CHG-071.)
+
+- **AC-002-34**: A title shall hold only fixed text, URL parameters that pass the page's own check and, signed in, the unread count as the bell's badge writes it (AC-002-57), and never text loaded from the API (modified by CHG-071):
   - `:number` on every `/kb/…` route (the article, Edit, revision and compare routes) appears only if it matches `^KB\d{7}$`; otherwise the page name is "Article Not Found", checked before `:rev`, so `/kb/bad/revisions/3` and `/kb/bad/compare` are "Article Not Found"
   - `:rev` appears as `canonicalRev(rev)` (1 to 9 digits, no leading zeros); otherwise, with a well-formed `:number`, the page name is "Revision Not Found"
   - `:number` on `/tickets/:number` appears only if it matches `^(INC|REQ|PRB|CHG)\d{7}$`; otherwise the page name is "Ticket Not Found"
   - `:handle` is never shown; a handle `personaByHandle` doesn't know gives "Bot Not Found"
-  - no ticket summary, article or revision title, account name, reason, note or count is ever in a title
+  - no ticket summary, article or revision title, account name, reason, note or other count is ever in a title
 
   While the "Something went wrong" page shows in place of a page (AC-002-13), the title is "Something Went Wrong · Human Help Desk"; navigating to another path (AC-002-15) sets that path's title. The standalone page for a failed shell (AC-002-16) sets the same title.
 
@@ -667,3 +670,60 @@ flowchart LR
 | AC-002-23 to AC-002-26 | `SearchPalette.test.tsx`: CHG-049's and CHG-065's tests, unchanged and passing apart from the reworked `AC-002-23 shows pages, then actions, for an empty query`; `AppShell.test.tsx`: `AC-002-22 the shortcut is ignored while the drawer or chat panel is open`, unchanged and passing; `e2e/global-search.spec.ts`, unchanged and passing |
 
 **Implementation (CHG-068):** `apps/web/src/lib/site-search.ts` has `PaletteAction` (`ask-agent`, or `theme` with its `target`), `paletteActions(theme)` (the fixed two, with the label and icon for the theme it switches to) and `matchActions(theme, query)` (`matchPages`' substring rule over the label and keywords). `SearchPalette.tsx` reads `useTheme`, builds an "Actions" group after "Pages" (shown from the first character, and an empty "Pages" group is now left out too, as any empty group is), and gives each action option `data-action` and no `data-path`; `choose` calls the new `onAskAgent` prop for "Ask an Agent" (the shell closes the palette), or `onClose` then `setTheme(target)` for the theme action. `AppShell.tsx` splits `closeSearch` into `dropSearch` (close and work out the focus-return target by the old rule) and the focus, and `askAgentFromSearch` passes that target to `chatApi.open`, so `ChatPanel` returns focus to it on close. The existing test `AC-002-26 keeps nothing after it closes` also needed `["Pages", "Actions"]` for its reopened empty palette, besides the reworked AC-002-23 test the proposal named. Tests: `lib/site-search.test.ts` (4 new), `components/app/SearchPalette.test.tsx` (11 new, 2 changed), `components/app/AppShell.test.tsx` (4 new), `e2e/search-palette-actions.spec.ts` (4 per viewport).
+
+## The unread count in the title (CHG-071)
+
+Archived in `changes/archive/CHG-071-unread-count-in-title/`. Decisions Q628 to Q632. A tab in the background never learned of a notification: the bell only polled while the page was visible, and nothing outside the page showed the count. Mail and chat apps put the unread count at the front of the tab's title, so it shows in the tab strip, the window list and the task switcher.
+
+**The count in the title (Q629)**
+- **AC-002-57**: While an account is signed in and the notifications bell holds an unread count of 1 or more (AC-014-7), the app shall start `document.title` with that count in parentheses and a space, before AC-002-33's title: "(3) Ticket Queue · Human Help Desk", "(1) Human Help Desk" on `/`, and "(99+) Notifications · Human Help Desk" from 100. The number is the bell's own count, written as the bell's badge writes it (`badgeText`: `1` to `99`, then `99+`):
+  - **One count.** The title uses the number the bell holds, reported by the bell (`onUnreadChange`); there's no second request, timer or copy of the count. The title and the bell's badge always show the same number.
+  - **It follows the count.** When the count changes without a path change (the interval, the page becoming visible, `hhd:notifications-changed` after a read or "Mark all as read"), the title changes in the same render; a count of 0 removes the prefix.
+  - **No prefix** while signed out, while `useMe` is loading, after a `401` has cleared the count, or when the count isn't a whole number of 1 or more (`unreadPrefix` returns `""` for 0, negatives, fractions, `NaN` and infinity). Signing out removes it at once, with the bell's count (AC-014-7), so the next reader of a shared browser never sees the last account's number. A failed request keeps the last count, as the bell does.
+  - **Not on the error page.** While the "Something went wrong" page shows in place of a page (AC-002-13), the title is "Something Went Wrong · Human Help Desk" with no prefix, as today, and a count change while it shows leaves it alone; the standalone page for a failed shell (AC-002-16) has no bell and no prefix. The next path change sets that path's title with the prefix.
+  - **Never announced.** The page-change announcement (AC-002-35) still holds the page's name only, never the count, and a count change announces nothing (the bell's name carries it, AC-014-7).
+
+**A hidden tab still hears (Q630)**
+- **AC-002-58**: While an account is signed in and the page is hidden (`document.visibilityState` is `hidden`), the bell shall fetch `GET /api/notifications/count` every 5 minutes (`HIDDEN_POLL_MS = 300_000`), so the title of a tab in the background follows new notifications. When the page becomes visible it fetches at once and returns to every 60 seconds (`POLL_MS`), as now; when it's hidden again it switches back to every 5 minutes, without an extra request. Every other rule of AC-014-7 holds while hidden: at most one request in flight (a new one aborts the old), none while `useOnline` says offline, a failed request keeps the last count, a `401` clears the count and stops polling (visible and hidden) until the next route change, and nothing about notifications is written to `localStorage`, `sessionStorage`, cookies or the URL. Signed out, or while `useMe` is loading, nothing is fetched, hidden or not. `GET /api/notifications/count` checks the session's absolute and idle limits (AC-003-6) but never updates its `last_seen_at`, so polling, hidden or visible, never keeps an idle session alive. (Security fix in PR #236.)
+
+**The suite (Q631)**
+- **AC-002-59** (E2E): The Playwright suite (`e2e/title-unread-count.spec.ts`), at both viewports, shall, signed in as `user` with `GET /api/notifications/count` answered by `page.route` (so the number doesn't depend on other specs' tickets):
+  - with the count at 3, open `/tickets` and see the title "(3) Ticket Queue · Human Help Desk" and the bell named "Notifications, 3 unread"; follow "Home" and see "(3) Human Help Desk" and the announcement "Home" (no count)
+  - on `/`, change the route's answer to 0, dispatch `hhd:notifications-changed`, and see the title "Human Help Desk" with no prefix and the bell named "Notifications", with the URL unchanged
+  - with the count at 100, reload and see the title start with "(99+) "
+  - sign out and see "Human Help Desk" with no prefix
+  - signed out on `/kb`, see "Knowledge Base · Human Help Desk" and no request to `/api/notifications/count`
+
+  The hidden-tab interval is tested with fake timers in `NotificationBell.test.tsx`, not here: Playwright can't hide a page reliably at both viewports. No axe run is needed: nothing on the page changes but the title.
+
+### Delta (MODIFIED)
+- **AC-002-33**: a sentence after the table: while signed in with unread notifications, the title starts with the count (AC-002-57); the page name and format after it are unchanged.
+- **AC-002-34**: a title may also hold, signed in, the unread count as the bell's badge writes it (AC-002-57); "or count" became "or other count".
+
+### Design
+- **The bell stays the one source (Q629).** The bell already fetches the count and owns the one-request, offline, `401` and sign-out rules. It reports each count it holds through an optional `onUnreadChange`, and the shell keeps it in state for the title, so the badge and the title can't disagree.
+- **The prefix is built in `lib/page-title.ts`.** `unreadPrefix(unread)` and `documentTitle(pageName, unread = 0)` are pure functions. `ServerErrorPage.tsx` keeps calling `documentTitle(ERROR_PAGE_NAME)`, which gives no prefix.
+- **Count first, then the page.** A tab strip cuts titles from the end, so the count stays visible in the narrowest tab. Parentheses are what mail and chat apps use; `99+` matches the badge.
+- **5 minutes while hidden (Q630).** Browsers slow timers in hidden tabs to about once a minute, and Chrome's intensive throttling aligns them to a minute after 5 minutes hidden; a 5-minute interval is unaffected by either. One timer whose period follows `visibilitychange`.
+- **No error-page prefix.** The "Something went wrong" page's title says what happened and nothing else; the bell still shows the count on it.
+
+### Security
+`trust-boundary: false`. No route, request kind, field, input or stored value is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The title shows something about an account to whoever sees the screen, the tab strip, a window list, a screen share or the browser's history, or keeps the last account's count after sign-out | Only a number (`1` to `99` or `99+`), which the bell's badge already shows on the same screen; signed out or loading there's no prefix, and signing out clears it with the bell's count; nothing is stored by the app (AC-002-57, AC-002-58) | `AppShell.test.tsx`: `AC-002-57 signing out drops the prefix at once`, `AC-002-57 signed out or loading, no prefix and no count request`; `NotificationBell.test.tsx`: `AC-014-7 writes nothing to storage`; `e2e/title-unread-count.spec.ts`: `AC-002-59 signing out drops the count from the title` |
+| Tampering | A crafted count response puts text in the title, or a huge or odd number breaks it | `fetchUnreadCount` accepts only a JSON number; `unreadPrefix` shows only whole numbers of 1 or more, capped at `99+`; the title is set as a string through `document.title`, never as HTML (AC-002-57) | `page-title.test.ts`: `AC-002-57 no prefix for 0, negatives, fractions, NaN and infinity`, `AC-002-57 the prefix is (n) up to 99 and (99+) from 100`; `NotificationBell.test.tsx`: `AC-014-7 stays quiet when the count fetch fails: no badge, no crash` |
+| Denial of service | Hidden tabs left open poll the count route without end | One request per 5 minutes per hidden signed-in tab, one in flight, none offline; the count route checks the session's 8-hour and 1-hour idle limits but never touches `last_seen_at`, so polling isn't activity and a tab left alone, hidden or visible, still reaches the idle limit; a `401` (either limit, AC-003-6) stops all polling until the next route change; the count query is capped at 100 rows and indexed (AC-014-2) (AC-002-58) | `NotificationBell.test.tsx`: `AC-002-58 polls every 5 min while hidden and every 60 s while visible`, `AC-002-58 a 401 stops polling while hidden too`, `AC-002-58 sends nothing while hidden and offline`; `notifications/tests/mod.rs`: `ac_002_58_count_route_never_refreshes_the_session_idle_time` |
+| Spoofing, Repudiation, Elevation of privilege | None: the request is the bell's existing one with the session cookie, and the API decides whose count it is (AC-014-2) | No change | None needed |
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-002-57 | `page-title.test.ts`: `AC-002-57 the prefix is (n) up to 99 and (99+) from 100`, `AC-002-57 no prefix for 0, negatives, fractions, NaN and infinity`, `AC-002-57 documentTitle puts the count before every page's title, Home included`; `NotificationBell.test.tsx`: `AC-002-57 reports each count to onUnreadChange, 0 included`; `AppShell.test.tsx`: `AC-002-57 signed in with unread items the title starts with the count`, `AC-002-57 the title follows the count without a path change`, `AC-002-57 signed out or loading, no prefix and no count request`, `AC-002-57 signing out drops the prefix at once`, `AC-002-57 the Something went wrong page keeps its title`, `AC-002-57 the page-change announcement never holds the count` |
+| AC-002-58 | `NotificationBell.test.tsx`: `AC-002-58 polls every 5 min while hidden and every 60 s while visible`, `AC-002-58 switching visibility sends no extra request when hidden and one when visible`, `AC-002-58 a 401 stops polling while hidden too`, `AC-002-58 sends nothing while hidden and offline`, `AC-002-58 signed out, nothing is fetched while hidden`; `AC-014-7 polls every 60 s while visible, one request at a time` (renamed, body unchanged) ; `notifications/tests/mod.rs`: `ac_002_58_count_route_never_refreshes_the_session_idle_time` |
+| AC-002-59 | `e2e/title-unread-count.spec.ts`: `AC-002-59 the count leads the title and follows it to Home`, `AC-002-59 a count of 0 removes the prefix without a page change`, `AC-002-59 100 or more reads (99+)`, `AC-002-59 signing out drops the count from the title`, `AC-002-59 signed out there's no prefix and no count request`, at both viewports |
+| AC-002-33, AC-002-34 | CHG-062's `AC-002-33` and `AC-002-34` tests in `page-title.test.ts` and `AppShell.test.tsx`, and `e2e/page-changes.spec.ts`, unchanged and passing |
+
+**Implementation (CHG-071):** `apps/web/src/lib/page-title.ts` adds `unreadPrefix(unread)` (`"(" + badgeText(unread) + ") "` for a whole number of 1 or more, else `""`) and gives `documentTitle` an optional `unread` (default 0) that it puts the prefix in front of. `NotificationBell.tsx` adds `HIDDEN_POLL_MS = 300_000`; its one interval now restarts on every `visibilitychange` with `POLL_MS` when visible or `HIDDEN_POLL_MS` when hidden (fetching at once only on becoming visible), and an optional `onUnreadChange` prop gets the count it holds (0 while signed out) from a layout effect, so the shell's title changes in the same frame as the badge and signing out drops it at once. `AppShell.tsx` keeps that count in state and passes it to `usePageChange`, whose title layout effect depends on the count too. Because `ServerErrorPage` clears the shell's `ErrorPageShownContext` ref in a passive cleanup, which runs after the shell's layout effect on the next path change, the effect remembers the path it last titled and keeps the error page's title only when the path is the same (a count change while the error page shows); a new path always gets its own title with the prefix. The announcement effect still runs on a path change only. Tests: `lib/page-title.test.ts` (3 new), `components/app/NotificationBell.test.tsx` (6 new, 1 renamed), `components/app/AppShell.test.tsx` (6 new), `e2e/title-unread-count.spec.ts` (5 per viewport).
