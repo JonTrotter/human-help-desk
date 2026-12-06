@@ -48,7 +48,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-045](#chg-045-this-fixed-it-on-knowledge-base-matches) | "This fixed it" on Knowledge Base matches: a press counts as a yes for the article and closes Submit a Ticket without filing, with the draft kept | SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and -61 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Shipped |
-| [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -571,15 +571,15 @@ Shipped. A "Sort" menu (a native `select`) on `/tickets`, signed in and out, aft
 
 ## CHG-047: Agent access for Admins
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change.
 
 - **Spec:** SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, AC-003-29, AC-003-30, AC-003-33, AC-003-35, AC-003-36, AC-003-39, AC-003-41, AC-003-45 and AC-003-46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified)
-- **Change:** `changes/CHG-047-admin-agent-access/`
+- **Change:** `changes/archive/CHG-047-admin-agent-access/`
 - **API:** `GET /api/admin/agents` (Admin only; `status=agents|revoked`, `q`, `page`; items carry `account_type.id`, never a subject), `POST /api/admin/agents/revocations` (`{ id, reason }`), `POST /api/admin/agents/restorations` (`{ id }`); `GET /api/me` adds `agentRevoked`; `POST /api/me/account-type` with `employee` is `409` while Agent is turned off
-- **Backend (planned):** `auth/agent_access.rs` (the routes, the list query, `revoke`, `restore`), `auth.rs` (`can_manage_agents`, the session query), `auth/account_type.rs` (`effective_roles` with the revocation), `account/registry.rs`, `account/erase.rs`, `account/export.rs`
-- **Frontend (planned):** `pages/AdminAgentsPage.tsx` (`/admin/agents`), `lib/admin-api.ts`, `components/app/AppShell.tsx` (the "Agent access" nav item for Admins), `pages/AccountTypePage.tsx` (the turned-off state), `lib/auth-api.ts`, `lib/legal-content.ts`
-- **Data:** migration `agent_access`: `account_type.id`, `agent_revocation`, and the append-only `agent_access_change` (90 days)
-- **Tests (planned):** `auth/tests/agent_access.rs` (`ac_003_55_*` to `ac_003_59_*`), `auth/tests/mod.rs` (`ac_003_56_*`), `auth/tests/account.rs` (AC-003-39, -41, -45, -46), `pages/AdminAgentsPage.test.tsx`, `lib/admin-api.test.ts`, `AppShell.test.tsx`, `pages/AccountTypePage.test.tsx`, `lib/legal-content.test.ts`; E2E: `e2e/admin-agents.spec.ts` (AC-003-63)
+- **Backend:** `apps/api/src/` `auth/agent_access.rs` (the routes, the list query, `revoke`, `restore`), `auth.rs` (`can_manage_agents`, the session query), `auth/account_type.rs` (`effective_roles` with the revocation), `account/registry.rs`, `account/erase.rs`, `account/export.rs`
+- **Frontend:** `apps/web/src/` `pages/AdminAgentsPage.tsx` (`/admin/agents`), `lib/admin-api.ts`, `components/app/AppShell.tsx` (the "Agent access" nav item for Admins), `pages/AccountTypePage.tsx` (the turned-off state), `lib/auth-api.ts`, `lib/legal-content.ts`
+- **Data:** migration `apps/api/migrations/20261220000001_agent_access.sql`: `account_type.id`, `agent_revocation`, and the append-only `agent_access_change` (90 days)
+- **Tests:** `apps/api/src/` `auth/tests/agent_access.rs` (`ac_003_55_*` to `ac_003_59_*`), `auth/tests/mod.rs` (`ac_003_56_*`), `auth/tests/account.rs` (AC-003-39, -41, -45, -46), `pages/AdminAgentsPage.test.tsx`, `lib/admin-api.test.ts`, `AppShell.test.tsx`, `pages/AccountTypePage.test.tsx`, `lib/legal-content.test.ts`; E2E: `e2e/admin-agents.spec.ts` (AC-003-63)
 - **Decisions:** Q89, Q229, Q266, Q319, Q355, Q364, Q371 to Q376, Q378, Q379, Q382, Q388, Q480 (this change next), Q481 (what an Admin can do), Q482 (storage and the reason), Q483 (finding an account), Q484 (the page and tests), Q485 (what's left out)
 
 ## CHG-048: A state stepper on Ticket Detail

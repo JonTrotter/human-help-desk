@@ -6,6 +6,8 @@ import { ME_CHANGED_EVENT, safeReturnTo, setAccountType, type AccountType, type 
 import { useMe } from '@/lib/use-me'
 
 const LOCKED_MESSAGE = "An administrator made you an Agent, so you can't change your account type here."
+/** AC-003-61: an Admin turned Agent off for the account (AC-003-56). */
+const REVOKED_MESSAGE = "An administrator turned off Agent for your account, so you're a User."
 const FALLBACK_ERROR = "We couldn't save your account type. Try again."
 
 const OPTIONS: { value: AccountType; label: string; description: string }[] = [
@@ -45,6 +47,8 @@ function AccountTypeForm({ me, returnTo }: { me: Me; returnTo: string }) {
   const [firstChoice] = useState(me.accountType === null && !me.accountTypeLocked)
   const [selected, setSelected] = useState<AccountType | null>(me.accountType)
   const [locked, setLocked] = useState(me.accountTypeLocked)
+  // The turned-off state (AC-003-61): the page's message, or the API's from a `409` on save.
+  const [revoked, setRevoked] = useState<string | null>(!me.accountTypeLocked && me.agentRevoked ? REVOKED_MESSAGE : null)
   const [missing, setMissing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,7 +80,8 @@ function AccountTypeForm({ me, returnTo }: { me: Me; returnTo: string }) {
       return
     }
     if (result.status === 409) {
-      setLocked(true)
+      if (result.message && result.message !== LOCKED_MESSAGE) setRevoked(result.message)
+      else setLocked(true)
       return
     }
     setError(result.message ?? FALLBACK_ERROR)
@@ -84,12 +89,14 @@ function AccountTypeForm({ me, returnTo }: { me: Me; returnTo: string }) {
 
   return (
     <div className="max-w-xl">
-      <h1 className="text-h1">{firstChoice ? 'Choose your account type' : 'Change your account type'}</h1>
-      {firstChoice && (
+      <h1 className="text-h1">
+        {revoked ? 'Your account type' : firstChoice ? 'Choose your account type' : 'Change your account type'}
+      </h1>
+      {firstChoice && !revoked && (
         <p className="mt-2 text-body text-muted-foreground">You can change this later from your account type in the top bar.</p>
       )}
-      {locked ? (
-        <p className="mt-6 rounded-lg border bg-card p-6 text-body">{LOCKED_MESSAGE}</p>
+      {locked || revoked ? (
+        <p className="mt-6 rounded-lg border bg-card p-6 text-body">{revoked ?? LOCKED_MESSAGE}</p>
       ) : (
         <form noValidate onSubmit={onSubmit} className="mt-6 flex flex-col gap-6">
           <fieldset
@@ -149,7 +156,7 @@ function AccountTypeForm({ me, returnTo }: { me: Me; returnTo: string }) {
             <Button type="submit" disabled={saving}>
               {saving ? 'Saving…' : firstChoice ? 'Continue' : 'Save account type'}
             </Button>
-            {firstChoice && (
+            {firstChoice && !revoked && (
               <Link to={returnTo} className="text-body text-primary underline">
                 Decide later
               </Link>

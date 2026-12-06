@@ -233,6 +233,27 @@ describe('AppShell Moderation item', () => {
     expect(await within(sidebar).findByRole('link', { name: 'Moderation' })).toHaveAttribute('href', '/moderation')
   })
 
+  it('AC-003-60 Agent access shows only for admin, after Moderation', async () => {
+    vi.stubGlobal('fetch', async () => me(['admin']))
+    const { unmount } = renderShell()
+    const sidebar = screen.getByRole('navigation', { name: 'Main' })
+    expect(await within(sidebar).findByRole('link', { name: 'Agent access' })).toHaveAttribute('href', '/admin/agents')
+    const labels = within(sidebar).getAllByRole('link').map((a) => a.textContent)
+    expect(labels.indexOf('Agent access')).toBe(labels.indexOf('Moderation') + 1)
+    unmount()
+    for (const roles of [['user'], ['employee'], ['moderator'], ['moderator', 'employee']]) {
+      vi.stubGlobal('fetch', async () => me(roles))
+      const r = renderShell()
+      await screen.findByText('Bot')
+      expect(screen.queryByRole('link', { name: 'Agent access' })).not.toBeInTheDocument()
+      r.unmount()
+    }
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }))
+    renderShell()
+    await waitFor(() => expect(screen.queryByText('Bot')).not.toBeInTheDocument())
+    expect(screen.queryByRole('link', { name: 'Agent access' })).not.toBeInTheDocument()
+  })
+
   it.each([[['user']], [['employee']]])(
     'AC-009-14: no Moderation item for %j',
     async (roles) => {

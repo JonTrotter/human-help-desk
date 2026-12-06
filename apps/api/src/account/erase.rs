@@ -14,6 +14,9 @@ pub type Counts = BTreeMap<String, u64>;
 const STEPS: &[(&str, &str)] = &[
     ("auth_session.deleted", "DELETE FROM auth_session WHERE subject = $1"),
     ("account_type.deleted", "DELETE FROM account_type WHERE subject = $1"),
+    ("agent_revocation.deleted", "DELETE FROM agent_revocation WHERE subject = $1"),
+    ("agent_revocation.anonymized",
+     "UPDATE agent_revocation SET revoked_by_subject = $2, revoked_by_name = '' WHERE revoked_by_subject = $1"),
     ("chat_conversation.deleted", "DELETE FROM chat_conversation WHERE owner_sub = $1"),
     ("chat_message.deleted", "DELETE FROM chat_message WHERE owner_sub = $1"),
     ("chat_cleared_send.deleted", "DELETE FROM chat_cleared_send WHERE owner_sub = $1"),

@@ -34,10 +34,11 @@ fn text(alias: &str, col: &str, del: &str) -> String {
 }
 
 /// The fixed list of what isn't in the file (AC-003-41).
-pub const NOT_INCLUDED: [&str; 3] = [
+pub const NOT_INCLUDED: [&str; 4] = [
     "Your account at the sign-in service (GitHub, Google or Human Help Desk's sign-in page). See its account settings.",
     "Other people's replies and edits, even on your own tickets and articles. Read them on the site.",
     "Moderators' names and notes on your content.",
+    "The reason an administrator gave for turning off Agent, and who did it.",
 ];
 
 fn sql() -> String {
@@ -113,6 +114,11 @@ fn sql() -> String {
                AND s.last_seen_at > now() - make_interval(secs => $4)), '[]'), \
            'accountTypeChanges', coalesce((SELECT json_agg(json_build_object('from', x.from_type, 'to', x.to_type, \
                'changedAt', {xc}) ORDER BY x.changed_at, x.id) FROM account_type_change x WHERE x.subject = $1), '[]'), \
+           'agentAccess', (SELECT json_build_object('revokedAt', {vr}) FROM agent_revocation v WHERE v.subject = $1), \
+           'agentAccessChanges', coalesce((SELECT json_agg(json_build_object('action', g.action, 'changedAt', {gc}) \
+               ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.subject = $1), '[]'), \
+           'agentAccessChangesMade', (SELECT json_agg(json_build_object('action', g.action, 'changedAt', {gc}) \
+               ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.admin_subject = $1), \
            'tickets', ({tickets}), 'replies', ({replies}), 'appeals', ({appeals}), 'kbRevisions', ({kb}), \
            'kbArticlesCreated', coalesce((SELECT json_agg('KB' || lpad(a.id::text, 7, '0') ORDER BY a.id) \
                FROM kb_article a WHERE a.created_by_subject = $1), '[]'), \
@@ -130,6 +136,8 @@ fn sql() -> String {
         sc = t("s.created_at"),
         sl = t("s.last_seen_at"),
         xc = t("x.changed_at"),
+        vr = t("v.revoked_at"),
+        gc = t("g.changed_at"),
         uc = t("u.created_at"),
         cs = t("x.created_at"),
         dc = t("d.created_at"),
@@ -160,12 +168,21 @@ pub async fn build(pool: &PgPool, user: &CurrentUser, session_hash: &[u8]) -> Re
             "roles": user.roles,
             "accountType": user.account_type,
             "accountTypeLocked": user.account_type_locked,
+            "agentRevoked": user.agent_revoked,
             "authenticatedAt": user.authenticated_at,
         },
     });
     if let (Value::Object(doc), Value::Object(rows)) = (&mut doc, rows) {
         for (k, v) in rows {
             doc.entry(k).or_insert(v);
+        }
+        // Changes the account made are only for an Admin, and never name the other account (AC-003-41).
+        if !user.can_manage_agents() || doc.get("agentAccessChangesMade").is_some_and(Value::is_null) {
+            if user.can_manage_agents() {
+                doc.insert("agentAccessChangesMade".into(), json!([]));
+            } else {
+                doc.remove("agentAccessChangesMade");
+            }
         }
         doc.insert("notIncluded".into(), json!(NOT_INCLUDED));
     }
