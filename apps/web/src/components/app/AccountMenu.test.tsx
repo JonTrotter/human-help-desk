@@ -68,6 +68,7 @@ describe('AccountMenu avatar (CHG-057)', () => {
     const view = renderMenu({ ...ADA, name: '42 !!' })
     const button = avatar('42 !!')
     expect(button.textContent).toBe('')
+    expect(button.parentElement!.querySelector('[data-account-initials]')).toBeNull()
     const svg = button.querySelector('svg')
     expect(svg).not.toBeNull()
     expect(svg).toHaveAttribute('aria-hidden')
@@ -79,8 +80,12 @@ describe('AccountMenu avatar (CHG-057)', () => {
     const button = avatar()
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button.getAttribute('aria-controls')).toBe(panel(container).id)
-    expect(button.querySelector('span')).toHaveAttribute('aria-hidden')
-    expect(button).toHaveTextContent('AL')
+    // The initials sit over the button, not in it, so its name is only "Account menu: …" (label-in-name).
+    expect(button.textContent).toBe('')
+    const shown = button.parentElement!.querySelector('[data-account-initials]')
+    expect(shown).toHaveAttribute('aria-hidden')
+    expect(shown).toHaveTextContent('AL')
+    expect(shown).toHaveClass('pointer-events-none')
   })
 
   it('AC-003-65 the avatar is 40 px from 1280px and 44 px below', () => {

@@ -115,7 +115,7 @@ describe('AppShell account area', () => {
     renderShell()
     const banner = screen.getByRole('banner')
     const avatar = await within(banner).findByRole('button', { name: 'Account menu: Test Moderator' })
-    expect(avatar).toHaveTextContent('TM')
+    expect(avatar.parentElement).toHaveTextContent('TM')
     expect(within(banner).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     expect(within(banner).queryByRole('link', { name: /^Your account:/ })).not.toBeInTheDocument()
     // Closed, the name, role and Sign out aren't in the accessibility tree.

@@ -74,18 +74,33 @@ export function AccountMenu({ me }: { me: Me }) {
 
   return (
     <div ref={wrapperRef} className="relative" onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button
-        ref={avatarRef}
-        type="button"
-        data-account-avatar
-        aria-label={`Account menu: ${me.name}`}
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-label text-secondary-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring xl:size-10"
-      >
-        {letters ? <span aria-hidden>{letters}</span> : <User aria-hidden className="size-5" />}
-      </button>
+      {/*
+        The initials are drawn over the button, outside it, so its name stays "Account menu: <name>" and axe's
+        label-in-name rule has no visible text inside it to compare (as the search trigger does, AC-002-25).
+      */}
+      <span className="relative block">
+        <button
+          ref={avatarRef}
+          type="button"
+          data-account-avatar
+          aria-label={`Account menu: ${me.name}`}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring xl:size-10"
+        >
+          {!letters && <User aria-hidden className="size-5" />}
+        </button>
+        {letters && (
+          <span
+            aria-hidden
+            data-account-initials
+            className="pointer-events-none absolute inset-0 flex items-center justify-center text-label text-secondary-foreground"
+          >
+            {letters}
+          </span>
+        )}
+      </span>
       <div
         id={panelId}
         data-account-panel
