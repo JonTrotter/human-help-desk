@@ -607,7 +607,14 @@ describe('AppShell page changes (CHG-062)', () => {
   function Harness() {
     const location = useLocation()
     const navigate = useNavigate()
-    const names: Record<string, string> = { '/': 'Home', '/one': 'Page One', '/two': 'Page Two', '/focus': 'Focus Page' }
+    const names: Record<string, string> = {
+      '/': 'Home',
+      '/one': 'Page One',
+      '/two': 'Page Two',
+      '/focus': 'Focus Page',
+      '/same/1': 'Same Page',
+      '/same/2': 'Same Page',
+    }
     return (
       <AppShell pageName={names[location.pathname] ?? 'Page Not Found'}>
         {location.pathname === '/focus' && <FocusOnMount />}
@@ -631,6 +638,15 @@ describe('AppShell page changes (CHG-062)', () => {
         </button>
         <button type="button" onClick={() => navigate('/focus')}>
           Focus page
+        </button>
+        <button type="button" onClick={() => navigate('/same/1')}>
+          Same one
+        </button>
+        <button type="button" onClick={() => navigate('/same/2')}>
+          Same two
+        </button>
+        <button type="button" onClick={() => navigate('#other')}>
+          Hash only
         </button>
       </AppShell>
     )
@@ -778,6 +794,49 @@ describe('AppShell page changes (CHG-062)', () => {
     expect(scrollTo).not.toHaveBeenCalled()
     expect(announcement()).toHaveTextContent(/^$/)
     expect(main()).not.toHaveFocus()
+  })
+
+  /** Records every node added to the live region from now on (each is an announcement); `stop` returns their text. */
+  function recordAnnouncements() {
+    const added: string[] = []
+    const collect = (records: MutationRecord[]) => {
+      for (const record of records) for (const node of record.addedNodes) added.push(node.textContent ?? '')
+    }
+    const observer = new MutationObserver(collect)
+    observer.observe(announcement(), { childList: true, subtree: true })
+    return {
+      stop: () => {
+        collect(observer.takeRecords())
+        observer.disconnect()
+        return added
+      },
+    }
+  }
+
+  it('AC-002-35 two pages in a row with the same name are both announced', async () => {
+    const user = renderHarness(['/one'])
+    const recorder = recordAnnouncements()
+    await user.click(screen.getByRole('button', { name: 'Same one' }))
+    const first = announcement().firstChild
+    await user.click(screen.getByRole('button', { name: 'Same two' }))
+    expect(recorder.stop()).toEqual(['Same Page', 'Same Page'])
+    expect(announcement().firstChild).not.toBe(first)
+    expect(announcement().textContent).toBe('Same Page')
+    expect(announcement().children).toHaveLength(0)
+  })
+
+  it('AC-002-35 Back and hash links announce as before', async () => {
+    const user = renderHarness(['/same/1', '/same/2'])
+    const recorder = recordAnnouncements()
+    // Back to a page with the same name: announced again, scroll left to the browser.
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    // A link with a hash to a new path: announced, scroll left to the page.
+    await user.click(screen.getByRole('button', { name: 'Hash two' }))
+    // A hash change on the same path: nothing.
+    await user.click(screen.getByRole('button', { name: 'Hash only' }))
+    expect(recorder.stop()).toEqual(['Same Page', 'Page Two'])
+    expect(announcement().textContent).toBe('Page Two')
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it('AC-002-36 main has tabIndex -1 and no outline class', () => {

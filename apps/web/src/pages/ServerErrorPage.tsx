@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { useErrorPageShown } from '@/components/app/error-page-context'
 import { documentTitle, ERROR_PAGE_NAME } from '@/lib/page-title'
 
 /**
@@ -9,11 +10,18 @@ import { documentTitle, ERROR_PAGE_NAME } from '@/lib/page-title'
  * the query (AC-002-14). `standalone` is for when the app shell itself failed (AC-002-16): the page brings its own
  * `main` landmark, and "Back to Home" is a plain link that loads the page fresh, since the router may be what broke.
  * Either way it sets its own title on mount (AC-002-34); the shell sets the route's title again on the next path.
+ * Inside the shell it also tells the shell it's showing, so a page change announces its name (AC-002-35).
  */
 export function ServerErrorPage({ standalone = false }: { standalone?: boolean }) {
+  const errorShown = useErrorPageShown()
   useEffect(() => {
     document.title = documentTitle(ERROR_PAGE_NAME)
-  }, [])
+    if (!errorShown) return
+    errorShown.current = true
+    return () => {
+      errorShown.current = false
+    }
+  }, [errorShown])
   const card = (
     <div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-6 py-10 text-center">
       <span aria-hidden data-testid="server-error-mascot" className="size-16 rounded-full border-2 border-primary bg-accent" />

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { Menu, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { AccountMenu } from '@/components/app/AccountMenu'
 import { ChatPanel } from '@/components/app/ChatPanel'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
+import { ErrorPageShownContext } from '@/components/app/error-page-context'
 import { OfflineBanner } from '@/components/app/OfflineBanner'
 import { SiteFooter } from '@/components/app/SiteFooter'
 import { navFor } from '@/components/app/nav-items'
@@ -15,6 +16,9 @@ import { NotificationBell } from '@/components/app/NotificationBell'
 import { ThemeToggle } from '@/components/app/ThemeToggle'
 import { isDesktopWidth } from '@/lib/site-search'
 import { documentTitle, ERROR_PAGE_NAME } from '@/lib/page-title'
+
+/** The live region's text, and the history entry it was set for (AC-002-35). */
+type Announcement = { text: string; key: string }
 
 /** macOS, iOS and iPadOS show ⌘ K; everything else Ctrl K (AC-002-22). */
 function isApplePlatform() {
@@ -160,12 +164,13 @@ function SearchHost({ open, onClose }: { open: boolean; onClose: () => void }) {
 /**
  * What the shell does when the page changes (AC-002-33, AC-002-35). The title follows the page name. When the path
  * changes (not on the first load, and not for a query or hash change): a new entry without a hash scrolls to the
- * top, the page's name is announced, and focus that was lost with the old page moves to `main`.
+ * top, the page's name is announced, and focus that was lost with the old page moves to `main`. `errorShown` is set
+ * by the "Something went wrong" page while it shows, so its name is announced instead.
  */
-function usePageChange(pageName: string, mainRef: RefObject<HTMLElement | null>) {
-  const { pathname, hash } = useLocation()
+function usePageChange(pageName: string, mainRef: RefObject<HTMLElement | null>, errorShown: RefObject<boolean>) {
+  const { pathname, hash, key } = useLocation()
   const navigationType = useNavigationType()
-  const [announcement, setAnnouncement] = useState('')
+  const [announcement, setAnnouncement] = useState<Announcement>({ text: '', key: '' })
   const lastPath = useRef(pathname)
 
   // A layout effect, so a "Something went wrong" page's own title (a passive effect) wins in the same commit.
@@ -173,13 +178,14 @@ function usePageChange(pageName: string, mainRef: RefObject<HTMLElement | null>)
     document.title = documentTitle(pageName)
   }, [pageName, pathname])
 
-  // The shell's effects run after the page's, so a page that focused something on mount has already moved focus.
+  // The shell's effects run after the page's, so a page that focused something on mount has already moved focus,
+  // and the "Something went wrong" page has already set `errorShown`.
   useEffect(() => {
     if (lastPath.current === pathname) return
     lastPath.current = pathname
     if (navigationType !== 'POP' && !hash) window.scrollTo(0, 0)
-    // The "Something went wrong" page has set its own title by now (its effect runs first), so announce that instead.
-    setAnnouncement(document.title === documentTitle(ERROR_PAGE_NAME) ? ERROR_PAGE_NAME : pageName)
+    // Keyed by the history entry, so two pages in a row with the same name each get a new text node (AC-002-35).
+    setAnnouncement({ text: errorShown.current ? ERROR_PAGE_NAME : pageName, key })
     const focused = document.activeElement
     if (!focused || focused === document.body) mainRef.current?.focus({ preventScroll: true })
     // Only a path change runs this; the page name it announces is the one rendered with that path.
@@ -204,7 +210,8 @@ export function AppShell({
   children: ReactNode
 }) {
   const mainRef = useRef<HTMLElement>(null)
-  const announcement = usePageChange(pageName, mainRef)
+  const errorShown = useRef(false)
+  const announcement = usePageChange(pageName, mainRef, errorShown)
   const [open, setOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   // The chat panel opens on every page (AC-010-18); focus returns to whichever button opened it.
@@ -349,12 +356,18 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto focus:outline-none max-w-[var(--layout-content-max-width)] px-4 py-6 md:px-6 xl:px-0 xl:py-8"
         >
-          <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
+          <ErrorPageShownContext.Provider value={errorShown}>
+            <ChatPanelContext.Provider value={chatApi}>{children}</ChatPanelContext.Provider>
+          </ErrorPageShownContext.Provider>
         </main>
         <SiteFooter />
         {/* Not role="status": the offline banner and the palette are the status regions (AC-002-35). */}
+        {/*
+          A new text node for each history entry, even when the name repeats (two "Ticket Not Found" pages in a row): a
+          screen reader announces an added node, but React leaves a text node alone when its text is the same (AC-002-35).
+        */}
         <div aria-live="polite" aria-atomic="true" data-testid="page-announcement" className="sr-only">
-          {announcement}
+          <Fragment key={announcement.key}>{announcement.text}</Fragment>
         </div>
         {chatOpen && <ChatPanel open onClose={closeChat} />}
       </div>

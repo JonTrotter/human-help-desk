@@ -178,9 +178,12 @@ describe('NotificationBell', () => {
     let signedIn = true
     let release: (r: Response) => void = () => {}
     let hold = false
+    let held = false
     vi.stubGlobal('fetch', async (url: string) => {
       if (url === '/api/me') return signedIn ? json(ME) : json({ error: 'x' }, 401)
-      return hold ? new Promise<Response>((r) => (release = r)) : json({ unread: 5 })
+      if (!hold) return json({ unread: 5 })
+      held = true
+      return new Promise<Response>((r) => (release = r))
     })
     renderBell()
     await screen.findByRole('link', { name: 'Notifications, 5 unread' })
@@ -191,6 +194,10 @@ describe('NotificationBell', () => {
     hold = true
     act(() => void window.dispatchEvent(new Event(ME_CHANGED_EVENT)))
     expect(await screen.findByRole('link', { name: 'Notifications' })).not.toHaveAttribute('aria-label', /unread/)
+    // The bell asks for the count in a passive effect, which on a slow machine can run after findByRole resolves.
+    // Release the held response only once that request is in flight, or the release goes nowhere.
+    await waitFor(() => expect(held).toBe(true))
+    expect(screen.getByRole('link', { name: 'Notifications' })).not.toHaveAttribute('aria-label', /unread/)
     await act(async () => release(json({ unread: 2 })))
     await screen.findByRole('link', { name: 'Notifications, 2 unread' })
   })

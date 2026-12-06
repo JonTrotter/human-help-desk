@@ -1104,6 +1104,10 @@ The queue now says who holds each ticket. Each `GET /api/tickets` item carries `
 - **Tests:** 1107 Rust tests green against Postgres 17 (16 new or reworked across `spa.rs` and `main.rs`); 1012 web unit tests green, `tsc` and ESLint clean. The whole Playwright suite (404 tests, fittingly) ran green against `docker compose up --build` at both viewports, including the new `e2e/unknown-page-status.spec.ts` and the `404` in `e2e/not-found.spec.ts`; AC-002-12's axe run on `/no-such-page/at-all` passes on the `404`.
 - **Still open:** Q585 to Q590 for Jon to override, especially Q587 (only a path's shape is checked, so a malformed ticket or article number stays `200` with the page's own card). Everything Q590 leaves out is its own change.
 
+## 2026-12-06: Repeated page names are announced (issue #208)
+
+- **What:** moving between two pages with the same name (`/tickets/bad1` to `/tickets/bad2`, both "Ticket Not Found") now announces the second one too: the shell keys the live region's text by the history entry, so each path change adds a new node. The "Something went wrong" page now tells the shell it's showing through a context ref instead of the shell reading `document.title` (Q591). Three new unit tests, the first two failing before the fix; 1062 web unit tests, `tsc`, ESLint and the build clean.
+
 ## 2026-12-06: CHG-065 built (badges on the search palette's ticket options)
 
 - **What:** the search palette's ticket options now read like the queue's rows. Under the summary, a wrapping line shows the number, the priority chip (`P1 Critical`) and the state, and, signed in, the queue's one badge after it: "Checking", "Pending review" or "Not approved" for a ticket that isn't published, otherwise "Public" for a public one. Signed out or while sign-in is loading, no badge shows. No request, field or route was added.
