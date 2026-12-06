@@ -276,19 +276,85 @@ async fn ac_009_71_notes_are_editable_and_stay_private() {
         let n = held(&h, &u).await;
         h.decide(&m, "ticket", &n, &json!({ "decision": "approve" })).await;
         let r = h.reply(&u, &n, "spicy-hold my address is 1 Main St").await;
-        let note: i64 = {
-            let (s, _, b) = h.post(&agent, &format!("/api/tickets/{n}/notes"), &json!({ "body": "spicy-hold note with 1 Main St" })).await;
-            if s == StatusCode::CREATED { b["id"].as_i64().unwrap() } else { 0 }
-        };
+        let (s, _, b) = h.post(&agent, &format!("/api/tickets/{n}/notes"), &json!({ "body": "spicy-hold note with 1 Main St" })).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let note = b["id"].as_i64().unwrap();
         h.run().await;
+        assert_eq!(h.reply_status(r).await, "held");
+        assert_eq!(h.reply_status(note).await, "held");
         let (s, _, b) = h.edit(&m, "reply", &r.to_string(), &json!({ "body": "spicy-hold my address is [removed]", "reason": "personal_data", "note": "Address." })).await;
         assert_eq!(s, StatusCode::OK, "{b}");
         assert_eq!(b["isPublic"], json!(true));
-        if note > 0 {
-            let (s, _, b) = h.edit(&m, "reply", &note.to_string(), &json!({ "body": "spicy-hold note with [removed]", "reason": "content_policy" })).await;
-            assert_eq!(s, StatusCode::OK, "{b}");
-            assert_eq!(b["isPublic"], json!(false));
+        let (s, _, b) = h.edit(&m, "reply", &note.to_string(), &json!({ "body": "spicy-hold note with [removed]", "reason": "content_policy" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // A note stays internal (AC-009-27 as modified by CHG-044): published, never public.
+        assert_eq!(b["isPublic"], json!(false));
+        let (internal, public): (bool, bool) = sqlx::query_as("SELECT internal, is_public FROM ticket_reply WHERE id = $1")
+            .bind(note)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert!(internal && !public);
+        // The ticket's author isn't staff, so the note and its edit never reach them.
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert!(!t.to_string().contains("note with"), "{t}");
+        assert!(t.to_string().contains("my address is [removed]"));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_74_concurrent_edits_write_one_row() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        let (a, b) = tokio::join!(h.edit_ticket(&m, &n), h.edit_ticket(&m2, &n));
+        let mut statuses = [a.0, b.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+        assert_eq!(h.count("moderation_edit").await, 1);
+        assert_eq!(h.count("moderation_decision").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_74_concurrent_edits_cant_pass_the_rate_limit() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        for _ in 0..29 {
+            let n = h.held_phone(&u).await;
+            assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
         }
+        let (x, y) = (h.held_phone(&u).await, h.held_phone(&u).await);
+        let (a, b) = tokio::join!(h.edit_ticket(&m, &x), h.edit_ticket(&m, &y));
+        let mut statuses = [a.0, b.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::TOO_MANY_REQUESTS]);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE moderator_subject = 'm1'").await, 30);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_73_values_are_bound_so_sql_in_the_text_is_just_text() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let sql = "spicy-hold Robert'); DROP TABLE ticket; -- call 555-0100";
+        let n = h.file(&u, sql).await;
+        h.run().await;
+        assert_eq!(h.ticket_status(&n).await, "held");
+        let edited = "Stares at the monitor. spicy-hold Robert'); DROP TABLE ticket; -- call [removed]";
+        let note = "'; DELETE FROM moderation_edit; --";
+        let (s, _, b) = h
+            .edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": edited, "reason": "personal_data", "note": note }))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let desc: String = sqlx::query_scalar("SELECT description FROM ticket WHERE number = $1").bind(&n).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(desc, edited);
+        let stored: String = sqlx::query_scalar("SELECT note FROM moderation_decision WHERE ticket_number = $1").bind(&n).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(stored, note);
+        assert_eq!(h.count("moderation_edit").await, 1);
     })
     .await
 }
@@ -482,15 +548,21 @@ async fn ac_003_41_export_carries_moderator_edit_and_appeal_on() {
         assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
         let user = CurrentUser { subject: "u1".into(), name: "Ada".into(), roles: vec!["user".into()], ..Default::default() };
         let doc = crate::account::export::build(&h.pool, &user, b"x").await.unwrap();
-        let ticket = doc.to_string();
-        assert!(ticket.contains("\"moderatorEdit\""), "{ticket}");
-        let t = doc.pointer("/tickets").and_then(|t| t.as_array()).cloned().or_else(|| doc.pointer("/data/tickets").and_then(|t| t.as_array()).cloned());
-        let t = t.unwrap_or_default();
-        let edit = t.iter().find(|x| x["number"] == json!(n)).map(|x| x["moderatorEdit"].clone()).unwrap_or(Value::Null);
+        let ticket = doc["tickets"].as_array().unwrap().iter().find(|x| x["number"] == json!(n)).unwrap().clone();
+        let edit = &ticket["moderatorEdit"];
         assert_eq!(edit["reason"], json!("personal_data"));
         assert_eq!(edit["original"]["description"], json!(DESC));
-        assert!(!ticket.contains("\"Mod\""), "never the editing moderator's name");
-        assert!(ticket.contains("\"on\":\"edit\"") || ticket.contains("\"on\": \"edit\""));
+        assert!(edit["editedAt"].is_string());
+        assert_eq!(edit["restoredAt"], Value::Null);
+        let appeal = doc["appeals"].as_array().unwrap().iter().find(|a| a["ticketNumber"] == json!(n)).unwrap();
+        assert_eq!(appeal["on"], json!("edit"));
+        let text = doc.to_string();
+        assert!(!text.contains("\"Mod\""), "never the editing moderator");
+        // An unedited ticket's moderatorEdit is null.
+        let other = held(&h, &u).await;
+        let doc = crate::account::export::build(&h.pool, &user, b"x").await.unwrap();
+        let t = doc["tickets"].as_array().unwrap().iter().find(|x| x["number"] == json!(other)).unwrap().clone();
+        assert_eq!(t["moderatorEdit"], Value::Null);
     })
     .await
 }
