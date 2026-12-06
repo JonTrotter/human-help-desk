@@ -738,7 +738,8 @@ async fn ac_014_6_migration_replays() {
     with_h(|h| async move {
         sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
         sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
-        assert_eq!(h.n_of("SELECT count(*) FROM pg_indexes WHERE indexname IN ('notification_read_read_at_idx', 'ticket_reply_author_created_idx')").await, 2);
+        assert_eq!(h.n_of("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+                    AND indexname IN ('notification_read_read_at_idx', 'ticket_reply_author_created_idx')").await, 2);
     })
     .await
 }
