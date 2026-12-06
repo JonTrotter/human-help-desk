@@ -182,6 +182,7 @@ const STATE_LABELS: Record<string, string> = {
   resolved: 'Resolved',
   resolved_disputed: 'Resolved (Allegedly)',
   reopened: 'Reopened Anyway',
+  rejected: "Won't Do · Lovingly",
 }
 
 export function stateLabel(state: string) {

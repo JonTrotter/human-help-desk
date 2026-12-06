@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchTicketQueue, QUEUE_SORTS, ReplyFieldError, sendNote, sendReply, stateSteps } from '@/lib/tickets-api'
+import { fetchTicketQueue, QUEUE_SORTS, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -47,6 +47,16 @@ describe('tickets-api', () => {
       '/api/tickets?tab=all&page=2&sort=oldest',
       '/api/tickets?tab=open&page=1&visibility=public&sort=priority',
     ])
+  })
+})
+
+describe("Won't Do (CHG-052)", () => {
+  it('AC-006-124 rejected has its label', () => {
+    expect(stateLabel('rejected')).toBe("Won't Do · Lovingly")
+  })
+
+  it('AC-006-124 stateSteps still has no stepper for rejected', () => {
+    expect(stateSteps('rejected')).toBeNull()
   })
 })
 

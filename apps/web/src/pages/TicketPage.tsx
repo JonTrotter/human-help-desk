@@ -142,7 +142,7 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
-        {ticket.sla && <SlaMeter sla={ticket.sla} className="xl:col-start-2 xl:row-start-1" />}
+        {ticket.sla && <SlaMeter sla={ticket.sla} state={ticket.state} className="xl:col-start-2 xl:row-start-1" />}
         {!deleted && (
           <article aria-labelledby={titleId} className="min-w-0 xl:col-start-1 xl:row-start-1">
             <h2 className="text-h2">Description</h2>
