@@ -59,7 +59,21 @@ describe('StateActions', () => {
     expect(screen.queryByLabelText('New state')).toBeNull()
   })
 
-  it('AC-006-120 nothing renders with no targets', () => {
+  it("AC-006-124 an Agent's select ends with Won't Do", () => {
+    setup({ targets: [...AGENT_TARGETS, 'rejected'] })
+    const select = screen.getByLabelText<HTMLSelectElement>('New state')
+    const options = [...select.options]
+    expect(options.at(-1)?.textContent).toBe("Won't Do · Lovingly")
+    expect(options.at(-1)?.value).toBe('rejected')
+  })
+
+  it('AC-006-124 a rejected ticket gets Reopen', () => {
+    setup({ actor: 'requester', state: 'rejected', targets: ['reopened'] })
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('New state')).toBeNull()
+  })
+
+    it('AC-006-120 nothing renders with no targets', () => {
     const { container } = setup({ targets: [] })
     expect(screen.queryByRole('group')).toBeNull()
     expect(container.querySelector('button, select')).toBeNull()

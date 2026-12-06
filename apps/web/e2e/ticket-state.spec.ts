@@ -110,6 +110,46 @@ test('AC-006-121 an Agent works a ticket and the requester reopens it', async ({
   await expect(page.getByRole('button', { name: 'Mark Resolved' })).toBeVisible()
 })
 
+test("AC-006-126 an Agent closes a ticket as Won't Do and the requester reopens it", async ({ page }) => {
+  test.setTimeout(120_000)
+  const WONT_DO = "Won't Do · Lovingly"
+  await signIn(page, USER)
+  const number = await fileIncident(page, `Won't Do ${Date.now()}`)
+  const other = await fileIncident(page, `Still open ${Date.now()}`)
+
+  await signIn(page, EMPLOYEE)
+  await openActions(page, number)
+  const state = await badge(page).textContent()
+  const options = page.getByLabel('New state').locator('option')
+  await expect(options.last()).toHaveText(WONT_DO)
+  await page.getByLabel('New state').selectOption({ label: WONT_DO })
+  await page.getByRole('button', { name: 'Change State' }).click()
+  await expect(badge(page)).toHaveText(WONT_DO)
+  await expect(page.getByRole('list', { name: 'Ticket progress' })).toHaveCount(0)
+  const activity = page.getByRole('region', { name: 'Activity' })
+  await expect(activity).toContainText(`State changed: ${state} → ${WONT_DO}.`)
+  await expect(activity.locator('[data-kind="state"]').last()).toContainText('Agent')
+  await expect(page.getByTestId('sla-caption')).toContainText('SLA stopped: ticket closed.')
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible()
+  await axeBothThemes(page)
+  await page.goto('/tickets?tab=resolved')
+  await expect(page.getByText(number)).toBeVisible()
+
+  await signIn(page, USER)
+  await openActions(page, other)
+  await expect(page.getByRole('button', { name: 'Mark Resolved' })).toBeVisible()
+  await expect(page.getByRole('option', { name: WONT_DO })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Won't Do/ })).toHaveCount(0)
+
+  await page.goto(`/tickets/${number}`)
+  await expect(badge(page)).toHaveText(WONT_DO)
+  await expect(page.getByTestId('sla-caption')).toContainText('SLA stopped: ticket closed.')
+  await axeBothThemes(page)
+  await page.getByRole('button', { name: 'Reopen' }).click()
+  await expect(badge(page)).toHaveText('Reopened Anyway')
+  await expect(current(page)).toContainText('Reopened Anyway')
+})
+
 test('AC-006-121 demo tickets offer no state actions', async ({ page }) => {
   await signIn(page, EMPLOYEE)
   await page.goto('/tickets?tab=all&q=Human%20has%20been%20on%20mute')

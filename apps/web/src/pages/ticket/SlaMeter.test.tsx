@@ -157,3 +157,29 @@ describe('stopped (CHG-050)', () => {
     expect(live()).toHaveTextContent('')
   })
 })
+
+describe("Won't Do (CHG-052)", () => {
+  afterEach(() => document.documentElement.classList.remove('dark'))
+
+  it('AC-006-125 a stopped rejected meter says ticket closed', () => {
+    render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="rejected" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket closed.')
+    expect(caption()).not.toHaveTextContent('resolved')
+    expect(timer().className).toContain('text-muted-foreground')
+  })
+
+  it('AC-006-125 a stopped resolved meter still says ticket resolved', () => {
+    const { unmount } = render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="resolved" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket resolved.')
+    unmount()
+    render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="resolved_disputed" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket resolved.')
+  })
+
+  it('AC-006-125 has no axe violations', async () => {
+    const { container } = render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="rejected" />)
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
