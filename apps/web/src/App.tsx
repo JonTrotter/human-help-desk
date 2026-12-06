@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { BrowserRouter, matchRoutes, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from '@/components/app/AppShell'
 import { ErrorBoundary } from '@/components/app/ErrorBoundary'
@@ -79,8 +79,12 @@ export function AppRoutes() {
     <AppShell active={active} pageName={pageName}>
       <ErrorBoundary resetKey={location.pathname} fallback={<ServerErrorPage />}>
         <Routes>
+          {/*
+            Keyed by route, so moving between two routes with the same page component (the legal pages) replaces the
+            page, and a followed link inside it leaves with it, as on any other page change (AC-002-35).
+          */}
           {ROUTES.map(({ path, element }) => (
-            <Route key={path} path={path} element={element} />
+            <Route key={path} path={path} element={<Fragment key={path}>{element}</Fragment>} />
           ))}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
