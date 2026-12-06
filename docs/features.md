@@ -47,6 +47,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
 | [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-045](#chg-045-this-fixed-it-on-knowledge-base-matches) | "This fixed it" on Knowledge Base matches: a press counts as a yes for the article and closes Submit a Ticket without filing, with the draft kept | SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and -61 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -552,6 +553,19 @@ Shipped. Each match in "From the Knowledge Base" on Submit a Ticket has "This fi
 - **Data:** none; a press adds to `kb_article.helpful_yes` through the existing route, and the browser keeps `hhd.kb.feedback.<number>` (`yes`/`no`) in `localStorage`
 - **Tests:** `apps/web/src/pages/ticket/KbMatches.test.tsx` (AC-001-72, AC-001-73), `pages/NewTicketPage.test.tsx` (AC-001-74), `pages/KbArticlePage.test.tsx` (AC-001-28), `lib/kb-feedback.test.ts` (AC-001-73), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/kb-matches.spec.ts` (AC-001-75)
 - **Decisions:** Q116, Q182, Q266, Q439 to Q442, Q458, Q470 (this change next), Q471 (what a press records), Q472 (the panel), Q473 (tests and the Privacy Policy), Q474 (what's left out)
+
+## CHG-046: A sort menu on the Ticket Queue
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change; no migration, no new route and no new field.
+
+- **Spec:** SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85 (modified)
+- **Change:** `changes/CHG-046-queue-sort-menu/`
+- **API:** `GET /api/tickets` accepts `sort=newest|oldest|priority` (default `newest`); the `ORDER BY` is a fixed clause per `Sort` value, never the request's text; rows across pages, `total` and counts don't change. A repeated parameter's message names `sort`.
+- **Backend (planned):** `tickets.rs` (`ListQuery.sort`, `Sort` and its `order_by`, `parse_list_query`, the rows query in `fetch_queue`)
+- **Frontend (planned):** `pages/TicketQueuePage.tsx` (the Sort `select`, `readParams` and `queueHref` keep `sort`), `lib/tickets-api.ts` (`QUEUE_SORTS`, `QueueSort`, `fetchTicketQueue` sends `sort` unless newest)
+- **Data:** none; newest and oldest use the existing `created_at` indexes, priority sorts the scope's rows before `LIMIT`
+- **Tests (planned):** `tickets/tests/mod.rs` (`ac_006_105_*`), `tickets/tests/public.rs` (`ac_006_105_*`, `ac_006_106_*`), `pages/TicketQueuePage.test.tsx` (AC-006-107), `lib/tickets-api.test.ts`; E2E: `e2e/ticket-queue.spec.ts` (AC-006-108)
+- **Decisions:** Q116, Q191, Q229, Q290, Q430, Q433, Q437, Q475 (this change next), Q476 (the orders and the API), Q477 (the menu), Q478 (tests), Q479 (what's left out)
 
 ## How to keep this current
 
