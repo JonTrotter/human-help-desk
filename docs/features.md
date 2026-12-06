@@ -54,6 +54,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Specced |
+| [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -646,6 +647,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** none. The `CHECK`s already allow `rejected`.
 - **Tests (planned):** `tickets/state.rs` (AC-006-122), `tickets/script.rs` (AC-006-123), `tickets/tests/state.rs` (AC-006-122, and AC-006-115's `ac_006_115_new_and_unknown_are_refused`, renamed); `lib/tickets-api.test.ts`, `pages/ticket/StateActions.test.tsx` and `TicketActivity.test.tsx` (AC-006-124), `pages/ticket/SlaMeter.test.tsx` (AC-006-125); E2E: `e2e/ticket-state.spec.ts` (AC-006-126)
 - **Decisions:** Q115, Q116, Q371, Q481, Q487, Q490, Q499 to Q506, Q508, Q516 (this change next), Q517 (who and from where), Q518 (label, stepper and SLA caption), Q519 (tests), Q520 (what's left out)
+
+## CHG-053: Recent activity on Bot Profile
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified)
+- **Change:** `changes/CHG-053-bot-recent-activity/`
+- **API (planned):** `GET /api/bots/:handle/activity` (`items`: `kind`, `ticketNumber`, `summary`, `at`; up to 10, public and published only, signed in or out)
+- **Backend (planned):** `tickets/activity.rs` (the route and its query), `tickets.rs` (merges it in `tickets::router`)
+- **Frontend (planned):** `pages/BotProfilePage.tsx` (the "Recent activity" section), `lib/bot-activity-api.ts` (`fetchBotActivity`)
+- **Data (planned):** `apps/api/migrations/20261223000001_ticket_reply_author_index.sql`: `ticket_reply_author_created_idx` on `ticket_reply (author_subject, created_at)`, `IF NOT EXISTS` (the same index CHG-051 adds)
+- **Tests (planned):** `tickets/tests/activity.rs` (AC-008-16 to AC-008-18); `lib/bot-activity-api.test.ts` and `pages/BotProfilePage.test.tsx` (AC-008-19, AC-008-20); E2E: `e2e/bots.spec.ts` (AC-008-21)
+- **Decisions:** Q29, Q119, Q147, Q184, Q188, Q218, Q221, Q222, Q244, Q257, Q260, Q290, Q451, Q521 (this change next), Q522 (what it lists and who sees what), Q523 (the section), Q524 (tests), Q525 (what's left out)
 
 ## How to keep this current
 
