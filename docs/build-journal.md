@@ -1045,3 +1045,11 @@ Q124's toggle, the last top-bar control in design-spec §4 with a defined behavi
 - **Tests:** 872 web unit tests green, `tsc` and ESLint clean, and the build adds no warning. Against `docker compose up --build`, `e2e/theme.spec.ts` (5 tests) ran green at both viewports, with axe in both themes, and so did `a11y`, `legal`, `global-search`, `notifications`, `home`, `kb` and `nav-drawer`.
 - **Still open:** Q531 to Q535 for Jon to override, in particular Q532 (two states, cleared when it matches the system).
 
+
+## 2026-12-06: CHG-056 built (Agents assign tickets to themselves)
+
+- **What:** the first slice of staff assignment. An Agent presses "Assign to Me" or "Unassign" in Ticket Detail's Details panel, takes a ticket over from another Agent, and filters `/tickets` by "Assigned to me" or "Unassigned". Activity shows each change like a state change; Moderators and Admins see the Agent's name, everyone else "An Agent".
+- **Why this shape:** the route is a copy of CHG-050's state route (account lock, re-reads, row lock, stale check, limits). The stale check uses the latest change `id`, since an assignee has no public value to compare. The queue filter is a fixed SQL clause per value, with only the session's subject bound, so the tab and paging binds moved up by one.
+- **What went wrong:** nothing structural. Eight existing `fetch_queue` test calls and the EXPLAIN test needed the new bind, and two older policy tests pinned sentences this change extends.
+- **Tests:** 1056 Rust tests green against Postgres 17 (unit and integration), 927 web unit tests green, `tsc` and ESLint clean. `e2e/ticket-assignment.spec.ts` was written but not run in this session (it needs the full `docker compose` stack with Keycloak); CI runs it.
+- **Still open:** Q537 to Q543 for Jon to override; notifications to the assignee, queue-row marks and assigning others are later slices.

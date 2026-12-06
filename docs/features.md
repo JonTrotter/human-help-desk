@@ -57,6 +57,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
+| [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Self-assignment: an Agent assigns a ticket to themself, takes it over or unassigns it from Details, and filters the queue by Assignee | SPEC-006, AC-006-132 to AC-006-140 (and modified criteria); SPEC-003, AC-003-41, -45, -46; SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -717,3 +718,14 @@ Every builder PR that adds or changes a feature updates this file in the same PR
 - **Files:** `apps/api/src/moderation/appeals.rs`, `moderation/retention.rs`, `auth.rs` (`can_decide_appeals`), `tickets.rs`; `apps/web/src/pages/ticket/AppealForm.tsx`, `pages/moderation/AppealCard.tsx`, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, `lib/legal-content.ts`.
 - **Data:** `moderation_appeal`; `appeal_open` on `ticket` and `ticket_reply`; `appeal_overturn` and `appeal_uphold` decisions (`20261211000001_moderation_appeals.sql`).
 - **Tests:** `moderation/tests/appeals.rs`, `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.appeals.test.tsx`, `legal-content.test.ts`, `e2e/appeals.spec.ts`.
+
+## CHG-056: Agents assign tickets to themselves
+
+- **Spec:** SPEC-006, AC-006-132 to AC-006-140; modifies SPEC-003 (AC-003-41, -45, -46) and SPEC-011 (AC-011-5).
+- **Change:** `changes/archive/CHG-056-staff-assignment/`
+- **Routes:** `POST /api/tickets/{number}/assignee`; `GET /api/tickets?assignee=me|none`; `GET /api/tickets/{number}` adds `assignee`, `assigneeName`, `assignmentId`, `assignTargets`, `assignmentChanges`.
+- **API files:** `apps/api/src/tickets/assign.rs` (route, `assign_targets`), `apps/api/src/tickets.rs` (detail fields, `AssigneeFilter`, `list_where`), `apps/api/src/account/{export,erase,registry}.rs`.
+- **Web files:** `apps/web/src/pages/ticket/AssignmentControl.tsx`, `apps/web/src/pages/TicketPage.tsx` (Assignee row), `apps/web/src/pages/ticket/TicketActivity.tsx` (assignment entries), `apps/web/src/pages/TicketQueuePage.tsx` (Assignee menu), `apps/web/src/lib/tickets-api.ts`, `apps/web/src/lib/legal-content.ts`.
+- **Tables:** `ticket.assignee_subject`, `ticket.assignee_name`, `ticket_assignment_change` (migration `20261224000001_ticket_assignment.sql`).
+- **Tests:** `apps/api/src/tickets/assign.rs` (unit), `apps/api/src/tickets/tests/assign.rs`, `apps/api/src/tickets/tests/mod.rs`, `apps/api/src/auth/tests/account.rs`; `AssignmentControl.test.tsx`, `TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`; `e2e/ticket-assignment.spec.ts`.
+

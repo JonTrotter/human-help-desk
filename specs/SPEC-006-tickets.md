@@ -16,7 +16,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
 - In (CHG-050): state changes by Agents and requesters (`POST /api/tickets/:number/state`).
 - In (CHG-054): the queue's Type and Priority menus, and `type` and `priority` on `GET /api/tickets`.
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, and assignment, the public queue, filters beyond the tabs, `q`, the Show menu and the Type and Priority menus (CHG-037, CHG-054), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, assigning tickets to other accounts, assignee notifications and assignee marks in the queue (CHG-056 is self-assignment only), the public queue, filters beyond the tabs, `q`, the Show menu and the Type and Priority menus (CHG-037, CHG-054), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -1402,3 +1402,132 @@ Spoofing, repudiation and elevation of privilege: unchanged. The session check, 
 ### Left out (Q530)
 
 Filters by state, author, requester, Agent or moderation status; multi-select filters ("P1 and P2"); a "Filters" disclosure, chips for active filters, or a "Clear filters" button; filter counts beside each option; saved or default views, or remembering the filters on the device or the account; filters on Home, the search palette, the Knowledge Base list, the Bot Directory or the moderation queue; a `(type, priority, created_at)` or any other index; changing the tabs; filtering by SLA, age or impact and urgency. Each is its own change.
+
+
+## Assignment (CHG-056)
+
+An Agent assigns a published ticket to themself, takes it over, or lets it go, and finds their tickets in the queue. Decisions Q537 to Q543. Out: assigning tickets to other accounts, assignee notifications and assignee marks in the queue (CHG-056 is self-assignment only).
+
+**Who may assign (Q538)**
+- **AC-006-132**: A ticket shall have at most one assignee, an account. A pure function `assign_targets(is_agent, is_assignee)` in `apps/api/src/tickets/assign.rs` shall give the actions a caller may take:
+  - the caller is the ticket's assignee: `["release"]`, whether or not they're still an Agent
+  - otherwise, the caller passes `can_change_state` on this ticket (AC-006-112: holds `employee` and isn't its author): `["take"]`, whether the ticket is unassigned or assigned to someone else ("take over")
+  - otherwise: `[]`
+
+  An Agent assigns only themself. Nobody assigns another account, and a requester, a User, or a Moderator or Admin without `employee` takes nothing. An Agent can't take their own ticket, since they act on it only as its requester (Q464). A ticket in any state can be assigned.
+
+**What a reader gets (Q539)**
+- **AC-006-133**: `GET /api/tickets/:number` shall add, for the readers AC-006-6 allows, signed in or out:
+  - `assignee`: `"you"` when the caller is the assignee, `"agent"` when someone else is, `null` when no one is
+  - `assigneeName`: the assignee's stored name when `shows_author_name` (AC-009-30 as modified by CHG-032) allows it for the assignee (the assignee themself, Moderators and Admins), otherwise `null`
+  - `assignmentId`: the `id` of the ticket's latest assignment change (AC-006-135), or `null` when it has none
+  - `assignTargets`: AC-006-132's list, or `[]` when the ticket's `moderation` isn't `published` or its author is a demo or generated persona (`system:demo:` or `system:gen:`)
+  - `assignmentChanges`: every assignment change on the ticket, oldest first (by time, then `id`), each with `id`, `action` (`"take"` or `"release"`), `actorName` (`shows_author_name` on the actor; `null` for every reader once the actor is `system:deleted`, AC-003-46) and `at` (ISO 8601 UTC)
+
+  No subject is ever sent. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
+
+**The route (Q538)**
+- **AC-006-134**: When a caller sends `POST /api/tickets/:number/assignee` with `{ "action": "take" | "release", "from": <assignmentId or null> }`, the API shall run its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. the number is malformed, the ticket doesn't exist, or the caller can't read it (AC-006-6): `404`, with `GET`'s body
+  4. the caller is neither an Agent on this ticket (`can_change_state`) nor its assignee: `403` "Your account can't change this ticket's assignee."
+  5. body over 1 KiB: `413`
+  6. not a JSON object with exactly the fields `action` and `from`: `400` (no `field`)
+  7. `action` isn't `take` or `release`: `400` with `"field": "action"`; `from` isn't `null` or a positive integer: `400` with `"field": "from"`
+
+  Then, in one transaction:
+  8. take the caller's advisory lock (`account::lock`), then read again, under it, that the caller still has a session (`401` if erasure removed it meanwhile) and, for `take` by a caller whose `employee` comes from their chosen account type, that it still has no `agent_revocation` row (`403`, the step 4 body). Then lock the ticket's row (`SELECT … FOR UPDATE`); if it's gone, return step 3's `404` and write nothing. Once the lock is held, take the change's time `t`: `greatest(clock_timestamp(), <the ticket's latest assignment change time>)`.
+  9. the ticket's author is a demo or generated persona: `409` "Demo tickets aren't assigned."
+  10. its `moderation_status` isn't `published`: `409` "This ticket can't be assigned until it passes moderation."
+  11. the ticket's latest assignment change `id` (or `null`) isn't `from`: `409` "This ticket's assignee changed while you were looking. Reload to see it."
+  12. `action` isn't in `assign_targets` for the caller, read under the lock: `409` "That assignee change isn't allowed."
+  13. `action` is `take` and the ticket already has 100 assignment changes: `409` "This ticket has reached 100 assignee changes." A `release` is never refused here, so the assignee can always let the ticket go; since nobody can take it afterwards, a ticket holds at most 101 changes.
+  14. the caller has made 30 assignment changes, on any tickets, in the hour before `t`: `429` "You've changed 30 ticket assignees in the last hour. Try again later."
+
+  Then it sets the ticket's assignee (`take`: the caller's subject and session display name; `release`: none), inserts the change (AC-006-135), commits, and returns `200` with `{ "assignee": "you" | null, "assignmentChange": <the AC-006-133 shape> }`. Every response carries `Cache-Control: no-store` and `Vary: Cookie`. The log line carries the ticket number and the change's `id`, never a subject or name.
+
+**What's stored (Q541)**
+- **AC-006-135**: One migration, safe to replay (AC-001-18), shall add:
+  - on `ticket`: `assignee_subject` and `assignee_name`, both nullable text, with a `CHECK` that both are null or both aren't; a partial index on `(assignee_subject, created_at DESC)` where `assignee_subject` isn't null
+  - `ticket_assignment_change`: `id` (`bigserial`), `ticket_number` (references `ticket`, `ON DELETE CASCADE`), `action` (`CHECK` in `take`, `release`), `actor_subject`, `actor_name` (the session's display name at the time), `created_at` (set explicitly to AC-006-134's `t`, no default); indexes on `(ticket_number, created_at, id)` and `(actor_subject, created_at)`
+
+  No route updates or deletes a change: a row goes only with its ticket, and erasure only anonymizes its actor (AC-003-45 as modified). No free text is accepted, so nothing goes to the classifier.
+
+**The queue (Q540)**
+- **AC-006-136**: `GET /api/tickets` shall accept `assignee`: `me` or `none`. Any other value is `400` with "Set assignee to me or none, or leave it out." A repeated `assignee` is `400` with "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once.", which becomes the message for every repeated parameter.
+  - `me` keeps only tickets whose `assignee_subject` is the caller's subject, sent only as a bind parameter cast to `text`. Signed out, `assignee=me` is `401` with `mine=true`'s body, checked right after `mine` (AC-006-39).
+  - `none` keeps only tickets with no assignee, a fixed clause with no bind. Signed out it's accepted, like `visibility`.
+
+  Each is ANDed into `list_where` after the scope, so it only narrows the rows, `total` and every tab count: for every scope and every combination of the other parameters, the tickets listed with `assignee=me` or `assignee=none` are exactly the ones listed without it that are assigned to the caller or to no one. No field is added to any row.
+
+**The page (Q539)**
+- **AC-006-137**: Ticket Detail's Details panel shall have an "Assignee" row after "Type", reading "You" (`assignee` is `"you"`), the name (`assigneeName` isn't `null`), "An Agent" (`"agent"` with no name) or "Unassigned" (`null`). When `assignTargets` isn't empty, an "Assignee" control follows the panel's rows:
+  - `take`: a secondary button "Assign to Me"; `release`: a secondary button "Unassign"
+  - sending disables it and shows "Assigning…" or "Unassigning…"; the request sends `assignmentId` as `from`
+  - on `200`: the page reloads the ticket with one `GET`, announces "Assigned to you." or "Unassigned." in a polite live region, and moves focus to the control's new button, or to the Details heading (`tabIndex={-1}`) when there's none
+  - on `409` or `429`: the server's message in an alert under the button, with a "Reload" button for a `409`; on `401`, "You're signed out. Sign in to change the assignee." with "Sign in to continue" returning to this ticket; on anything else, "We couldn't change the assignee. Check your connection and try again."
+  - tokens only, keyboard operable with a visible focus ring, a 44 px target and full width below 1024 px, inline from 1024 px; axe-clean in both themes at both widths
+
+  With `assignTargets` empty there's no button and no placeholder; the row still shows.
+- **AC-006-138**: Activity (AC-006-35) shall merge `assignmentChanges` with `events`, state changes and replies, oldest first by time; on a tie, events, then state changes, then assignment changes, then replies. An entry is drawn like a state change entry (AC-006-118): the text "Assigned." (`take`) or "Unassigned." (`release`), then the actor's name when `actorName` isn't `null`, "Agent", and the time in `<time dateTime="…">`, separated by middle dots. No avatar, reply or Moderator control. React text only.
+- **AC-006-139**: While the visitor holds `employee` (an Agent), `/tickets` shall show an "Assignee" menu, a native `select` with the visible label "Assignee": "Anyone" (no `assignee` in the URL; sends none), "Assigned to me" (`assignee=me`) and "Unassigned" (`assignee=none`). It sits in the menu row after Show and before Type (AC-006-129) and behaves as the Type and Priority menus do: choosing updates the URL at once (keeping the other parameters, `page` back to 1, a new history entry) and keeps focus; tab links, pagination, "Load more", the filter and every other menu keep `assignee`. For anyone else, and for any other value, `assignee` in the URL is ignored, never sent and never displayed. An empty list with `assignee` set gets AC-006-130's signed-in line, "No tickets in this tab match these filters." (with `q`, the `q` line still wins). At 390 px the page has no horizontal scroll with every menu shown.
+
+**The suite (Q542)**
+- **AC-006-140** (E2E): The Playwright suite (`e2e/ticket-assignment.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, see "Unassigned" in Details, press "Assign to Me", and see "You", "Assigned to you." announced, and an Activity entry "Assigned." with the Agent's name and "Agent"
+  - on `/tickets?tab=all`, choose "Assigned to me" and see the URL carry `assignee=me` and the ticket listed; choose "Unassigned" and see it gone
+  - sign in as `user`, open the ticket, see "An Agent" and the Activity entry with "Agent" and no name, and no "Assign to Me" button; see no "Assignee" menu on `/tickets`
+  - sign in as `moderator`, see the Agent's name in Details
+  - sign in as `employee`, press "Unassign", and see "Unassigned" and an "Unassigned." entry; open the demo ticket "Human has been on mute for the whole stand-up" and see no "Assign to Me" button
+  - run axe on Ticket Detail with each button and with the stale-`from` alert (made by assigning in a second page first), and on `/tickets?tab=all&assignee=me`, in both themes
+
+### Security
+
+`trust-boundary: true`. A new write route with an authorization rule, a stored account reference, and a new queue parameter bound into SQL.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser take or release tickets | Same-origin `Origin` first (step 1, ADR-0002) | `tickets/tests/assign.rs`: `ac_006_134_cross_origin_is_403_before_anything_else` |
+| Tampering | A User, a requester, or a Moderator or Admin without `employee` takes a ticket; an Agent releases someone else's; anyone assigns another account | `assign_targets` under the row lock (step 12); the body has no subject field, so the only assignee a request can set is the caller | `tickets/assign.rs`: `ac_006_132_targets_by_role_and_holder`; `tickets/tests/assign.rs`: `ac_006_134_user_requester_moderator_and_admin_are_403`, `ac_006_134_agent_cant_release_anothers`, `ac_006_134_extra_fields_are_400` |
+| Tampering | Two Agents take one ticket at once and one silently overwrites the other | `from` must equal the latest change `id`, read under `SELECT … FOR UPDATE` (step 11) | `tickets/tests/assign.rs`: `ac_006_134_stale_from_is_409`, `ac_006_134_concurrent_takes_one_wins`, `ac_006_135_change_times_follow_commit_order` |
+| Tampering | SQL injection through `assignee` | `me` and `none` map to fixed clauses; `me` binds the session's subject cast to `text`; anything else is `400` | `tickets/tests/mod.rs`: `ac_006_136_assignee_accepts_only_me_or_none_once`, `ac_006_136_every_use_of_the_assignee_bind_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_136_sql_in_assignee_is_400_before_any_query` |
+| Repudiation | An Agent denies taking or dropping a ticket | Each change stores the actor's subject, name and time; no route edits or deletes one; Moderators and Admins see the name; the log carries the change's `id` | `tickets/tests/assign.rs`: `ac_006_135_change_records_actor_and_time`, `ac_006_133_moderators_and_admins_see_names` |
+| Information disclosure | A reader learns an Agent's name or subject, a held ticket's existence, or another account's assignments | `404` before the capacity check (step 3); names follow `shows_author_name`; no subject is serialized; `assignee=me` matches only the caller's own subject and is ANDed after the scope | `tickets/tests/assign.rs`: `ac_006_134_unreadable_ticket_is_404_like_get`, `ac_006_133_agents_requesters_and_public_get_no_name`, `ac_006_133_no_subject_in_any_response`; `tickets/tests/public.rs`: `ac_006_136_assignee_only_narrows_every_scope`, `ac_006_136_me_never_lists_another_accounts_assignments` |
+| Denial of service | A self-serve Agent flips assignments to flood Activity, or takes every ticket | 30 changes per account per hour under the account lock (step 14), 100 per ticket for `take` (step 13; `release` is exempt so the holder can always let go), a 1 KiB body (step 5), the edge limit (Q290), and an Admin can turn Agent off (CHG-047); any Agent can take a ticket over | `tickets/tests/assign.rs`: `ac_006_134_thirty_per_hour_then_429`, `ac_006_134_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_134_hundred_per_ticket_then_409`, `ac_006_134_release_allowed_at_100_changes`, `ac_006_134_body_over_1_kib_is_413` |
+| Elevation of privilege | An Agent turned off mid-request takes a ticket, or a request racing its account's erasure writes the erased subject | Under the account lock the session and `agent_revocation` are read again (step 8); erasure takes the same lock | `tickets/tests/assign.rs`: `ac_006_134_agent_turned_off_meanwhile_is_403`, `ac_006_134_erased_meanwhile_writes_nothing`, `ac_006_134_turned_off_assignee_can_still_release` |
+
+**Accepted:** a self-serve Agent can take up to 30 tickets an hour, including ones other Agents hold, before an Admin turns Agent off. Each take is one "Assign to Me" away for another Agent, and every change names its actor to Moderators and Admins. A ticket that reaches 100 changes can't be taken or taken over again: it keeps its last assignee until that account releases it (always allowed, step 13) or is erased, and stays unassigned after that. A ticket that moderation later pulls (its `moderation_status` no longer `published`) offers no targets and refuses every action (step 10), so its assignee can't release it until it's published again or the account is erased; nobody can work an unpublished ticket anyway.
+
+### Tests
+
+- **API** (`tickets/assign.rs` unit tests, `tickets/tests/assign.rs`, `tickets/tests/mod.rs`, `tickets/tests/public.rs`, `auth/tests/account.rs`): the targets for every role and holder; every route step in order; the stale check and a concurrent race; the limits, including parallel requests; the lock re-reads; the stored rows and their order; what each reader gets; the queue parameter's parsing, binds, narrowing and `401`; export and erasure. The existing tests that expect the repeated-parameter message are updated.
+- **Web** (`ticket/AssignmentControl.test.tsx`, `TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`): the row's four readings, the buttons and their outcomes, focus and announcements, Activity entries and their order, the menu for Agents only, URL handling and unknown values, the empty line, the policy statements, and axe in both themes at both widths.
+- **E2E** (`e2e/ticket-assignment.spec.ts`): AC-006-140.
+
+| AC | Tests |
+|---|---|
+| AC-006-132 | `tickets/assign.rs`: `ac_006_132_targets_by_role_and_holder`, `ac_006_132_agent_cant_take_own_ticket`; `tickets/tests/assign.rs`: `ac_006_132_take_over_from_another_agent` |
+| AC-006-133 | `tickets/tests/assign.rs`: `ac_006_133_fields_for_each_reader`, `ac_006_133_agents_requesters_and_public_get_no_name`, `ac_006_133_moderators_and_admins_see_names`, `ac_006_133_no_subject_in_any_response`, `ac_006_133_held_demo_and_generated_tickets_offer_no_targets` |
+| AC-006-134 | `tickets/tests/assign.rs`: `ac_006_134_cross_origin_is_403_before_anything_else`, `ac_006_134_signed_out_is_401`, `ac_006_134_unreadable_ticket_is_404_like_get`, `ac_006_134_user_requester_moderator_and_admin_are_403`, `ac_006_134_body_over_1_kib_is_413`, `ac_006_134_extra_fields_are_400`, `ac_006_134_bad_action_or_from_is_400`, `ac_006_134_demo_and_generated_tickets_are_409`, `ac_006_134_unpublished_is_409`, `ac_006_134_stale_from_is_409`, `ac_006_134_agent_cant_release_anothers`, `ac_006_134_concurrent_takes_one_wins`, `ac_006_134_hundred_per_ticket_then_409`, `ac_006_134_release_allowed_at_100_changes`, `ac_006_134_thirty_per_hour_then_429`, `ac_006_134_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_134_agent_turned_off_meanwhile_is_403`, `ac_006_134_turned_off_assignee_can_still_release`, `ac_006_134_erased_meanwhile_writes_nothing`, `ac_006_134_take_and_release_return_200` |
+| AC-006-135 | `tickets/tests/assign.rs`: `ac_006_135_change_records_actor_and_time`, `ac_006_135_change_times_follow_commit_order`, `ac_006_135_constraints_reject_half_an_assignee_and_unknown_actions`, `ac_006_135_changes_go_with_their_ticket` |
+| AC-006-136 | `tickets/tests/mod.rs`: `ac_006_136_assignee_accepts_only_me_or_none_once`, `ac_006_136_every_use_of_the_assignee_bind_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_136_sql_in_assignee_is_400_before_any_query`, `ac_006_136_signed_out_me_is_401_after_mine`, `ac_006_136_assignee_only_narrows_every_scope`, `ac_006_136_me_never_lists_another_accounts_assignments`, `ac_006_136_filters_limit_rows_total_and_counts` |
+| AC-006-137 | `ticket/AssignmentControl.test.tsx`: `AC-006-137 the row reads You, a name, An Agent or Unassigned`, `AC-006-137 take and release send from and reload once`, `AC-006-137 announces and moves focus`, `AC-006-137 409 shows the message and Reload`, `AC-006-137 429, 401 and network errors`, `AC-006-137 no button without targets`, `AC-006-137 has no axe violations` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-137 assignTicket posts action and from` |
+| AC-006-138 | `TicketActivity.test.tsx`: `AC-006-138 assignment entries show text, name, Agent and time`, `AC-006-138 order on ties`, `AC-006-138 no name when actorName is null` |
+| AC-006-139 | `TicketQueuePage.test.tsx`: `AC-006-139 Agents see the Assignee menu after Show`, `AC-006-139 others see no menu and send no assignee`, `AC-006-139 choosing updates the URL and keeps focus`, `AC-006-139 links and other menus keep assignee`, `AC-006-139 unknown values are Anyone`, `AC-006-139 empty filtered list line`, `AC-006-139 has no axe violations with every menu shown`; `lib/tickets-api.test.ts`: `AC-006-139 fetchTicketQueue sends assignee only when set` |
+| AC-006-140 | `e2e/ticket-assignment.spec.ts`: `AC-006-140 an Agent takes and releases a ticket and finds it in the queue`, `AC-006-140 demo tickets offer no assignment` (with axe in both themes) |
+| AC-006-13, -85, -105, -127 | the existing parsing tests in `tickets/tests/mod.rs`, updated to the new repeated-parameter message |
+| AC-006-9, -15, -16, -17, -35, -39, -91, -129, -130 | the AC-006-137 to AC-006-139 tests; the existing AC-006-129 placement test, updated to the new menu order |
+| AC-003-41, -45, -46 | `auth/tests/account.rs`: `ac_003_41_export_lists_assignments`, `ac_003_45_erasure_releases_and_anonymizes_assignments`, `ac_003_46_deleted_assignment_actor_has_no_name` |
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the policy mentions ticket assignments, who sees them, the download and deletion` |
+
+### Modified
+
+- **AC-006-9** (modified): the Details panel also has the "Assignee" row and control (AC-006-137).
+- **AC-006-13**, **AC-006-85**, **AC-006-105** and **AC-006-127** (modified): the list also accepts `assignee` (AC-006-136), and the repeated-parameter message is AC-006-136's.
+- **AC-006-15** (modified): Agents also see the Assignee menu (AC-006-139).
+- **AC-006-16** (modified): `assignee` also lives in the URL.
+- **AC-006-17**, **AC-006-91** and **AC-006-130** (modified): with `assignee` set, AC-006-130's signed-in line takes AC-006-91's place, as it does for `type` and `priority`.
+- **AC-006-35** (modified): Activity also holds assignment entries (AC-006-138).
+- **AC-006-39** (modified): signed out, `assignee=me` is `401` right after `mine`; `assignee=none` applies.
+- **AC-006-129** (modified): the menu row is Show, Assignee (Agents only), Type, Priority, Sort; every menu keeps `assignee`.

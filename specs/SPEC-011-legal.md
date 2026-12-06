@@ -249,3 +249,14 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 
 - **AC-011-5** (modified): the Privacy Policy's `cookies` section gains a last bullet: "If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us." Its `updated` date is 2026-12-06 (unchanged: the build's date). The closing line ("These are needed for the site to work, so there’s no cookie banner…") stays true: a remembered display preference is part of the service the visitor asked for. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says the theme choice stays in the browser`.
 - **AC-011-12** (modified): "No legal page, footer or entry-point line shall set or read … `localStorage`" stays true of those parts. The app shell's theme (SPEC-002, AC-002-28 and AC-002-29) reads `hhd.theme` on every page, legal pages included, and writes it only when the visitor presses the toggle. `LegalPage.test.tsx`'s storage check is unchanged (the page itself touches no storage), and AC-011-13's E2E check that cookies and storage are unchanged still holds, because nothing is written without a press. Archived in `changes/archive/CHG-055-theme-toggle/`.
+
+
+## Modified by CHG-056
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in "We also store what you write and when": "…, when you change a ticket's state, and when you assign a ticket to yourself or unassign it"
+  - in the Tickets and replies visibility statement: "When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name."
+  - in the download's list: "ticket assignments"
+  - in the deletion statement: "Tickets assigned to you are unassigned at once."
+
+  The `updated` date moves to the build's date.
