@@ -81,6 +81,15 @@ describe('Something went wrong page title (CHG-062)', () => {
     )
   }
 
+  function GoTo({ path }: { path: string }) {
+    const navigate = useNavigate()
+    return (
+      <button type="button" onClick={() => navigate(path)}>
+        go {path}
+      </button>
+    )
+  }
+
   afterEach(() => {
     crash.status = false
     vi.restoreAllMocks()
@@ -114,6 +123,25 @@ describe('Something went wrong page title (CHG-062)', () => {
     await user.click(screen.getByRole('button', { name: 'go home' }))
     expect(screen.queryByRole('heading', { name: 'Something went wrong' })).not.toBeInTheDocument()
     expect(document.title).toBe('Human Help Desk')
+  })
+
+  it('AC-002-35 a page change onto the error page announces it, and the next one the new page', async () => {
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    crash.status = true
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoutes />
+        <GoTo path="/status" />
+        <GoTo path="/" />
+      </MemoryRouter>,
+    )
+    await user.click(screen.getByRole('button', { name: 'go /status' }))
+    screen.getByRole('heading', { level: 1, name: 'Something went wrong' })
+    expect(screen.getByTestId('page-announcement').textContent).toBe('Something Went Wrong')
+    await user.click(screen.getByRole('button', { name: 'go /' }))
+    expect(screen.getByTestId('page-announcement').textContent).toBe('Home')
   })
 
   it('AC-002-34 the standalone page sets the same title', () => {
