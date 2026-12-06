@@ -367,3 +367,9 @@ The rest of CHG-047's threat model is in `changes/archive/CHG-047-admin-agent-ac
 | AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says an Admin can turn off Agent and what's kept` |
 
 **Implementation (CHG-047):** migration `apps/api/migrations/20261220000001_agent_access.sql`; `apps/api/src/auth/agent_access.rs` (the three routes); `auth.rs` (`CurrentUser::can_manage_agents`, `agent_revoked`, the session query reads the revocation); `auth/account_type.rs` (`effective_roles(token, chosen, revoked)`, the `409`, re-checked under the advisory lock); `account/registry.rs`, `erase.rs`, `export.rs`. Web: `pages/AdminAgentsPage.tsx`, `lib/admin-api.ts`, `App.tsx`, `components/app/AppShell.tsx`, `lib/auth-api.ts`, `pages/AccountTypePage.tsx`, `lib/legal-content.ts`; E2E `e2e/admin-agents.spec.ts`.
+
+## Modified by CHG-050
+
+- **AC-003-41** (modified): the export adds `ticketStateChanges`, the changes the account made (`ticketNumber`, `from`, `to`, `role`, `at`). Changes others made on the account's tickets aren't exported; `notIncluded`'s line reads "Other people's replies, edits and state changes, even on your own tickets and articles. Read them on the site." Test: `auth/tests/account.rs`: `ac_003_41_export_lists_state_changes_made`.
+- **AC-003-45** (modified): erasure sets `actor_subject` to `system:deleted` and `actor_name` to `''` on the account's state changes. The rows stay. Test: `ac_003_45_erasure_anonymizes_state_change_actors`.
+- **AC-003-46** (modified): `actorName` is `null` for a `system:deleted` actor, for every reader. Test: `ac_003_46_deleted_actor_has_no_name`.

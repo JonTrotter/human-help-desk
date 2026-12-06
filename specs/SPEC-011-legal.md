@@ -236,3 +236,7 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 ## Modified by CHG-047 (Agent access for Admins)
 
 - **AC-011-5** (modified by CHG-047): the Privacy Policy says an Admin can turn off Agent for an account; that the site then stores that, the reason the Admin gave, which Admin did it and when, and keeps a record of each time it's turned off or on for 90 days, even if the account is deleted; that the person isn't shown the reason and it isn't in their download; and "Anyone who signs in can choose to be an Agent" gains "…unless an Admin has turned Agent off for their account". The retention and deletion lists gain the matching lines. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says an Admin can turn off Agent and what's kept`.
+
+## Modified by CHG-050
+
+- **AC-011-5** (modified): the "We also store what you write and when" statement adds "and when you change a ticket's state", and the Tickets and replies visibility statement adds "When you change a ticket's state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name." Test: `lib/legal-content.test.ts`: `AC-011-5 the policy mentions state changes and who sees them`.

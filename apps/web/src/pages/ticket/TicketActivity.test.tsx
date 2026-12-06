@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
-import type { Reply, TicketEvent } from '@/lib/tickets-api'
+import type { Reply, StateChange, TicketEvent } from '@/lib/tickets-api'
 import { TicketActivity } from './TicketActivity'
 
 const NUMBER = 'INC0000042'
@@ -548,5 +548,65 @@ describe('Ticket Activity: scripted events', () => {
         expect((await axe(container)).violations).toEqual([])
       })
     }
+  })
+})
+
+const change = (id: number, over: Partial<StateChange> = {}): StateChange => ({
+  id,
+  from: 'new',
+  to: 'in_progress',
+  actorName: null,
+  actorRole: 'agent',
+  at: '2026-12-01T09:14:05Z',
+  ...over,
+})
+
+describe('Ticket Activity: state changes (CHG-050)', () => {
+  function renderWith(events: TicketEvent[], changes: StateChange[], replies: Reply[]) {
+    return render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <TicketActivity number={NUMBER} events={events} stateChanges={changes} replies={replies} canReply={false} />
+      </MemoryRouter>,
+    )
+  }
+  const kinds = () => screen.getAllByTestId('activity-entry').map((e) => e.getAttribute('data-kind'))
+
+  it('AC-006-118 state changes merge by time after events and before replies', () => {
+    renderWith(
+      [event(1), event(2, { at: '2026-12-01T09:20:00Z', text: 'Later event.' })],
+      [change(7), change(8, { at: '2026-12-01T09:30:00Z', from: 'in_progress', to: 'resolved' })],
+      [reply(1), reply(2, { createdAt: '2026-12-01T09:25:00Z' })],
+    )
+    expect(kinds()).toEqual(['system', 'state', 'reply', 'system', 'reply', 'state'])
+  })
+
+  it('AC-006-118 an entry shows the labels, name, role and time', () => {
+    renderWith([], [change(1, { actorName: 'Andy Agent', to: 'resolved_disputed' })], [])
+    const entry = screen.getByTestId('activity-entry')
+    expect(entry).toHaveTextContent('State changed: New → Resolved (Allegedly). Andy Agent · Agent · 2026-12-01 09:14 UTC')
+    expect(entry.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-01T09:14:05Z')
+    expect(entry).not.toHaveTextContent('Automated')
+    expect(entry.querySelector('button, img')).toBeNull()
+  })
+
+  it('AC-006-118 no name shows only the role', () => {
+    renderWith([], [change(1, { actorRole: 'requester', from: 'resolved', to: 'reopened' })], [])
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent('State changed: Resolved → Reopened Anyway. Requester · 2026-12-01 09:14 UTC')
+  })
+
+  it('AC-006-118 renders as text', () => {
+    renderWith([], [change(1, { actorName: '<b>x</b>', from: '<i>y</i>' })], [])
+    const entry = screen.getByTestId('activity-entry')
+    expect(entry.querySelector('b, i')).toBeNull()
+    expect(entry).toHaveTextContent('<b>x</b>')
+  })
+
+  it('AC-006-118 has no axe violations', async () => {
+    const { container } = renderWith([event(1)], [change(1, { actorName: 'Andy' }), change(2)], [reply(1)])
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
+    document.documentElement.classList.remove('dark')
   })
 })

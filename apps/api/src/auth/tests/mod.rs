@@ -1275,3 +1275,37 @@ async fn ac_009_30_agents_do_not_see_author_names() {
 
 mod account;
 mod agent_access;
+
+/// CHG-050 (AC-006-112): who changes a ticket's state as an Agent. The `can_add_note` rule.
+#[test]
+fn ac_006_112_can_change_state_by_role() {
+    let as_user = |subject: &str, roles: &[&str]| CurrentUser {
+        subject: subject.into(),
+        roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Default::default()
+    };
+    // (roles, is the ticket's author, can change state as an Agent)
+    let cases: [(&[&str], bool, bool); 12] = [
+        (&["user"], false, false),
+        (&["user"], true, false),
+        (&["employee"], false, true),
+        (&["employee"], true, false),
+        (&["moderator"], false, false),
+        (&["admin"], false, false),
+        (&["moderator", "employee"], false, true),
+        (&["admin", "employee"], false, true),
+        (&["moderator", "employee"], true, false),
+        (&["user", "employee"], false, true),
+        (&[], false, false),
+        (&[], true, false),
+    ];
+    for (roles, own, can) in cases {
+        let author = if own { "s1" } else { "someone-else" };
+        assert_eq!(as_user("s1", roles).can_change_state(author), can, "{roles:?} own={own}");
+    }
+    // An Agent turned off (AC-003-56) has no `employee` from the account type, so it isn't one.
+    let roles = account_type::effective_roles(&[], Some("employee"), true);
+    assert!(!CurrentUser { subject: "s1".into(), roles, ..Default::default() }.can_change_state("someone-else"));
+    let roles = account_type::effective_roles(&[], Some("employee"), false);
+    assert!(CurrentUser { subject: "s1".into(), roles, ..Default::default() }.can_change_state("someone-else"));
+}

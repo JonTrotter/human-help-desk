@@ -581,3 +581,68 @@ async fn ac_003_46_deleted_admin_has_no_revoked_by_name() {
     })
     .await
 }
+
+// ---- CHG-050: state changes (AC-003-41, AC-003-45, AC-003-46 as modified) ----
+
+fn change_sql(ticket: &str, subject: &str, name: &str, role: &str) -> String {
+    format!(
+        "INSERT INTO ticket_state_change (ticket_number, from_state, to_state, actor_subject, actor_name, actor_role, created_at) \
+         VALUES ('{ticket}', 'new', 'resolved', '{subject}', '{name}', '{role}', now())"
+    )
+}
+
+#[tokio::test]
+async fn ac_003_41_export_lists_state_changes_made() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000001", "user-1", "Ada User", "published", "Mine")).await;
+        h.exec(&ticket_sql("INC0000002", "other-1", "Olly Other", "published", "Theirs")).await;
+        h.exec(&change_sql("INC0000002", "user-1", "Ada User", "agent")).await;
+        h.exec(&change_sql("INC0000001", "other-1", "Olly Other", "agent")).await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        let made = doc["ticketStateChanges"].as_array().unwrap();
+        assert_eq!(made.len(), 1, "only the changes the account made");
+        assert_eq!(made[0]["ticketNumber"], "INC0000002");
+        assert_eq!((made[0]["from"].as_str(), made[0]["to"].as_str(), made[0]["role"].as_str()), (Some("new"), Some("resolved"), Some("agent")));
+        assert!(made[0]["at"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(made[0].as_object().unwrap().len(), 5);
+        assert!(!doc.to_string().contains("Olly Other"), "others' changes aren't exported");
+        assert!(doc["notIncluded"].as_array().unwrap().contains(&json!(
+            "Other people's replies, edits and state changes, even on your own tickets and articles. Read them on the site."
+        )));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_45_erasure_anonymizes_state_change_actors() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000002", "other-1", "Olly Other", "published", "Theirs")).await;
+        h.exec(&change_sql("INC0000002", "user-1", "Ada User", "agent")).await;
+        h.exec(&change_sql("INC0000002", "other-1", "Olly Other", "requester")).await;
+        let (status, _, _) = h.delete(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.count("SELECT count(*) FROM ticket_state_change").await, 2, "the rows stay");
+        assert_eq!(h.count("SELECT count(*) FROM ticket_state_change WHERE actor_subject = 'user-1' OR actor_name = 'Ada User'").await, 0);
+        assert_eq!(h.count("SELECT count(*) FROM ticket_state_change WHERE actor_subject = 'system:deleted' AND actor_name = ''").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_46_deleted_actor_has_no_name() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec(&ticket_sql("INC0000002", "other-1", "Olly Other", "published", "Theirs")).await;
+        h.exec(&change_sql("INC0000002", DELETED_SUBJECT, "Leftover", "agent")).await;
+        let admin = CurrentUser { subject: "admin-1".into(), roles: vec!["admin".into()], ..Default::default() };
+        let deleted = CurrentUser { subject: DELETED_SUBJECT.into(), roles: vec!["employee".into()], ..Default::default() };
+        for viewer in [None, Some(&admin), Some(&deleted)] {
+            let changes = crate::tickets::state::fetch_changes(&h.pool, "INC0000002", viewer).await.unwrap();
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].actor_name, None, "no reader sees a deleted actor's name");
+        }
+    })
+    .await
+}
