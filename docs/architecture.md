@@ -28,7 +28,7 @@ flowchart LR
 ## How a request flows
 
 1. The SPA calls `fetch('/api/…')` through a small client in `apps/web/src/lib/*-api.ts`. In dev, Vite on :5173 proxies `/api` to :8080.
-2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. `with_layers` adds the middleware, innermost first: a timeout (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, the panic handler (`catch_panic`, CHG-025), then a `TraceLayer`, so the trace logs the panic's `500`.
+2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. `with_layers` adds the middleware, innermost first: a timeout (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, the panic handler (`catch_panic`, CHG-025), a `TraceLayer`, so the trace logs the panic's `500`, then, outermost, `map_response(security_headers::add)` (CHG-066), so every response, the `408` and panic `500` included, carries the security headers.
 3. Handlers validate input by hand, in the order the spec gives, and the first failure wins.
 4. Storage differs by module:
    - Knowledge Base and status sit behind repository traits: `KbRepository` (`PgKbRepository`, plus a test-only `InMemoryKbRepository`) and `StatusRepository` (`PgStatusRepository`, `InMemoryStatusRepository`).
@@ -62,6 +62,7 @@ flowchart LR
 - **Unknown API paths:** `api_not_found` in `main.rs` answers any `/api` path that matches no route with a `404` and a fixed error body, so a typo is never `200` HTML. Known routes keep axum's `405` for a wrong method.
 - **Unknown page paths:** `spa.rs` matches every non-API path that isn't a file against `config/spa-routes.json` (React Router's rules) and answers `index.html` with `200` for a page route, or `404` with `no-store` and no validators otherwise. Adding a page means adding its pattern to `config/spa-routes.json` as well as `App.tsx`'s `ROUTES`; `apps/web/src/test/spa-routes.test.ts` fails until both agree.
 - **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, the unknown-`/api` `404`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
+- **Security headers:** every response carries a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP (CHG-066). They're fixed strings in `security_headers.rs`, set only when a route hasn't set the header itself. Anything the SPA loads from another origin, or inline script or style, is blocked: widen `CONTENT_SECURITY_POLICY` there, in its own change, if a feature needs it. No HSTS: that belongs at the TLS edge.
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
 
 ## Tests
@@ -92,7 +93,8 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | File | Owns |
 |---|---|
-| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout and panic middleware, `/api/health`, `/api/version` |
+| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout, panic and security-header middleware, `/api/health`, `/api/version` |
+| `security_headers.rs` (tests inline) | The security headers on every response (CHG-066): the fixed values, the Content-Security-Policy, and `add`, the outermost `map_response` layer |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
 | `auth.rs` (+ `auth/tests/mod.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `auth/account_type.rs` | The account type (CHG-032): `effective_roles`, `POST /api/me/account-type`, the 5-a-day limit and the change record |

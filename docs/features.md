@@ -67,7 +67,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
 | [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Shipped |
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
-| [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Specced |
+| [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -810,14 +810,14 @@ Shipped. Each ticket option in the search palette shows the queue's priority chi
 
 ## CHG-066: Security headers on every response
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one E2E file: no route, migration, new dependency or `Cargo.toml` change. Its build shares no file with PR #203 (CHG-061) or CHG-063's build, so it can start now.
+Shipped. Every response the server sends carries seven fixed headers: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy, and `same-origin` COOP and CORP. A header a route already set is kept, once. API only, plus one E2E file: no route, migration, new dependency or `Cargo.toml` change; it touches no gated path.
 
 - **Spec:** SPEC-002, AC-002-50 to AC-002-52; modifies AC-002-45
-- **Change:** `changes/CHG-066-security-headers/`
-- **API (planned):** no new route; every response gains seven fixed headers. `apps/api/src/security_headers.rs` (the header values, the Content-Security-Policy string and `add`, which sets each header a response doesn't already carry), `apps/api/src/main.rs` (`with_layers` adds `middleware::map_response(security_headers::add)` outside `TraceLayer`)
-- **Frontend:** none; the built SPA already runs under the policy (no inline script or style, no `eval`, no `data:`, `blob:` or other-origin subresource; the export's `blob:` download link is a download, which the policy doesn't restrict)
+- **Change:** `changes/archive/CHG-066-security-headers/`
+- **API:** no new route. `apps/api/src/security_headers.rs` (`CONTENT_SECURITY_POLICY`, `PERMISSIONS_POLICY`, `HEADERS` and `add`, the `map_response` function that sets each header a response doesn't already carry); `apps/api/src/main.rs` (`with_layers` adds `middleware::map_response(security_headers::add)` after `TraceLayer`, outermost). To let the SPA load from another source, widen `CONTENT_SECURITY_POLICY` and say why in that change.
+- **Frontend:** none; the built SPA already runs under the policy (no inline script or style, no `eval`, no `data:`, `blob:` or other-origin subresource; the export's `blob:` link is a download, which the policy doesn't restrict)
 - **Data:** none; nothing is stored
-- **Tests (planned):** `apps/api/src/security_headers.rs` unit tests (AC-002-50, AC-002-51); the `ac_002_50_*` HTTP tests in `main.rs` (AC-002-50, AC-002-45); E2E: `apps/web/e2e/security-headers.spec.ts` (AC-002-52: exact headers, no policy violation on any page as each role, no framing)
+- **Tests:** `apps/api/src/security_headers.rs` unit tests (AC-002-50, AC-002-51); `main.rs`'s `ac_002_50_*` HTTP tests (AC-002-50, AC-002-45) and `ac_002_45_unknown_paths_get_index_with_404_and_no_store` (now compares AC-002-50's headers to their fixed values); E2E: `apps/web/e2e/security-headers.spec.ts` (AC-002-52: exact headers, no policy violation on any page as each role, no framing; it turns off Chromium's `LocalNetworkAccessChecks` so the framing test reaches the app)
 - **Decisions:** Q66, Q67, Q532, Q585 to Q588, Q596 (this change next), Q597 (which headers, on which responses), Q598 (the policy and the trust boundary), Q599 (tests), Q600 (what's left out)
 
 ## How to keep this current
