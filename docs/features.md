@@ -865,7 +865,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-070: Chat replies that use the Knowledge Base
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one E2E file: no route, response field, migration, web code or Privacy Policy change. Its build shares no code file with PR #203 (CHG-061), CHG-068's build (PR #224), CHG-069's build (issue #228), CHG-063's build or issue #218; it shares SPEC-010 with PR #224 (docs only), so it can start from `main` once the current build finishes.
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one E2E file: no route, response field, migration, web code or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-069's build (issue #228), CHG-063's build or issue #218, so it can start from `main` once the current build finishes.
 
 - **Spec:** SPEC-010, AC-010-53 to AC-010-56; modifies AC-010-2, AC-010-5, AC-010-13, AC-010-16 and AC-010-49
 - **Change:** `changes/CHG-070-chat-kb-grounding/`
