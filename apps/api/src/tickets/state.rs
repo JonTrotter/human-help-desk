@@ -51,7 +51,7 @@ const AGENT_OPEN_TARGETS: [&str; 8] = [
 
 /// Request bodies over this many bytes get `413` (AC-006-115 step 5).
 pub const STATE_MAX_BYTES: usize = 1024;
-/// The most state changes one ticket can hold (AC-006-115 step 13).
+/// The most state changes each role (Agent, requester) can make on one ticket (AC-006-115 step 13).
 pub const MAX_CHANGES_PER_TICKET: i64 = 100;
 /// The most state changes one account can make in an hour (AC-006-115 step 14).
 pub const MAX_CHANGES_PER_HOUR: i64 = 30;
@@ -339,17 +339,19 @@ async fn write(pool: &PgPool, number: &str, user: &CurrentUser, cap: Capacity, b
         return Ok(Outcome::Status(StatusCode::CONFLICT, NOT_ALLOWED));
     }
     let (on_ticket, by_actor): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM ticket_state_change WHERE ticket_number = $1), \
+        "SELECT (SELECT count(*) FROM ticket_state_change WHERE ticket_number = $1 AND actor_role = $4), \
                 (SELECT count(*) FROM ticket_state_change WHERE actor_subject = $2 \
                    AND created_at > $3::timestamptz - interval '1 hour' AND created_at <= $3::timestamptz)",
     )
     .bind(number)
     .bind(&user.subject)
     .bind(&at)
+    .bind(cap.as_str())
     .fetch_one(&mut *tx)
     .await?;
-    // Only an Agent is held to the per-ticket cap, so Agents filling it can never stop the requester's "Reopen".
-    if cap == Capacity::Agent && on_ticket >= MAX_CHANGES_PER_TICKET {
+    // Each role has its own 100 on the ticket: Agents filling theirs can never stop the requester's "Reopen", and
+    // the ticket holds at most 200 changes.
+    if on_ticket >= MAX_CHANGES_PER_TICKET {
         return Ok(Outcome::Status(StatusCode::CONFLICT, TICKET_LIMIT));
     }
     if by_actor >= MAX_CHANGES_PER_HOUR {

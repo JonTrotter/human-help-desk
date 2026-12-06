@@ -65,11 +65,16 @@ impl H {
         .await;
     }
 
-    /// Inserts `n` changes by `actor` on `number`, `minutes_ago` back.
+    /// Inserts `n` Agent changes by `actor` on `number`, `minutes_ago` back.
     async fn insert_changes(&self, number: &str, actor: &str, n: i64, minutes_ago: i64) {
+        self.insert_changes_as(number, actor, "agent", n, minutes_ago).await;
+    }
+
+    /// Inserts `n` changes by `actor` acting as `role` on `number`, `minutes_ago` back.
+    async fn insert_changes_as(&self, number: &str, actor: &str, role: &str, n: i64, minutes_ago: i64) {
         self.run_sql(&format!(
             "INSERT INTO ticket_state_change (ticket_number, from_state, to_state, actor_subject, actor_name, actor_role, created_at) \
-             SELECT '{number}', 'triaged', 'in_progress', '{actor}', 'X', 'agent', now() - make_interval(mins => {minutes_ago}) \
+             SELECT '{number}', 'triaged', 'in_progress', '{actor}', 'X', '{role}', now() - make_interval(mins => {minutes_ago}) \
              FROM generate_series(1, {n})"
         ))
         .await;
@@ -426,6 +431,22 @@ async fn ac_006_115_requester_can_reopen_a_ticket_agents_filled() {
         let (status, _, body) = h.change(&req, &number, "resolved", "reopened").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["stateChange"]["actorRole"], "requester");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_115_requester_has_own_hundred_then_409() {
+    with_h(|h| async move {
+        let (req, _, number) = h.setup().await;
+        // A full Agent budget doesn't count against the requester's own 100.
+        h.insert_changes(&number, "someone", 100, 600).await;
+        h.insert_changes_as(&number, "req-1", "requester", 99, 600).await;
+        h.run_sql(&format!("UPDATE ticket SET state = 'resolved' WHERE number = '{number}'")).await;
+        assert_eq!(h.change(&req, &number, "resolved", "reopened").await.0, StatusCode::OK, "the requester's 100th");
+        let (status, _, body) = h.change(&req, &number, "reopened", "resolved").await;
+        assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(TICKET_LIMIT)), "the requester's 101st");
+        assert_eq!(h.n_of(&format!("SELECT count(*) FROM ticket_state_change WHERE ticket_number = '{number}'")).await, 200);
     })
     .await
 }
