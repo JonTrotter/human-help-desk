@@ -1,8 +1,11 @@
-import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { themeColor } from './tokens'
 
 // SPEC-001 (CHG-039): matching Knowledge Base articles on Submit a Ticket, against `docker compose up`.
 const USER = { username: 'user', password: 'user-password-local-only' }
 const HEADING = 'From the Knowledge Base'
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
 async function signInToForm(page: Page) {
   await page.goto('/tickets/new?type=incident')
@@ -55,4 +58,72 @@ test('AC-001-62 signed out sends no match request', async ({ page }) => {
   await page.waitForTimeout(1_000)
   await expect(page.getByRole('heading', { name: HEADING })).toHaveCount(0)
   expect(matches).toEqual([])
+})
+
+// SPEC-001 (CHG-045): "This fixed it" counts as a yes on the article's "Was this helpful?" count, once per device.
+const COFFEE = 'Human will not boot before coffee'
+const COUNTING = 'We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved.'
+const SUMMARY = 'My human will not boot before coffee'
+
+async function helpfulYes(page: Page) {
+  const res = await page.request.get('/api/kb/articles/KB0000001')
+  expect(res.status()).toBe(200)
+  return ((await res.json()) as { helpful: { yes: number } }).helpful.yes
+}
+
+// Chrome puts a space before the visually hidden ": <title>" (the span is absolutely positioned); screen readers
+// read it the same.
+const fixedIt = (page: Page) => section(page).getByRole('button', { name: new RegExp(`^This fixed it ?: ${COFFEE}$`) })
+
+test('AC-001-75 This fixed it on Submit a Ticket', async ({ page }) => {
+  const votes: Request[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/kb/articles/KB0000001/feedback')) votes.push(r)
+  })
+  await signInToForm(page)
+  const before = await helpfulYes(page)
+  await page.getByLabel('Summary').fill(SUMMARY)
+  await page.getByLabel('Description').fill('Will not respond before the first coffee of the day.')
+
+  await fixedIt(page).click()
+  const heading = page.getByRole('heading', { level: 2, name: 'No ticket needed' })
+  await expect(heading).toBeFocused()
+  await expect(page.getByText(`Glad “${COFFEE}” fixed it. Nothing was filed.`)).toBeVisible()
+  await expect(page.getByText(COUNTING)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Submit Ticket' })).toBeHidden()
+  expect(votes).toHaveLength(1)
+  expect(votes[0].postData()).toBe('{"helpful":true}')
+  expect(await helpfulYes(page)).toBeGreaterThanOrEqual(before + 1)
+
+  for (const theme of ['light', 'dark'] as const) {
+    // Reduced motion turns transitions off, so axe never sees colours halfway between themes.
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(themeColor(theme, 'background'))
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations, theme).toEqual([])
+  }
+
+  await page.getByRole('button', { name: 'File a ticket anyway' }).click()
+  await expect(page.getByLabel('Summary')).toBeFocused()
+  await expect(page.getByLabel('Summary')).toHaveValue(SUMMARY)
+  await expect(page.getByLabel('Description')).toHaveValue('Will not respond before the first coffee of the day.')
+  await page.getByLabel('Name').fill('Dave')
+  await page.getByLabel('Role').fill('Senior Engineer')
+  await page.getByLabel('Tenure (years)').fill('14')
+  await page.getByRole('button', { name: 'Submit Ticket' }).click()
+  await expect(page).toHaveURL(/\/tickets\/INC\d{7}$/)
+
+  // The device has answered now: a second press sends nothing and doesn't claim a count.
+  await page.goto('/tickets/new?type=incident')
+  await page.getByLabel('Summary').fill(SUMMARY)
+  await fixedIt(page).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'No ticket needed' })).toBeFocused()
+  await expect(page.getByText(COUNTING)).toHaveCount(0)
+  expect(votes).toHaveLength(1)
+
+  // And the article page shares the same memory.
+  await page.goto('/kb/KB0000001')
+  await expect(page.getByText('Thanks for your feedback.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Yes' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'No' })).toHaveCount(0)
 })

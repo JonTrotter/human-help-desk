@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,7 +13,7 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q41
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
@@ -66,7 +66,7 @@ Living criteria are added here by change folders in `changes/`.
   - the Note callout when there is one
   - a right rail with "On this page" (links to the sections), "Article details" and "Related"
 - **AC-001-27**: Below 1280px, the right rail shall stack below the article content (design-spec §3).
-- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31).
+- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31). The memory is shared with "This fixed it" on Submit a Ticket (AC-001-73): an answer stored there shows the thank-you line here, and an answer given here stops Submit a Ticket from voting again. The key (`hhd.kb.feedback.<number>`) and its values (`yes`, `no`) don't change. *(Modified by CHG-045.)*
 - **AC-001-29**: If the article doesn't exist, the page shall show the not-found state (§7), with a link back to the Knowledge Base. While it loads, it shall show a skeleton shaped like the article. If the request fails, it shall show the error state with Retry.
 - **AC-001-30**: Every article in the `/kb` list and in "Related" shall link to its page, and the page shall be reachable by deep link (a reload on `/kb/KB0000001` renders it).
 - **AC-001-36**: When an article isn't found, the page shall show the not-found state without repeating the requested number, unless it's a well-formed `KB` number.
@@ -212,6 +212,7 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-039 (archived in `changes/archive/CHG-039-kb-matches-on-submit/`): added AC-001-59 to AC-001-62 (`POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket) and modified AC-001-46. See "Matching articles on Submit a Ticket (CHG-039)" below. Still `trust-boundary: true`.
 - CHG-042 (archived in `changes/archive/CHG-042-kb-compare-and-restore/`): added AC-001-63 to AC-001-68 (the paragraph diff, the compare page `/kb/:number/compare`, Compare versions and Restore as draft on the revision page, and the E2E) and modified AC-001-55 and AC-001-56. See "Compare and restore revisions (CHG-042)" below. Still `trust-boundary: true`.
 - CHG-043 (archived in `changes/archive/CHG-043-kb-full-text-search/`): added AC-001-69 to AC-001-71 (full-text search on `GET /api/kb/articles?q=`, its order, and the E2E) and modified AC-001-1, AC-001-3 and AC-001-19. See "Full-text search on the list (CHG-043)" below. Still `trust-boundary: true`.
+- CHG-045 (archived in `changes/archive/CHG-045-kb-match-this-fixed-it/`): added AC-001-72 to AC-001-75 ("This fixed it" on each match, what a press sends and stores, the "No ticket needed" panel, and the E2E) and modified AC-001-28 and AC-001-61. See "This fixed it on Submit a Ticket (CHG-045)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
@@ -232,6 +233,9 @@ Change: `changes/archive/CHG-039-kb-matches-on-submit/`. Still `trust-boundary: 
   - **What it shows:** an `h2` "From the Knowledge Base", the caption "These might fix it without a ticket.", and a list with, for each article, its title as a link to `/kb/:number` that opens in a new tab (`target="_blank"`, `rel="noopener noreferrer"`, a visually hidden "(opens in a new tab)" and an `aria-hidden` icon), the category's name from `KB_CATEGORIES`, and the summary as a paragraph. Titles and summaries are React text, never HTML.
   - **When it hides:** with no matches, a non-`200` answer or a network error, or a summary under 12 characters, the section isn't rendered. An answer for a summary the form no longer holds is dropped. A polite `role="status"` region, always present and visually hidden, says "1 matching Knowledge Base article" or "N matching Knowledge Base articles" when the list changes, and nothing when it hides.
   - It never changes the form, never holds up submitting, and isn't shown signed out, while sign-in status is loading, or to an account that can't file.
+
+  Each article in the section has "This fixed it" (AC-001-72). The section still never changes a field and never holds up submitting; after a press the form is hidden behind the "No ticket needed" panel, with every field kept (AC-001-74). *(Modified by CHG-045.)*
+
 - **AC-001-62** (E2E): The Playwright suite, at both viewports, shall:
   - as `user` on `/tickets/new` (`e2e/kb-matches.spec.ts`), type the summary "My human will not boot before coffee" and see "From the Knowledge Base" with "Human will not boot before coffee" first, linking `/kb/KB0000001` with `target="_blank"`; replace it with "Zzqx flurble wibblewob" and see the section go; then submit the ticket and land on its detail page
   - signed out on `/tickets/new`, see no "From the Knowledge Base" and send no `POST /api/kb/matches`
@@ -392,3 +396,62 @@ All API tests are in `apps/api/src/kb.rs`, in the `postgres` module unless noted
 | AC-001-19 | `ac_001_19_contract_search` (in memory and Postgres): adds "coffee human" (both repositories find `KB0000001` and `KB0000014`, in either order), "COFFEE office" (every word must match) and "door badge" with and without its category |
 
 **Implementation (CHG-043):** in `apps/api/src/kb.rs`, `PgKbRepository::articles` is one statement: a `websearch_to_tsquery('english', $3)` CTE (`NULL` when there are no terms, and `NULL` again when `numnode` is 0, so a query of stop words falls back to substring), a `LATERAL` document of `setweight(to_tsvector(...))` for title (A), summary (B), symptoms (C) and `concat_ws(' ', applies_to, cause, resolution, note)` (D), a `full_text` flag (`coalesce(doc @@ query, false)`), `WHERE published AND category AND (full_text OR title ILIKE OR summary ILIKE)`, and `ORDER BY full_text DESC, ts_rank (full-text rows only) DESC, views DESC, id`. Without `q` every bound value is `NULL` and the order is views, then id, as before. `InMemoryKbRepository::articles` ranks a row by `2 × title hits + summary hits` when every term starts a title or summary word, and puts substring-only rows after. Two title hits (such as `KB0000001` and `KB0000014` for "coffee human") are ordered by Postgres's `ts_rank`, which the tests don't pin. No index, no migration, no web change.
+
+## This fixed it on Submit a Ticket (CHG-045)
+
+Change: `changes/archive/CHG-045-kb-match-this-fixed-it/`. Still `trust-boundary: true`: Submit a Ticket becomes a second caller of the public feedback write, `POST /api/kb/articles/:number/feedback`, and the vote must carry nothing from the bot's draft. No route, read rule, table or storage key is added.
+
+**The button (Q471)**
+- **AC-001-72**: In "From the Knowledge Base" (AC-001-61), each article shall have, after its summary, a Secondary button "This fixed it" (`type="button"`, so it never submits the form) whose accessible name also names the article ("This fixed it: <title>", the title in visually hidden text). While one press is being sent, every "This fixed it" button is disabled and the pressed one reads "Recording…". The button is the same whether or not this device has already answered for that article.
+
+**What a press does (Q471)**
+- **AC-001-73**: When the bot presses "This fixed it" on an article:
+  - if this device has no answer for it (`hhd.kb.feedback.<number>` in `localStorage`, AC-001-28), the page shall send `POST /api/kb/articles/:number/feedback` with exactly `{ "helpful": true }` through the existing `sendFeedback`, and on `204` store `yes` under that key; nothing from the form (summary, description, type, affected human, impact or urgency) is sent, in the body, the URL or a header
+  - if this device already has an answer (`yes` or `no`), the page shall send nothing and leave the stored answer as it is
+  - on `204`, or when no request was needed, show the "No ticket needed" panel (AC-001-74)
+  - if the request fails (a non-`204` answer or a network error), the page shall stay on the form, re-enable the buttons and show, under that article, `role="alert"` "We couldn’t record that. Check your connection and try again."; nothing is stored and the form is unchanged
+
+  Storage that can't be read or written counts as "no answer" and is skipped silently, as on the article page.
+
+**The panel (Q472)**
+- **AC-001-74**: After a press (AC-001-73), Submit a Ticket shall replace the form, from Type to the Submit button, with a panel:
+  - an `h2` "No ticket needed", focused (`tabIndex={-1}`) so screen readers hear it
+  - "Glad “<title>” fixed it. Nothing was filed." (the title as React text)
+  - when this press sent the vote: "We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved."; when the device had already answered, no counting line
+  - a link "Back to Home" (`/`), a link "Read the article" (`/kb/:number`, same tab), and a Secondary button "File a ticket anyway"
+
+  "File a ticket anyway" brings the form back with every field as the bot left it, the "From the Knowledge Base" section showing its last answer, and focus on Summary. The panel lives only in the page's state: a reload or leaving the page drops it and the draft, as leaving the form always has. The `h1` "Submit a Ticket" stays.
+
+**The suite (Q473)**
+- **AC-001-75** (E2E): The Playwright suite (`e2e/kb-matches.spec.ts`), at both viewports, shall:
+  - as `user` on `/tickets/new` with a fresh browser context, type the summary "My human will not boot before coffee" and a description, read `KB0000001`'s `helpful.yes` from `GET /api/kb/articles/KB0000001`, press "This fixed it" on "Human will not boot before coffee", and see "No ticket needed" focused with the counting line; the count is then at least one higher (other runs may vote too), and the feedback request's body is exactly `{"helpful":true}`
+  - run axe on the panel in both themes
+  - press "File a ticket anyway", see the summary and description kept, then submit and land on the ticket's detail page
+  - open `/tickets/new` again in the same context, type the same summary, press "This fixed it" again, and see the panel without the counting line and no feedback request sent
+  - open `/kb/KB0000001` in the same context and see "Thanks for your feedback." in place of the Yes and No buttons
+
+Left out (Q474): a "This didn't help" button on matches; a separate deflection count, table or report; helpful counts in the matches; "This fixed it" on Suggested fixes, in chat or on the article page; a "Close without filing" action that names no article; keeping the draft across a reload or sign-in; deduplicating votes on the server.
+
+### Security (CHG-045)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The unsubmitted draft leaves the browser with the vote | The request is `sendFeedback(number, true)`: the path holds only the article number and the body is exactly `{ "helpful": true }`; no form field is read (AC-001-73) | `KbMatches.test.tsx`: `AC-001-73 sends only helpful true for the article, nothing from the form`; `NewTicketPage.test.tsx`: `AC-001-74 the panel replaces the form and keeps every field` (checks the body); `e2e/kb-matches.spec.ts`: `AC-001-75 This fixed it on Submit a Ticket` |
+| Tampering | A bot inflates an article's yes count by pressing on many drafts | The shared device memory sends at most one vote per article per device (AC-001-73, AC-001-28); beyond that the server doesn't deduplicate, as accepted in Q182 | `KbMatches.test.tsx`: `AC-001-73 sends nothing when this device already answered`; `KbArticlePage.test.tsx`: `AC-001-28 an answer stored by This fixed it shows the thank-you line`; `e2e/kb-matches.spec.ts`: `AC-001-75 This fixed it on Submit a Ticket` |
+| Tampering | A press submits the ticket, or a press and a submit race | The button is `type="button"`; while sending, every "This fixed it" button is disabled; the panel replaces the Submit button (AC-001-72, AC-001-74) | `KbMatches.test.tsx`: `AC-001-72 the button doesn't submit the form`, `AC-001-72 one press at a time`; `NewTicketPage.test.tsx`: `AC-001-74 the panel replaces the form and keeps every field` |
+| Tampering | An article title injects markup into the panel | The title is React text, never HTML (AC-001-74) | `NewTicketPage.test.tsx`: `AC-001-74 renders the title as text` |
+
+Spoofing, repudiation, denial of service and elevation of privilege: unchanged. The feedback route reads no identity, keeps its `415` preflight guard and 1 KiB limit (AC-001-31, AC-001-32), and each press sends at most one request. Accepted: the count is still submissions, not people (Q182).
+
+### Tests (CHG-045)
+
+| AC | Tests |
+|---|---|
+| AC-001-72 | `pages/ticket/KbMatches.test.tsx`: `AC-001-72 each match has This fixed it naming the article`, `AC-001-72 the button doesn't submit the form`, `AC-001-72 one press at a time`, `AC-001-72 has no axe violations with the buttons and the alert, in both themes` (desktop true and false) |
+| AC-001-73 | `pages/ticket/KbMatches.test.tsx`: `AC-001-73 sends only helpful true for the article, nothing from the form`, `AC-001-73 stores yes on 204`, `AC-001-73 sends nothing when this device already answered` (yes, no), `AC-001-73 a failure shows the alert and keeps the form` (500, 415, network error), `AC-001-73 unavailable storage counts as no answer`; `lib/kb-feedback.test.ts`: `AC-001-73 readAnswer and rememberAnswer use hhd.kb.feedback.<number>`, `AC-001-73 storage that throws counts as no answer and is skipped silently` |
+| AC-001-74 | `pages/NewTicketPage.test.tsx`: `AC-001-74 the panel replaces the form and keeps every field`, `AC-001-74 the heading is focused`, `AC-001-74 the counting line shows only when this press voted`, `AC-001-74 File a ticket anyway restores the form and focuses Summary`, `AC-001-74 renders the title as text`, `AC-001-74 has no axe violations` (both themes, desktop true and false) |
+| AC-001-75 | `e2e/kb-matches.spec.ts`: `AC-001-75 This fixed it on Submit a Ticket` (with axe in both themes) |
+| AC-001-61 | the existing `AC-001-61 *` tests in `KbMatches.test.tsx` and `NewTicketPage.test.tsx`, unchanged; the AC-001-72 and AC-001-74 tests |
+| AC-001-28 | `pages/KbArticlePage.test.tsx`: `AC-001-28 an answer stored by This fixed it shows the thank-you line`; the existing AC-001-28 tests, unchanged |
+
+**Implementation (CHG-045):** `apps/web/src/lib/kb-feedback.ts` holds `feedbackKey`, `readAnswer` and `rememberAnswer`, moved unchanged out of `KbArticlePage.tsx`, which now imports them. `KbMatches` takes an optional `onFixed(article, voted)`; with it, each match gets the button, a press is guarded by a ref (one at a time), checks `readAnswer`, calls `sendFeedback(number, true)` only when there's no answer, stores `yes` on success and shows the per-article alert on failure. `NewTicketPage`'s `TicketFormView` keeps `{ article, voted }` in state, renders `NoTicketNeeded` before the form and sets `hidden` on the form, so the form (and `KbMatches`' cached answers) stay mounted; "File a ticket anyway" clears the state and focuses Summary. The button's name is "This fixed it" plus a visually hidden ": <title>"; because that span is absolutely positioned, Chrome and jsdom put a space before the colon in the computed name, so the tests match `This fixed it ?: <title>`. No API, migration or route change.

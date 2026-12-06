@@ -533,3 +533,144 @@ describe('ModerationNote', () => {
     expect(within(screen.getByRole('main')).queryByText(/Tickets are checked against/)).not.toBeInTheDocument()
   })
 })
+
+describe('This fixed it on Submit a Ticket (CHG-045)', () => {
+  const COFFEE_MATCH = {
+    number: 'KB0000001',
+    title: 'Human will not boot before coffee',
+    category: 'power-and-caffeine',
+    summary: 'Apply coffee.',
+    views: 1,
+  }
+  let match: typeof COFFEE_MATCH
+
+  beforeEach(() => {
+    localStorage.clear()
+    match = COFFEE_MATCH
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/kb/matches') return json(200, { articles: [match] })
+      if (url === `/api/kb/articles/${match.number}/feedback`) return Promise.resolve(new Response(null, { status: 204 }))
+      return inner(input, init)
+    })
+  })
+
+  afterEach(() => localStorage.clear())
+
+  const calls = (path: string) => fetchMock.mock.calls.filter(([u]) => String(u) === path)
+  const fixedIt = () => screen.findByRole('button', { name: /^This fixed it ?: / }, { timeout: 3000 })
+  const panelHeading = () => screen.findByRole('heading', { level: 2, name: 'No ticket needed' })
+  const COUNTING = 'We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved.'
+
+  async function pressAfterFilling(user: ReturnType<typeof userEvent.setup>) {
+    renderAt('/tickets/new')
+    await form()
+    await fillValid(user)
+    await user.clear(screen.getByLabelText('Summary'))
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    await user.click(await fixedIt())
+    return panelHeading()
+  }
+
+  it('AC-001-74 the panel replaces the form and keeps every field', async () => {
+    const user = userEvent.setup()
+    await pressAfterFilling(user)
+    expect(screen.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Submit Ticket' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /^Incident/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Summary')).not.toBeVisible()
+    expect(screen.queryByRole('region', { name: 'From the Knowledge Base' })).not.toBeInTheDocument()
+    expect(screen.getByText(`Glad “${COFFEE_MATCH.title}” fixed it. Nothing was filed.`)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/')
+    const read = screen.getByRole('link', { name: 'Read the article' })
+    expect(read).toHaveAttribute('href', '/kb/KB0000001')
+    expect(read).not.toHaveAttribute('target')
+    expect(screen.getByRole('button', { name: 'File a ticket anyway' })).toBeInTheDocument()
+    // Nothing was filed, and the vote carried nothing from the draft.
+    expect(calls('/api/tickets').filter(([, i]) => i?.method === 'POST')).toHaveLength(0)
+    const votes = calls('/api/kb/articles/KB0000001/feedback')
+    expect(votes).toHaveLength(1)
+    expect(votes[0][1]!.body).toBe('{"helpful":true}')
+    // The draft is kept in the page (hidden), not thrown away.
+    const hidden = document.querySelector('form')!
+    expect(hidden).not.toBeVisible()
+    expect((hidden.querySelector('[name="name"]') as HTMLInputElement).value).toBe('Dave')
+    expect((hidden.querySelector('[name="description"]') as HTMLTextAreaElement).value).toBe('Stares at the monitor. Coffee has no effect.')
+  })
+
+  it('AC-001-74 the heading is focused', async () => {
+    const user = userEvent.setup()
+    const heading = await pressAfterFilling(user)
+    expect(heading).toHaveAttribute('tabindex', '-1')
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it('AC-001-74 the counting line shows only when this press voted', async () => {
+    const user = userEvent.setup()
+    const r = renderAt('/tickets/new')
+    await form()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    await user.click(await fixedIt())
+    await panelHeading()
+    expect(screen.getByText(COUNTING)).toBeInTheDocument()
+    r.unmount()
+    // This device has answered now: a second press sends nothing and says nothing about counting.
+    renderAt('/tickets/new')
+    await form()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    await user.click(await fixedIt())
+    await panelHeading()
+    expect(screen.queryByText(COUNTING)).not.toBeInTheDocument()
+    expect(calls('/api/kb/articles/KB0000001/feedback')).toHaveLength(1)
+  })
+
+  it('AC-001-74 File a ticket anyway restores the form and focuses Summary', async () => {
+    const user = userEvent.setup()
+    await pressAfterFilling(user)
+    const matchCalls = calls('/api/kb/matches').length
+    await user.click(screen.getByRole('button', { name: 'File a ticket anyway' }))
+    expect(screen.queryByRole('heading', { name: 'No ticket needed' })).not.toBeInTheDocument()
+    const summary = screen.getByLabelText('Summary')
+    await waitFor(() => expect(summary).toHaveFocus())
+    expect(summary).toHaveValue('My human will not boot before coffee')
+    expect(screen.getByLabelText('Name')).toHaveValue('Dave')
+    expect(screen.getByLabelText('Role')).toHaveValue('Senior Engineer')
+    expect(screen.getByLabelText('Tenure (years)')).toHaveValue('14')
+    expect(screen.getByLabelText('Description')).toHaveValue('Stares at the monitor. Coffee has no effect.')
+    expect(screen.getByLabelText('Impact')).toHaveValue('high')
+    expect(screen.getByRole('radio', { name: /^Incident/ })).toBeChecked()
+    expect(screen.getByRole('region', { name: 'From the Knowledge Base' })).toBeInTheDocument()
+    expect(calls('/api/kb/matches')).toHaveLength(matchCalls)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+  })
+
+  it('AC-001-74 renders the title as text', async () => {
+    match = { ...COFFEE_MATCH, title: '<img src=x onerror=alert(1)> Human' }
+    const user = userEvent.setup()
+    await pressAfterFilling(user)
+    expect(screen.getByText('Glad “<img src=x onerror=alert(1)> Human” fixed it. Nothing was filed.')).toBeInTheDocument()
+    expect(document.querySelector('img[src="x"]')).toBeNull()
+  })
+
+  it.each([true, false])('AC-001-74 has no axe violations (both themes, desktop %s)', async (desktop) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: desktop && query.includes('min-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const user = userEvent.setup()
+    const { container } = renderAt('/tickets/new')
+    await form()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    await user.click(await fixedIt())
+    await panelHeading()
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
+    document.documentElement.classList.remove('dark')
+  })
+})
