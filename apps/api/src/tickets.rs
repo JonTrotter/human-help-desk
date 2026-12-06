@@ -544,7 +544,14 @@ pub struct ListQuery {
     pub visibility: Option<Visibility>,
     /// `sort`: the order of the rows only, never which rows (AC-006-105, AC-006-106).
     pub sort: Sort,
+    /// `type`: only tickets of this type, a slug from `TYPES`, never the request's text (AC-006-127).
+    pub ticket_type: Option<&'static str>,
+    /// `priority`: only tickets of this priority, from `PRIORITIES`, never the request's text (AC-006-127).
+    pub priority: Option<&'static str>,
 }
+
+/// The `ticket.priority` `CHECK`'s values (AC-006-127).
+pub const PRIORITIES: [&str; 4] = ["P1", "P2", "P3", "P4"];
 
 /// The queue's order (AC-006-105). Each value maps to a fixed `ORDER BY` constant, so the request's text never
 /// reaches the SQL. Every order ends with the unique `number`, so paging never repeats or skips a ticket.
@@ -583,9 +590,10 @@ impl Visibility {
     }
 }
 
-/// Parses `tab`, `q`, `page`, `mine`, `visibility` and `sort`. A repeated or invalid value is an error. Other parameters are ignored.
+/// Parses `tab`, `q`, `page`, `mine`, `visibility`, `sort`, `type` and `priority`. A repeated or invalid value is an error. Other parameters are ignored.
 pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
     let (mut tab, mut q, mut page, mut mine, mut visibility, mut sort) = (None, None, None, None, None, None);
+    let (mut ticket_type, mut priority) = (None, None);
     for (key, value) in pairs {
         let slot = match key.as_str() {
             "tab" => &mut tab,
@@ -594,10 +602,12 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
             "mine" => &mut mine,
             "visibility" => &mut visibility,
             "sort" => &mut sort,
+            "type" => &mut ticket_type,
+            "priority" => &mut priority,
             _ => continue,
         };
         if slot.replace(value).is_some() {
-            return Err("Send each of tab, q, page, mine, visibility and sort at most once.");
+            return Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once.");
         }
     }
     let tab = match tab.as_deref() {
@@ -643,7 +653,24 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
         Some("priority") => Sort::Priority,
         Some(_) => return Err("Sort by newest, oldest or priority, or leave it out."),
     };
-    Ok(ListQuery { tab, q, page, mine, visibility, sort })
+    // The API's own `&'static str`: the request's text only picks the entry (AC-006-127).
+    let ticket_type = match ticket_type {
+        None => None,
+        Some(t) => Some(
+            TYPES
+                .iter()
+                .map(|(slug, _)| *slug)
+                .find(|slug| *slug == t)
+                .ok_or("Set type to incident, request, problem or change, or leave it out.")?,
+        ),
+    };
+    let priority = match priority {
+        None => None,
+        Some(p) => {
+            Some(PRIORITIES.into_iter().find(|v| *v == p).ok_or("Set priority to P1, P2, P3 or P4, or leave it out.")?)
+        }
+    };
+    Ok(ListQuery { tab, q, page, mine, visibility, sort, ticket_type, priority })
 }
 
 /// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
@@ -711,21 +738,24 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
 /// `is_author_sql`, so a `system:` row is never the reader's own, AC-003-46), `$3` whether published tickets are in
 /// scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the visibility
 /// (`NULL`, `public` or `private`, cast to `text` at every use), ANDed after the scope so it only narrows it
-/// (AC-006-85). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+/// (AC-006-85). `$7` is the type and `$8` the priority (`NULL` = any, cast to `text` at every use), ANDed the
+/// same way so they only narrow (AC-006-128). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
 fn list_where() -> String {
     format!(
         "($1::bool OR {own} OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
           OR (summary ILIKE $5 ESCAPE '\\' AND NOT {deleted})) \
-     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public))",
+     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public)) \
+     AND ($7::text IS NULL OR type = $7::text) \
+     AND ($8::text IS NULL OR priority = $8::text)",
         own = is_author_sql("author_subject", "$2::text"),
         deleted = retention::content_deleted_sql("moderation_status", true)
     )
 }
 
-/// `$7` is the tab. `resolved` and `rejected` states are the Resolved tab.
-const TAB_WHERE: &str = "($7 = 'all' OR ($7 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
+/// `$9` is the tab. `resolved` and `rejected` states are the Resolved tab.
+const TAB_WHERE: &str = "($9 = 'all' OR ($9 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
 
 #[derive(sqlx::FromRow)]
 struct QueueRow {
@@ -847,6 +877,8 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(public_too)
     .bind(&pattern)
     .bind(visibility)
+    .bind(query.ticket_type)
+    .bind(query.priority)
     .fetch_one(pool)
     .await?;
     let total = match query.tab {
@@ -858,7 +890,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "{} \
          FROM ticket WHERE {} AND {TAB_WHERE} \
-         ORDER BY {} LIMIT $8 OFFSET $9",
+         ORDER BY {} LIMIT $10 OFFSET $11",
         queue_columns(),
         list_where(),
         // A fixed constant chosen by the parsed enum, never the request's text (AC-006-105).
@@ -870,6 +902,8 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(public_too)
     .bind(&pattern)
     .bind(visibility)
+    .bind(query.ticket_type)
+    .bind(query.priority)
     .bind(query.tab.as_str())
     .bind(PAGE_SIZE)
     .bind(offset)
