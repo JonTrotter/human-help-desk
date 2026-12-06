@@ -372,40 +372,54 @@ fn article_from_row((id, title, category, summary, views, published): ArticleRow
     })
 }
 
+/// The KB list without full-text terms (AC-001-1): `$1` category, `$2` the `like_contains` pattern of `q`, or `NULL`.
+const LIST_SQL: &str = r"SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+    FROM kb_article a
+    WHERE a.published
+      AND ($1::text IS NULL OR a.category = $1)
+      AND ($2::text IS NULL OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
+    ORDER BY a.views DESC, a.id";
+
+/// The KB list with full-text terms (AC-001-69, AC-001-70): as `LIST_SQL`, plus `$3` the joined `match_terms`.
+const SEARCH_SQL: &str = r"WITH parsed AS (SELECT websearch_to_tsquery('english', $3::text) AS query),
+         q AS (SELECT CASE WHEN numnode(query) > 0 THEN query END AS query FROM parsed)
+    SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+    FROM kb_article a
+    CROSS JOIN q
+    CROSS JOIN LATERAL (
+        SELECT setweight(to_tsvector('english', a.title), 'A')
+            || setweight(to_tsvector('english', a.summary), 'B')
+            || setweight(to_tsvector('english', a.symptoms), 'C')
+            || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D')
+            AS doc
+    ) d
+    CROSS JOIN LATERAL (SELECT coalesce(d.doc @@ q.query, false) AS full_text) m
+    WHERE a.published
+      AND ($1::text IS NULL OR a.category = $1)
+      AND ($2::text IS NULL OR m.full_text OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
+    ORDER BY m.full_text DESC,
+             CASE WHEN m.full_text THEN ts_rank(d.doc, q.query) ELSE 0 END DESC,
+             a.views DESC,
+             a.id";
+
 impl KbRepository for PgKbRepository {
     /// One query over the live content of published articles (AC-001-46, AC-001-69, AC-001-70). Full text uses
     /// `match_terms`' letters-and-digits terms, joined by spaces so `websearch_to_tsquery` ANDs them, as one bound
-    /// parameter; it never raises a syntax error. A query with no lexemes (no terms, or only stop words) is `NULL`,
-    /// so only the substring rule applies. Substring uses `like_contains`' escaped pattern, bound too.
+    /// parameter; it never raises a syntax error. A query with no lexemes (only stop words) is `NULL`, so only the
+    /// substring rule applies. Substring uses `like_contains`' escaped pattern, bound too. With no terms at all (no
+    /// `q`, or a `q` with no term of 3 or more letters or digits) it runs `LIST_SQL`, which builds no full-text
+    /// document and orders as `SEARCH_SQL` does when nothing matches by full text (AC-001-1).
     async fn articles(&self, filter: &ArticleFilter) -> Result<Vec<Article>, RepoError> {
         let terms = filter.q.as_deref().map(match_terms).filter(|t| !t.is_empty()).map(|t| t.join(" "));
-        let rows: Vec<ArticleRow> = sqlx::query_as(
-            r"WITH parsed AS (SELECT websearch_to_tsquery('english', $3::text) AS query),
-                   q AS (SELECT CASE WHEN numnode(query) > 0 THEN query END AS query FROM parsed)
-              SELECT a.id, a.title, a.category, a.summary, a.views, a.published
-              FROM kb_article a
-              CROSS JOIN q
-              CROSS JOIN LATERAL (
-                  SELECT setweight(to_tsvector('english', a.title), 'A')
-                      || setweight(to_tsvector('english', a.summary), 'B')
-                      || setweight(to_tsvector('english', a.symptoms), 'C')
-                      || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D')
-                      AS doc
-              ) d
-              CROSS JOIN LATERAL (SELECT coalesce(d.doc @@ q.query, false) AS full_text) m
-              WHERE a.published
-                AND ($1::text IS NULL OR a.category = $1)
-                AND ($2::text IS NULL OR m.full_text OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
-              ORDER BY m.full_text DESC,
-                       CASE WHEN m.full_text THEN ts_rank(d.doc, q.query) ELSE 0 END DESC,
-                       a.views DESC,
-                       a.id",
-        )
-        .bind(filter.category.as_deref())
-        .bind(filter.q.as_deref().map(like_contains))
-        .bind(terms)
-        .fetch_all(&self.pool)
-        .await?;
+        let query = match &terms {
+            None => sqlx::query_as(LIST_SQL),
+            Some(_) => sqlx::query_as(SEARCH_SQL),
+        };
+        let mut query = query.bind(filter.category.as_deref()).bind(filter.q.as_deref().map(like_contains));
+        if let Some(terms) = terms {
+            query = query.bind(terms);
+        }
+        let rows: Vec<ArticleRow> = query.fetch_all(&self.pool).await?;
         rows.into_iter().map(article_from_row).collect()
     }
 
@@ -2393,6 +2407,57 @@ mod tests {
                 assert_eq!(numbers(&body), expected);
                 let (_, body) = get_json(app, "/api/kb/articles?q=%20%20").await;
                 assert_eq!(numbers(&body), expected, "a blank q is no q");
+            })
+            .await
+        }
+
+        /// #109 (CHG-043 L1): with no full-text terms, the list skips the full-text document and `ts_rank`, and
+        /// returns exactly what the full-text query returns with no terms.
+        #[tokio::test]
+        async fn ac_001_1_without_terms_the_list_skips_full_text_and_keeps_the_order() {
+            seeded_pg(|_, pool| async move {
+                // Ties in views, so the id tiebreak is exercised too.
+                pool.execute("UPDATE kb_article SET views = 7 WHERE id IN (2, 5, 9, 12)").await.unwrap();
+                let repo = PgKbRepository::new(pool.clone());
+                let filter = |q: Option<&str>, category: Option<&str>| ArticleFilter {
+                    q: q.map(str::to_owned),
+                    category: category.map(str::to_owned),
+                };
+                for f in [
+                    filter(None, None),
+                    filter(None, Some("peripherals")),
+                    filter(Some("It is"), None),
+                    filter(Some("PC"), None),
+                    filter(Some("e"), None),
+                    filter(Some("e"), Some("peripherals")),
+                ] {
+                    assert!(f.q.as_deref().map(match_terms).unwrap_or_default().is_empty(), "{f:?} has no terms");
+                    let got = repo.articles(&f).await.unwrap();
+                    let full_text: Vec<ArticleRow> = sqlx::query_as(SEARCH_SQL)
+                        .bind(f.category.as_deref())
+                        .bind(f.q.as_deref().map(like_contains))
+                        .bind(None::<String>)
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                    let full_text: Vec<Article> = full_text.into_iter().map(|r| article_from_row(r).unwrap()).collect();
+                    assert_eq!(got, full_text, "{f:?}");
+                    let mut by_views = got.clone();
+                    by_views.sort_by(|a, b| b.views.cmp(&a.views).then(a.id.cmp(&b.id)));
+                    assert_eq!(got, by_views, "{f:?}: views descending, then id");
+                }
+                assert!(!repo.articles(&filter(None, None)).await.unwrap().is_empty());
+                // The plan for the no-terms query builds no full-text document.
+                let plan: Vec<String> = sqlx::query_scalar(&format!("EXPLAIN (VERBOSE) {LIST_SQL}"))
+                    .bind(None::<String>)
+                    .bind(None::<String>)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+                let plan = plan.join("\n");
+                for word in ["to_tsvector", "ts_rank", "websearch_to_tsquery"] {
+                    assert!(!plan.contains(word), "{word} in the plan:\n{plan}");
+                }
             })
             .await
         }
