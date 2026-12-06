@@ -8,6 +8,7 @@ mod db;
 mod kb;
 mod llm;
 mod moderation;
+mod notifications;
 mod status;
 mod tickets;
 
@@ -176,6 +177,7 @@ fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(tickets::router(auth.clone()))
         .merge(tickets::suggest::router(auth.clone(), suggest_backend))
         .merge(moderation::router(auth.clone()))
+        .merge(notifications::router(auth.clone()))
         .merge(kb::editor::router(auth.clone()))
         .merge(chat::router(auth.clone(), chat_backend))
         .merge(auth::router(auth))
