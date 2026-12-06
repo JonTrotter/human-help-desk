@@ -69,6 +69,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Specced |
+| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -834,6 +835,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none; the lookup reads the stored message and `kb_article`, and writes nothing
 - **Tests (planned):** `apps/api/src/chat/tests/kb_matches.rs` (AC-010-49, AC-010-50, AC-010-16); `apps/web/src/lib/chat-api.test.ts` (AC-010-50); `apps/web/src/components/app/ChatPanel.test.tsx` (AC-010-51); E2E: `apps/web/e2e/chat-kb-matches.spec.ts` (AC-010-52)
 - **Decisions:** Q240, Q266, Q428, Q439, Q442, Q451, Q474, Q601 (this change next), Q602 (what's matched, where, and the Privacy Policy), Q603 (the card), Q604 (tests), Q605 (what's left out)
+
+## CHG-068: Actions in the search palette
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration, new dependency or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), PR #221 (CHG-067), CHG-063's build or issue #218, so it can start now.
+
+- **Spec:** SPEC-002, AC-002-53 to AC-002-56; modifies AC-002-23, AC-002-24, AC-002-25 and AC-002-26
+- **Change:** `changes/CHG-068-search-palette-actions/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (the "Actions" group, the `onAskAgent` prop, `choose` running an action), `apps/web/src/components/app/AppShell.tsx` (`SearchHost` passes `onAskAgent`: close the palette, then `chatApi.open` with the palette's focus-return target)
+- **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
+- **Tests (planned):** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
+- **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q609 (this change next), Q610 (which actions, how they match, and SPEC-010), Q611 (what an action does, focus and storage), Q612 (how it looks and is tested), Q613 (what's left out)
 
 ## How to keep this current
 
