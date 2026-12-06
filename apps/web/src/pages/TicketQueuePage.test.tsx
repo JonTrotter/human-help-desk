@@ -106,7 +106,7 @@ describe('Ticket Queue (/tickets)', () => {
     expect(within(tabs).getByRole('link', { name: 'All (3)' })).toBeInTheDocument()
     expect(screen.getByLabelText('Filter tickets')).toBeInTheDocument()
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers).toEqual(['Number', 'Priority', 'Type', 'Summary', 'State', 'Created'])
+    expect(headers).toEqual(['Number', 'Priority', 'Type', 'Summary', 'State', 'Assignee', 'Created'])
     const row = within(table).getAllByRole('row')[1]
     const cells = within(row).getAllByRole('cell')
     expect(cells[0]).toHaveTextContent('INC0000001')
@@ -115,7 +115,8 @@ describe('Ticket Queue (/tickets)', () => {
     expect(cells[2]).toHaveTextContent('Incident')
     expect(cells[3]).toHaveTextContent('Human issue number 1')
     expect(cells[4]).toHaveTextContent('Awaiting Human Feelings')
-    expect(cells[5]).toHaveTextContent('2026-12-01 09:14 UTC')
+    expect(cells[5]).toHaveTextContent('Unassigned')
+    expect(cells[6]).toHaveTextContent('2026-12-01 09:14 UTC')
     expect(within(row).getByRole('link', { name: /Human issue number 1/ })).toHaveAttribute('href', '/tickets/INC0000001')
     expect(listCalls()[0].search).toBe('?tab=open&page=1')
   })
@@ -126,7 +127,7 @@ describe('Ticket Queue (/tickets)', () => {
     const list = await screen.findByRole('list', { name: 'Tickets' })
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     const card = within(list).getAllByRole('listitem')[0]
-    expect(card.textContent).toMatch(/INC0000001.*P2.*High.*Incident.*Human issue number 1.*Awaiting Human Feelings.*2026-12-01 09:14 UTC/)
+    expect(card.textContent).toMatch(/INC0000001.*P2.*High.*Incident.*Human issue number 1.*Awaiting Human Feelings.*Assignee: Unassigned.*2026-12-01 09:14 UTC/)
     expect(within(card).getByRole('link', { name: /Human issue number 1/ })).toHaveAttribute('href', '/tickets/INC0000001')
   })
 
@@ -1036,5 +1037,139 @@ describe('Ticket Queue: the Type and Priority menus (SPEC-006, CHG-054)', () => 
     } finally {
       document.documentElement.classList.remove('dark')
     }
+  })
+})
+
+describe('Ticket Queue: the assignee (SPEC-006, CHG-059)', () => {
+  const readings: Pick<QueueItem, 'assignee' | 'assigneeName'>[] = [
+    { assignee: 'you', assigneeName: 'Andy Agent' },
+    { assignee: 'agent', assigneeName: 'Olga Other' },
+    { assignee: 'agent', assigneeName: null },
+    { assignee: null, assigneeName: null },
+  ]
+  const withReadings = () => {
+    total = readings.length
+    patch = (t, i) => ({ ...t, ...readings[i] })
+  }
+  const rows = async () => {
+    const table = await screen.findByRole('table')
+    return within(table).getAllByRole('row').slice(1)
+  }
+  const cards = async () => within(await screen.findByRole('list', { name: 'Tickets' })).getAllByRole('listitem')
+  const assigneeCell = (row: HTMLElement) => within(row).getAllByRole('cell')[5]
+  const assigneeLine = (card: HTMLElement) => within(card).getByText('Assignee:').parentElement as HTMLElement
+
+  it('AC-006-142 desktop has an Assignee column after State', async () => {
+    withReadings()
+    renderAt('/tickets')
+    const table = await screen.findByRole('table')
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers.indexOf('Assignee')).toBe(headers.indexOf('State') + 1)
+    expect(headers.indexOf('Created')).toBe(headers.indexOf('Assignee') + 1)
+    expect(within(table).getByRole('columnheader', { name: 'Assignee' })).toHaveAttribute('scope', 'col')
+  })
+
+  it.each([true, false])('AC-006-142 each reading: You, a name, An Agent, Unassigned (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    renderAt('/tickets')
+    const texts = wide
+      ? (await rows()).map((r) => assigneeCell(r).textContent)
+      : (await cards()).map((c) => assigneeLine(c).textContent)
+    const want = ['You', 'Olga Other', 'An Agent', 'Unassigned']
+    expect(texts).toEqual(wide ? want : want.map((w) => `Assignee: ${w}`))
+  })
+
+  it('AC-006-142 You is medium weight and Unassigned is muted', async () => {
+    withReadings()
+    renderAt('/tickets')
+    const cells = (await rows()).map(assigneeCell)
+    expect(within(cells[0]).getByText('You')).toHaveClass('text-label')
+    for (const [i, text] of [[1, 'Olga Other'], [2, 'An Agent']] as const) {
+      const el = within(cells[i]).getByText(text)
+      expect(el).toHaveClass('text-small')
+      expect(el).not.toHaveClass('text-muted-foreground')
+    }
+    const un = within(cells[3]).getByText('Unassigned')
+    expect(un).toHaveClass('text-small')
+    expect(un).toHaveClass('text-muted-foreground')
+  })
+
+  it('AC-006-142 cards show Assignee between the state and the time', async () => {
+    desktop = false
+    withReadings()
+    renderAt('/tickets')
+    const card = (await cards())[0]
+    expect(card.textContent).toMatch(/Awaiting Human Feelings.*Assignee: You.*2026-12-01 09:14 UTC/)
+    const line = assigneeLine(card)
+    expect(line).toHaveClass('text-caption')
+    expect(within(line).getByText('Assignee:')).toHaveClass('text-muted-foreground')
+    expect(within(line).getByText('You')).toHaveClass('text-label')
+    expect(within(assigneeLine((await cards())[3])).getByText('Unassigned')).toHaveClass('text-muted-foreground')
+  })
+
+  it.each([true, false])('AC-006-142 a missing field reads Unassigned (desktop %s)', async (wide) => {
+    desktop = wide
+    renderAt('/tickets')
+    if (wide) {
+      for (const r of await rows()) expect(assigneeCell(r)).toHaveTextContent('Unassigned')
+    } else {
+      for (const c of await cards()) expect(assigneeLine(c)).toHaveTextContent('Assignee: Unassigned')
+    }
+  })
+
+  it.each([true, false])('AC-006-142 a name with markup renders as text (desktop %s)', async (wide) => {
+    desktop = wide
+    total = 1
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: '<img src=x onerror=alert(1)>Admin' })
+    const { container } = renderAt('/tickets')
+    expect(await screen.findByText('<img src=x onerror=alert(1)>Admin')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it.each([true, false])('AC-006-142 a long name wraps (desktop %s)', async (wide) => {
+    desktop = wide
+    total = 1
+    const long = 'Bartholomew'.repeat(12)
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: long })
+    renderAt('/tickets')
+    const el = await screen.findByText(long)
+    expect(el).toHaveClass('break-words')
+    expect(el.textContent).toBe(long)
+    expect(el.closest('td') ?? el).not.toHaveClass('whitespace-nowrap')
+  })
+
+  it.each([true, false])('AC-006-142 the assignee is text, not a link or control (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    renderAt('/tickets')
+    const places = wide ? (await rows()).map(assigneeCell) : (await cards()).map(assigneeLine)
+    for (const p of places) {
+      expect(within(p).queryByRole('link')).toBeNull()
+      expect(within(p).queryByRole('button')).toBeNull()
+    }
+  })
+
+  it('AC-006-142 no horizontal scroll at 390 px', async () => {
+    desktop = false
+    total = 1
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: 'Bartholomew'.repeat(12) })
+    renderAt('/tickets')
+    const line = assigneeLine((await cards())[0])
+    // The card's last line wraps, and the name may break anywhere, so nothing forces the card wider than 390 px.
+    expect(line.parentElement).toHaveClass('flex-wrap')
+    expect(line).toHaveClass('min-w-0')
+    expect(within(line).getByText('Bartholomew'.repeat(12))).toHaveClass('break-words')
+  })
+
+  it.each([true, false])('AC-006-142 has no axe violations, in both themes (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    const { container } = renderAt('/tickets')
+    await screen.findAllByText('You')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
   })
 })

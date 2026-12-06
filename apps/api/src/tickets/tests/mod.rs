@@ -2755,6 +2755,7 @@ mod assign;
 mod generator;
 mod public;
 mod activity;
+mod queue_assignee;
 
 // ---- AC-006-136 (parsing) ----
 

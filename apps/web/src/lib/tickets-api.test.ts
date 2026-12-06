@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assignTicket, assigneeText, fetchTicketQueue, QUEUE_ASSIGNEES, QUEUE_PRIORITIES, QUEUE_SORTS, QUEUE_TYPES, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
+import { assignTicket, assigneeText, fetchTicketQueue, QUEUE_ASSIGNEES, QUEUE_PRIORITIES, QUEUE_SORTS, QUEUE_TYPES, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps, type QueueItem } from '@/lib/tickets-api'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -146,6 +146,24 @@ describe('stateSteps (CHG-048)', () => {
     expect(assigneeText({ assignee: 'agent', assigneeName: 'Andy' })).toBe('Andy')
     expect(assigneeText({ assignee: 'agent', assigneeName: null })).toBe('An Agent')
     expect(assigneeText({ assignee: null, assigneeName: null })).toBe('Unassigned')
+  })
+
+  it('AC-006-142 assigneeText reads a queue item', () => {
+    const base: QueueItem = {
+      number: 'INC0000001',
+      type: 'incident',
+      summary: 's',
+      priority: 'P3',
+      state: 'new',
+      createdAt: '2026-12-01T09:14:05Z',
+      affectedHuman: 'Dave (Engineer, 1 yr)',
+    }
+    expect(assigneeText({ ...base, assignee: 'you', assigneeName: 'Andy' })).toBe('You')
+    expect(assigneeText({ ...base, assignee: 'agent', assigneeName: 'Andy' })).toBe('Andy')
+    expect(assigneeText({ ...base, assignee: 'agent', assigneeName: null })).toBe('An Agent')
+    expect(assigneeText({ ...base, assignee: null, assigneeName: null })).toBe('Unassigned')
+    // An older API sends neither field.
+    expect(assigneeText(base)).toBe('Unassigned')
   })
 
   it('AC-006-139 fetchTicketQueue sends assignee only when set', async () => {

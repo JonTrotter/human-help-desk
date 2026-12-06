@@ -362,6 +362,10 @@ export type QueueItem = {
   isPublic?: boolean
   /** Its moderation status, as on Ticket Detail (AC-006-93). Missing is treated as `published` (AC-006-95). */
   moderation?: Moderation
+  /** `you`, `agent` or `null`, as Ticket Detail's `assignee` for the same reader (AC-006-141). Missing reads as `null`. */
+  assignee?: 'you' | 'agent' | null
+  /** The assignee's name, only where Ticket Detail shows it (AC-006-141). */
+  assigneeName?: string | null
 }
 
 /** What's shown in place of deleted text (AC-009-38). Never stored, so the words can change without a migration. */
@@ -551,8 +555,8 @@ export const ASSIGN_MESSAGES = {
   failed: "We couldn't change the assignee. Check your connection and try again.",
 } as const
 
-/** The Details panel's "Assignee" row text (AC-006-137). */
-export function assigneeText(ticket: Pick<Ticket, 'assignee' | 'assigneeName'>): string {
+/** The "Assignee" text on the Details panel (AC-006-137) and in the queue (AC-006-142). */
+export function assigneeText(ticket: Pick<Ticket, 'assignee' | 'assigneeName'> | Pick<QueueItem, 'assignee' | 'assigneeName'>): string {
   if (ticket.assignee === 'you') return 'You'
   if (ticket.assigneeName) return ticket.assigneeName
   if (ticket.assignee === 'agent') return 'An Agent'

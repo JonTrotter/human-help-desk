@@ -6,6 +6,7 @@ import { loginUrl } from '@/lib/auth-api'
 import { cleanQuery } from '@/lib/kb-api'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import {
+  assigneeText,
   fetchTicketQueue,
   isoDateTime,
   PRIORITY_BADGE,
@@ -126,7 +127,7 @@ function TicketTable({ items, badge }: { items: QueueItem[]; badge: boolean }) {
       <caption className="sr-only">Tickets</caption>
       <thead className="border-b bg-muted">
         <tr>
-          {['Number', 'Priority', 'Type', 'Summary', 'State', 'Created'].map((h) => (
+          {['Number', 'Priority', 'Type', 'Summary', 'State', 'Assignee', 'Created'].map((h) => (
             <th key={h} scope="col" className={th}>
               {h}
             </th>
@@ -152,6 +153,9 @@ function TicketTable({ items, badge }: { items: QueueItem[]; badge: boolean }) {
             <td className="px-4 py-3 text-small">
               <StateWithBadge item={t} badge={badge} />
             </td>
+            <td className="px-4 py-3">
+              <AssigneeText item={t} />
+            </td>
             <td className="px-4 py-3 text-caption whitespace-nowrap text-muted-foreground">{isoDateTime(t.createdAt)}</td>
           </tr>
         ))}
@@ -167,6 +171,14 @@ function summaryText(t: QueueItem) {
   ) : (
     t.summary
   )
+}
+
+/** Who holds the ticket, as on Ticket Detail (AC-006-142). Plain text: never HTML, never a link. */
+function AssigneeText({ item }: { item: QueueItem }) {
+  const text = assigneeText(item)
+  // Plain strings, not `cn`: tailwind-merge would read `text-small` and `text-muted-foreground` as one group.
+  const style = item.assignee === 'you' ? 'text-label' : text === 'Unassigned' ? 'text-small text-muted-foreground' : 'text-small'
+  return <span className={`break-words ${style}`}>{text}</span>
 }
 
 function affectedText(t: QueueItem) {
@@ -189,6 +201,9 @@ function TicketCards({ items, badge }: { items: QueueItem[]; badge: boolean }) {
           <p className="text-caption text-muted-foreground">{affectedText(t)}</p>
           <div className="flex flex-wrap justify-between gap-2 text-caption">
             <StateWithBadge item={t} badge={badge} />
+            <span className="min-w-0 text-caption">
+              <span className="text-muted-foreground">Assignee:</span> <AssigneeText item={t} />
+            </span>
             <span className="text-muted-foreground">{isoDateTime(t.createdAt)}</span>
           </div>
         </li>
