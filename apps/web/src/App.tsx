@@ -13,6 +13,7 @@ import { LegalPage } from '@/pages/LegalPage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
 import { NewTicketPage } from '@/pages/NewTicketPage'
 import { ModerationPage } from '@/pages/ModerationPage'
+import { AdminAgentsPage } from '@/pages/AdminAgentsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
 import { SignInPage } from '@/pages/SignInPage'
@@ -36,6 +37,7 @@ const ROUTES: { path: string; element: ReactNode; nav?: string }[] = [
   { path: '/tickets/new', element: <NewTicketPage />, nav: '/tickets/new' },
   { path: '/tickets/:number', element: <TicketPage /> },
   { path: '/moderation', element: <ModerationPage />, nav: '/moderation' },
+  { path: '/admin/agents', element: <AdminAgentsPage />, nav: '/admin/agents' },
   { path: '/bots', element: <BotDirectoryPage />, nav: '/bots' },
   { path: '/bots/:handle', element: <BotProfilePage />, nav: '/bots' },
   { path: '/sign-in', element: <SignInPage /> },

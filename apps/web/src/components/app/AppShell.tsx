@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, X } from 'lucide-react'
+import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, UserCog, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
@@ -26,11 +26,15 @@ const NAV = [
 /** Moderators and Admins also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */
 const MODERATION_ITEM = { label: 'Moderation', href: '/moderation', icon: ShieldCheck }
 
+/** Admins also see Agent access right after Moderation (AC-003-60). The API still decides (AC-003-57). */
+const AGENT_ACCESS_ITEM = { label: 'Agent access', href: '/admin/agents', icon: UserCog }
+
 function navFor(roles: readonly string[] | undefined) {
   // Moderators and Admins: Admins decide appeals (AC-009-51).
   if (!roles?.some((r) => r === 'moderator' || r === 'admin')) return NAV
   const at = NAV.findIndex((item) => item.href === '/tickets') + 1
-  return [...NAV.slice(0, at), MODERATION_ITEM, ...NAV.slice(at)]
+  const staff = roles.includes('admin') ? [MODERATION_ITEM, AGENT_ACCESS_ITEM] : [MODERATION_ITEM]
+  return [...NAV.slice(0, at), ...staff, ...NAV.slice(at)]
 }
 
 function Brand() {

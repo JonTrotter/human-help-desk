@@ -158,7 +158,7 @@ async fn ac_003_41_ac_003_42_export_holds_the_account_rows_and_nothing_else() {
         assert_eq!((tickets[1]["summary"].as_str(), tickets[1]["contentDeleted"].as_bool()), (Some(""), Some(true)));
         assert_eq!(doc["replies"].as_array().unwrap().len(), 1);
         assert_eq!(doc["chat"]["messages"][0]["body"], "hello bot");
-        assert_eq!(doc["notIncluded"].as_array().unwrap().len(), 3);
+        assert_eq!(doc["notIncluded"].as_array().unwrap().len(), 4);
         let text = doc.to_string();
         for leak in ["other-1", "Bob Other", "Not mine", "their reply", "mod-1", "Mo Derator", "secret note", "id_hash", "idToken", "scores"] {
             assert!(!text.contains(leak), "the export leaks {leak}");
@@ -497,6 +497,87 @@ async fn ac_003_48_list_and_complete() {
         // Completing lifts the sign-in block.
         assert!(session_cookie(&h.sign_in_with(None, None, GOOD_CODE).await).is_some());
         account::warn_waiting(&h.pool).await.unwrap();
+    })
+    .await
+}
+
+// ---- CHG-047: Agent access (AC-003-39, AC-003-41, AC-003-45, AC-003-46 as modified) ----
+
+const REVOKE_SQL: &str = "INSERT INTO agent_revocation (subject, reason, revoked_by_subject, revoked_by_name) VALUES ('user-1', 'private reason', 'admin-1', 'Ann Admin')";
+
+#[tokio::test]
+async fn ac_003_41_export_has_agent_access_without_reason_or_admin() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        let (_, _, doc) = h.export(&cookie).await;
+        assert_eq!((doc["agentAccess"].clone(), doc["agentAccessChanges"].clone()), (Value::Null, json!([])));
+        assert!(doc.get("agentAccessChangesMade").is_none(), "only for an Admin");
+        h.exec(REVOKE_SQL).await;
+        h.exec("INSERT INTO agent_access_change (subject, action, admin_subject, reason) VALUES ('user-1', 'revoke', 'admin-1', 'private reason')").await;
+        h.exec("INSERT INTO agent_access_change (subject, action, admin_subject, reason) VALUES ('other-1', 'revoke', 'admin-1', 'other reason')").await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(doc["agentAccess"]["revokedAt"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(doc["agentAccess"].as_object().unwrap().len(), 1);
+        assert_eq!(doc["agentAccessChanges"].as_array().unwrap().len(), 1);
+        assert_eq!(doc["agentAccessChanges"][0]["action"], "revoke");
+        assert_eq!(doc["agentAccessChanges"][0].as_object().unwrap().len(), 2);
+        assert_eq!(doc["account"]["agentRevoked"], true);
+        assert!(doc["notIncluded"].as_array().unwrap().contains(&json!("The reason an administrator gave for turning off Agent, and who did it.")));
+        let text = doc.to_string();
+        for leak in ["private reason", "other reason", "admin-1", "Ann Admin", "other-1"] {
+            assert!(!text.contains(leak), "the export leaks {leak}");
+        }
+        // An Admin's export lists the changes it made, with no other account in them.
+        h.set(Sig::Rs256, |c| {
+            c["sub"] = json!("admin-1");
+            c["roles"] = json!(["admin"]);
+            c["auth_time"] = json!(now());
+        });
+        let admin = h.sign_in().await;
+        let (_, _, doc) = h.export(&admin).await;
+        let made = doc["agentAccessChangesMade"].as_array().unwrap();
+        assert_eq!(made.len(), 2);
+        assert!(made.iter().all(|m| m.as_object().unwrap().keys().cloned().collect::<Vec<_>>() == ["action", "changedAt"]));
+        let text = doc.to_string();
+        for leak in ["private reason", "other reason", "user-1", "other-1"] {
+            assert!(!text.contains(leak), "the Admin's export leaks {leak}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_45_erase_removes_agent_revocation_and_anonymizes_revoked_by() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(REVOKE_SQL).await;
+        h.exec("INSERT INTO agent_revocation (subject, reason, revoked_by_subject, revoked_by_name) VALUES ('other-1', 'r', 'user-1', 'Ada User')").await;
+        h.exec("INSERT INTO agent_access_change (subject, action, admin_subject, reason) VALUES ('user-1', 'revoke', 'admin-1', 'r')").await;
+        h.exec("INSERT INTO agent_access_change (subject, action, admin_subject, reason) VALUES ('other-1', 'revoke', 'user-1', 'r')").await;
+        let (status, _, _) = h.delete(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.count("SELECT count(*) FROM agent_revocation WHERE subject = 'user-1'").await, 0);
+        assert_eq!(h.count("SELECT count(*) FROM agent_revocation WHERE subject = 'other-1' AND revoked_by_subject = 'system:deleted' AND revoked_by_name = ''").await, 1);
+        assert_eq!(h.count("SELECT count(*) FROM agent_access_change").await, 2, "kept by the 90-day trigger");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_46_deleted_admin_has_no_revoked_by_name() {
+    with_harness(ORIGIN, |h| async move {
+        h.exec("INSERT INTO account_type (subject, account_type) VALUES ('other-1', 'user')").await;
+        h.exec("INSERT INTO agent_revocation (subject, reason, revoked_by_subject, revoked_by_name) VALUES ('other-1', 'r', 'system:deleted', 'Leftover')").await;
+        h.set(Sig::Rs256, |c| {
+            c["sub"] = json!("admin-2");
+            c["roles"] = json!(["admin"]);
+        });
+        let admin = h.sign_in().await;
+        let res = h.send(Request::get("/api/admin/agents?status=revoked").header(header::COOKIE, admin).body(Body::empty()).unwrap()).await;
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["items"][0]["revokedBy"], Value::Null);
     })
     .await
 }

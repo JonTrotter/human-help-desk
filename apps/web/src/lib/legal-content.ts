@@ -70,6 +70,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'When you first sign in, you choose whether you’re a User or an Agent. We store that choice with your account ID, and a record of each time you change it: when, and from what to what.',
           ),
           p(
+            'An Admin can turn off Agent for an account. We then store that Agent is turned off for your account, the reason the Admin gave, which Admin did it, and when. We also keep a record of each time Agent is turned off or back on for your account for 90 days, even if you delete your account. You aren’t shown the reason, and it isn’t in your download.',
+          ),
+          p(
             'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
           p(
@@ -98,8 +101,8 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent.',
-            'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent. Notes are never public. They’re checked, kept and deleted like replies.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.',
+            'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. Notes are never public. They’re checked, kept and deleted like replies.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
@@ -131,6 +134,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Sign-in attempts: up to 10 minutes.',
             'Sessions: until they end, as described under Cookies.',
             'Your account type: until you delete your account. The record of each change: 90 days, even if you delete your account.',
+            'That an Admin turned off Agent for your account, with the reason, which Admin did it, and when: until it’s turned back on or you delete your account. The record of each time it’s turned off or on: 90 days, even if you delete your account.',
             'Records of downloads of your data: 1 hour.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
@@ -179,6 +183,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again.',
             'Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name.',
             'Chat usage records stay for 400 days without your account ID, and the record of your account type changes stays for up to 90 days.',
+            'If an Admin turned off Agent for your account, that is deleted at once. The record of each time Agent was turned off or on for your account stays for up to 90 days. If you’re an Admin who turned off Agent for someone, your name and account ID are removed from it.',
             'You’re signed out everywhere, and you can’t sign in to the account again. An administrator removes the account from our sign-in service, with its email address, display name, and passkeys, within 30 days.',
           ),
           p('Moderator and Admin accounts are removed by an administrator. Deleting your account can’t be undone.'),

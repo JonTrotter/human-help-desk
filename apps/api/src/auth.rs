@@ -229,7 +229,8 @@ impl Auth {
         let pool = self.pool.as_ref()?;
         // The account type is read in the same query, so a change applies to every session's next request
         // (AC-003-30).
-        type Row = (String, String, String, Vec<String>, Option<String>, bool, Option<String>);
+        // So is the revocation (AC-003-56).
+        type Row = (String, String, String, Vec<String>, Option<String>, bool, bool, Option<String>);
         let row: Option<Row> = sqlx::query_as(
             "UPDATE auth_session s SET last_seen_at = now() \
              WHERE id_hash = $1 \
@@ -237,6 +238,7 @@ impl Auth {
                AND last_seen_at > now() - make_interval(secs => $3) \
              RETURNING s.subject, s.name, s.email, s.roles, \
                        (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+                       EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
                        coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
                        to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
         )
@@ -248,11 +250,12 @@ impl Auth {
         .await
         .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
         .ok()?;
-        row.map(|(subject, name, email, token_roles, chosen, signed_in_recently, authenticated_at)| CurrentUser {
+        row.map(|(subject, name, email, token_roles, chosen, agent_revoked, signed_in_recently, authenticated_at)| CurrentUser {
             subject,
             name,
             email,
-            roles: account_type::effective_roles(&token_roles, chosen.as_deref()),
+            roles: account_type::effective_roles(&token_roles, chosen.as_deref(), agent_revoked),
+            agent_revoked,
             account_type_locked: account_type::locked(&token_roles),
             account_type: chosen,
             signed_in_recently,
@@ -346,6 +349,8 @@ pub struct CurrentUser {
     pub account_type: Option<String>,
     /// True when the ID token carried `employee`, so the choice can't be changed here (AC-003-7, AC-003-33).
     pub account_type_locked: bool,
+    /// True while an Admin has turned Agent off for this account (AC-003-56).
+    pub agent_revoked: bool,
     /// The person authenticated at the identity provider in the last 10 minutes (AC-003-7, AC-003-43).
     pub signed_in_recently: bool,
     /// The session's `authenticated_at`, RFC 3339 UTC. Only the export sends it (AC-003-6).
@@ -428,6 +433,11 @@ impl CurrentUser {
         self.sees_unpublished() || self.can_add_note(ticket_author_subject)
     }
 
+    /// Only Admins list accounts and turn Agent off or back on (AC-003-57).
+    pub fn can_manage_agents(&self) -> bool {
+        self.has("admin")
+    }
+
     /// Whether this visitor wrote a row. Never true for a deleted account's rows (AC-003-46).
     pub fn is_author(&self, author_subject: &str) -> bool {
         self.subject == author_subject && !author_subject.starts_with("system:")
@@ -470,6 +480,9 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/me/account-type", post(account_type::set_account_type))
         .route("/api/me/export", post(crate::account::export_route))
         .route("/api/me/deletion", post(crate::account::deletion_route))
+        .route("/api/admin/agents", get(agent_access::list))
+        .route("/api/admin/agents/revocations", post(agent_access::revoke))
+        .route("/api/admin/agents/restorations", post(agent_access::restore))
         .with_state(auth)
 }
 
@@ -788,6 +801,7 @@ pub fn end_session_url(endpoint: &str, id_token: &str, s: &OidcSettings) -> Stri
 }
 
 pub mod account_type;
+pub mod agent_access;
 
 #[cfg(test)]
 mod tests;

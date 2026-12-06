@@ -237,7 +237,7 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     const text = sectionText(doc, 'who-can-see-it')
     expect(text).toContain('Agents can add internal notes to a ticket.')
     expect(text).toContain('The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin.')
-    expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent.')
+    expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.')
     expect(text).toContain('Notes are never public.')
     expect(text).toContain('They’re checked, kept and deleted like replies.')
     expect(doc.updated).toBe('2026-12-06')
@@ -254,7 +254,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'what-we-store')).toContain('you choose whether you’re a User or an Agent')
     expect(sectionText(doc, 'what-we-store')).toContain('a record of each time you change it')
     expect(sectionText(doc, 'who-can-see-it')).toContain('Agents see it without your name')
-    expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent.')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.')
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
     expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
@@ -316,5 +316,19 @@ describe('CHG-045 This fixed it in the legal text', () => {
     expect(cookies).toContain(
       'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
     )
+  })
+})
+
+describe('CHG-047 Agent access in the legal text', () => {
+  it('AC-011-5 the Privacy Policy says an Admin can turn off Agent and what’s kept', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const store = sectionText(doc, 'what-we-store')
+    expect(store).toContain('An Admin can turn off Agent for an account.')
+    expect(store).toContain('the reason the Admin gave, which Admin did it, and when')
+    expect(store).toContain('for 90 days, even if you delete your account')
+    expect(store).toContain('You aren’t shown the reason, and it isn’t in your download.')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('unless an Admin has turned Agent off for their account')
+    expect(sectionText(doc, 'retention')).toContain('That an Admin turned off Agent for your account')
+    expect(sectionText(doc, 'your-choices')).toContain('If an Admin turned off Agent for your account, that is deleted at once.')
   })
 })

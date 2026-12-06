@@ -2,9 +2,9 @@
 id: SPEC-003
 title: Identity and sign-in
 status: implemented
-touches: [api, web, compose]
+touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -240,6 +240,7 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 
 ## History
 
+- CHG-047 (2026-12-06): Agent access for Admins. Added AC-003-55 to AC-003-64 (AC-003-64 and the AC-003-57, -60 and -62 clauses that point to it came from the PR #138 security review, Q491); modified AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (see "Agent access for Admins (CHG-047)" below).
 - CHG-033 (2026-12-04): account deletion and data export. Added AC-003-39 to AC-003-54. Modified:
   - **AC-003-3** (modified): `GET /api/auth/login` also accepts `reauth=1` (AC-003-43). Any other value of `reauth` is ignored.
   - **AC-003-4** (modified): the callback also stores `auth_time` as `authenticated_at` (AC-003-43) and, after verifying the ID token, refuses as AC-003-47 says. The redirect steps are otherwise unchanged.
@@ -253,3 +254,115 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 ## Modified by CHG-044 (internal notes)
 
 - **AC-003-41** (modified): each exported reply carries `internal`. Notes written about the account by others aren't exported, as other people's replies aren't (AC-003-42). Test: `auth/tests/account.rs`, `ac_003_41_export_marks_internal_notes`. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
+
+## Agent access for Admins (CHG-047)
+
+An Admin turns Agent off for an account that misuses it, and back on. Archived in `changes/archive/CHG-047-admin-agent-access/` with its design notes and security table.
+
+**Storage (Q482)**
+- **AC-003-55**: One migration shall add:
+  - to `account_type`, `id BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` (existing rows get one). This number is the only way the Admin routes name an account; no route sends a subject (AC-003-57)
+  - `agent_revocation`: `subject` (primary key), `reason` (`TEXT NOT NULL`, `CHECK` 1 to 500 characters), `revoked_by_subject`, `revoked_by_name` and `revoked_at`. A row means Agent is turned off for that account
+  - `agent_access_change`: `id`, `subject`, `action` (`CHECK` in `revoke`, `restore`), `admin_subject`, `reason` (the revocation's; `NULL` for `restore`) and `changed_at`. It's append-only exactly as `account_type_change` is (AC-003-34): a trigger rejects every `UPDATE`, and every `DELETE` of a row under 90 days old; each revoke or restore deletes the rows older than 90 days in the same transaction
+
+  The app still holds no Keycloak admin credential and writes no role to Keycloak (AC-003-29).
+
+**What turning Agent off does (Q481)**
+- **AC-003-56**: While an account has an `agent_revocation` row:
+  - `effective_roles(token_roles, chosen, revoked)` (AC-003-30 as modified) shall add nothing for a chosen `employee`; a token's `employee` (made in Keycloak) is kept, as every token role is. The session lookup reads the row in the same query as the choice, so it applies to the account's next request in every session, without signing in again
+  - `GET /api/me` (AC-003-7) shall return `agentRevoked: true` (`false` otherwise)
+  - `POST /api/me/account-type` with `employee` shall return `409` ("An administrator turned off Agent for your account.") and store nothing; this check runs where the Keycloak lock's check runs (AC-003-33), after it. `user` is still accepted (it's always the current choice, so it's a no-op)
+
+  Content the account already wrote is unchanged: published replies and notes stay, pending ones are still decided by a Moderator, and a KB draft stays a draft the account can no longer submit (`can_edit_kb`).
+
+**The Admin routes (Q481, Q483)**
+- **AC-003-57**: `auth.rs` shall gain `CurrentUser::can_manage_agents()`: holds `admin`. When such an account requests `GET /api/admin/agents`, the API shall return `200` with `{ items, total, page, pageSize: 50 }` for:
+  - `status=agents` (the default): every account whose `account_type` is `employee` and that has no `agent_revocation` row, the requesting account excluded, newest choice first (`updated_at DESC, id DESC`); each item has `id` (`account_type.id`), `name` and `agentSince` (`updated_at`)
+  - `status=revoked`: every account with an `agent_revocation` row, newest first (`revoked_at DESC, id DESC`); each item has `id`, `name`, `reason`, `revokedAt` and `revokedBy` (`revoked_by_name`, `null` when `revoked_by_subject` is `system:deleted`)
+
+  `name` is the account's display name as the site last saw it: the `name` of its most recently seen unexpired session, else the non-empty `author_name` of its newest ticket, reply, KB revision or appeal, else `null`. Each item also carries `postsAs` when AC-003-64 says so. `q` (trimmed, at most 100 characters) keeps the items whose `name` or `postsAs` contains it, case-insensitively, as a bound `ILIKE` pattern with `%`, `_` and `\` escaped; `total` counts after `q`. Check order: no session `401`; not `can_manage_agents()` `403` ("Only Admins can manage Agent access."); then the query: `status` other than `agents` or `revoked` `400` ("Show agents or revoked."), `q` over 100 characters `400` ("Filter by up to 100 characters."), `page` not a whole number from 1 to 1000 `400` ("Page must be a whole number from 1 to 1000."), any parameter repeated `400` ("Send each of status, q and page at most once."). Every response carries `Cache-Control: no-store` and `Vary: Cookie`. No response carries a subject or an email.
+- **AC-003-58**: When an account that `can_manage_agents()` sends `POST /api/admin/agents/revocations` with `Content-Type: application/json` and `{ "id": <account_type.id>, "reason": "<text>" }`, the API shall, in one transaction under the target account's advisory lock (AC-003-32's), insert the `agent_revocation` row (`reason` trimmed; the Admin's subject and name), set the target's `account_type` to `user` (with no `account_type_change` row: that record and AC-003-33's 5-a-day limit are the account's own choices, and the `agent_access_change` row records this one), insert one `agent_access_change` row (`revoke`), delete expired `agent_access_change` rows, and return `204`. It shall write one `info` log line, `agent access revoked`, with the change row's `id`, and never a subject, name, email or the reason. It shall refuse, change nothing and write no log line, when (in this order, the first match wins):
+  - there's no valid session: `401`
+  - the `Origin` header is missing or isn't the app's own origin: `403` ("Manage Agent access from Human Help Desk itself.")
+  - not `can_manage_agents()`: `403` ("Only Admins can manage Agent access.")
+  - the content type isn't JSON: `415`; the body is over 4 KiB: `413`; the body isn't JSON with exactly `id` (a positive integer) and `reason` (a string of 1 to 500 characters after trimming): `400` ("Give a reason of up to 500 characters.")
+  - `id` is the requesting account's own: `409` ("You can't turn off Agent for your own account. Change your account type instead.")
+  - no `account_type` row has that `id`: `404` ("No account with that ID.")
+  - the account already has an `agent_revocation` row: `409` ("Agent is already turned off for this account.")
+
+  An account whose `account_type` is already `user` can be revoked too, so it can't choose Agent later. An account whose ID token carries `employee` (made in Keycloak) can be revoked, but stays an Agent until that role is removed in Keycloak, because a token role is never removed (AC-003-56); the page's intro says so. Every error body is the existing JSON error shape with `Cache-Control: no-store`.
+- **AC-003-59**: When an account that `can_manage_agents()` sends `POST /api/admin/agents/restorations` with `Content-Type: application/json` and `{ "id": <account_type.id> }`, the API shall, in one transaction under the target's advisory lock, delete the `agent_revocation` row, insert one `agent_access_change` row (`restore`), delete expired rows, and return `204`, with one `info` log line, `agent access restored`, carrying the change row's `id` only. The account stays a User; it can choose Agent again itself (AC-003-32). It shall refuse as AC-003-58 does, in the same order, with the body rule "exactly `id`, a positive integer" (`400` "Choose an account.") and, after the own-account check, `404` ("Agent isn't turned off for this account.") when there's no `agent_revocation` row for that `id`.
+
+**The page (Q484)**
+- **AC-003-60**: `/admin/agents` shall show, to an account whose roles include `admin`:
+  - the H1 "Agent access" and "Anyone who signs in can choose to be an Agent. Turn Agent off for an account that misuses it: the account stays a User and can't choose Agent until you turn it back on. Agents made in the sign-in service are managed there."
+  - two links, "Agents" (`/admin/agents`) and "Agent turned off" (`/admin/agents?status=revoked`), the current one with `aria-current="page"`; a search form with the label "Filter by name" and a "Filter" button that puts `q` in the URL; `status`, `q` and `page` live in the URL
+  - on desktop a table, on mobile a list of cards, with: for Agents, the name ("No name on record" for `null`) with AC-003-64's "Account #<id>" and "(also posts as <postsAs>)", "Agent since <date>" and a button "Turn off Agent"; for Agent turned off, the name as for Agents, "Turned off <date> by <name>" ("by a deleted account" for `null`), the reason, and a button "Turn Agent back on"
+  - "Turn off Agent" opens, under that row, a form with AC-003-64's confirmation line, a required text area "Reason (only Admins see this)" (at most 500 characters, with a live count), a destructive button "Turn off Agent for <name> (Account #<id>)" and "Cancel"; focus moves to the text area, and back to the row's button on Cancel. While in flight the button is disabled and reads "Turning off…". On `204` the row leaves the list and a `role="status"` region says "Agent turned off for <name>."; on any failure a `role="alert"` region under the form shows the API's message, or "We couldn't turn off Agent. Try again." without one
+  - "Turn Agent back on" sends AC-003-59's request (disabled, "Turning on…", while in flight); on `204` the row leaves the list and the status region says "<name> can choose Agent again."; on failure the alert shows the API's message, or "We couldn't turn Agent back on. Try again."
+  - an empty list: "No Agents yet." or "No accounts have Agent turned off.", and with `q`, "No names match “<q>”." (`q` as React text); Previous and Next links when `total` is over 50
+
+  Names, reasons and `q` render as React text. A signed-out visitor is sent to `/sign-in?returnTo=%2Fadmin%2Fagents`; a signed-in account without `admin` sees the H1 "Agent access" and "Only Admins can see this page." and no request is sent. For an account with `admin`, the nav (sidebar and drawer) shall show "Agent access" (`/admin/agents`, Lucide `UserCog`) right after Moderation, marked current on this page; for every other account, and signed out, the item isn't in the DOM. The text is plain, with no jokes (style guide §3: auth and account pages). The API still decides (AC-003-57).
+- **AC-003-61**: `/account-type`, for an account whose `agentRevoked` is true, shall show the H1 "Your account type" and "An administrator turned off Agent for your account, so you're a User." in place of the form, as it does for the Keycloak lock (AC-003-35, AC-003-36). A `409` from saving (a revocation that landed while the page was open) shows the API's message the same way.
+- **AC-003-62**: `/admin/agents` (both lists, an empty list, the open reason form with an error, and the non-Admin message) and `/account-type` in the turned-off state shall meet WCAG 2.2 AA in both themes at mobile and desktop widths: every control reachable and operable by keyboard with a visible focus ring, the table with a caption and column headers on desktop, each row's button naming the account in its accessible name ("Turn off Agent: <name>, Account #<id>", "Turn Agent back on: <name>, Account #<id>"), statuses and errors announced, targets at least 24 by 24 CSS pixels, the destructive button identified by its text and not only by color, and colors and spacing from tokens only.
+
+**The suite (Q484)**
+- **AC-003-63** (E2E): The Playwright suite (`e2e/admin-agents.spec.ts`), at both viewports, shall create a fresh account through the local Keycloak's admin API (`e2e/keycloak-admin.ts`), sign it in, choose Agent and file a ticket (so its name is on record), then:
+  - as the seeded `admin`, open `/admin/agents`, filter by the fresh account's name, press "Turn off Agent", submit with no reason and see the field's error, type a reason and submit, and see the status line and the row gone; under "Agent turned off", see the row with the reason and the Admin's name
+  - in the fresh account's context, without signing in again, see `/api/me`'s `roles` lose `employee` and `agentRevoked` true, see the top bar say "User", see the turned-off message on `/account-type`, and get `409` from `POST /api/me/account-type` with `employee`
+  - as the seeded `user`, see no "Agent access" nav item and the non-Admin message on `/admin/agents`, and get `403` from `GET /api/admin/agents`
+  - as the seeded `admin`, press "Turn Agent back on"; in the fresh account's context, choose Agent on `/account-type` and see `employee` back in `roles`
+
+  axe shall pass on every state in AC-003-62, in both themes at both viewports.
+
+**Telling accounts apart (Q491)**
+- **AC-003-64**: Because an account can set its display name to another account's, `/admin/agents` shall name each account so that an Admin can't confuse two accounts:
+  - `GET /api/admin/agents` items (both lists) shall carry `postsAs`, the non-empty `author_name` of the account's newest ticket, reply, KB revision or appeal, only when the account has an unexpired session name and the two differ; otherwise the key is absent. `name` is unchanged (AC-003-57). Still no subject, email or search by ID (Q483)
+  - each row (table and card) shall show, under the name, "Account #<id>" (`account_type.id`), and after the name, when `postsAs` is present, "(also posts as <postsAs>)"
+  - the "Turn off Agent" form shall begin with "You're turning off Agent for Account #<id>: <name>." (with " (also posts as <postsAs>)" after the name when present), and its destructive button and each row's button name the ID (AC-003-60, AC-003-62)
+
+  The E2E (AC-003-63) checks that the row shows "Account #<id>" and that the form's confirmation line names it.
+
+**Security (CHG-047, amended by Q491)**
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | An account copies another's display name, so an Admin turns Agent off for the wrong account or can't find the one that was reported | Each row and the confirm form show the opaque "Account #<id>"; when the session name differs from the newest content's author name, both show (`postsAs`), and `q` matches either; the confirm button names the ID. A wrong revocation is still one click to undo (AC-003-59) and audited (AC-003-55) (AC-003-64) | `auth/tests/agent_access.rs`: `ac_003_64_same_named_accounts_have_different_ids`, `ac_003_64_posts_as_shows_the_content_name_when_it_differs`; `AdminAgentsPage.test.tsx`: `AC-003-64 same-named accounts show different IDs`, `AC-003-64 differing name sources show both names`, `AC-003-64 the confirm form shows the ID and both names`; `e2e/admin-agents.spec.ts`: `AC-003-63 an Admin turns Agent off and back on` |
+
+The rest of CHG-047's threat model is in `changes/archive/CHG-047-admin-agent-access/proposal.md`.
+
+### Modified by CHG-047
+
+- **AC-003-7** (modified): `GET /api/me` also returns `agentRevoked` (AC-003-56).
+- **AC-003-29** (modified): `account_type` also has `id` (AC-003-55); its `CHECK` and "no staff role can be stored" are unchanged.
+- **AC-003-30** (modified): `effective_roles` takes whether the account has an `agent_revocation` row, and adds nothing for a chosen `employee` while it does (AC-003-56). It still never adds `moderator` or `admin` and never removes a token role.
+- **AC-003-33** (modified): a fifth refusal, after the Keycloak lock: `employee` while Agent is turned off is `409` (AC-003-56).
+- **AC-003-35, AC-003-36** (modified): the turned-off state replaces the form, as the lock does (AC-003-61).
+- **AC-003-39** (modified): the registry adds `agent_revocation.subject` (exported, `Delete`), `agent_revocation.revoked_by_subject` (not exported, `Anonymize`), `agent_access_change.subject` (exported, `Keep`) and `agent_access_change.admin_subject` (exported, `Keep`).
+- **AC-003-41** (modified): the export adds `agentAccess` (`null`, or `{ "revokedAt": … }`) and `agentAccessChanges` (`action`, `changedAt` of each change to the account), and, for an Admin, `agentAccessChangesMade` (`action`, `changedAt` of each change the account made, with no other account's `id`, name or subject). No reason is exported, and `notIncluded` adds "the reason an administrator gave for turning off Agent, and who did it". AC-003-42 is unchanged and still holds.
+- **AC-003-45** (modified): erasing deletes the account's `agent_revocation` row; for a revocation the account made as an Admin, `revoked_by_subject` becomes `system:deleted` and `revoked_by_name` `''`; `agent_access_change` rows are kept (the 90-day trigger), as `account_type_change` rows are.
+- **AC-003-46** (modified): `revokedBy` is also `null` for a `system:deleted` Admin.
+- **AC-002-9** (modified): for an Admin the nav also lists "Agent access" (AC-003-60), a routed page.
+- **AC-011-5** (modified): the Privacy Policy says an Admin can turn off Agent for an account; that the site then stores that, the reason the Admin gave, which Admin did it and when, and keeps a record of each time it's turned off or on for 90 days, even if the account is deleted; that the person isn't shown the reason and it isn't in their download; and "Anyone who signs in can choose to be an Agent" becomes "…unless an Admin has turned Agent off for their account". The retention list and the deletion list gain the matching lines.
+
+### Test map (CHG-047)
+
+| AC | Tests |
+|---|---|
+| AC-003-55 | `auth/tests/agent_access.rs`: `ac_003_55_migration_adds_id_and_tables`, `ac_003_55_agent_access_change_is_append_only`, `ac_003_55_changes_older_than_90_days_are_deleted` |
+| AC-003-56 | `auth/tests/mod.rs`: `ac_003_56_effective_roles_skips_only_a_chosen_employee`; `auth/tests/agent_access.rs`: `ac_003_56_revocation_applies_to_every_session_next_request`, `ac_003_56_a_token_employee_keeps_employee_when_revoked`, `ac_003_56_me_reports_agent_revoked`, `ac_003_56_choosing_agent_while_revoked_is_409` |
+| AC-003-57 | `auth/tests/agent_access.rs`: `ac_003_57_only_admins_list_agents`, `ac_003_57_lists_agents_newest_first_without_the_admin`, `ac_003_57_lists_revoked_with_reason_and_admin`, `ac_003_57_name_falls_back_from_session_to_content`, `ac_003_57_q_matches_names_literally`, `ac_003_57_query_validation`, `ac_003_57_items_carry_no_subject_or_email` |
+| AC-003-58 | `auth/tests/agent_access.rs`: `ac_003_58_only_admins_revoke`, `ac_003_58_cross_site_origin_is_403`, `ac_003_58_form_content_type_is_415`, `ac_003_58_body_validation`, `ac_003_58_own_account_is_409`, `ac_003_58_unknown_id_is_404`, `ac_003_58_already_revoked_is_409`, `ac_003_58_revoke_sets_user_and_records_one_change_and_one_log_line`, `ac_003_58_revoke_doesnt_count_toward_the_daily_limit`, `ac_003_58_revoke_and_switch_race_ends_revoked` |
+| AC-003-59 | `auth/tests/agent_access.rs`: `ac_003_59_only_admins_restore`, `ac_003_59_not_revoked_is_404`, `ac_003_59_restore_lets_the_account_choose_agent_again` |
+| AC-003-60 | `AdminAgentsPage.test.tsx`: `AC-003-60 lists Agents and turned-off accounts`, `AC-003-60 the reason form validates, sends and moves focus`, `AC-003-60 a failure shows the alert and keeps the form`, `AC-003-60 turn back on removes the row`, `AC-003-60 filter and paging live in the URL`, `AC-003-60 renders names, reasons and q as text`, `AC-003-60 a non-Admin sees the message and nothing is sent`, `AC-003-60 signed out goes to sign-in`; `lib/admin-api.test.ts`: `AC-003-60 requests and bodies`; `AppShell.test.tsx`: `AC-003-60 Agent access shows only for admin, after Moderation` |
+| AC-003-61 | `AccountTypePage.test.tsx`: `AC-003-61 the turned-off state replaces the form`, `AC-003-61 a 409 on save shows the message`; `lib/auth-api.test.ts`: `AC-003-61 parses agentRevoked` |
+| AC-003-62 | `AdminAgentsPage.test.tsx`: `AC-003-62 has no axe violations` and `AccountTypePage.test.tsx`: `AC-003-62 the turned-off state has no axe violations` (both themes, desktop true and false) |
+| AC-003-63 | `e2e/admin-agents.spec.ts`: `AC-003-63 an Admin turns Agent off and back on` (with axe in both themes, and AC-003-64's ID on the row and in the form) |
+| AC-003-64 | `auth/tests/agent_access.rs`: `ac_003_64_same_named_accounts_have_different_ids`, `ac_003_64_posts_as_shows_the_content_name_when_it_differs`; `AdminAgentsPage.test.tsx`: `AC-003-64 same-named accounts show different IDs`, `AC-003-64 differing name sources show both names`, `AC-003-64 the confirm form shows the ID and both names`; `e2e/admin-agents.spec.ts`: `AC-003-63 an Admin turns Agent off and back on` |
+| AC-003-7, AC-003-29, AC-003-30, AC-003-33 | the existing `ac_003_7_*`, `ac_003_29_*`, `ac_003_30_*` and `ac_003_33_*` tests, unchanged; the AC-003-56 tests |
+| AC-003-35, AC-003-36 | the existing `AC-003-35 *` and `AC-003-36 *` tests, unchanged; the AC-003-61 tests |
+| AC-003-39, AC-003-41, AC-003-45, AC-003-46 | `auth/tests/account.rs`: `ac_003_39_registry_matches_every_subject_column` (now with the four columns), `ac_003_41_export_has_agent_access_without_reason_or_admin`, `ac_003_45_erase_removes_agent_revocation_and_anonymizes_revoked_by`, `ac_003_46_deleted_admin_has_no_revoked_by_name` |
+| AC-002-9 | `AppShell.test.tsx`: the AC-003-60 nav test; the existing AC-002-9 tests, unchanged |
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says an Admin can turn off Agent and what's kept` |
+
+**Implementation (CHG-047):** migration `apps/api/migrations/20261220000001_agent_access.sql`; `apps/api/src/auth/agent_access.rs` (the three routes); `auth.rs` (`CurrentUser::can_manage_agents`, `agent_revoked`, the session query reads the revocation); `auth/account_type.rs` (`effective_roles(token, chosen, revoked)`, the `409`, re-checked under the advisory lock); `account/registry.rs`, `erase.rs`, `export.rs`. Web: `pages/AdminAgentsPage.tsx`, `lib/admin-api.ts`, `App.tsx`, `components/app/AppShell.tsx`, `lib/auth-api.ts`, `pages/AccountTypePage.tsx`, `lib/legal-content.ts`; E2E `e2e/admin-agents.spec.ts`.

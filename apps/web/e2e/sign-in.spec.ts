@@ -28,13 +28,14 @@ test('AC-003-12: signs in as the seeded user through Keycloak, then signs out', 
   expect(me.status()).toBe(200)
   expect(me.headers()['cache-control']).toBe('no-store')
   // CHG-032: the global setup chose User for this account (AC-003-7 as modified). CHG-033: a sign-in just now
-  // is recent (AC-003-43).
+  // is recent (AC-003-43). CHG-047: an account Agent was never turned off for has agentRevoked false (AC-003-7 as modified).
   expect(await me.json()).toEqual({
     name: USER.name,
     email: 'user@hhd.local',
     roles: ['user'],
     accountType: 'user',
     accountTypeLocked: false,
+    agentRevoked: false,
     signedInRecently: true,
   })
   const cookies = await page.context().cookies()
