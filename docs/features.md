@@ -63,6 +63,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-059](#chg-059-the-assignee-in-queue-rows-and-cards) | The assignee in queue rows and cards: an "Assignee" column (cards: an "Assignee:" line) reading "You", the name (Moderators and Admins), "An Agent" or "Unassigned", for every reader, as on Ticket Detail | SPEC-006, AC-006-141 to AC-006-143, and AC-006-12, -15, -87 and -136 (modified) | Shipped |
 | [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Shipped |
 | [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Specced |
+| [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -755,6 +756,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `moderation_edit`; `moderator_edited_at` on `ticket` and `ticket_reply`; `appeal_open`'s check widened; `moderation_appeal.appeal_on`; `edit_approve`, `appeal_restore` and `appeal_keep` decisions (`20261226000001_moderation_edits.sql`)
 - **Tests (planned):** `moderation/edits.rs` unit tests (AC-009-71, AC-009-72), `moderation/tests/edits.rs` (AC-009-71 to AC-009-77, AC-009-81), `moderation/tests/appeals.rs` (AC-009-79), `moderation/tests/retention.rs` (AC-009-76), `auth/tests/account.rs` (AC-003-41, -45), `notifications/tests/mod.rs` (AC-014-2); web `EditForm.test.tsx` and `ModerationPage.test.tsx` (AC-009-81), `ModeratorEditNote.test.tsx`, `NewTicketPage.test.tsx` and `TicketActivity.test.tsx` (AC-009-78), `AppealForm.test.tsx` and `AppealCard.test.tsx` (AC-009-80), `lib/moderation-api.test.ts` (AC-009-72), `NotificationsPage.test.tsx` (AC-014-8), `lib/legal-content.test.ts` (AC-011-5 to -7); E2E: `e2e/moderation-edit.spec.ts` (AC-009-82, with axe in both themes)
 - **Decisions:** Q89, Q90, Q228, Q230, Q262, Q266, Q284, Q312 to Q319, Q378, Q451, Q485, Q560, Q566 (this change next), Q567 (what can be edited, redaction only), Q568 (the original, the record, the rate limit, export and erasure), Q569 (what readers see), Q570 (appeals of edits), Q571 (tests), Q572 (what's left out)
+
+## CHG-062: Page titles, focus and scroll when the page changes
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency, and no page component other than `ServerErrorPage.tsx` changes, so its build shares no code file with the CHG-061 build and can start now.
+
+- **Spec:** SPEC-002, AC-002-33 to AC-002-37
+- **Change:** `changes/CHG-062-page-titles-and-navigation/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/lib/page-title.ts` (`SITE_NAME`, `documentTitle`, the per-route title functions and their parameter checks), `apps/web/src/App.tsx` (a `title` on each `ROUTES` entry; `AppRoutes` passes the page name to the shell), `apps/web/src/components/app/AppShell.tsx` (`document.title`, the polite page-change region, scroll to top on `PUSH`/`REPLACE`, focus to `main` when it was lost, `main` with `tabIndex={-1}`), `apps/web/src/pages/ServerErrorPage.tsx` ("Something Went Wrong")
+- **Data:** none; nothing is stored
+- **Tests (planned):** `apps/web/src/lib/page-title.test.ts` (AC-002-33, AC-002-34), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-33 to AC-002-36), `apps/web/src/pages/ServerErrorPage.test.tsx` (AC-002-34); E2E: `apps/web/e2e/page-changes.spec.ts` (AC-002-37, with axe in both themes)
+- **Decisions:** Q108, Q132, Q209, Q277, Q451, Q494, Q573 (this change next), Q574 (what titles say and where they come from), Q575 (focus, scroll and the announcement), Q576 (tests), Q577 (what's left out)
 
 ## How to keep this current
 
