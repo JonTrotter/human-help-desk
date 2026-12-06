@@ -103,8 +103,19 @@ const progress = (page: Page) => page.getByRole('list', { name: 'Ticket progress
 async function expectNoAxeViolations(page: Page) {
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme })
-    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(background).toBe(themeColor(theme, 'background'))
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe(themeColor(theme, 'background'))
+    // Switching theme on a live page starts color transitions. Let every finite animation settle so axe checks the
+    // colors at rest, not a mid-transition blend (as in admin-agents.spec.ts and account.spec.ts).
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    )
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
     expect(results.violations).toEqual([])
   }
