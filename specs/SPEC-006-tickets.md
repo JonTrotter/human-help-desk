@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q555, Q556, Q557, Q558, Q559]
 ---
 
 # SPEC-006: Tickets
@@ -51,7 +51,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **AC-006-5**: A new ticket shall start in state `new`, with visibility `held` (Q188). It records the author and the creation time.
 - **AC-006-6**: When a client requests `GET /api/tickets/:number`, the API shall return the ticket (number, type, summary, description, affected human, priority, state, created time, and the author's display name) to its author or to an Employee, Moderator or Admin. Anyone else gets `404`, signed in or not, so held tickets aren't revealed. A malformed number also gets `404`.
 
-- **AC-006-12**: When a signed-in visitor requests `GET /api/tickets`, the API shall return a page of tickets, newest first, each with `number`, `type`, `summary`, `priority`, `state`, `createdAt`, and the affected human's display string.
+- **AC-006-12**: When a signed-in visitor requests `GET /api/tickets`, the API shall return a page of tickets, newest first, each with `number`, `type`, `summary`, `priority`, `state`, `createdAt`, and the affected human's display string. *(Modified by CHG-059: each item also carries `assignee` and `assigneeName`, AC-006-141.)*
   - A User (with no staff role) sees only tickets they authored.
   - An Employee, Moderator or Admin sees all tickets.
   - Signed out, the API returns `401`.
@@ -81,7 +81,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - Without `mine`, the scope is unchanged (AC-006-12).
   - The check order is unchanged: signed out returns `401` before any parameter is parsed. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
 
-- **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list:
+- **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list: *(Modified by CHG-059: rows have an "Assignee" column after "State", and cards an "Assignee:" line between the state and the created time, AC-006-142.)*
   - Desktop (1024px and wider) uses a table: a Table Header plus Ticket Rows with the number in mono, a priority chip (`P1`–`P4` in text, never color alone), type, summary, state label and created time.
   - Below 1024px, it uses Ticket Cards with the same data in the same order (design-spec §3).
   - Each item links to `/tickets/:number`.
@@ -319,6 +319,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-044 (2026-12-06): added AC-006-97 to AC-006-104 (internal notes on tickets). Modified AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46; SPEC-009's AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46; SPEC-003's AC-003-41; SPEC-011's AC-011-5. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
 - CHG-046 (2026-12-06): added AC-006-105 to AC-006-108 (the queue's Sort menu and `sort` on `GET /api/tickets`). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
+- CHG-059 (2026-12-06): added AC-006-141 to AC-006-143 (the assignee in queue rows and cards). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-136. Archived in `changes/archive/CHG-059-queue-assignee-column/`.
 
 
 ## Public tickets (CHG-022)
@@ -650,7 +651,7 @@ Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-f
 **The API (Q430)**
 - **AC-006-85**: `GET /api/tickets` shall accept `visibility`, `public` or `private`. `public` limits the rows, `total` and every tab count to tickets with `is_public`; `private` to tickets without it. It's applied in the same SQL `WHERE` as the scope and `q`, as a bound parameter cast to `text` at every use, after `scope_for` has chosen the scope, so it only narrows the scope and never widens it. It combines with `tab`, `q`, `page` and `mine` (both `mine=true` and a visibility apply). Any other value is `400` with "Set visibility to public or private, or leave it out."; a repeated `visibility` is `400` with "Send each of tab, q, page, mine and visibility at most once.", which also becomes the message for every other repeated parameter.
 - **AC-006-86**: Signed out, `visibility` shall be accepted and applied like any other parameter: `public` returns the same page as no visibility, and `private` returns `200` with an empty list, `total` 0 and every count 0. `mine=true` signed out is still `401`, checked first (AC-006-39).
-- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added but `moderation` (AC-006-93): no author or subject. *(Modified by CHG-038.)*
+- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added but `moderation` (AC-006-93) and `assignee` and `assigneeName` (AC-006-141): no author or subject. *(Modified by CHG-038 and CHG-059.)*
 - **AC-006-88**: For a signed-in account without a staff role, `visibility=private` shall return only that account's own tickets that aren't public. No combination of `visibility`, `mine`, `tab`, `q` and `page` shall reveal the existence, count or content of another account's ticket that isn't public (AC-006-14 still holds), and for an Agent, no other account's ticket that isn't `published`.
 
 **The page (Q430, Q431)**
@@ -1459,7 +1460,7 @@ An Agent assigns a published ticket to themself, takes it over, or lets it go, a
   - `me` keeps only tickets whose `assignee_subject` is the caller's subject, sent only as a bind parameter cast to `text`. Signed out, `assignee=me` is `401` with `mine=true`'s body, checked right after `mine` (AC-006-39).
   - `none` keeps only tickets with no assignee, a fixed clause with no bind. Signed out it's accepted, like `visibility`.
 
-  Each is ANDed into `list_where` after the scope, so it only narrows the rows, `total` and every tab count: for every scope and every combination of the other parameters, the tickets listed with `assignee=me` or `assignee=none` are exactly the ones listed without it that are assigned to the caller or to no one. No field is added to any row.
+  Each is ANDed into `list_where` after the scope, so it only narrows the rows, `total` and every tab count: for every scope and every combination of the other parameters, the tickets listed with `assignee=me` or `assignee=none` are exactly the ones listed without it that are assigned to the caller or to no one. The filter adds no field; AC-006-141 adds the assignee to every row, with or without it. *(Modified by CHG-059.)*
 
 **The page (Q539)**
 - **AC-006-137**: Ticket Detail's Details panel shall have an "Assignee" row after "Type", reading "You" (`assignee` is `"you"`), the name (`assigneeName` isn't `null`), "An Agent" (`"agent"` with no name) or "Unassigned" (`null`). When `assignTargets` isn't empty, an "Assignee" control follows the panel's rows:
@@ -1531,3 +1532,70 @@ An Agent assigns a published ticket to themself, takes it over, or lets it go, a
 - **AC-006-35** (modified): Activity also holds assignment entries (AC-006-138).
 - **AC-006-39** (modified): signed out, `assignee=me` is `401` right after `mine`; `assignee=none` applies.
 - **AC-006-129** (modified): the menu row is Show, Assignee (Agents only), Type, Priority, Sort; every menu keeps `assignee`.
+
+## Assignee in the queue (CHG-059)
+
+The queue says who holds each ticket, with the same words and the same rules as Ticket Detail's "Assignee" row (AC-006-133, AC-006-137). Decisions: Q555 to Q559.
+
+**What a queue item says (Q556)**
+- **AC-006-141**: Each item in a `GET /api/tickets` page shall carry, for every reader, signed in or out, taken from the same row as its other fields:
+  - `assignee`: `"you"` when the caller is the ticket's assignee, `"agent"` when another account is, `null` when no one is
+  - `assigneeName`: the stored `assignee_name` when `shows_author_name` (AC-009-30 as modified by CHG-032) allows it for the assignee, so for the assignee themself, Moderators and Admins; otherwise `null`. A ticket whose assignee is `system:deleted` (never written today, since erasure releases, AC-003-45 as modified by CHG-056) gives `null` to every reader.
+
+  Both are exactly what `GET /api/tickets/:number` returns as `assignee` and `assigneeName` for the same caller at the same moment (AC-006-133): one function, `assignee_view(viewer, assignee_subject, assignee_name)` in `tickets.rs`, gives both. No subject is ever sent, and nothing else is added. `list_where`, the counts, `total`, the order and every response header (`Cache-Control: no-store`, `Vary: Cookie`) are unchanged; the two columns come from the `ticket` row the query already reads, with no join.
+
+**What the queue shows (Q557)**
+- **AC-006-142**: `/tickets` shall show each item's assignee to every reader, signed in or out, with the text `assigneeText` gives (AC-006-137): "You", the name, "An Agent" or "Unassigned".
+  - **Desktop (1024 px and wider):** a column "Assignee" after "State" and before "Created". "You" is `text-label` (medium weight), a name or "An Agent" is `text-small`, and "Unassigned" is `text-small` in `muted-foreground`. A long name wraps (`break-words`), it isn't cut, and the table stays within the page at 1024 px.
+  - **Below 1024 px:** the card's last line holds the state, then "Assignee: <text>" (`text-caption`; the word "Assignee:" in `muted-foreground`, the text styled as on desktop), then the created time. It wraps at 390 px with no horizontal scroll.
+  - The text is React text, never HTML, and isn't a link. Color is never the only signal: "You" and "Unassigned" are words. A missing field (an older API) reads as `null`, so "Unassigned".
+  - The skeleton, the empty, error and signed-out states, the tabs, the menus, the filter and pagination are unchanged. Tokens only; axe-clean in both themes at both widths.
+
+**The suite (Q558)**
+- **AC-006-143** (E2E): The Playwright suite (`e2e/queue-assignee.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file an Incident, then sign in as `employee`, open it once it's published, and press "Assign to Me"
+  - on `/tickets?tab=all&q=<number>`, see its row (desktop) or card (mobile) say "You" under or after "Assignee"
+  - sign in as `moderator` and see the same row say "Test Employee" (the seeded `employee`'s display name); sign in as `user` and see it say "An Agent"
+  - sign in as `employee` again, press "Unassign" on the ticket, and see the row say "Unassigned"
+  - run axe (the AC-002-2 tags) on `/tickets?tab=all` with an assigned row shown, in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). The spec finds its ticket by number (`q`), so specs running in parallel with the same seeded accounts don't change what it sees.
+
+### Design
+- **One rule, two places.** `get_ticket` and `fetch_queue` both call `assignee_view`, so the queue and Ticket Detail never disagree about who holds a ticket or who may see the name. `fetch_queue` takes the caller as `Option<&CurrentUser>`.
+- **For every reader, not only Agents.** The Details row is shown to everyone who can read the ticket (Q539), so the column is too.
+- **Names stay where they were.** Moderators and Admins see the name, the assignee sees "You", and everyone else sees "An Agent" (Q258, Q378, Q539).
+- **A column, not an icon; not sortable, not a link** (Q543, Q559).
+- **No join, no index.** `assignee_subject` and `assignee_name` are on `ticket`.
+
+### Security
+No route, write, table or parameter is added; a read is widened by two fields that Ticket Detail already returns to the same reader.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | An Agent's display name crafted to look like a role or markup misleads a Moderator | React text, never HTML, not a link; Users and other Agents never see a name | `TicketQueuePage.test.tsx`: `AC-006-142 a name with markup renders as text` |
+| Information disclosure | The list hands a User, an Agent or a signed-out visitor an assignee's name or subject | `assignee_view` is Ticket Detail's rule; no subject serialized; the scope is unchanged | `tickets/tests/queue_assignee.rs`: `ac_006_141_queue_matches_detail_for_every_reader`, `ac_006_141_names_only_for_assignee_moderators_and_admins`, `ac_006_141_no_subject_in_any_item`, `ac_006_141_scope_unchanged_with_assignee_fields`; `tickets/tests/public.rs`: `ac_006_87_items_carry_is_public_and_nothing_else` |
+| Information disclosure | A shared cache serves one reader's "you" to another | `Cache-Control: no-store` and `Vary: Cookie` on every list response | `ac_006_141_list_stays_no_store_and_varies_on_cookie` |
+| Denial of service | The page query gets slower | Two columns of the row already read; no join | `ac_006_141_queue_columns_read_the_assignee_without_a_join` |
+| Elevation of privilege | The column offers an action | Plain text; the Assignee menu stays Agents-only (AC-006-139) | `AC-006-142 the assignee is text, not a link or control` |
+
+**Accepted:** a reader who can see many tickets learns which are assigned in one page; `assignee=none` already gave that.
+
+### Test map
+
+| AC | Tests |
+|---|---|
+| AC-006-141 | `tickets/tests/queue_assignee.rs`: `ac_006_141_unassigned_is_null_for_every_reader`, `ac_006_141_you_for_the_assignee_and_agent_for_others`, `ac_006_141_names_only_for_assignee_moderators_and_admins`, `ac_006_141_queue_matches_detail_for_every_reader`, `ac_006_141_no_subject_in_any_item`, `ac_006_141_scope_unchanged_with_assignee_fields`, `ac_006_141_release_and_take_over_show_at_once`, `ac_006_141_list_stays_no_store_and_varies_on_cookie`, and the unit tests `ac_006_141_assignee_view_readings`, `ac_006_141_queue_columns_read_the_assignee_without_a_join` |
+| AC-006-142 | `TicketQueuePage.test.tsx`: `AC-006-142 desktop has an Assignee column after State`, `AC-006-142 each reading: You, a name, An Agent, Unassigned`, `AC-006-142 You is medium weight and Unassigned is muted`, `AC-006-142 cards show Assignee between the state and the time`, `AC-006-142 a missing field reads Unassigned`, `AC-006-142 a name with markup renders as text`, `AC-006-142 a long name wraps`, `AC-006-142 the assignee is text, not a link or control`, `AC-006-142 no horizontal scroll at 390 px`, `AC-006-142 has no axe violations, in both themes` (desktop true and false); `lib/tickets-api.test.ts`: `AC-006-142 assigneeText reads a queue item` |
+| AC-006-143 | `e2e/queue-assignee.spec.ts`: `AC-006-143 the queue shows who holds a ticket to each reader`, `AC-006-143 axe on the queue with an assigned row in both themes`, at both viewports |
+| AC-006-12, AC-006-87 | `tickets/tests/public.rs`: `ac_006_87_items_carry_is_public_and_nothing_else`, with `assignee` and `assigneeName` in the key list |
+| AC-006-15 | the AC-006-142 tests; `TicketQueuePage.test.tsx`: `AC-006-15: shows the H1, tabs with counts, a labelled filter and a table on desktop` and `AC-006-15: uses Ticket Cards with the same data below 1024px`, updated for the new column and card line |
+| AC-006-133 | the existing `tickets/tests/assign.rs` AC-006-133 tests, unchanged and passing, now through `assignee_view` |
+| AC-006-136 | the existing AC-006-136 tests; `ac_006_136_filters_limit_rows_total_and_counts`'s last assertion now checks that the filter adds no field rather than that a row has no `assignee` |
+
+### Modified
+
+- **AC-006-12** (modified): each item also carries `assignee` and `assigneeName` (AC-006-141).
+- **AC-006-15** (modified): rows have an "Assignee" column after "State", and cards an "Assignee:" line between the state and the created time (AC-006-142).
+- **AC-006-87** (modified): "Nothing else is added but `moderation` (AC-006-93)" becomes "Nothing else is added but `moderation` (AC-006-93) and `assignee` and `assigneeName` (AC-006-141)".
+- **AC-006-136** (modified): its last sentence, "No field is added to any row.", becomes "The filter adds no field; AC-006-141 adds the assignee to every row, with or without it."
