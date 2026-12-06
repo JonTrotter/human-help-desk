@@ -184,7 +184,7 @@ function usePageChange(pageName: string, mainRef: RefObject<HTMLElement | null>,
     if (lastPath.current === pathname) return
     lastPath.current = pathname
     if (navigationType !== 'POP' && !hash) window.scrollTo(0, 0)
-    // Keyed by the history entry, so two pages in a row with the same name each get a new text node (AC-002-36).
+    // Keyed by the history entry, so two pages in a row with the same name each get a new text node (AC-002-35).
     setAnnouncement({ text: errorShown.current ? ERROR_PAGE_NAME : pageName, key })
     const focused = document.activeElement
     if (!focused || focused === document.body) mainRef.current?.focus({ preventScroll: true })

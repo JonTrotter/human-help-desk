@@ -813,7 +813,7 @@ describe('AppShell page changes (CHG-062)', () => {
     }
   }
 
-  it('AC-002-36 two pages in a row with the same name are both announced', async () => {
+  it('AC-002-35 two pages in a row with the same name are both announced', async () => {
     const user = renderHarness(['/one'])
     const recorder = recordAnnouncements()
     await user.click(screen.getByRole('button', { name: 'Same one' }))
@@ -825,7 +825,7 @@ describe('AppShell page changes (CHG-062)', () => {
     expect(announcement().children).toHaveLength(0)
   })
 
-  it('AC-002-36 Back and hash links announce as before', async () => {
+  it('AC-002-35 Back and hash links announce as before', async () => {
     const user = renderHarness(['/same/1', '/same/2'])
     const recorder = recordAnnouncements()
     // Back to a page with the same name: announced again, scroll left to the browser.
