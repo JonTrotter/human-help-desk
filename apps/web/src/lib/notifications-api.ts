@@ -5,13 +5,17 @@ export const NOTIFICATIONS_CHANGED_EVENT = 'hhd:notifications-changed'
 
 export type NotificationItem = {
   id: string
-  kind: 'state' | 'reply' | 'decision'
+  kind: 'state' | 'reply' | 'decision' | 'assignment'
   ticketNumber: string
   at: string
   unread: boolean
   toState?: string
   decision?: 'approve' | 'reject' | 'make_public' | 'take_down' | 'appeal_overturn' | 'appeal_uphold'
   itemKind?: 'ticket' | 'reply' | 'note'
+  /** About a ticket assigned to you (AC-014-13, CHG-058). */
+  assigned: boolean
+  /** Who acted, as a role, only when `assigned` (AC-014-13). */
+  by?: 'requester' | 'agent'
 }
 
 export type NotificationsList = { items: NotificationItem[]; unread: number }

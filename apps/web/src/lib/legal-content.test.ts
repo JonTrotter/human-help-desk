@@ -348,8 +348,10 @@ describe('Privacy Policy notifications (CHG-051)', () => {
     const doc = LEGAL_DOCUMENTS.privacy
     const section = (id: string) => JSON.stringify(doc.sections.find((s) => s.id === id))
     expect(section('what-we-store')).toContain(
-      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. We don’t store notifications',
+      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days.',
     )
+    // CHG-058 put the assignee sentence between these two (AC-011-5 as modified).
+    expect(section('what-we-store')).toContain('We don’t store notifications')
     expect(section('what-we-store')).toContain('we store which ones you’ve read, and when.')
     expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
     expect(section('retention')).toContain('Which notifications you’ve read: 30 days.')
@@ -378,5 +380,26 @@ describe('Privacy Policy theme choice (CHG-055)', () => {
     )
     expect(text).toContain('ticket assignments')
     expect(text).toContain('Tickets assigned to you are unassigned at once.')
+  })
+})
+
+describe('Privacy Policy assignee notifications (CHG-058)', () => {
+  it('AC-011-5 the policy says assignees are notified, take-overs name no one, and what\'s stored and erased', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const section = (id: string) => JSON.stringify(privacy.sections.find((s) => s.id === id))
+    expect(section('what-we-store')).toContain(
+      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. If a ticket is assigned to you, you also see when the requester or another Agent replies to it or changes its state, and when another Agent takes it over from you.',
+    )
+    expect(section('what-we-store')).toContain(
+      'and when you assign a ticket to yourself or unassign it (if you take one over, we also store which account held it before):',
+    )
+    expect(section('who-can-see-it')).toContain(
+      'Moderators and Admins also see your name. If you take over a ticket from another Agent, they’re told that an Agent took it over, never who.',
+    )
+    expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
+    expect(section('your-choices')).toContain(
+      'Tickets assigned to you are unassigned at once. Records of tickets taken over from you no longer point to your account.',
+    )
+    expect(privacy.updated).toBe('2026-12-06')
   })
 })
