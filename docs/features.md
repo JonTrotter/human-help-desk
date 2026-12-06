@@ -57,6 +57,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
+| [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -686,6 +687,19 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 - **Data:** none on the server. The browser keeps `hhd.theme` (`"light"` or `"dark"`) only while it differs from the system setting.
 - **Tests:** `lib/theme.test.ts` (AC-002-28), `lib/theme-init.test.ts` (AC-002-29), `components/app/ThemeToggle.test.tsx` (AC-002-30), `components/app/AppShell.test.tsx` (AC-002-31), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/theme.spec.ts` (AC-002-32, with axe in both themes)
 - **Decisions:** Q108, Q124, Q182, Q208, Q209, Q268, Q451, Q492 to Q496, Q507, Q510, Q531 (this change next), Q532 (the choice and its storage), Q533 (the toggle and where it sits), Q534 (tests), Q535 (what's left out)
+
+## CHG-056: Agents assign tickets to themselves
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. It builds on CHG-055's edits to `lib/legal-content.ts` and SPEC-011 (PR #177, merged).
+
+- **Spec:** SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-056-staff-assignment/`
+- **API (planned):** `POST /api/tickets/:number/assignee` (`{ action: "take" | "release", from }`); `assignee`, `assigneeName`, `assignmentId`, `assignTargets` and `assignmentChanges` on `GET /api/tickets/:number`; `assignee=me|none` on `GET /api/tickets`
+- **Backend (planned):** `tickets/assign.rs` (the route, `assign_targets`), `tickets.rs` (the detail fields, `ListQuery.assignee`, `parse_list_query`, `list_where`), `account/export.rs`, `account/erase.rs`
+- **Frontend (planned):** `pages/ticket/AssignmentControl.tsx` ("Assign to Me", "Unassign"), `pages/TicketPage.tsx` (the "Assignee" Detail Row), `pages/ticket/TicketActivity.tsx` ("Assigned." and "Unassigned." entries), `pages/TicketQueuePage.tsx` (the "Assignee" menu for Agents), `lib/tickets-api.ts` (`assignTicket`, `QUEUE_ASSIGNEES`), `lib/legal-content.ts`
+- **Data (planned):** `ticket.assignee_subject` and `ticket.assignee_name`, `ticket_assignment_change` (`20261224000001_ticket_assignment.sql`)
+- **Tests (planned):** `tickets/assign.rs` (AC-006-132), `tickets/tests/assign.rs` (AC-006-132 to AC-006-135), `tickets/tests/mod.rs` and `tickets/tests/public.rs` (AC-006-136), `auth/tests/account.rs` (AC-003-41, -45, -46), `pages/ticket/AssignmentControl.test.tsx` (AC-006-137), `TicketActivity.test.tsx` (AC-006-138), `TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-137, AC-006-139), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-assignment.spec.ts` (AC-006-140, with axe in both themes)
+- **Decisions:** Q89, Q116, Q204, Q221, Q229, Q266, Q371, Q451, Q464, Q469, Q499 to Q504, Q506, Q508, Q515, Q527 to Q529, Q537 (this change next), Q538 (who may assign and the route), Q539 (what readers see), Q540 (the queue filter), Q541 (storage, export, erasure and the policy), Q542 (tests), Q543 (what's left out)
 
 ## How to keep this current
 
