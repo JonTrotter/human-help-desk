@@ -643,6 +643,45 @@ async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
     .await
 }
 
+/// A revoke racing an erasure of the Admin making it (PR #146's security review): the revoke has passed the
+/// session check and waits for the Admin's own lock, which the erasure holds. Once the erasure commits, the
+/// Admin's sessions are gone, so the revoke answers `401` and writes no `agent_revocation` row carrying the
+/// erased Admin's subject, which the erasure would otherwise have missed (AC-003-45).
+#[tokio::test]
+async fn ac_003_58_revoke_racing_the_admins_erasure_leaves_no_revoked_by() {
+    with_harness(ORIGIN, |h| async move {
+        let (_, id) = agent(&h).await;
+        let admin = h.admin().await;
+        let mut tx = h.pool.begin().await.unwrap();
+        crate::account::lock(&mut tx, "admin-1").await.unwrap();
+        let eraser: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
+        let revoke = h.revoke(&admin, id, "race");
+        tokio::pin!(revoke);
+        let mut blocked = false;
+        for _ in 0..600 {
+            let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut revoke).await;
+            assert!(early.is_err(), "the revoke must wait for the Admin's lock");
+            let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))")
+                .bind(eraser)
+                .fetch_one(&h.pool)
+                .await
+                .unwrap();
+            if waiting == 1 {
+                blocked = true;
+                break;
+            }
+        }
+        assert!(blocked, "the revoke never waited on the Admin's lock");
+        crate::account::erase::erase(&mut tx, "admin-1").await.unwrap();
+        tx.commit().await.unwrap();
+        let r = revoke.await;
+        assert_eq!(err(&r), (StatusCode::UNAUTHORIZED, Some("You're not signed in. Sign in and try again.")));
+        assert_eq!(h.count("SELECT count(*) FROM agent_revocation").await, 0, "no revocation by the erased Admin");
+        assert_eq!(h.count("SELECT count(*) FROM agent_access_change").await, 0);
+    })
+    .await
+}
+
 // ---- AC-003-59 ----
 
 #[tokio::test]
