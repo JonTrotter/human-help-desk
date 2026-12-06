@@ -208,8 +208,14 @@ async fn checks(auth: &Auth, headers: &HeaderMap, body: Body) -> Result<(String,
     Ok((user.subject, bytes))
 }
 
-/// Takes the account lock, re-reads the session, runs `insert` with the subject as `$1`, and prunes (AC-014-4).
-async fn mark(pool: &PgPool, subject: &str, insert: &str, kinds: Vec<String>, ids: Vec<i64>) -> Result<Marked, sqlx::Error> {
+/// Takes the account lock, re-reads the session, runs `insert` with the subject as `$1` and, when `ids` is given,
+/// its kinds and ids as `$2` and `$3`, then prunes (AC-014-4).
+async fn mark(
+    pool: &PgPool,
+    subject: &str,
+    insert: &str,
+    ids: Option<(Vec<String>, Vec<i64>)>,
+) -> Result<Marked, sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::account::lock(&mut tx, subject).await?;
     // Erasure (AC-003-45) takes the same lock and deletes the sessions.
@@ -221,7 +227,7 @@ async fn mark(pool: &PgPool, subject: &str, insert: &str, kinds: Vec<String>, id
         return Ok(Marked::SignedOut);
     }
     let mut q = sqlx::query(insert).bind(subject);
-    if insert.contains("$2") {
+    if let Some((kinds, ids)) = ids {
         q = q.bind(kinds).bind(ids);
     }
     let n = q.execute(&mut *tx).await?.rows_affected();
@@ -260,7 +266,7 @@ async fn read(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Body) -> 
          JOIN unnest($2::text[], $3::bigint[]) AS u(kind, id) ON u.kind = f.kind AND u.id = f.src_id \
          ON CONFLICT DO NOTHING"
     );
-    marked(mark(pool, &subject, &insert, kinds, ids).await)
+    marked(mark(pool, &subject, &insert, Some((kinds, ids))).await)
 }
 
 /// `POST /api/notifications/read-all` (AC-014-5). Any body up to 4 KiB is ignored.
@@ -278,7 +284,7 @@ async fn read_all(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Body)
          ON CONFLICT DO NOTHING",
         unread_feed()
     );
-    marked(mark(pool, &subject, &insert, Vec::new(), Vec::new()).await)
+    marked(mark(pool, &subject, &insert, None).await)
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {

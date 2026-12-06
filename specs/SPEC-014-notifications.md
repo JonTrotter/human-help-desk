@@ -96,8 +96,8 @@ Nothing on the site told a person that something happened to their ticket or to 
 
 **The suite (Q514)**
 - **AC-014-10** (E2E): The Playwright suite (`e2e/notifications.spec.ts`), at both viewports, shall:
-  - sign in as `user` and file a ticket with a unique summary, then sign in as `employee`, open it once it's published, add a reply, and change its state to "In Progress" (CHG-050's controls)
-  - sign in as `user` again, see the bell named "Notifications, 2 unread" with the badge "2", open it, and see "An Agent changed <number> to In Progress." and "An Agent replied to <number>.", each marked "New"
+  - sign in as a fresh `user`-role account the spec creates for itself (`createFreshAccount`, deleted afterwards), so other specs filing tickets as the seeded `user` in parallel can't add to its feed, and file a ticket with a unique summary, then sign in as `employee`, open it once it's published, add a reply, and change its state to "In Progress" (CHG-050's controls)
+  - sign in as that account again, see the bell named "Notifications, 2 unread" with the badge "2", open it, and see "An Agent changed <number> to In Progress." and "An Agent replied to <number>.", each marked "New"
   - activate the state item, land on the ticket, and see the bell named "Notifications, 1 unread"
   - go back to `/notifications`, press "Mark all as read", see no "New" badge, focus on the H1, and the bell named "Notifications"
   - signed out, see no bell, and on `/notifications` land on the Sign in page

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { createFreshAccount, deleteAccount } from './keycloak-admin'
 
 // SPEC-014 (CHG-051, AC-014-10): notifications, against `docker compose up` with Keycloak.
 // The seeded accounts and their passwords come from deploy/keycloak/hhd-realm.json (local only).
@@ -16,6 +17,12 @@ async function signIn(page: Page, who: { username: string; password: string }) {
   await page.locator('#username').fill(who.username)
   await page.locator('#password').fill(who.password)
   await page.locator('#kc-login').click()
+  // The fresh requester chooses its account type on its first sign-in (AC-003-31).
+  await expect(page).toHaveURL(/\/(tickets|account-type\?returnTo=%2Ftickets)$/)
+  if (new URL(page.url()).pathname === '/account-type') {
+    await page.getByRole('radio', { name: /^User/ }).check()
+    await page.getByRole('button', { name: 'Continue' }).click()
+  }
   await expect(page).toHaveURL(/\/tickets$/)
 }
 
@@ -61,18 +68,23 @@ const bell = (page: Page) => page.locator('header [data-notification-bell]')
 
 test.describe.configure({ mode: 'serial' })
 
+// The bell counts exactly the requester's unread items, so the requester is a fresh account per project and run:
+// other specs file tickets as the seeded `user` in parallel workers and would add to its feed.
+let requester: { username: string; password: string; id: string } | undefined
 let number = ''
+
+test.beforeAll(async () => {
+  requester = await createFreshAccount()
+})
+
+// The fresh Keycloak account is removed however the tests end (issue #109), as home-my-tickets.spec.ts does.
+test.afterAll(async () => {
+  if (requester) await deleteAccount(requester.id)
+})
 
 test('AC-014-10 a requester hears about a reply and a state change', async ({ page }) => {
   test.setTimeout(180_000)
-  await signIn(page, USER)
-  // Earlier specs reply to `user`'s tickets, so start from nothing unread (AC-014-5's endpoint).
-  const status = await page.evaluate(() =>
-    fetch('/api/notifications/read-all', { method: 'POST', credentials: 'same-origin' }).then((r) => r.status),
-  )
-  expect(status).toBe(200)
-  await page.goto('/tickets')
-  await expect(bell(page)).toHaveAttribute('aria-label', 'Notifications')
+  await signIn(page, requester!)
   number = await fileIncident(page, `Notifications ${Date.now()}`)
   await signIn(page, EMPLOYEE)
   await openActions(page, number)
@@ -82,7 +94,7 @@ test('AC-014-10 a requester hears about a reply and a state change', async ({ pa
   await page.getByRole('button', { name: 'Change State' }).click()
   await expect(page.getByTestId('ticket-state-badge')).toHaveText('In Progress')
 
-  await signIn(page, USER)
+  await signIn(page, requester!)
   // The reply shows once moderation publishes it.
   await expect(async () => {
     await page.goto('/tickets')
@@ -100,7 +112,7 @@ test('AC-014-10 a requester hears about a reply and a state change', async ({ pa
 
 test('AC-014-10 opening one and marking all read update the bell', async ({ page }) => {
   test.setTimeout(120_000)
-  await signIn(page, USER)
+  await signIn(page, requester!)
   await page.goto('/notifications')
   await page.getByRole('link', { name: `An Agent changed ${number} to In Progress.` }).click()
   await expect(page).toHaveURL(new RegExp(`/tickets/${number}$`))

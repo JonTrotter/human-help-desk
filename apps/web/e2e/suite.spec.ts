@@ -10,8 +10,7 @@ const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', imp
 test('AC-002-1: npm run e2e runs Playwright once, in Chromium only, against BASE_URL', async ({ page, baseURL, browserName }) => {
   expect(pkg.scripts.e2e).toBe('playwright test')
   expect(browserName).toBe('chromium')
-  // Both viewports, plus the same two for notifications.spec.ts, which runs after the rest (CHG-051).
-  expect(config.projects?.map((p) => p.use?.defaultBrowserType)).toEqual(['chromium', 'chromium', 'chromium', 'chromium'])
+  expect(config.projects?.map((p) => p.use?.defaultBrowserType)).toEqual(['chromium', 'chromium'])
   expect(baseURL).toBe(process.env.BASE_URL ?? 'http://localhost:8080')
 
   const response = await page.goto('/api/health')
