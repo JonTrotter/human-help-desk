@@ -937,5 +937,104 @@ describe('Ticket Queue: the Type and Priority menus (SPEC-006, CHG-054)', () => 
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
     expect(await axe(container)).toHaveNoViolations()
   })
-})
 
+  const AGENT = { name: 'Andy Agent', email: 'agent@hhd.local', roles: ['employee'] }
+  const assigneeMenu = () => screen.findByRole('combobox', { name: 'Assignee' })
+  const menuNames = () =>
+    within(screen.getByTestId('queue-menus'))
+      .getAllByRole('combobox')
+      .map((c) => document.querySelector(`label[for="${c.id}"]`)?.textContent)
+
+  it('AC-006-139 Agents see the Assignee menu after Show', async () => {
+    me = AGENT
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('table')
+    const menu = await assigneeMenu()
+    expect(menuNames()).toEqual(['Show', 'Assignee', 'Type', 'Priority', 'Sort'])
+    expect(within(menu).getAllByRole('option').map((o) => [o.getAttribute('value'), o.textContent])).toEqual([
+      ['', 'Anyone'],
+      ['me', 'Assigned to me'],
+      ['none', 'Unassigned'],
+    ])
+    expect(menu).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it.each([['user'], ['moderator'], ['admin'], [null]])('AC-006-139 others see no menu and send no assignee (%s)', async (role) => {
+    me = role ? { ...ME, roles: [role] } : null
+    renderAt('/tickets?tab=all&assignee=me')
+    await screen.findByRole('table')
+    await typeMenu()
+    expect(screen.queryByRole('combobox', { name: 'Assignee' })).toBeNull()
+    expect(listCalls().length).toBeGreaterThan(0)
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it('AC-006-139 choosing updates the URL and keeps focus', async () => {
+    const user = userEvent.setup()
+    me = AGENT
+    total = 45
+    renderAt('/tickets?tab=all&type=change&page=2')
+    await screen.findByRole('table')
+    await user.selectOptions(await assigneeMenu(), 'Assigned to me')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=me&type=change'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&type=change&assignee=me'))
+    expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveFocus()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Assignee' }), 'Unassigned')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=none&type=change'))
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=me&type=change'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Assignee' }), 'Anyone')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&type=change'))
+  })
+
+  it('AC-006-139 links and other menus keep assignee', async () => {
+    const user = userEvent.setup()
+    me = AGENT
+    total = 45
+    renderAt('/tickets?assignee=none')
+    await screen.findByRole('table')
+    await assigneeMenu()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved&assignee=none')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P1 · Critical')
+    await waitFor(() => expect(location).toBe('/tickets?assignee=none&priority=P1'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('assignee')).toBe('none'))
+  })
+
+  it('AC-006-139 unknown values are Anyone', async () => {
+    me = AGENT
+    renderAt('/tickets?tab=all&assignee=agent-2')
+    await screen.findByRole('table')
+    expect(await assigneeMenu()).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it('AC-006-139 empty filtered list line', async () => {
+    me = AGENT
+    total = 0
+    renderAt('/tickets?tab=all&assignee=me')
+    expect(await screen.findByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-139 has no axe violations with every menu shown (desktop %s, %s)', async (wide, theme) => {
+    me = AGENT
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container } = renderAt('/tickets?tab=all&assignee=me&type=change&priority=P1')
+      await assigneeMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+})

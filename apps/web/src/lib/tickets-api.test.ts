@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchTicketQueue, QUEUE_PRIORITIES, QUEUE_SORTS, QUEUE_TYPES, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
+import { assignTicket, assigneeText, fetchTicketQueue, QUEUE_ASSIGNEES, QUEUE_PRIORITIES, QUEUE_SORTS, QUEUE_TYPES, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -129,5 +129,40 @@ describe('stateSteps (CHG-048)', () => {
     expect(stateSteps.length).toBe(1)
     expect(stateSteps('triaged')).toEqual(stateSteps('triaged'))
     for (const step of stateSteps('triaged')!) expect(Object.keys(step).sort()).toEqual(['label', 'status'])
+  })
+
+  it('AC-006-137 assignTicket posts action and from', async () => {
+    const change = { id: 9, action: 'take', actorName: 'Andy', at: '2026-12-06T10:00:00Z' }
+    const fetchMock = vi.fn(async () => json(200, { assignee: 'you', assignmentChange: change }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await assignTicket('INC0000001', 'take', null)).toEqual(change)
+    await assignTicket('INC0000001', 'release', 9)
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([u, init]) => [u, init.method, init.body])).toEqual([
+      ['/api/tickets/INC0000001/assignee', 'POST', '{"action":"take","from":null}'],
+      ['/api/tickets/INC0000001/assignee', 'POST', '{"action":"release","from":9}'],
+    ])
+    expect(assigneeText({ assignee: 'you', assigneeName: 'Andy' })).toBe('You')
+    expect(assigneeText({ assignee: 'agent', assigneeName: 'Andy' })).toBe('Andy')
+    expect(assigneeText({ assignee: 'agent', assigneeName: null })).toBe('An Agent')
+    expect(assigneeText({ assignee: null, assigneeName: null })).toBe('Unassigned')
+  })
+
+  it('AC-006-139 fetchTicketQueue sends assignee only when set', async () => {
+    expect(QUEUE_ASSIGNEES.map((a) => [a.value, a.label])).toEqual([
+      ['me', 'Assigned to me'],
+      ['none', 'Unassigned'],
+    ])
+    const page = { tickets: [], total: 0, page: 1, pageSize: 20, counts: { open: 0, resolved: 0, all: 0 } }
+    const fetchMock = vi.fn(async () => json(200, page))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchTicketQueue({ tab: 'all', page: 1 })
+    await fetchTicketQueue({ tab: 'all', page: 1, assignee: 'me' })
+    await fetchTicketQueue({ tab: 'open', page: 1, type: 'change', assignee: 'none' })
+    expect(fetchMock.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      '/api/tickets?tab=all&page=1',
+      '/api/tickets?tab=all&page=1&assignee=me',
+      '/api/tickets?tab=open&page=1&type=change&assignee=none',
+    ])
   })
 })
