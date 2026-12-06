@@ -72,18 +72,22 @@ const FORMAT_CHARS: &[(char, char)] = &[
 
 /// Other scalars that draw as nothing or as a blank but aren't `Cf` or whitespace: the combining grapheme joiner,
 /// Khmer's inherent vowels, Mongolian's variation selectors, the Hangul fillers, the blank braille pattern and the
-/// variation selectors, which can also carry hidden bytes ("emoji smuggling"). Review of #240.
+/// variation selectors, which can also carry hidden bytes ("emoji smuggling"). With `FORMAT_CHARS` this covers all of
+/// Unicode's `Default_Ignorable_Code_Point`, reserved ones included (U+2065, U+FFF0–FFF8, U+E0000–E0FFF), since
+/// renderers draw those as nothing too. Review of #240.
 const INVISIBLE_CHARS: &[(char, char)] = &[
     ('\u{034F}', '\u{034F}'),
     ('\u{115F}', '\u{1160}'),
     ('\u{17B4}', '\u{17B5}'),
     ('\u{180B}', '\u{180D}'),
     ('\u{180F}', '\u{180F}'),
+    ('\u{2065}', '\u{2065}'),
     ('\u{2800}', '\u{2800}'),
     ('\u{3164}', '\u{3164}'),
     ('\u{FE00}', '\u{FE0F}'),
     ('\u{FFA0}', '\u{FFA0}'),
-    ('\u{E0100}', '\u{E01EF}'),
+    ('\u{FFF0}', '\u{FFF8}'),
+    ('\u{E0000}', '\u{E0FFF}'),
 ];
 
 fn is_format(c: char) -> bool {
@@ -453,7 +457,9 @@ mod tests {
             assert_eq!(fold(&format!("x{lo}{hi}y"), 50), "xy", "{lo:?}..={hi:?}");
         }
         assert_eq!(fold("Reboot\u{E0169}\u{E0167}\u{E016E} now\u{FE0F}", 50), "Reboot now");
-        for c in ['\u{034E}', '\u{17B3}', '\u{17B6}', '\u{2801}', '\u{FE10}', '\u{E01F0}'] {
+        // Reserved default-ignorables, which renderers also draw as nothing, can't carry a payload either.
+        assert_eq!(fold("Wait\u{E0080}\u{E01F0}\u{E0FFF}\u{FFF4}\u{2065} 7", 50), "Wait 7");
+        for c in ['\u{034E}', '\u{17B3}', '\u{17B6}', '\u{2801}', '\u{FE10}', '\u{FFEF}', '\u{E1000}'] {
             assert!(!is_invisible(c), "{c:?}");
         }
         let r = reference(3, "Re\u{200B}boot", "\u{202E}Swap", "Wait\u{2066} 7\u{2069}");
