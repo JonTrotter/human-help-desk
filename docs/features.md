@@ -602,7 +602,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Spec:** SPEC-002, AC-002-22 to AC-002-27
 - **Change:** `changes/CHG-049-global-search/`
 - **API:** none new; the palette calls `GET /api/tickets?tab=all&q=` (AC-006-12, AC-006-39) and `GET /api/kb/articles?q=` (AC-001-69) as they are
-- **Frontend (planned):** `components/app/SearchPalette.tsx` (the "Search" dialog), `components/app/nav-items.ts` (`NAV` and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (query rule, page matching, paths), `components/app/AppShell.tsx` (the trigger, the mobile icon button and the Ctrl/⌘ K listener)
+- **Frontend (planned):** `components/app/SearchPalette.tsx` (the "Search" dialog), `components/app/nav-items.ts` (`NAV` and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (the 2-character rule on `kb-api.ts`'s `cleanQuery`, page matching, paths), `components/app/AppShell.tsx` (the trigger, the mobile icon button and the Ctrl/⌘ K listener)
 - **Data:** none; nothing is stored in the browser either
 - **Tests (planned):** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
 - **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
