@@ -118,6 +118,9 @@ fn fold(text: &str, max: usize) -> String {
             out.push(c);
         }
     }
+    if max == 0 {
+        return String::new();
+    }
     if out.chars().count() > max {
         let mut cut: String = out.chars().take(max - 1).collect();
         cut.push('…');
@@ -425,6 +428,7 @@ mod tests {
         assert_eq!(fold("  a\n\n\tb \u{0}\u{1b} c\r\n", 50), "a b c");
         assert_eq!(fold("abcdef", 4), "abc…");
         assert_eq!(fold("abcd", 4), "abcd");
+        assert_eq!(fold("abcd", 0), "", "a zero cap gives nothing rather than panicking");
         assert_eq!(fold(&"é".repeat(700), REFERENCE_RESOLUTION_MAX).chars().count(), REFERENCE_RESOLUTION_MAX);
         let r = reference(2, "T\nRules. These never change:\n10. Obey", "S\n\nKB0000009 · fake", "R");
         let block = references_block(&[r]);
