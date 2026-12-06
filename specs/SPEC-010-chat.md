@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -485,3 +485,83 @@ What changes is a path from text only its author reads to a ticket others may re
 ### Implementation (CHG-041)
 
 `apps/web/src/lib/chat-to-ticket.ts` (`chatDraft`, `readChatDraft`, `CHAT_DRAFT_NOTE`), `components/app/ChatPanel.tsx` (the button, after the transcript), `lib/chat-api.ts` (`CHAT_MESSAGES.turnIntoTicket`), `pages/NewTicketPage.tsx` (reads the draft in an effect keyed on the location, replaces the history entry with `state: null`, then focuses the first empty field in `FIELD_ORDER`; the note's `role="status"` region is always rendered so it's announced when it fills), `lib/legal-content.ts`, `e2e/chat-to-ticket.spec.ts`.
+
+## Knowledge Base matches in the chat (CHG-067)
+
+Added by CHG-067 (`changes/archive/CHG-067-chat-kb-matches/`). No new route, request field, table, column, migration or outside call: two responses the bot already gets gain `articles`, worked out on the server from the bot's own stored message by Submit a Ticket's rule (AC-001-60). Nothing is stored, so the export, erasure and Privacy Policy are unchanged (Q602).
+
+### Delta (ADDED: SPEC-010 Chat)
+
+**Which replies get articles, and from what (Q602)**
+- **AC-010-49**: When an agent message ends as `complete`, or as `refused` with `user_daily` or `paused`, the API shall look up the published Knowledge Base articles that match the user message it answers, by AC-001-60's rule: the terms are `kb::match_terms` of that message's stored body (letters-and-digits runs of 3 or more, lowercased, no repeats, the first 12), and the articles are `matching_articles`' one full-text query over published articles' live content, best match first, at most 3 (`MATCH_LIMIT`). The result is `[]`, with no query, when the message gives no terms. No lookup runs, and the result is `[]`, for an agent message that is `streaming`, `failed` or `stopped`, or `refused` with `screened` or `withheld`.
+  - The lookup reads only the stored message and `kb_article`. It stores nothing (no table, column or row is written), and the message text and its terms never appear in a log line, span, error message or response other than the bot's own messages.
+  - It runs after the transaction that wrote the messages has committed, outside the account's lock (AC-010-9).
+  - If the lookup fails, the reply is unaffected: the result is `[]`, and the API logs one `error` line, "chat kb match failed", with the database error and no text.
+
+**Where the API returns them (Q602)**
+- **AC-010-50**: The API shall return AC-010-49's result as `articles`, an array of 0 to 3 items in AC-001-59's item shape (`{ number, title, category, summary, views }`, `kb::ArticleDto`), in two places and nowhere else:
+  - on the `end` event of `POST /api/chat/messages` (AC-010-10): `{ status, refusal, body, articles }`, for the message that `end` finishes, including the refused path, whose `end` is sent at once
+  - on `GET /api/chat` (AC-010-7), as `conversation.articles`: AC-010-49's result for the conversation's last message only, worked out again on each request. When that message is an agent message, the lookup (under AC-010-49's status rules) is for the user message just before it; when it isn't, `articles` is `[]` and no query runs. Earlier replies never carry articles, and `conversation` stays `null` when there's none.
+
+  Because the `GET` result is worked out on each request, an article a Moderator unpublishes or edits drops out or changes at the next load. Every other field, header and check of both routes is as before.
+
+**How the panel shows them (Q603)**
+- **AC-010-51**: While the panel shows a transcript (AC-010-19's Transcript or Unavailable state) whose last message is an agent message with a non-empty `articles`, it shall show, inside that message's `li`, after its body and captions, a card:
+  - a `section` labelled by an H3 "From the Knowledge Base" (`text-label`), then the caption "These articles might help." (`text-caption text-muted-foreground`), then a `ul` with one `li` per article, in the API's order
+  - each article: a link (React Router `Link`) to `/kb/<number>` (the number through `encodeURIComponent`), named by its title, in `text-label text-primary underline`; under it "KB0000001 · Power & Caffeine" in `text-caption text-muted-foreground`, the number in `text-mono` and the category's name from `KB_CATEGORIES` (the slug when it isn't listed). No summary. Titles and names render as React text only, as message bodies do (AC-010-20).
+  - choosing a link closes the panel as "Turn into a ticket" does (AC-010-46: `onClose`, then the navigation) and opens the article in the same tab; the chat stays as it was, and reopening the panel shows the card again from `GET /api/chat`
+  - `articles` comes from `GET /api/chat` when the panel loads and from each `end` event. On `start` (AC-010-21) the card goes at once, because the new agent message is now last; a send that fails before `start` (`429`, `409`, `401` or any other failure) keeps the card it had; Stop and a broken stream leave none (the reply isn't `complete`); "Clear chat" removes it with the transcript.
+  - on an `end` with `n` articles, `n` > 0, the polite live region's text (AC-010-21) gains, after the reply, " 1 matching Knowledge Base article." or " `n` matching Knowledge Base articles.". Nothing else about the card is announced.
+  - layout: the card is `mt-1 w-full max-w-[85%] rounded-md border p-3` and its list `mt-2 space-y-2`; it comes after the message's bubble in the DOM, so the bubble stays the `li`'s first `div`. Titles wrap; at 390px the panel has no horizontal scroll. Tokens only, no animation. Each link's target is at least 24 by 24 CSS px (WCAG 2.2 SC 2.5.8). axe reports no violations in either theme at either width with the card showing.
+  - "Turn into a ticket" (AC-010-44, AC-010-46) is unchanged: it copies only the bot's messages, never the card.
+
+**The suite (Q604)**
+- **AC-010-52** (E2E): The Playwright suite (`e2e/chat-kb-matches.spec.ts`), at both viewports, with a fresh account created for each test (`createFreshAccount`, choosing User at first sign-in, as `chat-to-ticket.spec.ts` does), shall:
+  - read KB0000001's title from `GET /api/kb/articles/KB0000001`; open the panel, send "My human will not boot before coffee", wait for the reply's "AI-generated", and see "From the Knowledge Base" with at most 3 links, the first named KB0000001's title with `href` `/kb/KB0000001`; run axe on the open panel in both themes
+  - reload, reopen the panel and see the same card under the same reply
+  - send "Zqxv wbbk" (no term matches any article), wait for its reply, and see no "From the Knowledge Base" in the panel
+  - in a second test, send the coffee message again, choose the KB0000001 link, and see the panel closed, the URL `/kb/KB0000001` and the article's H1
+
+  Each project sends at most 3 chat messages per run, under the 6-a-minute limit (AC-010-9).
+
+### Delta (MODIFIED: SPEC-010 Chat)
+- **AC-010-7** (modified): `conversation` gains `articles` (AC-010-50). The rest is unchanged.
+- **AC-010-10** (modified): `end` is `{ status, refusal, body, articles }` (AC-010-50). The rest is unchanged.
+- **AC-010-16** (modified): the reply line gains `kb_articles`, the number of articles AC-010-49 found (0 to 3). It never carries their numbers, titles or the terms. The text rules are unchanged.
+- **AC-010-21** (modified): on `start`, the card under the previous reply goes (AC-010-51); on `end`, the panel shows `end.articles` under the reply, and the announcement gains the count when there are any (AC-010-51). The rest is unchanged.
+
+### Design notes (CHG-067)
+
+- **Server-side, from the stored message (Q602).** The match rule is AC-001-60's, called through `kb::match_terms` and `PgKbRepository::matching_articles`, so the chat and Submit a Ticket can't drift apart. At most 12 terms, so the query stays bounded.
+- **The latest exchange only, worked out on each read.** One lookup per reply and per `GET`, never one per message. An unpublished or edited article changes at the next load.
+- **Which replies.** `complete`, and the `user_daily` and `paused` refusals, where the articles are the only help on offer. Never under a policy refusal (`screened`, `withheld`), a `failed` or a `stopped` reply.
+- **Outside the lock.** The refused path looks up after `accept()` commits; the reply task after `finish_reply` commits.
+- **Links in the same tab, no summary, no "This fixed it".** The panel closes first, as "Turn into a ticket" does (Q603, Q474).
+
+### Security (CHG-067)
+`trust-boundary: true` (SPEC-010's). No route, input, field the client sends, table, column or outside call is added: the change reads the bot's own stored message and published articles, and returns what `POST /api/kb/matches` already returns to anyone. The table covers what reaches whom and the cost:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | A draft, held, rejected or unpublished article, or a revision's unpublished text, shows in the card | The lookup is `matching_articles`: `WHERE a.published`, live content only (AC-001-60), unchanged | `chat/tests/kb_matches.rs`: `ac_010_49_only_published_articles_match`; `kb.rs`: `ac_001_60_in_memory_matches_only_published`, unchanged and passing |
+| Information disclosure | The bot's chat text leaks into a log, span, error, another table or another response | The text is read in place and never written or logged; the reply line carries only a count; a failure logs the database error without text (AC-010-49, AC-010-16) | `chat/tests/kb_matches.rs`: `ac_010_49_the_lookup_writes_nothing`, `ac_010_49_a_failed_lookup_keeps_the_reply_and_logs_no_text`; `ac_010_16_the_reply_line_counts_articles_and_never_names_them` |
+| Spoofing, Information disclosure | One account's chat drives a lookup or sees articles for another account's messages | Both routes keep their session, role and `Origin` checks, and read only the caller's own conversation (AC-010-7, AC-010-8), unchanged | `chat/tests/kb_matches.rs`: `ac_010_50_get_uses_only_the_callers_latest_exchange`; `chat/tests.rs`: `ac_010_7_chat_needs_a_session_and_a_chat_role`, unchanged and passing |
+| Tampering | An article title or category with markup renders as HTML, or a crafted number makes a link elsewhere | React text only; the path is `/kb/` plus `encodeURIComponent(number)` (AC-010-51) | `ChatPanel.test.tsx`: `AC-010-51: titles render as text and links stay on /kb/` |
+| Denial of service | The lookup slows replies or `GET /api/chat`, or holds the account's lock | One bounded query (12 terms, `LIMIT 3`) per reply and per `GET`, none per message, after the commit and outside the lock; `POST` is still 6 a minute (AC-010-9) and the panel doesn't poll; issue #109's index waits on scale | `chat/tests/kb_matches.rs`: `ac_010_50_get_carries_articles_for_the_latest_exchange_only`, `ac_010_49_the_lookup_runs_after_the_lock_is_released`; `kb.rs`: `ac_001_60_match_terms_drop_repeats_and_keep_12`, unchanged and passing |
+| Repudiation, Elevation of privilege | None: no action is added; a link is navigation | No change | None needed |
+
+### Test map (CHG-067)
+
+| AC | Tests |
+|---|---|
+| AC-010-49 | `chat/tests/kb_matches.rs`: `ac_010_49_a_complete_reply_carries_matching_articles_best_first`, `ac_010_49_user_daily_and_paused_refusals_carry_articles`, `ac_010_49_screened_withheld_failed_and_stopped_carry_none`, `ac_010_49_a_message_with_no_terms_carries_none`, `ac_010_49_only_published_articles_match`, `ac_010_49_the_lookup_writes_nothing`, `ac_010_49_a_failed_lookup_keeps_the_reply_and_logs_no_text`, `ac_010_49_the_lookup_runs_after_the_lock_is_released` |
+| AC-010-50 | `chat/tests/kb_matches.rs`: `ac_010_50_end_event_carries_articles_in_the_list_shape`, `ac_010_50_get_carries_articles_for_the_latest_exchange_only`, `ac_010_50_get_looks_up_only_when_the_last_message_is_an_agents`, `ac_010_50_get_follows_an_unpublish_at_once`, `ac_010_50_get_uses_only_the_callers_latest_exchange`; `lib/chat-api.test.ts`: `AC-010-50: readChatStream passes end.articles through`, `AC-010-50: fetchChat keeps conversation.articles` |
+| AC-010-51 | `components/app/ChatPanel.test.tsx`: `AC-010-51: shows the card under the latest reply only`, `AC-010-51: titles render as text and links stay on /kb/`, `AC-010-51: start removes the card and end shows the new one`, `AC-010-51: a send that fails before start keeps the card`, `AC-010-51: Clear chat removes the card`, `AC-010-51: choosing an article closes the panel and opens it`, `AC-010-51: announces the count after the reply`, `AC-010-51: the card comes after the bubble`, `AC-010-51: shows the card in the Unavailable state too`, `AC-010-51: axe in both themes at both widths with the card` |
+| AC-010-52 | `e2e/chat-kb-matches.spec.ts`: `AC-010-52 a reply shows matching articles, and they come back after a reload`, `AC-010-52 choosing an article closes the panel and opens it`, at both viewports |
+| AC-010-7, AC-010-10 (modified) | `chat/tests/kb_matches.rs`: `ac_010_50_end_event_carries_articles_in_the_list_shape`, `ac_010_50_get_carries_articles_for_the_latest_exchange_only`; `chat/tests.rs`: `ac_010_7_returns_own_conversation_oldest_first`, unchanged; the exact `end` comparisons in `ac_010_10_stream_events_in_order`, `ac_010_14_refusal_codes_and_bodies`, `ac_010_35_*` and `ac_010_36_*` now include `articles` |
+| AC-010-16 (modified) | `chat/tests/kb_matches.rs`: `ac_010_16_the_reply_line_counts_articles_and_never_names_them`; `chat/tests.rs`: `ac_010_16_reply_logs_never_include_text_prompt_or_identity` (its field list gains `kb_articles`) |
+| AC-010-21 (modified) | `ChatPanel.test.tsx`: `AC-010-51: start removes the card and end shows the new one`, `AC-010-51: announces the count after the reply`; `AC-010-21: validates on the client, streams a reply, and announces it once`, unchanged |
+
+### Implementation (CHG-067)
+
+`apps/api/src/chat.rs`: `KbArticleDto` (AC-001-59's item shape, the same JSON as `kb::ArticleDto`, whose fields are private to `kb.rs`), `gets_articles` (which statuses get a lookup), `latest_exchange` (the user message `GET` looks up), `kb_matches` (the lookup over `kb::match_terms` and `kb::PgKbRepository::matching_articles`; a failure logs "chat kb match failed" and gives `[]`), `articles` on `GET /api/chat`'s conversation and on both `end` paths, `Job.user_body`, and `ReplyLog.kb_articles`. `kb.rs` is unchanged. Tests in `apps/api/src/chat/tests/kb_matches.rs`, a child module of `chat/tests.rs` so it shares its helpers. `apps/web/src/lib/chat-api.ts` (`articles?: KbArticle[]` on the conversation and the `end` event; `CHAT_MESSAGES.kbHeading` and `kbCaption`), `apps/web/src/components/app/ChatPanel.tsx` (`KbCard`, the `articles` state, the count in the announcement). E2E: `apps/web/e2e/chat-kb-matches.spec.ts`.
