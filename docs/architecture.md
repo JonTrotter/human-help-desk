@@ -6,7 +6,7 @@ How Human Help Desk fits together, for builders who need to find code fast. The 
 
 | Component | What it is | Where |
 |---|---|---|
-| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67). Unknown `/api` paths get a JSON `404` instead (Q210), and the SPA's `path="*"` route shows the Not Found page for every other unknown path (Q209) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
+| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67). Unknown `/api` paths get a JSON `404` instead (Q210), and every other unknown path gets `index.html` with `404` and `no-store` unless it matches a page route in `config/spa-routes.json` (`spa.rs`, CHG-064); the SPA's `path="*"` route shows the Not Found page for it (Q209) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
 | `db` | Postgres 17. Holds the `hhd` database (app data, sessions, status checks) and Keycloak's `keycloak` database | `compose.yaml`, `deploy/postgres/init/10-keycloak.sql` |
 | `keycloak` | Local OIDC provider (Keycloak 26.8.2, `start-dev`), realm `hhd` with roles `user`, `employee`, `moderator` and `admin`, and one seeded account per role | `deploy/keycloak/hhd-realm.json` |
 | `checker` | Synthetic monitor for `/status`. Every 60 s it probes each service in `config/status-services.json` from outside the app and inserts one `status_check` row per probe as `hhd_checker` | `apps/checker` (crate `hhd-checker`), `Dockerfile` stage `checker` |
@@ -60,6 +60,7 @@ flowchart LR
 - **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
 - **Panics:** `catch_panic` in `main.rs` turns a handler panic into a `500` with a fixed error body and `no-store`, and logs it at `error` with the method and path. The panic message goes only to the server log. A panic after a streamed (SSE) body has started can't change the status (AC-002-19).
 - **Unknown API paths:** `api_not_found` in `main.rs` answers any `/api` path that matches no route with a `404` and a fixed error body, so a typo is never `200` HTML. Known routes keep axum's `405` for a wrong method.
+- **Unknown page paths:** `spa.rs` matches every non-API path that isn't a file against `config/spa-routes.json` (React Router's rules) and answers `index.html` with `200` for a page route, or `404` with `no-store` and no validators otherwise. Adding a page means adding its pattern to `config/spa-routes.json` as well as `App.tsx`'s `ROUTES`; `apps/web/src/test/spa-routes.test.ts` fails until both agree.
 - **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, the unknown-`/api` `404`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
 
@@ -96,6 +97,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 | `auth.rs` (+ `auth/tests/mod.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `auth/account_type.rs` | The account type (CHG-032): `effective_roles`, `POST /api/me/account-type`, the 5-a-day limit and the change record |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
+| `spa.rs` (tests inline, cases in `spa_cases.json`) | The SPA fallback (CHG-064): the page route list from `config/spa-routes.json`, the matcher, and `service`, which answers `index.html` with `200` for a page route or `404` with `no-store` otherwise |
 | `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |
 | `tickets.rs` (+ `tickets/tests.rs`) | Tickets: validation, priority matrix, numbers, create, detail, queue, `scope_for` |
 | `tickets/demo.rs` | The 12 demo tickets and their replies (`DEMO_TICKETS`), the one place demo ticket text lives (Q275), and `seed_demo_tickets` (CHG-024) |
@@ -110,7 +112,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 | `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
 | `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018). `legal-content.ts` is the one place legal text lives (Q266): any change that alters what the site stores, keeps, shares or shows updates the Privacy Policy there in the same PR (CHG-023) |
 | `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
-| `test/` | Vitest setup and config tests |
+| `test/` | Vitest setup and config tests (`spa-routes.test.ts` keeps `config/spa-routes.json` equal to `App.tsx`'s `ROUTES`, CHG-064) |
 
 
 ## Public tickets (CHG-022)

@@ -1,0 +1,102 @@
+{
+  "_comment": "AC-002-44: paths and whether they match config/spa-routes.json. spa.rs checks each group; apps/web/src/test/spa-routes.test.ts checks React Router's matchRoutes agrees with every case.",
+  "every_pattern": [
+    ["/", true],
+    ["/kb", true],
+    ["/kb/new", true],
+    ["/kb/KB0000001", true],
+    ["/kb/KB0000001/edit", true],
+    ["/kb/KB0000001/revisions/3", true],
+    ["/kb/KB0000001/compare", true],
+    ["/status", true],
+    ["/tickets", true],
+    ["/tickets/new", true],
+    ["/tickets/INC0048213", true],
+    ["/moderation", true],
+    ["/admin/agents", true],
+    ["/bots", true],
+    ["/bots/printer-bot", true],
+    ["/sign-in", true],
+    ["/account-type", true],
+    ["/account", true],
+    ["/settings", true],
+    ["/notifications", true],
+    ["/account/delete", true],
+    ["/account/deleted", true],
+    ["/legal/privacy", true],
+    ["/legal/terms", true],
+    ["/legal/content-policy", true]
+  ],
+  "query_and_fragment": [
+    ["/kb?q=printer", true],
+    ["/tickets/INC0048213?tab=activity#reply", true],
+    ["/no-such-page?x=/kb", false]
+  ],
+  "ascii_case": [
+    ["/KB", true],
+    ["/Tickets/New", true],
+    ["/LEGAL/Privacy", true],
+    ["/Kb/KB0000001/EDIT", true],
+    ["/%E2%84%AAb", false],
+    ["/sign_in", false]
+  ],
+  "trailing_slashes": [
+    ["/kb/", true],
+    ["/kb//", true],
+    ["//", true],
+    ["///", true],
+    ["/tickets/new/", true],
+    ["/kb/KB0000001/revisions/3///", true],
+    ["/tickets//", true],
+    ["//kb", false]
+  ],
+  "one_non_empty_segment": [
+    ["/kb/KB0000001/revisions/", false],
+    ["/bots/", true],
+    ["/kb/a%2Fb", true],
+    ["/kb/a%2Fb/edit", true],
+    ["/kb%2Fnew", false]
+  ],
+  "percent_decoding": [
+    ["/%6Bb", true],
+    ["/%6B%62/new", true],
+    ["/legal/privac%79", true],
+    ["/%4B%42", true],
+    ["/tickets/%E2%9C%93", true],
+    ["/kb/%C3%A9/edit", true]
+  ],
+  "bad_encoding": [
+    ["/%6Bb/%", false],
+    ["/%6Bb/%zz", false],
+    ["/kb/%", true],
+    ["/kb/%zz/edit", true],
+    ["/kb/%C3", true],
+    ["/%6Bb/%C3", false],
+    ["/kb/%FF/edit", true]
+  ],
+  "parameter_values_never_checked": [
+    ["/kb/not-a-number", true],
+    ["/tickets/INC123", true],
+    ["/tickets/INC0000000", true],
+    ["/tickets/anything-at-all", true],
+    ["/bots/no-such-bot", true],
+    ["/kb/KB0000001/revisions/0", true],
+    ["/kb/x/revisions/y", true]
+  ],
+  "empty_inner_and_extra_segments": [
+    ["/no-such-page", false],
+    ["/no-such-page/at-all", false],
+    ["/kb/KB0000001/history", false],
+    ["/ticket", false],
+    ["/built-by-bots", false],
+    ["/assets/index-old.js", false],
+    ["/kb//edit", false],
+    ["/kb/KB0000001/revisions/3/extra", false],
+    ["/legal", false],
+    ["/admin", false],
+    ["/apix", false],
+    ["/api-docs", false],
+    ["/%3Cscript%3Ealert(1)%3C%2Fscript%3E", false],
+    ["/%0d%0aSet-Cookie:x=1", false]
+  ]
+}
