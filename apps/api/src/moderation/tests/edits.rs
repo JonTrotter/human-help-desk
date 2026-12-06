@@ -573,6 +573,24 @@ async fn ac_003_45_erasure_clears_edit_originals_and_anonymizes_a_moderators_edi
 }
 
 #[tokio::test]
+async fn ac_003_45_erasure_withdraws_the_authors_open_edit_appeal() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        let mut tx = h.pool.begin().await.unwrap();
+        crate::account::erase::erase(&mut tx, "u1").await.unwrap();
+        tx.commit().await.unwrap();
+        // Only the author can appeal an edit, so erasing them withdraws it: nothing is left open to restore.
+        assert_eq!(h.n("SELECT count(*) FROM moderation_appeal WHERE status = 'open'").await, 0);
+        assert_eq!(h.n("SELECT count(*) FROM ticket WHERE appeal_open").await, 0);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NOT NULL").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_003_41_export_carries_moderator_edit_and_appeal_on() {
     with_h(|h| async move {
         let (u, m, _) = three(&h).await;
