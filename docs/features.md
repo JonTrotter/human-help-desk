@@ -71,6 +71,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
 | [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
 | [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Shipped |
+| [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -861,6 +862,18 @@ API and database only: no route, response, web or Privacy Policy change. Its bui
 - **Data:** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
 - **Tests:** `apps/api/src/kb.rs` (`postgres` module): `ac_001_76_*` (documents equal the old expressions, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as the old statements, kept as `OLD_MATCH_SQL` and `OLD_SEARCH_SQL`; no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles, after `VACUUM ANALYZE`)
 - **Decisions:** Q439, Q461, Q602, Q617 (this change next), Q618 (stored columns, the trigram index and the statements), Q619 (how it's tested), Q620 (#109's other items), Q621 (what's left out)
+
+## CHG-070: Chat replies that use the Knowledge Base
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one E2E file: no route, response field, migration, web code or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-069's build (issue #228), CHG-063's build or issue #218, so it can start from `main` once the current build finishes.
+
+- **Spec:** SPEC-010, AC-010-53 to AC-010-56; modifies AC-010-2, AC-010-5, AC-010-13, AC-010-16 and AC-010-49
+- **Change:** `changes/CHG-070-chat-kb-grounding/`
+- **API:** none changed. `POST /api/chat/messages` sends the backend a longer `system` when articles match; its events, and `GET /api/chat`, are as before.
+- **Backend (planned):** `apps/api/src/chat/prompt.rs` (rule 9, `PROMPT_VERSION = "chat-2026-12-06"`, `Reference`, `REFERENCES_HEADER`, `REFERENCES_MAX_CHARS`, `references_block`, `with_references`), `apps/api/src/chat.rs` (the lookup before the call, `kb_references` reading the resolutions, the reservation for the largest block, `ReplyLog.kb_references`, "chat kb reference failed"), `apps/api/src/llm/fake.rs` (the normal reply names the first listed article)
+- **Data:** none. No article number or text is stored.
+- **Tests (planned):** `apps/api/src/chat/tests/kb_references.rs` (AC-010-53 to AC-010-55, AC-010-16), `chat/prompt.rs` (AC-010-53, AC-010-54), `llm/fake.rs` (AC-010-2); changed: `chat/tests.rs` (`ac_010_5_recording_provider_sees_only_server_built_requests`, `ac_010_13_every_call_reserves_then_settles_once`) and `chat/tests/kb_matches.rs` (`ac_010_49_the_lookup_runs_after_the_lock_is_released`); E2E: `apps/web/e2e/chat-kb-replies.spec.ts` (AC-010-56, with axe in both themes)
+- **Decisions:** Q109, Q239 to Q242, Q266, Q333 to Q343, Q451, Q601 to Q605, Q622 (this change next), Q623 (what the model is given and told), Q624 (when the lookup runs, and the reservation), Q625 (the `fake`, and no Privacy Policy line), Q626 (how it's tested), Q627 (what's left out)
 
 ## How to keep this current
 
