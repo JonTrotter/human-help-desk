@@ -1,8 +1,18 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '@/App'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
+
+// The Status page throws on demand: a stand-in for any page with a render bug (AC-002-34).
+const crash = vi.hoisted(() => ({ status: false }))
+vi.mock('@/pages/StatusPage', () => ({
+  StatusPage: () => {
+    if (crash.status) throw new Error('boom')
+    return <h1>Status</h1>
+  },
+}))
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -58,5 +68,57 @@ describe('Something went wrong page', () => {
     expect(main).toHaveAttribute('id', 'main')
     expect(within(main).getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument()
     expect(within(main).getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/')
+  })
+})
+
+describe('Something went wrong page title (CHG-062)', () => {
+  function GoHome() {
+    const navigate = useNavigate()
+    return (
+      <button type="button" onClick={() => navigate('/')}>
+        go home
+      </button>
+    )
+  }
+
+  afterEach(() => {
+    crash.status = false
+    vi.restoreAllMocks()
+  })
+
+  it('AC-002-34 the error page sets Something Went Wrong', () => {
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    crash.status = true
+    render(
+      <MemoryRouter initialEntries={['/status']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    screen.getByRole('heading', { level: 1, name: 'Something went wrong' })
+    expect(document.title).toBe('Something Went Wrong · Human Help Desk')
+  })
+
+  it('AC-002-34 a path change after an error sets the new title', async () => {
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    crash.status = true
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/status']}>
+        <AppRoutes />
+        <GoHome />
+      </MemoryRouter>,
+    )
+    expect(document.title).toBe('Something Went Wrong · Human Help Desk')
+    await user.click(screen.getByRole('button', { name: 'go home' }))
+    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).not.toBeInTheDocument()
+    expect(document.title).toBe('Human Help Desk')
+  })
+
+  it('AC-002-34 the standalone page sets the same title', () => {
+    document.title = 'Human Help Desk'
+    render(<ServerErrorPage standalone />)
+    expect(document.title).toBe('Something Went Wrong · Human Help Desk')
   })
 })

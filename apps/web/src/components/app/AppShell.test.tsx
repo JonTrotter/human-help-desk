@@ -1,6 +1,7 @@
+import { useEffect, useRef } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
 import { AppShell } from '@/components/app/AppShell'
@@ -599,5 +600,201 @@ describe('AppShell Settings route (CHG-057)', () => {
       expect(within(nav).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
       expect(nav.querySelector('[aria-current="page"]')).toBeNull()
     }
+  })
+})
+
+describe('AppShell page changes (CHG-062)', () => {
+  function Harness() {
+    const location = useLocation()
+    const navigate = useNavigate()
+    const names: Record<string, string> = { '/': 'Home', '/one': 'Page One', '/two': 'Page Two', '/focus': 'Focus Page' }
+    return (
+      <AppShell pageName={names[location.pathname] ?? 'Page Not Found'}>
+        {location.pathname === '/focus' && <FocusOnMount />}
+        {/* Only on Home, so following it removes it and focus falls to <body>, as with a followed link. */}
+        {location.pathname === '/' && (
+          <button type="button" onClick={() => navigate('/one')}>
+            Go one
+          </button>
+        )}
+        <button type="button" onClick={() => navigate('/two', { replace: true })}>
+          Replace two
+        </button>
+        <button type="button" onClick={() => navigate('/two#section')}>
+          Hash two
+        </button>
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+        <button type="button" onClick={() => navigate('?tab=resolved')}>
+          Query
+        </button>
+        <button type="button" onClick={() => navigate('/focus')}>
+          Focus page
+        </button>
+      </AppShell>
+    )
+  }
+  function FocusOnMount() {
+    const ref = useRef<HTMLInputElement>(null)
+    useEffect(() => ref.current?.focus(), [])
+    return <input ref={ref} aria-label="Focused on mount" />
+  }
+
+  let scrollTo: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function renderHarness(entries = ['/']) {
+    render(
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+        <Harness />
+      </MemoryRouter>,
+    )
+    return userEvent.setup()
+  }
+  const announcement = () => screen.getByTestId('page-announcement')
+  const main = () => document.getElementById('main') as HTMLElement
+
+  /** A click on a button that the new page removes, so focus falls to <body> as it does after a followed link. */
+  async function clickAndDrop(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(screen.getByRole('button', { name }))
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+
+  it('AC-002-33 sets the title for the matched route', () => {
+    render(
+      <MemoryRouter initialEntries={['/status']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(document.title).toBe('System Status · Human Help Desk')
+  })
+
+  it('AC-002-33 an unknown path is Page Not Found', () => {
+    render(
+      <MemoryRouter initialEntries={['/no-such-page/at-all']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(document.title).toBe('Page Not Found · Human Help Desk')
+  })
+
+  it('AC-002-33 a query or hash change keeps the title', async () => {
+    const user = renderHarness(['/one'])
+    expect(document.title).toBe('Page One · Human Help Desk')
+    await user.click(screen.getByRole('button', { name: 'Query' }))
+    expect(document.title).toBe('Page One · Human Help Desk')
+    expect(announcement()).toHaveTextContent('')
+  })
+
+  it("AC-002-34 a ticket page's title is its number, not its summary", async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.includes('/tickets/INC0001234')
+        ? new Response(JSON.stringify({ number: 'INC0001234', summary: 'Human keeps rebooting me', state: 'new' }), { status: 200 })
+        : new Response('{}', { status: 401 }),
+    )
+    render(
+      <MemoryRouter initialEntries={['/tickets/INC0001234']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.title).toBe('Ticket INC0001234 · Human Help Desk')
+    expect(document.title).not.toContain('rebooting')
+  })
+
+  it('AC-002-35 a push scrolls to the top', async () => {
+    const user = renderHarness()
+    await clickAndDrop(user, 'Go one')
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Replace two' }))
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+  })
+
+  it('AC-002-35 a pop or a hash leaves scroll alone', async () => {
+    const user = renderHarness(['/', '/one'])
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(document.title).toBe('Human Help Desk')
+    expect(scrollTo).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Hash two' }))
+    expect(document.title).toBe('Page Two · Human Help Desk')
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('AC-002-35 announces the new page once, and nothing on first load', async () => {
+    const user = renderHarness(['/one'])
+    const region = announcement()
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    expect(region).toHaveAttribute('aria-atomic', 'true')
+    expect(region).not.toHaveAttribute('role')
+    expect(region).toHaveTextContent(/^$/)
+    await user.click(screen.getByRole('button', { name: 'Replace two' }))
+    expect(announcement()).toHaveTextContent(/^Page Two$/)
+    await user.click(screen.getByRole('button', { name: 'Query' }))
+    expect(announcement()).toHaveTextContent(/^Page Two$/)
+    expect(screen.getAllByTestId('page-announcement')).toHaveLength(1)
+  })
+
+  it('AC-002-35 the announcement is text', async () => {
+    const user = renderHarness()
+    await clickAndDrop(user, 'Go one')
+    expect(announcement().children).toHaveLength(0)
+    expect(announcement().textContent).toBe('Page One')
+  })
+
+  it('AC-002-35 focus on body moves to main without scrolling', async () => {
+    const user = renderHarness()
+    const focus = vi.spyOn(main(), 'focus')
+    await clickAndDrop(user, 'Go one')
+    expect(main()).toHaveFocus()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('AC-002-35 focus elsewhere stays', async () => {
+    const user = renderHarness()
+    const button = screen.getByRole('button', { name: 'Replace two' })
+    await user.click(button)
+    expect(button).toHaveFocus()
+    expect(main()).not.toHaveFocus()
+  })
+
+  it('AC-002-35 a page that focuses on mount keeps its focus', async () => {
+    const user = renderHarness()
+    await user.click(screen.getByRole('button', { name: 'Focus page' }))
+    expect(screen.getByRole('textbox', { name: 'Focused on mount' })).toHaveFocus()
+  })
+
+  it('AC-002-35 query-only changes do nothing', async () => {
+    const user = renderHarness(['/one'])
+    const query = screen.getByRole('button', { name: 'Query' })
+    await user.click(query)
+    expect(query).toHaveFocus()
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(announcement()).toHaveTextContent(/^$/)
+    expect(main()).not.toHaveFocus()
+  })
+
+  it('AC-002-36 main has tabIndex -1 and no outline class', () => {
+    renderShell()
+    const m = screen.getByRole('main')
+    expect(m).toHaveAttribute('tabindex', '-1')
+    expect(m).toHaveClass('focus:outline-none')
+  })
+
+  it('AC-002-36 the skip link focuses main', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    const skip = screen.getByRole('link', { name: 'Skip to content' })
+    expect(skip).toHaveAttribute('href', '#main')
+    main().focus()
+    expect(main()).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Page action' })).toHaveFocus()
   })
 })
