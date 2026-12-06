@@ -50,6 +50,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Shipped |
 | [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Specced |
+| [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -593,6 +594,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `lib/tickets-api.test.ts` (AC-006-109), `pages/ticket/StateStepper.test.tsx` (AC-006-109, AC-006-110), `pages/NewTicketPage.test.tsx` (placement); E2E: `e2e/ticket-events.spec.ts` (AC-006-111)
 - **Decisions:** Q115, Q116, Q206, Q213, Q214, Q486 (this change next), Q487 (what it shows), Q488 (how it looks), Q489 (tests), Q490 (what's left out)
+
+## CHG-049: Global search with the Ctrl/⌘ K palette
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-002, AC-002-22 to AC-002-27
+- **Change:** `changes/CHG-049-global-search/`
+- **API:** none new; the palette calls `GET /api/tickets?tab=all&q=` (AC-006-12, AC-006-39) and `GET /api/kb/articles?q=` (AC-001-69) as they are
+- **Frontend (planned):** `components/app/SearchPalette.tsx` (the "Search" dialog), `components/app/nav-items.ts` (`NAV` and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (query rule, page matching, paths), `components/app/AppShell.tsx` (the trigger, the mobile icon button and the Ctrl/⌘ K listener)
+- **Data:** none; nothing is stored in the browser either
+- **Tests (planned):** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
+- **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
 
 ## How to keep this current
 
