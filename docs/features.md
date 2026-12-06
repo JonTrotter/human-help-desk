@@ -65,6 +65,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Specced |
 | [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Shipped |
 | [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
+| [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -781,6 +782,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none; nothing is stored
 - **Tests (planned):** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
 - **Decisions:** Q108, Q130, Q132, Q451, Q573, Q578 (this change next), Q579 (which waiting states get the line), Q580 (what it says and when), Q581 (screen readers, the status lines and motion), Q582 (tests), Q583 (what's left out)
+
+## CHG-064: A real 404 for unknown pages
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. No migration, no new route and no `Dockerfile` change. Its build shares no file with the CHG-061 (PR #203), CHG-062 (PR #204) or CHG-063 builds, so it can start now.
+
+- **Spec:** SPEC-002, AC-002-43 to AC-002-46; modifies AC-002-10 and AC-002-11
+- **Change:** `changes/CHG-064-unknown-page-status/`
+- **API (planned):** no new route. `apps/api/src/spa.rs` (the route list from `config/spa-routes.json`, the matcher, and the fallback that answers `index.html` with `200` for a matching path and `404` with `no-store` otherwise); `apps/api/src/main.rs` uses it in place of `ServeDir::new(..).fallback(ServeFile::new(..))`
+- **Config (planned):** `config/spa-routes.json`, every `path` in `App.tsx`'s `ROUTES`
+- **Frontend:** none; `App.tsx` is read by a test, not edited
+- **Data:** none; nothing is stored
+- **Tests (planned):** `apps/api/src/spa.rs` unit tests (AC-002-43, AC-002-44), the `ac_002_45_*` and reworked `ac_002_10_*` tests in `main.rs` (AC-002-10, AC-002-45), `apps/web/src/test/spa-routes.test.ts` (AC-002-43, AC-002-44); E2E: `apps/web/e2e/unknown-page-status.spec.ts` (AC-002-46) and `apps/web/e2e/not-found.spec.ts` (AC-002-11, `404` instead of `200`)
+- **Decisions:** Q66, Q67, Q209, Q210, Q585 (this change next), Q586 (the route list and its check), Q587 (what the server checks in a path), Q588 (the `404` answer and the trust boundary), Q589 (tests), Q590 (what's left out)
 
 ## How to keep this current
 
