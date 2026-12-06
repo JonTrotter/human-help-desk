@@ -532,6 +532,9 @@ async fn ac_009_76_reads_mask_then_the_purge_clears_due_originals() {
         assert_eq!(t["moderatorEdit"]["original"], Value::Null);
         assert_eq!(t["appeal"]["status"], json!("closed"));
         assert_eq!(h.ticket_detail_any(Some(&u), &kept).await["moderatorEdit"]["original"]["description"], json!(DESC));
+        // Just due: masked, but the purge waits out the grace so an appeal filed at the deadline commits first.
+        assert_eq!(rt::purge_rejected(&h.pool).await.unwrap().edits, 0);
+        h.exec("UPDATE moderation_edit SET retain_from = now() - make_interval(days => 30, mins => 5)", "").await;
         let counts = rt::purge_rejected(&h.pool).await.unwrap();
         assert_eq!(counts.edits, 1);
         assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NOT NULL AND original_description = ''").await, 1);

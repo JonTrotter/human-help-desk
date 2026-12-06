@@ -13,6 +13,10 @@ pub const REJECTED_TEXT_RETENTION_DAYS: i32 = 30;
 pub const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 /// The most rows one batch claims from one table (AC-009-34).
 pub const PURGE_BATCH: i64 = 500;
+/// How long after its due time the purge waits before clearing an edit original (AC-009-76). Reads mask it from
+/// the due time itself; the wait lets an appeal filed just before then commit first, since filing locks the item
+/// and the purge locks only the edit row.
+pub const EDIT_PURGE_GRACE_MINUTES: i32 = 5;
 
 /// How many items one run changed (AC-009-34).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,11 +57,11 @@ pub fn edit_original_deleted_sql(edit: &str, appeal_open: &str) -> String {
     )
 }
 
-/// The edit purge's batch (AC-009-76): due originals, oldest `retain_from` first, never while the item's appeal is
-/// open.
+/// The edit purge's batch (AC-009-76): originals due `EDIT_PURGE_GRACE_MINUTES` ago, oldest `retain_from` first,
+/// never while the item's appeal is open.
 fn edit_batch_sql() -> String {
     let due = format!(
-        "e.original_purged_at IS NULL AND e.retain_from <= now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}) \
+        "e.original_purged_at IS NULL AND e.retain_from <= now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}, mins => {EDIT_PURGE_GRACE_MINUTES}) \
          AND NOT EXISTS (SELECT 1 FROM ticket t WHERE e.item_kind = 'ticket' AND t.number = e.ticket_number AND t.appeal_open) \
          AND NOT EXISTS (SELECT 1 FROM ticket_reply r WHERE e.item_kind = 'reply' AND r.id = e.reply_id AND r.appeal_open)"
     );
