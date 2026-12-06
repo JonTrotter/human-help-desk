@@ -1,0 +1,10 @@
+# Deliberate choices, explained in infra/policy/checkov.yml and SPEC-012.
+AVD-AWS-0178
+AVD-AWS-0164
+AVD-AWS-0104
+AVD-AWS-0089
+AVD-AWS-0132
+AVD-AWS-0057
+AVD-AWS-0017
+AVD-AWS-0090
+AVD-AWS-0345

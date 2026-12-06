@@ -1,0 +1,136 @@
+# Release on main: build arm64 images, push by digest, sign and attest, then deploy if the stack is running
+# (SPEC-012, AC-012-13, AC-012-15, AC-012-37). Credentials only in the aws-deploy environment.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+env:
+  AWS_REGION: us-east-1
+jobs:
+  images:
+    name: image (${{ matrix.target }})
+    runs-on: ubuntu-24.04-arm
+    environment: aws-deploy
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - { target: runtime, repo: hhd/app, param: app }
+          - { target: checker, repo: hhd/checker, param: checker }
+          - { target: keycloak, repo: hhd/keycloak, param: keycloak }
+    outputs:
+      runtime: ${{ steps.out.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: mirror third-party images by locked digest (AC-012-15)
+        if: matrix.target == 'keycloak'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: python3 infra/aws/scripts/mirror-images.py infra/aws/images.lock.json "$REGISTRY"
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          build-args: |
+            REGISTRY=${{ steps.ecr.outputs.registry }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ matrix.repo }}:${{ github.sha }}
+      - name: SBOM, sign and attest (keyless cosign)
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ matrix.repo }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # syft from its release tarball, checked against a pinned SHA-256 (no install script).
+          curl -sSfLo syft.tar.gz https://github.com/anchore/syft/releases/download/v1.33.0/syft_1.33.0_linux_arm64.tar.gz
+          echo "6688be30048149df88e5959a756dbab086022a04d0f7497790cd298a9669f49d  syft.tar.gz" | sha256sum -c -
+          sudo tar -xzf syft.tar.gz -C /usr/local/bin syft
+          syft "$IMAGE" -o spdx-json=sbom.spdx.json
+          cosign sign --yes "$IMAGE"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$IMAGE"
+      - name: record digest
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ matrix.repo }}@${{ steps.build.outputs.digest }}
+        run: echo "$IMAGE" > "digest-${{ matrix.param }}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "digest-${{ matrix.param }}", path: "digest-${{ matrix.param }}.txt" }
+
+  deploy:
+    name: deploy
+    needs: images
+    runs-on: ubuntu-24.04
+    environment: aws-deploy
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # A re-run of an old release would roll production back to images that still verify, so only the first
+      # attempt of the run for main's current head may deploy.
+      - name: refuse re-runs and superseded commits
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          [ "$RUN_ATTEMPT" = 1 ] || { echo "::error::HHD_DEPLOY_RERUN: re-runs don't deploy; push or merge to main instead"; exit 1; }
+          head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          [ "$head" = "$SHA" ] || { echo "::error::HHD_DEPLOY_SUPERSEDED: main is now at $head; the newer release deploys"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "digest-*", merge-multiple: true }
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - name: verify signatures, record digests, update running services
+        env:
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          for p in app checker keycloak; do
+            image=$(cat "digest-$p.txt")
+            cosign verify "$image" --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            aws ssm put-parameter --name "/hhd/prod/images/$p" --type String --overwrite --value "$image" > /dev/null
+            echo "recorded /hhd/prod/images/$p"
+          done
+          for p in postgres cloudflared; do
+            aws ssm put-parameter --name "/hhd/prod/images/$p" --type String --overwrite \
+              --value "$(python3 infra/aws/scripts/mirror-images.py --ref infra/aws/images.lock.json "$p" "$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com")" > /dev/null
+          done
+          if ! running=$(aws ecs describe-services --cluster hhd --services web --query 'services[?status==`ACTIVE`].desiredCount' --output text 2>/dev/null); then
+            echo "::warning::Couldn't describe the hhd cluster (expected while the stack is stopped); treating it as not running."
+            running=""
+          fi
+          if [ -z "$running" ] || [ "$running" = "0" ]; then
+            echo "The stack isn't running: pushed and recorded only."
+            exit 0
+          fi
+          python3 infra/aws/scripts/redeploy.py keycloak keycloak="$(cat digest-keycloak.txt)"
+          python3 infra/aws/scripts/redeploy.py web app="$(cat digest-app.txt)" checker="$(cat digest-checker.txt)"
+          aws ecs wait services-stable --cluster hhd --services keycloak web
