@@ -884,10 +884,10 @@ Shipped. Signed in with unread notifications, every page's title starts with the
 
 - **Spec:** SPEC-002, AC-002-57 to AC-002-59; modifies AC-002-33 and AC-002-34; SPEC-014, modifies AC-014-7 (when the bell fetches), the Scope "Out" list and the Denial of service row
 - **Change:** `changes/archive/CHG-071-unread-count-in-title/`
-- **API:** none changed. The bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden.
+- **API:** the bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden, so it now checks the session through `Auth::user_from_headers_untouched` (`apps/api/src/auth.rs`), which applies both session limits but never touches `last_seen_at`: polling doesn't keep an idle session alive (AC-003-6).
 - **Frontend:** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread = 0)`), `apps/web/src/components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, one interval restarted on `visibilitychange` with the period for the new state, the optional `onUnreadChange` prop called from a layout effect with the count it holds, 0 when signed out), `apps/web/src/components/app/AppShell.tsx` (the count in state from `onUnreadChange`; `usePageChange`'s title layout effect also runs on the count, and keeps the "Something went wrong" title only while the path is unchanged)
 - **Data:** none. Nothing is stored in the browser.
-- **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `apps/web/src/components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; `AC-014-7 polls every 60 s while visible, one request at a time` renamed), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59, both viewports)
+- **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `apps/web/src/components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; `AC-014-7 polls every 60 s while visible, one request at a time` renamed), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-57), `apps/api/src/notifications/tests/mod.rs` (`ac_002_58_count_route_never_refreshes_the_session_idle_time`); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59, both viewports)
 - **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
 
 ## How to keep this current
