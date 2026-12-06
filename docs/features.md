@@ -69,7 +69,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
-| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Specced |
+| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -627,6 +627,7 @@ Shipped. The top bar's search field (from 1280px), a search icon (below it) and 
 - **Data:** none; nothing is stored in the browser either
 - **Tests:** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
 - **Since CHG-065:** each ticket option's second line shows the number, the queue's priority chip and the state with, signed in, its one badge; see [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options).
+- **Since CHG-068:** an "Actions" group after "Pages" holds "Ask an Agent" and the theme switch; see [CHG-068](#chg-068-actions-in-the-search-palette).
 - **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
 
 ## CHG-050: State actions on Ticket Detail
@@ -838,14 +839,14 @@ Shipped. Under the latest agent reply, "Ask an Agent" shows a "From the Knowledg
 
 ## CHG-068: Actions in the search palette
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration, new dependency or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-063's build or issue #218, so it can start now.
+Shipped. The search palette has an "Actions" group after "Pages": "Ask an Agent" opens the chat panel from every page at every width, and "Switch to dark theme" or "Switch to light theme" switches the theme as the toggle does. Web only: no API, migration, new dependency or Privacy Policy change, and no request.
 
 - **Spec:** SPEC-002, AC-002-53 to AC-002-56; modifies AC-002-23, AC-002-24, AC-002-25 and AC-002-26; SPEC-010, AC-010-18 (modified)
-- **Change:** `changes/CHG-068-search-palette-actions/`
+- **Change:** `changes/archive/CHG-068-search-palette-actions/`
 - **API:** none
-- **Frontend (planned):** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (the "Actions" group, the `onAskAgent` prop, `choose` running an action), `apps/web/src/components/app/AppShell.tsx` (`SearchHost` passes `onAskAgent`: close the palette, then `chatApi.open` with the palette's focus-return target)
+- **Frontend:** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (`useTheme`, the "Actions" group, `data-action`, the `onAskAgent` prop, `choose` running an action: `onAskAgent()`, or `onClose()` then `setTheme`), `apps/web/src/components/app/AppShell.tsx` (`dropSearch` works out the focus-return target, `closeSearch` focuses it, and `askAgentFromSearch`, passed to `SearchHost` as `onAskAgent`, gives it to `chatApi.open`)
 - **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
-- **Tests (planned):** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
+- **Tests:** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
 - **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q612 (this change next), Q613 (which actions, how they match, and SPEC-010), Q614 (what an action does, focus and storage), Q615 (how it looks and is tested), Q616 (what's left out)
 
 ## How to keep this current
