@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506]
 ---
 
 # SPEC-006: Tickets
@@ -14,7 +14,8 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 
 ## Scope
 - In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In (CHG-050): state changes by Agents and requesters (`POST /api/tickets/:number/state`).
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -183,7 +184,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - `sla`: `targetSeconds`, `elapsedSeconds` (at now, AC-006-32), and `pausedNote`. While the SLA is paused, `pausedNote` is the text of step 4, and otherwise it's `null`.
 
   Everyone else still gets the AC-006-6 `404`, and every response keeps `Cache-Control: no-store` and `Vary: Cookie`. Events never appear in the queue's rows, counts or `q` search, or on Home. Replies are unchanged.
-- **AC-006-34** (CHG-017): While a ticket's stored state is `new`, the API shall report its scripted state: the `to` state of the latest due `state_changed` event, or `new` when none is due. That's the `state` in `GET /api/tickets/:number` and in each `GET /api/tickets` item, so Ticket Detail, the Ticket Queue and Home's My open tickets agree. When the stored state is anything else, the API reports the stored state. Nothing writes a state yet, so this rule only takes effect when a later change adds real state changes.
+- **AC-006-34** (CHG-017): While a ticket's stored state is `new`, the API shall report its scripted state: the `to` state of the latest due `state_changed` event, or `new` when none is due. That's the `state` in `GET /api/tickets/:number` and in each `GET /api/tickets` item, so Ticket Detail, the Ticket Queue and Home's My open tickets agree. When the stored state is anything else, the API reports the stored state. `POST /api/tickets/:number/state` writes it (AC-006-115, CHG-050); the rule is unchanged.
   - The queue's tabs, counts and `q` still filter on the stored column. Scripted states are all open states, so a ticket's tab never disagrees with the state it shows.
   - The queue reads now from the database in the same query, so its states agree with Ticket Detail at the same moment.
 
@@ -1081,3 +1082,141 @@ Spoofing, repudiation, denial of service and elevation of privilege: unchanged. 
 | AC-006-111 | `e2e/ticket-events.spec.ts`: `AC-006-111 a new ticket is at New and a demo ticket awaits human feelings`, with axe in both themes at both viewports |
 | AC-006-9 | the existing `AC-006-9` tests in `NewTicketPage.test.tsx`, unchanged; the AC-006-110 placement test |
 | AC-006-36 | the existing `TicketActivity.test.tsx` test that the SLA meter comes before the description and Details, unchanged; the AC-006-110 placement test |
+
+## State actions (CHG-050)
+
+Change: `changes/archive/CHG-050-staff-state-actions/`. Decisions Q498 to Q506.
+
+**Who may change a state (Q499)**
+- **AC-006-112**: `auth.rs` shall gain `CurrentUser::can_change_state(ticket_author_subject)`: true when the caller holds `employee` and isn't the ticket's author (`is_author`), the same rule as `can_add_note` (AC-006-98). A caller changes a ticket's state in one of two capacities:
+  - **Agent**: passes `can_change_state`. Moderators and Admins act as Agents only if they also hold `employee` (Q89, Q204). An account whose Agent was turned off (AC-003-56) has no `employee` from its account type, so it isn't one.
+  - **Requester**: the ticket's author (`is_author`) while they pass `can_file_tickets` (as `can_reply_to`'s author part, AC-006-20). An Agent who filed the ticket acts on it only as its requester (Q464).
+
+  Everyone else, signed in or not, changes nothing.
+
+**Which changes are allowed (Q500)**
+- **AC-006-113**: A pure function `state_targets(current, ticket_type, capacity)` in `apps/api/src/tickets/state.rs` shall give the states a caller may move a ticket to, in this order, from its reported state (AC-006-34). "Open" is `new`, `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` and `reopened`; "closed" is `resolved` and `resolved_disputed`.
+
+  | Capacity | From an open state | From a closed state |
+  |---|---|---|
+  | Agent | `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` (only on a Change, `type` `change`), `resolved`, `resolved_disputed`, each except the current state | `reopened` |
+  | Requester | `resolved` | `reopened` |
+
+  - No one moves a ticket to `new` or `rejected`, and `reopened` is reached only from a closed state.
+  - From `rejected` or any state not named here, the list is empty for everyone.
+
+**What a reader gets (Q499, Q503)**
+- **AC-006-114**: `GET /api/tickets/:number` shall add, for the readers AC-006-6 allows:
+  - `stateActor`: `"agent"` or `"requester"` (the caller's capacity, AC-006-112), or `null`
+  - `stateTargets`: `state_targets` for that capacity (AC-006-113), or `[]`
+  - `stateChanges`: every recorded state change on the ticket (AC-006-116), oldest first (by time, then `id`), each with `id`, `from`, `to`, `actorName`, `actorRole` (`"agent"` or `"requester"`) and `at` (ISO 8601 UTC, as `createdAt`). `actorName` follows `shows_author_name` on the change's actor (AC-009-30 as modified by CHG-032): the actor themself, Moderators and Admins get it, everyone else `null`, and it's `null` for every reader once the actor is `system:deleted` (AC-003-46). No subject is ever sent.
+
+  `stateActor` is `null` and `stateTargets` `[]` when the ticket's `moderation` isn't `published`, when its author is a demo or generated persona (`system:demo:` or `system:gen:`, AC-006-50, AC-006-60), or when the list would be empty. State changes appear only in this response: never in `GET /api/tickets`, its counts or `q`, or on Home. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
+
+**The route (Q501, Q504)**
+- **AC-006-115**: When a caller sends `POST /api/tickets/:number/state` with `{ "from": "<state>", "to": "<state>" }`, the API shall run its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. the number is malformed, the ticket doesn't exist, or the caller can't read it (AC-006-6): `404`, with `GET`'s body, so the route can't reveal that a held ticket exists
+  4. the caller is neither an Agent nor the requester on this ticket (AC-006-112): `403` "Your account can't change this ticket's state."
+  5. body over 1 KiB: `413`
+  6. not a JSON object with exactly the fields `from` and `to`, both strings: `400` (no `field`)
+  7. `from` or `to` isn't one of the 11 states in the style guide (Q115): `400` with `"field": "from"` or `"to"`, `from` checked first
+
+  Then, in one transaction:
+  8. take the caller's advisory lock (AC-003-32's, `account::lock`), then read again, under it, that the caller still has a session (`401` if erasure, AC-003-45, removed it meanwhile) and, when the caller acts as an Agent through its chosen account type rather than the token's `employee`, that it still has no `agent_revocation` row (`403`, the step 4 body, if an Admin turned Agent off meanwhile). Then lock the ticket's row (`SELECT … FOR UPDATE`); if the row is gone (for example, its author's erasure, AC-003-45, deleted it while the request waited), return step 3's `404` and write nothing. Only once the lock is held, take the change's time `t`: `greatest(clock_timestamp(), <the ticket's latest change time>)`, never `now()`, which is the transaction's start and can be earlier than a change that won the lock first. Steps 11 and 14 and the stored row all use `t`.
+  9. the ticket's author is a demo or generated persona: `409` "Demo tickets keep their scripted state."
+  10. its `moderation_status` isn't `published`: `409` "This ticket can't change state until it passes moderation."
+  11. its reported state (AC-006-34, at `t`) isn't `from`: `409` "This ticket's state changed while you were looking. Reload to see it."
+  12. `to` isn't in `state_targets` for that state, the ticket's type and the caller's capacity: `409` "That state change isn't allowed."
+  13. the ticket already has 100 state changes: `409` "This ticket has reached 100 state changes."
+  14. the caller has made 30 state changes, on any tickets, in the hour before `t`: `429` "You've changed 30 ticket states in the last hour. Try again later."
+
+  Then it sets `ticket.state` to `to`, inserts the change (AC-006-116), commits, and returns `200` with `{ "state": "<to>", "stateChange": <the AC-006-114 shape> }`. Every response, success or error, carries `Cache-Control: no-store` and `Vary: Cookie`. The log line carries the ticket number and the change's `id`, never a subject or name.
+
+**What's stored (Q501)**
+- **AC-006-116**: One migration, safe to replay (AC-001-18), shall add:
+  - `ticket_state_change`: `id` (`bigserial`), `ticket_number` (references `ticket`, `ON DELETE CASCADE`), `from_state` and `to_state` (each `CHECK`ed against the 11 states), `actor_subject`, `actor_name` (the session's display name at the time), `actor_role` (`CHECK` in `agent`, `requester`), `created_at` (set explicitly to AC-006-115's `t`, with no default); indexes on `(ticket_number, created_at, id)` and `(actor_subject, created_at)`
+  - `ticket_state_check`, a `CHECK` that `ticket.state` is one of the 11 states (every existing row is `new`)
+
+  Because `t` is taken under the ticket's row lock and is never earlier than the previous change, a ticket's changes are in the same order by `created_at` as by commit and by `id`, so Activity's order (AC-006-114), the closed spans and the cutoff (AC-006-117) never see a change dated before an earlier one.
+
+  No route updates or deletes a change: a row goes only with its ticket (a cascade), and erasure only anonymizes its actor (AC-003-45 as modified). There's no free text: no note, reason or comment is accepted or stored, so nothing goes to the classifier.
+
+**The script and the SLA (Q502)**
+- **AC-006-117**: Once a ticket has a state change, its script shall stop at the first change's time (the "cutoff"), and the SLA shall count only open time:
+  - `events` holds only the script's steps due at or before the earlier of now and the cutoff. A step that falls due after the cutoff never shows, so no scripted "State changed" line contradicts a person's change, and no scripted escalation or breach line follows one.
+  - The reported state is unchanged in rule (AC-006-34): the stored state wins once it isn't `new`, which every change makes true.
+  - Elapsed SLA time at now is the wall-clock time since creation, less the part of the scripted pause before the earlier of now and the cutoff (AC-006-32), less every span the ticket spent closed: from each change into `resolved` or `resolved_disputed` to the next change out of them, or to now. Closed spans start at or after the cutoff, so they never overlap the counted pause. While the ticket is closed, elapsed time is therefore frozen at its value when it closed, and a reopened ticket's clock resumes from there.
+  - `sla` gains `stopped`: `true` while the reported state is `resolved` or `resolved_disputed`, otherwise `false`. `pausedNote` is `null` while stopped and after the cutoff.
+  - It's a pure function of the script, the changes (`to`, `at`) and now, with no clock in Rust (AC-006-30's rule); `sla_at` stays for a ticket with no changes.
+
+**Activity (Q503)**
+- **AC-006-118**: Activity (AC-006-35) shall merge `stateChanges` with `events` and replies, oldest first by time; on a tie, events come first, then state changes, then replies. A state change entry is drawn like a system entry (the dot on the rule, `text-small text-muted-foreground`), with:
+  - the text "State changed: <from label> → <to label>." using `stateLabel` (Q115)
+  - after it, the actor's name (when `actorName` isn't `null`), the role label "Agent" or "Requester", and the time in the style guide format inside `<time dateTime="…">` (Mono), separated by middle dots, in place of "Automated"
+  - no avatar, no reply controls, and no Moderator control (AC-006-46): it isn't content
+  - React text only (AC-006-28)
+
+**The SLA meter (Q502)**
+- **AC-006-119**: While `sla.stopped` is `true`, the SLA meter shall not tick (AC-006-37), shows the frozen time remaining (negative if breached, AC-006-36), takes the `muted-foreground` tone on the timer and the bar, and its caption ends "SLA stopped: ticket resolved." in place of the status word or `pausedNote`, for example "41% elapsed · SLA stopped: ticket resolved." The live region announces nothing while stopped.
+
+**The actions (Q503)**
+- **AC-006-120**: When `stateTargets` isn't empty, Ticket Detail shall show a "State actions" group (`role="group"`, that accessible name) after the badges and the moderation note or caption (AC-009-18), and before the stepper (design-spec §5's order: badges, actions, state stepper):
+  - an Agent on an open ticket gets a native `select` with the visible label "New state", one option per target labelled with `stateLabel` (no empty option, the first target selected), and a primary "Change State" button
+  - otherwise each target is its own button: `resolved` as a secondary "Mark Resolved", `reopened` as a secondary "Reopen"
+  - sending disables the controls and shows "Changing…" on the pressed button; the request sends the ticket's current `state` as `from`
+  - on `200`: the page reloads the ticket with one `GET` (so the badge, stepper, SLA meter, Activity and the actions all come from one response), announces "State changed to <label>." in a polite live region, and moves focus to the first control of the new "State actions" group, or to the H1 (`tabIndex={-1}`) when there's none
+  - on `409` or `429`: the server's message in an alert under the controls, with a "Reload" button for a `409`; on `401`, "You're signed out. Sign in to change the state." with "Sign in to continue" returning to this ticket (`loginUrl`), as AC-006-27; on anything else, "We couldn't change the state. Check your connection and try again."
+  - tokens only, keyboard operable with a visible focus ring, 44 px targets below 1024 px, the select and buttons full width below 1024 px and inline from 1024 px; axe-clean in both themes at both widths
+
+  With `stateTargets` empty there's no group, no disabled control and no placeholder.
+
+**The suite (Q505)**
+- **AC-006-121** (E2E): The Playwright suite (`e2e/ticket-state.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, choose "In Progress" and press "Change State", and see the badge and the stepper's current step say "In Progress" and an Activity entry "State changed: New → In Progress." with "Agent"
+  - choose "Resolved (Allegedly)" and press "Change State", and see the SLA caption end "SLA stopped: ticket resolved.", the ticket on `/tickets?tab=resolved`, and a "Reopen" button
+  - sign in as `user` again, see both entries with "Agent" and no name, press "Reopen", and see "Reopened Anyway" on the badge and as the stepper's current step, and a "Mark Resolved" button
+  - as `employee`, open the demo ticket "Human has been on mute for the whole stand-up" and see no "State actions" group
+  - run axe on Ticket Detail with the select, with the buttons, and with an alert (a stale `from`, made by changing the state in a second page first), in both themes
+
+### Security
+
+`trust-boundary: true`: a new write route with an authorization rule, a stored actor, and two roles that can act.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser change a state | Same-origin `Origin` first (step 1, ADR-0002), before the session is read | `tickets/tests/state.rs`: `ac_006_115_cross_origin_is_403_before_anything_else` |
+| Tampering | A requester sets an Agent-only state, anyone sets `new`, `rejected` or an unknown string, or a Change-only state lands on an Incident | `to` is checked against the 11 states (step 7) and then against `state_targets` for the capacity and type under the row lock (step 12); `ticket_state_check` and the change table's `CHECK`s are the backstop | `tickets/state.rs`: `ac_006_113_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_115_requester_cant_set_an_agent_state`, `ac_006_115_new_rejected_and_unknown_are_refused`, `ac_006_116_constraints_reject_unknown_states` |
+| Tampering | Two people change one ticket at once and one silently overwrites the other | `from` must equal the reported state, read under `SELECT … FOR UPDATE` (step 11) | `tickets/tests/state.rs`: `ac_006_115_stale_from_is_409`, `ac_006_115_concurrent_changes_one_wins`, `ac_006_116_change_times_follow_commit_order` |
+| Tampering | An Agent resets the demo tickets everyone sees | Demo and generated tickets get `409` and no targets (step 9, AC-006-114) | `tickets/tests/state.rs`: `ac_006_115_demo_and_generated_tickets_are_409`, `ac_006_114_demo_tickets_offer_no_targets` |
+| Repudiation | An Agent denies resolving a ticket | Each change stores the actor's subject, name, capacity and time; no route edits or deletes one; Moderators and Admins see the name; the log carries the change's `id` | `tickets/tests/state.rs`: `ac_006_116_change_records_actor_and_time`, `ac_006_114_moderators_and_admins_see_actor_names` |
+| Information disclosure | The route reveals a held ticket, or a reader learns an Agent's name or subject | The read check returns `GET`'s `404` before the capacity check (step 3); `actorName` follows `shows_author_name`; no subject is serialized; changes never reach the queue or Home | `tickets/tests/state.rs`: `ac_006_115_unreadable_ticket_is_404_like_get`, `ac_006_114_public_and_requester_get_no_actor_name`, `ac_006_114_no_subject_in_any_response` |
+| Denial of service | A self-serve Agent flips thousands of states, or floods one ticket's Activity | 30 changes per account per hour under the account lock (step 14), 100 per ticket (step 13), a 1 KiB body (step 5), the edge limit (Q290), and an Admin can turn Agent off (CHG-047) | `tickets/tests/state.rs`: `ac_006_115_thirty_per_hour_then_429`, `ac_006_115_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_115_hundred_per_ticket_then_409`, `ac_006_115_body_over_1_kib_is_413` |
+| Elevation of privilege | A User, a Moderator or Admin without `employee`, an Agent on their own ticket, or an Agent turned off mid-request changes a state; a request racing its account's erasure writes the erased subject | `can_change_state` and the requester rule (AC-006-112); under the account lock the session and `agent_revocation` are read again (step 8) | `auth/tests/mod.rs`: `ac_006_112_can_change_state_by_role`; `tickets/tests/state.rs`: `ac_006_115_user_moderator_and_admin_are_403`, `ac_006_115_agent_on_own_ticket_acts_as_requester`, `ac_006_115_agent_turned_off_meanwhile_is_403`, `ac_006_115_erased_meanwhile_writes_nothing` |
+
+**Accepted:** a self-serve Agent can still resolve up to 30 real tickets an hour before an Admin turns Agent off; each is one "Reopen" away for the requester, and every change names its actor to Moderators and Admins. Changes made before an Admin turns Agent off stay as made.
+
+### Modified
+
+- **AC-006-9**: the page also shows the "State actions" group (AC-006-120) after the badges and the moderation note or caption, and before the stepper.
+- **AC-006-13**: unchanged in rule; the Resolved tab now holds tickets a person resolved (AC-006-115).
+- **AC-006-33**: `events` stops at the cutoff, and `sla` gains `stopped` and counts only open time (AC-006-117).
+- **AC-006-34**: `POST /api/tickets/:number/state` writes the state (AC-006-115); the rule is unchanged.
+- **AC-006-35**: Activity also holds state change entries (AC-006-118).
+- **AC-006-36** and **AC-006-37**: the meter's stopped state (AC-006-119).
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-006-112 | `auth/tests/mod.rs`: `ac_006_112_can_change_state_by_role`; `tickets/tests/state.rs`: `ac_006_115_agent_on_own_ticket_acts_as_requester` |
+| AC-006-113 | `tickets/state.rs`: `ac_006_113_*` (4 tests) |
+| AC-006-114 | `tickets/tests/state.rs`: `ac_006_114_*` (7 tests) |
+| AC-006-115 | `tickets/tests/state.rs`: `ac_006_115_*` (21 tests) |
+| AC-006-116 | `tickets/tests/state.rs`: `ac_006_116_*` (5 tests) |
+| AC-006-117 | `tickets/script.rs`: `ac_006_117_*` (5 tests); `tickets/tests/state.rs`: `ac_006_117_detail_after_a_change` |
+| AC-006-118 | `TicketActivity.test.tsx`: `AC-006-118 *` (5 tests) |
+| AC-006-119 | `SlaMeter.test.tsx`: `AC-006-119 *` (3 tests) |
+| AC-006-120 | `StateActions.test.tsx`: `AC-006-120 *` (9 tests, incl. `changeState`); `NewTicketPage.test.tsx`: `AC-006-120 the actions sit after the moderation note and before the stepper` |
+| AC-006-121 | `e2e/ticket-state.spec.ts`: `AC-006-121 an Agent works a ticket and the requester reopens it`, `AC-006-121 demo tickets offer no state actions` |

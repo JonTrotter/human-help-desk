@@ -51,7 +51,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
 | [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Specced |
-| [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -610,15 +610,15 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-050: State actions on Ticket Detail
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 - **Spec:** SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33, -34, -35, -36 and -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified)
-- **Change:** `changes/CHG-050-staff-state-actions/`
-- **API (planned):** `POST /api/tickets/:number/state` (`{ from, to }`); `GET /api/tickets/:number` adds `stateActor`, `stateTargets`, `stateChanges` and `sla.stopped`
-- **Backend (planned):** `tickets/state.rs` (`state_targets`, the route and its transaction), `auth.rs` (`CurrentUser::can_change_state`), `tickets/script.rs` (the script's cutoff and the SLA with closed spans), `tickets.rs` (the route and `GET`'s fields), `account/export.rs` and `account/erase.rs` (the new rows)
-- **Frontend (planned):** `pages/ticket/StateActions.tsx` (the "State actions" group), `lib/tickets-api.ts` (`changeState`), `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx` (state change entries), `pages/ticket/SlaMeter.tsx` (stopped), `lib/legal-content.ts`
-- **Data (planned):** `apps/api/migrations/20261221000001_ticket_state_change.sql`: `ticket_state_change` and `ticket_state_check`
-- **Tests (planned):** `tickets/state.rs` (AC-006-113), `tickets/script.rs` (AC-006-117), `tickets/tests/state.rs` (AC-006-114 to AC-006-117), `auth/tests/mod.rs` (AC-006-112), `auth/tests/account.rs` (AC-003-41, -45, -46); `pages/ticket/StateActions.test.tsx` (AC-006-120), `TicketActivity.test.tsx` (AC-006-118), `SlaMeter.test.tsx` (AC-006-119), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-state.spec.ts` (AC-006-121)
+- **Change:** `changes/archive/CHG-050-staff-state-actions/`
+- **API:** `POST /api/tickets/:number/state` (`{ from, to }`); `GET /api/tickets/:number` adds `stateActor`, `stateTargets`, `stateChanges` and `sla.stopped`
+- **Backend:** `tickets/state.rs` (`state_targets`, the route and its transaction), `auth.rs` (`CurrentUser::can_change_state`), `tickets/script.rs` (the script's cutoff and the SLA with closed spans), `tickets.rs` (the route and `GET`'s fields), `account/export.rs` and `account/erase.rs` (the new rows)
+- **Frontend:** `pages/ticket/StateActions.tsx` (the "State actions" group), `lib/tickets-api.ts` (`changeState`), `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx` (state change entries), `pages/ticket/SlaMeter.tsx` (stopped), `lib/legal-content.ts`
+- **Data:** `apps/api/migrations/20261221000001_ticket_state_change.sql`: `ticket_state_change` and `ticket_state_check`
+- **Tests:** `tickets/state.rs` (AC-006-113), `tickets/script.rs` (AC-006-117), `tickets/tests/state.rs` (AC-006-112, AC-006-114 to AC-006-117), `pages/ticket/StateActions.test.tsx` (AC-006-120), `e2e/ticket-state.spec.ts` (AC-006-121), `auth/tests/mod.rs` (AC-006-112), `auth/tests/account.rs` (AC-003-41, -45, -46); `pages/ticket/StateActions.test.tsx` (AC-006-120), `TicketActivity.test.tsx` (AC-006-118), `SlaMeter.test.tsx` (AC-006-119), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-state.spec.ts` (AC-006-121)
 - **Decisions:** Q89, Q204, Q115, Q258, Q266, Q371, Q378, Q464, Q481, Q498 (this change next), Q499 (who), Q500 (which transitions), Q501 (no note; how it's recorded and shown), Q502 (script, SLA, reopen, moderation), Q503 (what readers see), Q504 (abuse limits), Q505 (tests), Q506 (what's left out)
 
 ## How to keep this current
