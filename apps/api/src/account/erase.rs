@@ -66,6 +66,18 @@ const STEPS: &[(&str, &str)] = &[
      "DELETE FROM kb_article a WHERE a.created_by_subject = $1 AND a.live_revision_id IS NULL \
       AND NOT EXISTS (SELECT 1 FROM kb_revision r WHERE r.article_id = a.id)"),
     ("kb_article.anonymized", "UPDATE kb_article SET created_by_subject = NULL WHERE created_by_subject = $1"),
+    // Tickets assigned to the account are locked by number, released by `system:deleted` and left unassigned
+    // (AC-003-45 as modified by CHG-056). A take that wins a row lock first is seen and that ticket is skipped.
+    ("ticket.assignee_locked",
+     "SELECT number FROM ticket WHERE assignee_subject = $1 ORDER BY number FOR UPDATE"),
+    ("ticket_assignment_change.released",
+     "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at) \
+      SELECT t.number, 'release', $2, '', greatest(clock_timestamp(), \
+        (SELECT max(c.created_at) FROM ticket_assignment_change c WHERE c.ticket_number = t.number)) \
+      FROM ticket t WHERE t.assignee_subject = $1"),
+    ("ticket.unassigned", "UPDATE ticket SET assignee_subject = NULL, assignee_name = NULL WHERE assignee_subject = $1"),
+    ("ticket_assignment_change.anonymized",
+     "UPDATE ticket_assignment_change SET actor_subject = $2, actor_name = '' WHERE actor_subject = $1"),
     // Everything left keeps its content and loses its author.
     ("ticket.anonymized", "UPDATE ticket SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
     ("ticket_reply.anonymized", "UPDATE ticket_reply SET author_subject = $2, author_name = '' WHERE author_subject = $1"),

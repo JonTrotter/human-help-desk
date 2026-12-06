@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
-import type { Reply, StateChange, TicketEvent } from '@/lib/tickets-api'
+import type { AssignmentChange, Reply, StateChange, TicketEvent } from '@/lib/tickets-api'
 import { TicketActivity } from './TicketActivity'
 
 const NUMBER = 'INC0000042'
@@ -615,5 +615,55 @@ describe('Ticket Activity: state changes (CHG-050)', () => {
       expect((await axe(container)).violations).toEqual([])
     }
     document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Detail Activity: assignment entries (CHG-056)', () => {
+  const assignment = (id: number, over: Partial<AssignmentChange> = {}): AssignmentChange => ({
+    id,
+    action: 'take',
+    actorName: null,
+    at: '2026-12-01T09:14:05Z',
+    ...over,
+  })
+  const kinds = () => screen.getAllByTestId('activity-entry').map((e) => e.getAttribute('data-kind'))
+
+  it('AC-006-138 assignment entries show text, name, Agent and time', () => {
+    render(
+      <MemoryRouter>
+        <TicketActivity number={NUMBER} assignmentChanges={[assignment(1, { actorName: 'Andy Agent' }), assignment(2, { action: 'release', at: '2026-12-01T09:20:00Z' })]} replies={[]} canReply={false} />
+      </MemoryRouter>,
+    )
+    const [taken, released] = screen.getAllByTestId('activity-entry')
+    expect(taken).toHaveTextContent('Assigned. Andy Agent · Agent · 2026-12-01 09:14 UTC')
+    expect(taken.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-01T09:14:05Z')
+    expect(taken.querySelector('button, img')).toBeNull()
+    expect(released).toHaveTextContent('Unassigned. Agent · 2026-12-01 09:20 UTC')
+  })
+
+  it('AC-006-138 order on ties', () => {
+    const at = '2026-12-01T09:14:05Z'
+    render(
+      <MemoryRouter>
+        <TicketActivity
+          number={NUMBER}
+          events={[event(1, { at })]}
+          stateChanges={[change(1, { at })]}
+          assignmentChanges={[assignment(1, { at }), assignment(2, { at: '2026-12-01T09:00:00Z' })]}
+          replies={[reply(1, { createdAt: at })]}
+          canReply={false}
+        />
+      </MemoryRouter>,
+    )
+    expect(kinds()).toEqual(['assignment', 'system', 'state', 'assignment', 'reply'])
+  })
+
+  it('AC-006-138 no name when actorName is null', () => {
+    render(
+      <MemoryRouter>
+        <TicketActivity number={NUMBER} assignmentChanges={[assignment(1)]} replies={[]} canReply={false} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent(/^Assigned\. Agent · 2026-12-01 09:14 UTC$/)
   })
 })

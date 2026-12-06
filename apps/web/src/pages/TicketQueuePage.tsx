@@ -25,6 +25,8 @@ import {
   type QueueShow,
   type QueueSort,
   type QueuePriority,
+  QUEUE_ASSIGNEES,
+  type QueueAssignee,
   type QueueTab,
   type QueueType,
 } from '@/lib/tickets-api'
@@ -75,18 +77,30 @@ function readParams(params: URLSearchParams) {
   const type = QUEUE_TYPES.find((t) => t.value === rawType)?.value
   const rawPriority = params.get('priority')
   const priority = QUEUE_PRIORITIES.find((p) => p.value === rawPriority)?.value
-  return { tab, q, page, show, sort, type, priority }
+  // Only an Agent's page uses it (AC-006-139); unknown values are "Anyone".
+  const rawAssignee = params.get('assignee')
+  const assignee = QUEUE_ASSIGNEES.find((a) => a.value === rawAssignee)?.value
+  return { tab, q, page, show, sort, type, priority, assignee }
 }
 
 /** What the filter and the menus ask for. An `undefined` type or priority is "All" (AC-006-129). */
-type Filters = { q: string; show: QueueShow; sort: QueueSort; type?: QueueType; priority?: QueuePriority }
+type Filters = {
+  q: string
+  show: QueueShow
+  sort: QueueSort
+  type?: QueueType
+  priority?: QueuePriority
+  /** Agents only (AC-006-139). `undefined` is "Anyone". */
+  assignee?: QueueAssignee
+}
 
 /** A link that restores the view (AC-006-16). Defaults stay out of the URL. */
-function queueHref({ tab, q, show, sort, type, priority, page }: Filters & { tab: QueueTab; page: number }) {
+function queueHref({ tab, q, show, sort, type, priority, assignee, page }: Filters & { tab: QueueTab; page: number }) {
   const params = new URLSearchParams()
   if (tab !== 'open') params.set('tab', tab)
   if (q) params.set('q', q)
   if (show !== 'all') params.set('show', show)
+  if (assignee) params.set('assignee', assignee)
   if (type) params.set('type', type)
   if (priority) params.set('priority', priority)
   if (sort !== 'newest') params.set('sort', sort)
@@ -282,8 +296,11 @@ export function TicketQueuePage() {
   const priorityId = useId()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
-  const { tab, q, page, show, sort, type, priority } = readParams(params)
-  const filters: Filters = { q, show, sort, type, priority }
+  const { tab, q, page, show, sort, type, priority, assignee: askedAssignee } = readParams(params)
+  // The Assignee menu and its parameter are for Agents only; for anyone else it's ignored (AC-006-139).
+  const agent = me?.roles.includes('employee') === true
+  const assignee = agent ? askedAssignee : undefined
+  const filters: Filters = { q, show, sort, type, priority, assignee }
   const desktop = useIsDesktop()
   const [input, setInput] = useState(q)
   const [shownQuery, setShownQuery] = useState(q)
@@ -295,20 +312,28 @@ export function TicketQueuePage() {
   // The filter and the Show, Type, Priority and Sort menus the page last asked for. React Router commits a navigation in a transition, so a
   // handler that runs before it lands (clear the filter, then pick a Show option) would otherwise rebuild the
   // URL from this render's stale `q` or `show` and undo the change.
-  const wanted = useRef<Filters>({ q, show, sort, type, priority })
+  const wanted = useRef<Filters>({ q, show, sort, type, priority, assignee })
   useEffect(() => {
-    wanted.current = { q, show, sort, type, priority }
-  }, [q, show, sort, type, priority])
+    wanted.current = { q, show, sort, type, priority, assignee }
+  }, [q, show, sort, type, priority, assignee])
+  const assigneeId = useId()
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
   const viewRef = useRef<View | null>(null)
   // Signed out, `visibility=private` can only return an empty page (AC-006-86), so that request is never sent: the
   // page waits for `me` before asking for `private`, then shows the empty page itself when signed out (issue #95).
-  const privateGate = show !== 'private' ? 'fetch' : me === undefined ? 'wait' : me === null ? 'empty' : 'fetch'
+  // Likewise an `assignee` in the URL waits for `me`, so a non-Agent never sends it and an Agent's first list is
+  // already filtered (AC-006-139).
+  const privateGate =
+    (show === 'private' || askedAssignee) && me === undefined
+      ? 'wait'
+      : show === 'private' && me === null
+        ? 'empty'
+        : 'fetch'
 
   useEffect(() => {
-    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${sort}|${type ?? ''}|${priority ?? ''}|${reload}|${privateGate}`
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${sort}|${type ?? ''}|${priority ?? ''}|${assignee ?? ''}|${reload}|${privateGate}`
     if (privateGate !== 'fetch') {
       setLoadingMore(false)
       const view: View = { key, pages: page, items: [], total: 0, counts: { open: 0, resolved: 0, all: 0 } }
@@ -333,7 +358,7 @@ export function TicketQueuePage() {
       // Mobile opens `?page=N` by loading pages 1 to N, in order.
       for (let p = from; p <= page; p++) {
         last = await fetchTicketQueue(
-          { tab, q: q || undefined, page: p, ...showParams(show), sort, type, priority },
+          { tab, q: q || undefined, page: p, ...showParams(show), sort, type, priority, assignee },
           ctrl.signal,
         )
         items = [...items, ...last.tickets]
@@ -357,7 +382,7 @@ export function TicketQueuePage() {
       setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
     })
     return () => ctrl.abort()
-  }, [desktop, tab, q, show, sort, type, priority, page, reload, privateGate])
+  }, [desktop, tab, q, show, sort, type, priority, assignee, page, reload, privateGate])
 
   /**
    * Applies a change to the filter or a menu, keeping the rest and going back to page 1. A menu applies on change:
@@ -440,7 +465,7 @@ export function TicketQueuePage() {
       </nav>
 
       <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-2">
-        {/* The menu row (AC-006-129): Show, Type, Priority, Sort. It wraps; the filter has its own line below. */}
+        {/* The menu row (AC-006-129, AC-006-139): Show, Assignee (Agents), Type, Priority, Sort. It wraps; the filter has its own line below. */}
         <div data-testid="queue-menus" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
           {me && (
             // Signed in only (AC-006-89). Signed out, every ticket is public, so there's nothing to choose.
@@ -457,6 +482,27 @@ export function TicketQueuePage() {
                 {QUEUE_SHOWS.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {agent && (
+            // Agents only (AC-006-139): no one else can hold an assignment.
+            <div className="flex items-center gap-2">
+              <label htmlFor={assigneeId} className="text-label">
+                Assignee
+              </label>
+              <select
+                id={assigneeId}
+                value={assignee ?? ''}
+                onChange={(e) => update({ assignee: QUEUE_ASSIGNEES.find((a) => a.value === e.target.value)?.value })}
+                className={MENU}
+              >
+                <option value="">Anyone</option>
+                {QUEUE_ASSIGNEES.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
                   </option>
                 ))}
               </select>
@@ -582,7 +628,7 @@ export function TicketQueuePage() {
             <p className="text-small text-muted-foreground">
               {q
                 ? `Nothing in this tab matches “${q}”.`
-                : type || priority
+                : type || priority || assignee
                   ? 'No tickets in this tab match these filters.'
                   : show !== 'all'
                     ? `No tickets in this tab match “${QUEUE_SHOWS.find((s) => s.value === show)?.label}”.`

@@ -66,6 +66,27 @@ export type Ticket = {
   stateTargets?: string[]
   /** Every recorded state change, oldest first (AC-006-114). */
   stateChanges?: StateChange[]
+  /** `"you"`, `"agent"` or `null` when no one holds the ticket (AC-006-133). */
+  assignee?: 'you' | 'agent' | null
+  /** The assignee's name, only for readers allowed to see it (AC-006-133). */
+  assigneeName?: string | null
+  /** The latest assignment change's `id`, sent as `from` (AC-006-133). */
+  assignmentId?: number | null
+  /** The assignment actions the caller may take (AC-006-132). */
+  assignTargets?: AssignAction[]
+  /** Every assignment change, oldest first (AC-006-133). */
+  assignmentChanges?: AssignmentChange[]
+}
+
+export type AssignAction = 'take' | 'release'
+
+/** One recorded assignment change (AC-006-133). Fixed labels only, never visitor text. */
+export type AssignmentChange = {
+  id: number
+  action: AssignAction
+  /** `null` unless the reader is the actor, a Moderator or an Admin (AC-006-133). */
+  actorName: string | null
+  at: string
 }
 
 /** One recorded state change (AC-006-114). Fixed labels only, never visitor text. */
@@ -402,6 +423,14 @@ export const QUEUE_PRIORITIES = (['P1', 'P2', 'P3', 'P4'] as const).map((value) 
 
 export type QueuePriority = (typeof QUEUE_PRIORITIES)[number]['value']
 
+/** The Ticket Queue's "Assignee" menu for Agents (AC-006-139). "Anyone" sends nothing. */
+export const QUEUE_ASSIGNEES = [
+  { value: 'me', label: 'Assigned to me' },
+  { value: 'none', label: 'Unassigned' },
+] as const
+
+export type QueueAssignee = (typeof QUEUE_ASSIGNEES)[number]['value']
+
 export class SignedOutError extends Error {}
 
 /**
@@ -420,6 +449,7 @@ export async function fetchTicketQueue(
     sort?: QueueSort
     type?: QueueType
     priority?: QueuePriority
+    assignee?: QueueAssignee
   },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
@@ -430,6 +460,7 @@ export async function fetchTicketQueue(
   if (query.sort && query.sort !== 'newest') params.set('sort', query.sort)
   if (query.type) params.set('type', query.type)
   if (query.priority) params.set('priority', query.priority)
+  if (query.assignee) params.set('assignee', query.assignee)
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',
@@ -513,6 +544,44 @@ export async function changeState(number: string, from: string, to: string): Pro
   if ((res.status === 409 || res.status === 429) && typeof json.error === 'string') throw new StateChangeError(json.error, res.status)
   if (res.status === 401) throw new SignedOutError()
   throw new Error(`POST /api/tickets/${number}/state failed with ${res.status}`)
+}
+
+export const ASSIGN_MESSAGES = {
+  signedOut: "You're signed out. Sign in to change the assignee.",
+  failed: "We couldn't change the assignee. Check your connection and try again.",
+} as const
+
+/** The Details panel's "Assignee" row text (AC-006-137). */
+export function assigneeText(ticket: Pick<Ticket, 'assignee' | 'assigneeName'>): string {
+  if (ticket.assignee === 'you') return 'You'
+  if (ticket.assigneeName) return ticket.assigneeName
+  if (ticket.assignee === 'agent') return 'An Agent'
+  return 'Unassigned'
+}
+
+/** A `409` or `429` from the assignee route, with the server's message (AC-006-137). */
+export class AssignmentChangeError extends Error {
+  readonly status: 409 | 429
+  constructor(message: string, status: 409 | 429) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** `POST /api/tickets/:number/assignee` (AC-006-134). Sends the latest change `id` the person saw as `from`. */
+export async function assignTicket(number: string, action: AssignAction, from: number | null): Promise<AssignmentChange> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/assignee`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ action, from }),
+  })
+  const json = (await res.json().catch(() => ({}))) as { assignmentChange?: AssignmentChange; error?: unknown }
+  if (res.status === 200 && json.assignmentChange) return json.assignmentChange
+  if ((res.status === 409 || res.status === 429) && typeof json.error === 'string')
+    throw new AssignmentChangeError(json.error, res.status)
+  if (res.status === 401) throw new SignedOutError()
+  throw new Error(`POST /api/tickets/${number}/assignee failed with ${res.status}`)
 }
 
 /** One suggested fix (AC-006-75). Plain text, rendered as React text only (AC-006-81). */

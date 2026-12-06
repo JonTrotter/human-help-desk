@@ -73,7 +73,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'An Admin can turn off Agent for an account. We then store that Agent is turned off for your account, the reason the Admin gave, which Admin did it, and when. We also keep a record of each time Agent is turned off or back on for your account for 90 days, even if you delete your account. You aren’t shown the reason, and it isn’t in your download.',
           ),
           p(
-            'We also store what you write and when, and when you change a ticket’s state: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
+            'We also store what you write and when, when you change a ticket’s state, and when you assign a ticket to yourself or unassign it: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
           p(
             'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. We don’t store notifications: the site works them out from your tickets and what happened to them. When you open one or mark them all as read, we store which ones you’ve read, and when.',
@@ -105,7 +105,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name. When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name.',
             'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. Notes are never public. They’re checked, kept and deleted like replies.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
@@ -180,11 +180,11 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'You can download a copy of your data from ',
             YOUR_ACCOUNT,
-            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, chat usage records, and which notifications you’ve read, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
+            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, chat usage records, ticket assignments, and which notifications you’ve read, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
           ]),
           p(['You can delete your account from ', YOUR_ACCOUNT, '. You sign in again first. Then:']),
           ul(
-            'Your chat, your account type, your drafts, the record of which notifications you’ve read, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once.',
+            'Your chat, your account type, your drafts, the record of which notifications you’ve read, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once. Tickets assigned to you are unassigned at once.',
             'Rejected and taken-down content has its text deleted at once. Open appeals are withdrawn, and the reasons you gave in appeals are deleted.',
             'Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again.',
             'Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name.',

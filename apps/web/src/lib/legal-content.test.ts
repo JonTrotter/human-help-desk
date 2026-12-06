@@ -336,7 +336,7 @@ describe('CHG-047 Agent access in the legal text', () => {
 describe('CHG-050 state changes in the legal text', () => {
   it('AC-011-5 the policy mentions state changes and who sees them', () => {
     const text = JSON.stringify(LEGAL_DOCUMENTS)
-    expect(text).toContain('We also store what you write and when, and when you change a ticket’s state')
+    expect(text).toContain('We also store what you write and when, when you change a ticket’s state')
     expect(text).toContain(
       'When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name.',
     )
@@ -353,7 +353,7 @@ describe('Privacy Policy notifications (CHG-051)', () => {
     expect(section('what-we-store')).toContain('we store which ones you’ve read, and when.')
     expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
     expect(section('retention')).toContain('Which notifications you’ve read: 30 days.')
-    expect(section('your-choices')).toContain('chat usage records, and which notifications you’ve read')
+    expect(section('your-choices')).toContain('chat usage records, ticket assignments, and which notifications you’ve read')
     expect(section('your-choices')).toContain('the record of which notifications you’ve read')
   })
 })
@@ -367,5 +367,16 @@ describe('Privacy Policy theme choice (CHG-055)', () => {
       'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
     )
     expect(JSON.stringify(cookies)).toContain('These are needed for the site to work, so there’s no cookie banner.')
+  })
+
+  it('AC-011-5 the policy mentions ticket assignments, who sees them, the download and deletion', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const text = documentStrings(privacy).join(' ')
+    expect(text).toContain('when you change a ticket’s state, and when you assign a ticket to yourself or unassign it')
+    expect(text).toContain(
+      'When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name.',
+    )
+    expect(text).toContain('ticket assignments')
+    expect(text).toContain('Tickets assigned to you are unassigned at once.')
   })
 })

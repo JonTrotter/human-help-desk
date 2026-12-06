@@ -5,12 +5,13 @@ import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import { SlaMeter } from './ticket/SlaMeter'
+import { AssignmentControl } from './ticket/AssignmentControl'
 import { StateActions } from './ticket/StateActions'
 import { StateStepper } from './ticket/StateStepper'
 import { TicketActivity } from './ticket/TicketActivity'
 import { ModerationPanel } from './ticket/ModerationPanel'
 import { useMe } from '@/lib/use-me'
-import { DELETED_TEXT, type Moderation } from '@/lib/tickets-api'
+import { assigneeText, DELETED_TEXT, type Moderation } from '@/lib/tickets-api'
 import {
   fetchTicket,
   isoDateTime,
@@ -68,6 +69,7 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
     setFocusAfter((n) => n + 1)
   }
   const detailsId = useId()
+  const detailsRef = useRef<HTMLHeadingElement>(null)
   const typeName = ticketTypeFor(ticket.type)?.name ?? ticket.type
   const human = ticket.affectedHuman
   const me = useMe()
@@ -163,7 +165,7 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
               : 'h-fit rounded-lg border bg-card p-4 xl:col-start-2 xl:row-span-2 xl:row-start-1'
           }
         >
-          <h2 id={detailsId} className="text-overline text-muted-foreground">
+          <h2 id={detailsId} ref={detailsRef} tabIndex={-1} className="text-overline text-muted-foreground">
             Details
           </h2>
           <dl data-testid="ticket-details" className="mt-3 divide-y">
@@ -180,12 +182,22 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
               <span className="text-mono">{ticket.priority}</span> {PRIORITY_LABELS[ticket.priority]}
             </DetailRow>
             <DetailRow label="Type">{typeName}</DetailRow>
+            <DetailRow label="Assignee">{assigneeText(ticket)}</DetailRow>
             <DetailRow label="Created">
               <span className="text-mono">{isoDateTime(ticket.createdAt)}</span>
             </DetailRow>
             {/* Left out entirely when the reader may not see the name (AC-006-45). */}
             {ticket.authorName !== null && <DetailRow label="Filed by">{ticket.authorName}</DetailRow>}
           </dl>
+          {/* After the panel's rows (AC-006-137). Its own live region and focus handling. */}
+          <AssignmentControl
+            number={ticket.number}
+            targets={ticket.assignTargets ?? []}
+            from={ticket.assignmentId ?? null}
+            onChanged={refresh}
+            onReload={() => void refresh()}
+            fallbackFocus={detailsRef}
+          />
           {moderator && !ownTicket && (
             <ModerationPanel number={ticket.number} moderation={ticket.moderation} isPublic={ticket.isPublic === true} />
           )}
@@ -195,6 +207,7 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
           number={ticket.number}
           events={ticket.events ?? []}
           stateChanges={ticket.stateChanges ?? []}
+          assignmentChanges={ticket.assignmentChanges ?? []}
           replies={ticket.replies ?? []}
           canReply={ticket.canReply === true}
           canAddNote={ticket.canAddNote === true}

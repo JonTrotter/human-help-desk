@@ -537,7 +537,7 @@ fn ac_006_13_list_query_defaults_and_validation() {
     for repeated in [[("tab", "open"), ("tab", "all")], [("q", "a"), ("q", "b")], [("page", "1"), ("page", "1")]] {
         assert_eq!(
             list_query(&repeated),
-            Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            Err("Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."),
             "the repeated-parameter message names sort, type and priority (AC-006-13)"
         );
     }
@@ -834,7 +834,7 @@ fn ac_006_85_visibility_accepts_only_public_or_private_once() {
     }
     assert_eq!(
         list_query(&[("visibility", "public"), ("visibility", "public")]),
-        Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+        Err("Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."),
         "a repeated visibility"
     );
 }
@@ -861,7 +861,7 @@ fn ac_006_105_sort_accepts_only_newest_oldest_or_priority_once() {
         assert_eq!(list_query(&[("sort", bad)]), Err("Sort by newest, oldest or priority, or leave it out."), "sort={bad:?}");
     }
     for repeated in [[("sort", "oldest"), ("sort", "oldest")], [("sort", "newest"), ("sort", "priority")]] {
-        assert_eq!(list_query(&repeated), Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."));
+        assert_eq!(list_query(&repeated), Err("Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."));
     }
 }
 
@@ -2119,7 +2119,7 @@ async fn ac_006_34_queue_states_come_from_one_query() {
 /// later reordering can't change it (issue #95).
 #[test]
 fn ac_006_85_every_use_of_the_visibility_bind_is_cast_to_text() {
-    let sql = list_where();
+    let sql = list_where(None);
     let uses: Vec<usize> = sql.match_indices("$6").map(|(i, _)| i).collect();
     assert_eq!(uses.len(), 3, "{sql}");
     for i in uses {
@@ -2179,7 +2179,7 @@ fn ac_006_127_type_and_priority_accept_only_known_values_once() {
     ] {
         assert_eq!(
             list_query(&repeated),
-            Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            Err("Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."),
             "{repeated:?}"
         );
     }
@@ -2187,7 +2187,7 @@ fn ac_006_127_type_and_priority_accept_only_known_values_once() {
 
 #[test]
 fn ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text() {
-    let sql = list_where();
+    let sql = list_where(None);
     for bind in ["$7", "$8"] {
         let uses: Vec<usize> = sql.match_indices(bind).map(|(i, _)| i).collect();
         assert_eq!(uses.len(), 2, "{bind}: {sql}");
@@ -2751,6 +2751,37 @@ async fn ac_006_100_note_goes_to_the_classifier() {
 
 mod demo;
 mod state;
+mod assign;
 mod generator;
 mod public;
 mod activity;
+
+// ---- AC-006-136 (parsing) ----
+
+#[test]
+fn ac_006_136_assignee_accepts_only_me_or_none_once() {
+    assert_eq!(list_query(&[]).unwrap().assignee, None);
+    assert_eq!(list_query(&[("assignee", "me")]).unwrap().assignee, Some(AssigneeFilter::Me));
+    assert_eq!(list_query(&[("assignee", "none")]).unwrap().assignee, Some(AssigneeFilter::Unassigned));
+    for bad in ["", "ME", "None", "you", "agent-1", " me", "me' OR 1=1 --"] {
+        assert_eq!(list_query(&[("assignee", bad)]), Err("Set assignee to me or none, or leave it out."), "{bad:?}");
+    }
+    assert_eq!(list_query(&[("assignee", "me"), ("assignee", "none")]), Err(REPEATED));
+    assert_eq!(list_query(&[("assignee", "me"), ("assignee", "me")]), Err(REPEATED));
+    assert_eq!(REPEATED, "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once.");
+}
+
+#[test]
+fn ac_006_136_every_use_of_the_assignee_bind_is_cast_to_text() {
+    let me = list_where(Some(AssigneeFilter::Me));
+    let uses: Vec<usize> = me.match_indices("$9").map(|(i, _)| i).collect();
+    assert_eq!(uses.len(), 1, "{me}");
+    for i in uses {
+        assert!(me[i + 2..].starts_with("::text"), "{}", &me[i..]);
+    }
+    assert!(me.ends_with(" AND assignee_subject = $9::text"), "ANDed after the scope: {me}");
+    let none = list_where(Some(AssigneeFilter::Unassigned));
+    assert!(none.ends_with(" AND assignee_subject IS NULL") && !none.contains("$9"), "{none}");
+    assert!(!list_where(None).contains("assignee"));
+    assert!(TAB_WHERE.contains("$10") && !TAB_WHERE.contains("$9"));
+}
