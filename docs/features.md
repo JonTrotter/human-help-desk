@@ -68,6 +68,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Shipped |
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
+| [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -821,6 +822,18 @@ Shipped. Every response the server sends carries seven fixed headers: a strict `
 - **Data:** none; nothing is stored
 - **Tests:** `apps/api/src/security_headers.rs` unit tests (AC-002-50, AC-002-51); `main.rs`'s `ac_002_50_*` HTTP tests (AC-002-50, AC-002-45) and `ac_002_45_unknown_paths_get_index_with_404_and_no_store` (now compares AC-002-50's headers to their fixed values); E2E: `apps/web/e2e/security-headers.spec.ts` (AC-002-52: exact headers, no policy violation on any page as each role, no framing; it turns off Chromium's `LocalNetworkAccessChecks` so the framing test reaches the app)
 - **Decisions:** Q66, Q67, Q532, Q585 to Q588, Q596 (this change next), Q597 (which headers, on which responses), Q598 (the policy and the trust boundary), Q599 (tests), Q600 (what's left out)
+
+## CHG-067: Knowledge Base matches in the chat
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. No new route, migration, dependency or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-063's build or issue #218, so it can start now.
+
+- **Spec:** SPEC-010, AC-010-49 to AC-010-52; modifies AC-010-7, AC-010-10, AC-010-16 and AC-010-21
+- **Change:** `changes/CHG-067-chat-kb-matches/`
+- **API (planned):** no new route. `GET /api/chat`'s `conversation` and the `end` event of `POST /api/chat/messages` gain `articles` (0 to 3, AC-001-59's item shape), for the last reply only. `apps/api/src/chat.rs` (a `kb_matches` helper over `kb::match_terms` and `kb::PgKbRepository::matching_articles`, run after the commit and outside the account's lock; `kb_articles` on the reply log line)
+- **Frontend (planned):** `apps/web/src/lib/chat-api.ts` (`articles` on the conversation and the `end` event), `apps/web/src/components/app/ChatPanel.tsx` (the "From the Knowledge Base" card inside the last agent message, its links, and the count in the `end` announcement)
+- **Data:** none; the lookup reads the stored message and `kb_article`, and writes nothing
+- **Tests (planned):** `apps/api/src/chat/tests/kb_matches.rs` (AC-010-49, AC-010-50, AC-010-16); `apps/web/src/lib/chat-api.test.ts` (AC-010-50); `apps/web/src/components/app/ChatPanel.test.tsx` (AC-010-51); E2E: `apps/web/e2e/chat-kb-matches.spec.ts` (AC-010-52)
+- **Decisions:** Q240, Q266, Q428, Q439, Q442, Q451, Q474, Q601 (this change next), Q602 (what's matched, where, and the Privacy Policy), Q603 (the card), Q604 (tests), Q605 (what's left out)
 
 ## How to keep this current
 
