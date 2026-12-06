@@ -39,7 +39,7 @@ pub const NOT_INCLUDED: [&str; 5] = [
     "Other people's replies, edits, state changes and assignee changes, even on your own tickets and articles. Read them on the site.",
     "Moderators' names and notes on your content.",
     "The reason an administrator gave for turning off Agent, and who did it.",
-    "Your notifications, which are worked out from your tickets and from other people's replies and changes. Read them on the site.",
+    "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site.",
 ];
 
 fn sql() -> String {

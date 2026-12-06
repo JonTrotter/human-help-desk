@@ -78,6 +78,9 @@ const STEPS: &[(&str, &str)] = &[
     ("ticket.unassigned", "UPDATE ticket SET assignee_subject = NULL, assignee_name = NULL WHERE assignee_subject = $1"),
     ("ticket_assignment_change.anonymized",
      "UPDATE ticket_assignment_change SET actor_subject = $2, actor_name = '' WHERE actor_subject = $1"),
+    // Take-overs from the account no longer point to it (AC-003-45 as modified by CHG-058).
+    ("ticket_assignment_change.from_anonymized",
+     "UPDATE ticket_assignment_change SET from_subject = $2 WHERE from_subject = $1"),
     // Everything left keeps its content and loses its author.
     ("ticket.anonymized", "UPDATE ticket SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
     ("ticket_reply.anonymized", "UPDATE ticket_reply SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
