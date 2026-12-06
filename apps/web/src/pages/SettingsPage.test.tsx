@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   localStorage.clear()
   document.documentElement.removeAttribute('data-theme')
 })
@@ -129,8 +130,12 @@ describe('SettingsPage (CHG-057)', () => {
   it('AC-003-67 follows the toggle and another tab', async () => {
     stubSystem(false)
     stubMe(() => json(200, ME))
+    const listen = vi.spyOn(window, 'addEventListener')
     renderAt()
     await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    // The page subscribes to the theme in a passive effect, which on a slow machine can run after findByRole resolves.
+    // A switch before then would notify no one, so wait until the page is listening (its storage listener is added).
+    await waitFor(() => expect(listen).toHaveBeenCalledWith('storage', expect.any(Function)))
     act(() => setTheme('dark'))
     expect(radio('Dark')).toBeChecked()
     act(() => setTheme('light'))
