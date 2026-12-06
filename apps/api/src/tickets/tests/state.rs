@@ -115,7 +115,16 @@ async fn ac_006_114_actor_and_targets_per_reader() {
         assert_eq!(body["stateActor"], "agent");
         assert_eq!(
             targets(&body),
-            ["triaged", "in_progress", "waiting_on_human", "pending_budget", "root_cause_unknown", "resolved", "resolved_disputed"]
+            [
+                "triaged",
+                "in_progress",
+                "waiting_on_human",
+                "pending_budget",
+                "root_cause_unknown",
+                "resolved",
+                "resolved_disputed",
+                "rejected"
+            ]
         );
         assert_eq!(h.get(Some(&mod_agent), &number).await.2["stateActor"], "agent");
         let (_, _, body) = h.get(Some(&req), &number).await;
@@ -328,10 +337,10 @@ async fn ac_006_115_requester_cant_set_an_agent_state() {
 }
 
 #[tokio::test]
-async fn ac_006_115_new_rejected_and_unknown_are_refused() {
+async fn ac_006_115_new_and_unknown_are_refused() {
     with_h(|h| async move {
         let (_, agent, number) = h.setup().await;
-        for to in ["new", "rejected", "reopened", "scheduled"] {
+        for to in ["new", "reopened", "scheduled"] {
             let (status, _, body) = h.change(&agent, &number, "new", to).await;
             assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(NOT_ALLOWED)), "{to}");
         }
@@ -705,6 +714,116 @@ async fn ac_006_117_detail_after_a_change() {
         assert!((later["sla"]["elapsedSeconds"].as_i64().unwrap() - elapsed).abs() <= 2, "{later}");
         assert_eq!(later["events"].as_array().unwrap().len(), before["events"].as_array().unwrap().len());
         assert_eq!(before["sla"]["stopped"], false);
+    })
+    .await
+}
+
+// ---- AC-006-122 (CHG-052) ----
+
+#[tokio::test]
+async fn ac_006_122_agent_sets_rejected_and_the_row_records_it() {
+    with_h(|h| async move {
+        let (_, agent, number) = h.setup().await;
+        let (status, _, body) = h.change(&agent, &number, "new", "rejected").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "rejected");
+        assert_eq!(body["stateChange"]["to"], "rejected");
+        assert_eq!(body["stateChange"]["actorRole"], "agent");
+        let row: (String, String, String, String, String) = sqlx::query_as(
+            "SELECT from_state, to_state, actor_subject, actor_name, actor_role FROM ticket_state_change",
+        )
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(row, ("new".into(), "rejected".into(), "agent-1".into(), "Andy Agent".into(), "agent".into()));
+        let (_, _, detail) = h.get(Some(&agent), &number).await;
+        assert_eq!(detail["state"], "rejected");
+        assert_eq!(detail["sla"]["stopped"], true);
+        assert_eq!(detail["sla"]["pausedNote"], Value::Null);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_requester_cant_set_rejected() {
+    with_h(|h| async move {
+        let (req, _, number) = h.setup().await;
+        let (status, _, body) = h.change(&req, &number, "new", "rejected").await;
+        assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(NOT_ALLOWED)));
+        assert!(!targets(&h.get(Some(&req), &number).await.2).contains(&"rejected"));
+        assert_eq!(h.n_of("SELECT count(*) FROM ticket_state_change").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_agent_on_own_ticket_cant_set_rejected() {
+    with_h(|h| async move {
+        let agent = h.session("agent-1", "Andy Agent", &["employee"]).await;
+        let number = h.file_one(&agent).await;
+        let (status, _, body) = h.change(&agent, &number, "new", "rejected").await;
+        assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(NOT_ALLOWED)));
+        assert_eq!(h.n_of("SELECT count(*) FROM ticket WHERE state = 'rejected'").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_rejected_from_closed_is_409() {
+    with_h(|h| async move {
+        let (_, agent, number) = h.setup().await;
+        assert_eq!(h.change(&agent, &number, "new", "resolved").await.0, StatusCode::OK);
+        let (status, _, body) = h.change(&agent, &number, "resolved", "rejected").await;
+        assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(NOT_ALLOWED)));
+        assert_eq!(h.change(&agent, &number, "resolved", "reopened").await.0, StatusCode::OK);
+        assert_eq!(h.change(&agent, &number, "reopened", "rejected").await.0, StatusCode::OK);
+        for to in ["rejected", "resolved", "in_progress"] {
+            let (status, _, body) = h.change(&agent, &number, "rejected", to).await;
+            assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some(NOT_ALLOWED)), "{to}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_requester_reopens_a_rejected_ticket() {
+    with_h(|h| async move {
+        let (req, agent, number) = h.setup().await;
+        assert_eq!(h.change(&agent, &number, "new", "rejected").await.0, StatusCode::OK);
+        let (status, _, body) = h.change(&req, &number, "rejected", "reopened").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((body["state"].as_str(), body["stateChange"]["actorRole"].as_str()), (Some("reopened"), Some("requester")));
+        assert_eq!(h.get(Some(&req), &number).await.2["sla"]["stopped"], false);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_get_offers_reopen_on_a_rejected_ticket() {
+    with_h(|h| async move {
+        let (req, agent, number) = h.setup().await;
+        let moderator = h.session("mod-1", "Mo", &["moderator"]).await;
+        assert_eq!(h.change(&agent, &number, "new", "rejected").await.0, StatusCode::OK);
+        let (_, _, body) = h.get(Some(&agent), &number).await;
+        assert_eq!((body["stateActor"].as_str(), targets(&body)), (Some("agent"), vec!["reopened"]));
+        let (_, _, body) = h.get(Some(&req), &number).await;
+        assert_eq!((body["stateActor"].as_str(), targets(&body)), (Some("requester"), vec!["reopened"]));
+        let (_, _, body) = h.get(Some(&moderator), &number).await;
+        assert_eq!((body["stateActor"].clone(), targets(&body)), (Value::Null, vec![]));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_122_rejected_is_on_the_resolved_tab() {
+    with_h(|h| async move {
+        let (req, agent, number) = h.setup().await;
+        assert_eq!(h.change(&agent, &number, "new", "rejected").await.0, StatusCode::OK);
+        let (_, _, body) = h.list(Some(&req), "?tab=resolved").await;
+        let rows = body["tickets"].as_array().unwrap();
+        assert!(rows.iter().any(|t| t["number"] == number.as_str() && t["state"] == "rejected"), "{body}");
+        let (_, _, open) = h.list(Some(&req), "?tab=open").await;
+        assert!(!open["tickets"].as_array().unwrap().iter().any(|t| t["number"] == number.as_str()), "{open}");
     })
     .await
 }
