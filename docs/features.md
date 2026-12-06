@@ -50,12 +50,12 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Shipped |
 | [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
-| [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Specced |
+| [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
-Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area and footer in `components/app/AppShell.tsx` (the footer is `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
+Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area, search palette and footer in `components/app/AppShell.tsx` (the nav items are `nav-items.ts`, the palette `SearchPalette.tsx` and the footer `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
 
 ## CHG-001: Knowledge Base list
 
@@ -598,14 +598,14 @@ Shipped. A "Ticket progress" list on Ticket Detail, after the badges and the mod
 
 ## CHG-049: Global search with the Ctrl/⌘ K palette
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API and needs no keys, cloud or Keycloak change.
+Shipped. The top bar's search field (from 1280px), a search icon (below it) and Ctrl/⌘ K open a "Search" palette of pages, tickets, Knowledge Base articles and bots. Web only: no API, migration or new dependency, and nothing is stored in the browser.
 
 - **Spec:** SPEC-002, AC-002-22 to AC-002-27
-- **Change:** `changes/CHG-049-global-search/`
-- **API:** none new; the palette calls `GET /api/tickets?tab=all&q=` (AC-006-12, AC-006-39) and `GET /api/kb/articles?q=` (AC-001-69) as they are
-- **Frontend (planned):** `components/app/SearchPalette.tsx` (the "Search" dialog), `components/app/nav-items.ts` (`NAV` and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (the 2-character rule on `kb-api.ts`'s `cleanQuery`, page matching, paths), `components/app/AppShell.tsx` (the trigger, the mobile icon button and the Ctrl/⌘ K listener)
+- **Change:** `changes/archive/CHG-049-global-search/`
+- **API:** none new; the palette calls `GET /api/tickets?tab=all&q=&page=1` (AC-006-12, AC-006-39) and `GET /api/kb/articles?q=` (AC-001-69) as they are
+- **Frontend:** `components/app/SearchPalette.tsx` (the "Search" dialog: combobox, grouped listbox, status region, debounce and abort), `components/app/nav-items.ts` (`NAV`, the staff items and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (`searchQuery` on `kb-api.ts`'s `cleanQuery`, the 2-character rule, `matchPages`, `searchTickets`, `searchArticles`, `searchPaths`, `isDesktopWidth`), `components/app/AppShell.tsx` (the trigger button, the mobile icon button, `SearchHost`, the Ctrl/⌘ K listener and focus return)
 - **Data:** none; nothing is stored in the browser either
-- **Tests (planned):** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
+- **Tests:** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
 - **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
 
 ## CHG-050: State actions on Ticket Detail

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Activity, BookOpen, Bot, House, ListChecks, Menu, PlusSquare, Search, ShieldCheck, UserCog, X } from 'lucide-react'
+import { Menu, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
@@ -9,39 +9,22 @@ import { ChatPanel } from '@/components/app/ChatPanel'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
 import { OfflineBanner } from '@/components/app/OfflineBanner'
 import { SiteFooter } from '@/components/app/SiteFooter'
+import { navFor } from '@/components/app/nav-items'
+import { SearchPalette } from '@/components/app/SearchPalette'
+import { isDesktopWidth } from '@/lib/site-search'
 
-/**
- * The nav lists only pages that have a route, in design-spec §4 order (AC-002-9). §4 keeps the full target list:
- * Built by Bots comes back after Bot Directory when its page ships (CHG-011).
- */
-const NAV = [
-  { label: 'Home', href: '/', icon: House },
-  { label: 'Knowledge Base', href: '/kb', icon: BookOpen },
-  { label: 'Submit a Ticket', href: '/tickets/new', icon: PlusSquare },
-  { label: 'Ticket Queue', href: '/tickets', icon: ListChecks },
-  { label: 'Status', href: '/status', icon: Activity },
-  { label: 'Bot Directory', href: '/bots', icon: Bot },
-]
-
-/** Moderators and Admins also see Moderation right after Ticket Queue (AC-009-14). The API still decides (AC-009-11). */
-const MODERATION_ITEM = { label: 'Moderation', href: '/moderation', icon: ShieldCheck }
-
-/** Admins also see Agent access right after Moderation (AC-003-60). The API still decides (AC-003-57). */
-const AGENT_ACCESS_ITEM = { label: 'Agent access', href: '/admin/agents', icon: UserCog }
-
-function navFor(roles: readonly string[] | undefined) {
-  // Moderators and Admins: Admins decide appeals (AC-009-51).
-  if (!roles?.some((r) => r === 'moderator' || r === 'admin')) return NAV
-  const at = NAV.findIndex((item) => item.href === '/tickets') + 1
-  const staff = roles.includes('admin') ? [MODERATION_ITEM, AGENT_ACCESS_ITEM] : [MODERATION_ITEM]
-  return [...NAV.slice(0, at), ...staff, ...NAV.slice(at)]
+/** macOS, iOS and iPadOS show ⌘ K; everything else Ctrl K (AC-002-22). */
+function isApplePlatform() {
+  if (typeof navigator === 'undefined') return false
+  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || ''
+  return /mac|iphone|ipad|ipod/i.test(platform)
 }
 
 function Brand() {
   return (
-    <Link to="/" className="flex items-center gap-3">
-      <span aria-hidden className="size-8 rounded-full border-2 border-primary bg-accent" />
-      <span className="text-label text-[15px]">Human Help Desk</span>
+    <Link to="/" className="flex min-w-0 items-center gap-3">
+      <span aria-hidden className="size-8 shrink-0 rounded-full border-2 border-primary bg-accent" />
+      <span className="truncate text-label text-[15px]">Human Help Desk</span>
     </Link>
   )
 }
@@ -187,6 +170,15 @@ function Account() {
 }
 
 /**
+ * Holds the reader's roles for the palette's Pages group, read with the nav's, so opening it sends no request
+ * (AC-002-23). It sits before `main` so the shell's requests keep their order.
+ */
+function SearchHost({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const me = useMe()
+  return open ? <SearchPalette roles={me?.roles} onClose={onClose} /> : null
+}
+
+/**
  * App shell from the design spec §4: fixed sidebar at >= 1280px, top bar plus drawer below that. `active` is the
  * current nav item's `href`; without one, no item is current.
  */
@@ -211,6 +203,37 @@ export function AppShell({ active, children }: { active?: string; children: Reac
     setOpen(false)
     menuButtonRef.current?.focus()
   }
+
+  // The search palette (AC-002-22): focus goes back to whatever opened it, or to the trigger for this width.
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchOpener = useRef<HTMLElement | null>(null)
+  const searchTriggerRef = useRef<HTMLButtonElement>(null)
+  const searchIconRef = useRef<HTMLButtonElement>(null)
+  const [shortcutHint] = useState(() => (isApplePlatform() ? '⌘ K' : 'Ctrl K'))
+  function openSearch(opener: Element | null) {
+    searchOpener.current = opener instanceof HTMLElement && opener !== document.body ? opener : null
+    setSearchOpen(true)
+  }
+  function closeSearch() {
+    setSearchOpen(false)
+    const opener = searchOpener.current
+    searchOpener.current = null
+    const target = opener?.isConnected ? opener : isDesktopWidth() ? searchTriggerRef.current : searchIconRef.current
+    target?.focus()
+  }
+  const closeSearchRef = useRef(closeSearch)
+  closeSearchRef.current = closeSearch
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.defaultPrevented || event.isComposing || open || chatOpen) return
+      event.preventDefault()
+      if (searchOpen) closeSearchRef.current()
+      else openSearch(document.activeElement)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [open, chatOpen, searchOpen])
   return (
     <div className="min-h-dvh">
       <a
@@ -230,6 +253,7 @@ export function AppShell({ active, children }: { active?: string; children: Reac
       </aside>
 
       {open && <NavDrawer active={active} onClose={closeDrawer} />}
+      <SearchHost open={searchOpen} onClose={closeSearch} />
 
       <div className="xl:pl-[var(--layout-sidebar-width)]">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-2 xl:h-[var(--layout-topbar-height)] xl:px-10">
@@ -244,19 +268,49 @@ export function AppShell({ active, children }: { active?: string; children: Reac
           >
             <Menu />
           </Button>
-          <div className="xl:hidden">
+          {/* The wordmark gives way at 390px when the top bar also holds search and a signed-in account (CHG-049). */}
+          <div className="min-w-0 xl:hidden">
             <Brand />
           </div>
-          <label className="hidden h-9 w-[460px] items-center gap-2 rounded-md border bg-background px-4 text-body xl:flex">
+          {/*
+            The field is drawn around a text-free button that covers it, so the button's name stays "Search the help
+            desk" and axe's label-in-name rule has no visible text inside it to compare (AC-002-22, AC-002-25).
+          */}
+          <div
+            data-search-field
+            className="relative hidden h-9 w-[460px] items-center gap-2 rounded-md border bg-background px-4 text-body xl:flex"
+          >
             <Search aria-hidden className="size-4 text-placeholder" />
-            <span className="sr-only">Search</span>
-            <input
-              className="flex-1 bg-transparent outline-none placeholder:text-placeholder"
-              placeholder="Search tickets, articles, humans…"
+            <span aria-hidden className="flex-1 text-muted-foreground">
+              Search tickets, articles and bots…
+            </span>
+            <kbd aria-hidden className="text-mono text-muted-foreground">
+              {shortcutHint}
+            </kbd>
+            <button
+              ref={searchTriggerRef}
+              type="button"
+              data-search-trigger
+              aria-label="Search the help desk"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={(e) => openSearch(e.currentTarget)}
+              className="absolute inset-0 cursor-text rounded-md focus-visible:outline-2 focus-visible:outline-ring"
             />
-            <kbd className="text-mono text-muted-foreground">Ctrl K</kbd>
-          </label>
-          <div className="ml-auto flex items-center gap-2">
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Button
+              ref={searchIconRef}
+              data-search-icon
+              variant="ghost"
+              size="icon"
+              className="text-foreground xl:hidden"
+              aria-label="Search the help desk"
+              aria-haspopup="dialog"
+              onClick={(e) => openSearch(e.currentTarget)}
+            >
+              <Search />
+            </Button>
             <Button className="hidden xl:inline-flex" aria-haspopup="dialog" onClick={(e) => chatApi.open(e.currentTarget)}>
               Ask an Agent
             </Button>
