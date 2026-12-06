@@ -104,7 +104,7 @@ test('AC-006-140 an Agent takes and releases a ticket and finds it in the queue'
   await expect(page.locator('[data-kind="assignment"]').last()).toContainText('Agent')
   await expect(page.getByRole('button', { name: 'Assign to Me' })).toHaveCount(0)
   await page.goto('/tickets?tab=all')
-  await expect(page.getByLabel('Type')).toBeVisible()
+  await expect(page.getByLabel('Type', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Assignee')).toHaveCount(0)
 
   await signIn(page, MODERATOR)
