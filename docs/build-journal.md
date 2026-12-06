@@ -1026,6 +1026,16 @@ Bot Profile was the one design-spec page still missing a component: "Recent acti
 - **Tests:** 963 Rust tests green against Postgres; 805 web tests green, `tsc` and ESLint clean. The new E2E spec (`e2e/notifications.spec.ts`) and the `/notifications` a11y check typecheck but weren't run in this session; CI runs them.
 - **Still open:** Q507 to Q515 for Jon to override, especially Q508 (who hears what), Q509 (computed feed, 30 days), Q510 (a page, not a panel) and Q511 (polling, not a push channel).
 
+## 2026-12-06 · CHG-054: Type and Priority filters on the Ticket Queue
+
+The queue now has the last two menus the design spec's §5 asked for. "Type" and "Priority" sit in one row with Show and Sort, signed in and out, and the filter input moves to its own full-width line below them. `GET /api/tickets` takes `type` and `priority`, which narrow the rows, `total` and every tab count, so "Open (3)" under Change and P1 means three open P1 Changes.
+
+- **What worked:** `visibility` had already set the pattern: parse to the API's own `&'static str`, bind it, cast it to `text` at every use, AND it after the scope in `list_where`. The two new binds became `$7` and `$8`, so the tab and paging moved to `$9` to `$11`, and the existing `EXPLAIN` test that binds `list_where` by hand got two `NULL`s. On the page, the three near-identical `setShow`, `setSort` and `setFilter` handlers became one `update(patch)` over a `Filters` object, so every link and menu keeps the others by construction.
+- **The property test:** `ac_006_128_type_and_priority_only_narrow_every_scope` seeds two accounts across every type, priority, visibility and moderation status, then checks, for every `Scope`, tab and extra parameter, that each of the 25 type and priority combinations lists exactly the unfiltered rows with that type and priority. A sibling test checks the four values of each partition the list, `total` and counts.
+- **What went wrong:** `npx prettier --write` reformatted both web files with defaults the repo doesn't use (it has no Prettier config), so I reverted and re-applied the edits by script. A first `git push` timed out connecting to GitHub and was retried. Two new Rust tests failed on their first run for test-data reasons: a 4-character summary (the minimum is 5) and a ticket that was public but pending, which the schema forbids.
+- **Tests:** 946 Rust tests green against Postgres 17; 814 web unit tests green, with `tsc`, ESLint and the build clean. `e2e/ticket-queue.spec.ts`'s AC-006-131 tests, and the existing Show and Sort ones, ran green at both viewports (14 tests) against `docker compose up --build`, axe included in both themes.
+- **Still open:** Q526 to Q530 for Jon to override, in particular Q527 (type and priority only, one value each, narrowing the counts). Everything Q530 leaves out (state, author and moderation filters, multi-select, a Clear button, an index) is its own change.
+
 ## 2026-12-06 · CHG-055: a theme toggle in the top bar
 
 Q124's toggle, the last top-bar control in design-spec §4 with a defined behavior. "Dark theme" sits after the bell from 1280 px and at the foot of the nav drawer below, pressed while dark is in effect. A choice is stored on the device only while it differs from the system, so pressing twice follows the system again.

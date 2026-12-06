@@ -1,5 +1,7 @@
 /** Client for tickets (SPEC-006). The server validates everything again and calculates priority itself. */
 
+import { TICKET_TYPES } from '@/lib/ticket-types'
+
 /** A ticket's or reply's moderation status (AC-009-5). */
 export type Moderation = 'pending' | 'published' | 'held' | 'rejected'
 
@@ -387,16 +389,38 @@ export const QUEUE_SORTS = [
 
 export type QueueSort = (typeof QUEUE_SORTS)[number]['value']
 
+/** The Ticket Queue's "Type" menu after "All types" (AC-006-129): `TICKET_TYPES`'s slugs, names and order. */
+export const QUEUE_TYPES = TICKET_TYPES.map(({ slug, name }) => ({ value: slug, label: name }))
+
+export type QueueType = (typeof TICKET_TYPES)[number]['slug']
+
+/** The Ticket Queue's "Priority" menu after "All priorities" (AC-006-129), with the style guide's labels (Q114). */
+export const QUEUE_PRIORITIES = (['P1', 'P2', 'P3', 'P4'] as const).map((value) => ({
+  value,
+  label: `${value} · ${PRIORITY_LABELS[value]}`,
+}))
+
+export type QueuePriority = (typeof QUEUE_PRIORITIES)[number]['value']
+
 export class SignedOutError extends Error {}
 
 /**
  * `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff.
  * `mine` narrows any role to the tickets the account filed (AC-006-19); `visibility` to public or non-public
  * tickets within the reader's scope (AC-006-85). `sort` only orders the list, and the default (newest) isn't sent
- * (AC-006-105, AC-006-107).
+ * (AC-006-105, AC-006-107). `type` and `priority` only narrow it, and are sent only when set (AC-006-127, AC-006-129).
  */
 export async function fetchTicketQueue(
-  query: { tab: QueueTab; q?: string; page: number; mine?: boolean; visibility?: QueueVisibility; sort?: QueueSort },
+  query: {
+    tab: QueueTab
+    q?: string
+    page: number
+    mine?: boolean
+    visibility?: QueueVisibility
+    sort?: QueueSort
+    type?: QueueType
+    priority?: QueuePriority
+  },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
   const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
@@ -404,6 +428,8 @@ export async function fetchTicketQueue(
   if (query.mine) params.set('mine', 'true')
   if (query.visibility) params.set('visibility', query.visibility)
   if (query.sort && query.sort !== 'newest') params.set('sort', query.sort)
+  if (query.type) params.set('type', query.type)
+  if (query.priority) params.set('priority', query.priority)
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',

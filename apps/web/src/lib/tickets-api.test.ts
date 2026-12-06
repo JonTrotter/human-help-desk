@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchTicketQueue, QUEUE_SORTS, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
+import { fetchTicketQueue, QUEUE_PRIORITIES, QUEUE_SORTS, QUEUE_TYPES, ReplyFieldError, sendNote, sendReply, stateLabel, stateSteps } from '@/lib/tickets-api'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -46,6 +46,34 @@ describe('tickets-api', () => {
       '/api/tickets?tab=all&page=1',
       '/api/tickets?tab=all&page=2&sort=oldest',
       '/api/tickets?tab=open&page=1&visibility=public&sort=priority',
+    ])
+  })
+
+  it('AC-006-129 fetchTicketQueue sends type and priority only when set', async () => {
+    expect(QUEUE_TYPES.map((t) => [t.value, t.label])).toEqual([
+      ['incident', 'Incident'],
+      ['request', 'Service Request'],
+      ['problem', 'Problem'],
+      ['change', 'Change'],
+    ])
+    expect(QUEUE_PRIORITIES.map((p) => [p.value, p.label])).toEqual([
+      ['P1', 'P1 · Critical'],
+      ['P2', 'P2 · High'],
+      ['P3', 'P3 · Moderate'],
+      ['P4', 'P4 · Low'],
+    ])
+    const page = { tickets: [], total: 0, page: 1, pageSize: 20, counts: { open: 0, resolved: 0, all: 0 } }
+    const fetchMock = vi.fn(async () => json(200, page))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchTicketQueue({ tab: 'all', page: 1, type: undefined, priority: undefined })
+    await fetchTicketQueue({ tab: 'all', page: 1, type: 'change' })
+    await fetchTicketQueue({ tab: 'all', page: 1, priority: 'P1' })
+    await fetchTicketQueue({ tab: 'open', page: 2, q: 'x', mine: true, sort: 'oldest', type: 'request', priority: 'P4' })
+    expect(fetchMock.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      '/api/tickets?tab=all&page=1',
+      '/api/tickets?tab=all&page=1&type=change',
+      '/api/tickets?tab=all&page=1&priority=P1',
+      '/api/tickets?tab=open&page=2&q=x&mine=true&sort=oldest&type=request&priority=P4',
     ])
   })
 })

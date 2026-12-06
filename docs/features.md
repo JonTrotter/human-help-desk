@@ -55,7 +55,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
-| [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Specced |
+| [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -664,15 +664,15 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-054: Type and Priority filters on the Ticket Queue
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 - **Spec:** SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified)
-- **Change:** `changes/CHG-054-queue-type-and-priority-filters/`
-- **API (planned):** `GET /api/tickets` takes `type` (`incident`, `request`, `problem`, `change`) and `priority` (`P1` to `P4`); each narrows the rows, `total` and counts within the reader's scope
-- **Backend (planned):** `tickets.rs` (`ListQuery`, `parse_list_query`, `list_where`, `fetch_queue`)
-- **Frontend (planned):** `pages/TicketQueuePage.tsx` (the "Type" and "Priority" menus in the menu row above the filter input; `type` and `priority` in the URL), `lib/tickets-api.ts` (`QUEUE_TYPES`, `QUEUE_PRIORITIES`, `fetchTicketQueue`)
+- **Change:** `changes/archive/CHG-054-queue-type-and-priority-filters/`
+- **API:** no new routes. `GET /api/tickets` takes `type` (`incident`, `request`, `problem`, `change`) and `priority` (`P1` to `P4`); each narrows the rows, `total` and counts within the reader's scope. A bad value is `400`.
+- **Backend:** `tickets.rs` (`ListQuery.ticket_type` and `.priority`, `PRIORITIES`, `parse_list_query`, `list_where`'s `$7` and `$8`, `TAB_WHERE`'s `$9`, `fetch_queue`'s binds)
+- **Frontend:** `pages/TicketQueuePage.tsx` (the "Type" and "Priority" menus in the `queue-menus` row above the filter input; `type` and `priority` in the URL; one `update` for the filter and every menu; the filtered empty lines), `lib/tickets-api.ts` (`QUEUE_TYPES` from `TICKET_TYPES`, `QUEUE_PRIORITIES`, `QueueType`, `QueuePriority`, `fetchTicketQueue`)
 - **Data:** none new
-- **Tests (planned):** `tickets/tests/mod.rs` and `tickets/tests/public.rs` (AC-006-127, AC-006-128); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-129, AC-006-130); E2E: `e2e/ticket-queue.spec.ts` (AC-006-131)
+- **Tests:** `tickets/tests/mod.rs` (AC-006-127 parsing and the `::text` casts) and `tickets/tests/public.rs` (AC-006-127, AC-006-128 against Postgres); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-129, AC-006-130); E2E: `e2e/ticket-queue.spec.ts` (AC-006-131)
 - **Decisions:** Q113, Q114, Q116, Q191, Q229, Q290, Q430, Q431, Q433, Q437, Q476, Q477, Q479, Q526 (this change next), Q527 (the filters and the API), Q528 (the menus), Q529 (tests), Q530 (what's left out)
 
 ## CHG-055: A theme toggle in the top bar

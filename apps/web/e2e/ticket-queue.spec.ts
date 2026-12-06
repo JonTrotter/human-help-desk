@@ -297,3 +297,103 @@ for (const theme of THEMES) {
     await expectNoAxeViolations(page, theme)
   })
 }
+
+// SPEC-006 (CHG-054): the Type and Priority menus (AC-006-131).
+const typeMenu = (page: Page) => page.getByRole('combobox', { name: 'Type', exact: true })
+const priorityMenu = (page: Page) => page.getByRole('combobox', { name: 'Priority', exact: true })
+const COFFEE_CHANGE = 'Emergency change: restore the floor 3 coffee machine'
+const queueRequestWith = (params: Record<string, string>) => (url: string) => {
+  const u = new URL(url)
+  return u.pathname === '/api/tickets' && Object.entries(params).every(([k, v]) => u.searchParams.get(k) === v)
+}
+
+/** Each row or card's type name and priority code, as the page shows them. */
+async function typesAndPriorities(page: Page) {
+  const texts = await rows(page).allInnerTexts()
+  return texts.map((t) => ({
+    type: /\b(Incident|Service Request|Problem|Change)\b/.exec(t)?.[1],
+    priority: /\bP([1-4])\b/.exec(t)?.[0],
+  }))
+}
+
+test('AC-006-131 filter the queue by type and priority', async ({ page }) => {
+  await page.context().clearCookies()
+  await page.goto('/tickets?tab=all')
+  await expect(typeMenu(page).locator('option:checked')).toHaveText('All types')
+  await expect(priorityMenu(page).locator('option:checked')).toHaveText('All priorities')
+  await expect(rows(page).first()).toBeVisible()
+
+  const byType = page.waitForRequest((r) => queueRequestWith({ type: 'change' })(r.url()))
+  await typeMenu(page).focus()
+  await typeMenu(page).selectOption({ label: 'Change' })
+  await byType
+  await expect(page).toHaveURL(/[?&]type=change/)
+  await expect(typeMenu(page)).toBeFocused()
+  await expect(rows(page).first()).toBeVisible()
+  const changes = await typesAndPriorities(page)
+  expect(changes.length).toBeGreaterThan(0)
+  expect(changes.every((r) => r.type === 'Change')).toBe(true)
+
+  const byBoth = page.waitForRequest((r) => queueRequestWith({ type: 'change', priority: 'P1' })(r.url()))
+  await priorityMenu(page).selectOption({ label: 'P1 · Critical' })
+  await byBoth
+  await expect(page).toHaveURL(/[?&]type=change/)
+  await expect(page).toHaveURL(/[?&]priority=P1/)
+  await expect(rows(page).first()).toBeVisible()
+  const p1s = await typesAndPriorities(page)
+  expect(p1s.every((r) => r.type === 'Change' && r.priority === 'P1')).toBe(true)
+  await filter(page, 'coffee machine')
+  await expect(page.getByRole('link', { name: COFFEE_CHANGE, exact: true })).toBeVisible()
+  await page.reload()
+  await expect(typeMenu(page)).toHaveValue('change')
+  await expect(priorityMenu(page)).toHaveValue('P1')
+  await expect(page.getByRole('link', { name: COFFEE_CHANGE, exact: true })).toBeVisible()
+
+  // Signed in, all four menus keep their values, and Show keeps the filters and the sort.
+  await signInToQueue(page, USER)
+  await page.goto('/tickets?tab=all&show=public&type=change&priority=P1&sort=oldest')
+  await expect(showMenu(page)).toHaveValue('public')
+  await expect(typeMenu(page)).toHaveValue('change')
+  await expect(priorityMenu(page)).toHaveValue('P1')
+  await expect(sortMenu(page)).toHaveValue('oldest')
+  await showMenu(page).selectOption({ label: 'My tickets' })
+  await expect(page).toHaveURL(/[?&]show=mine/)
+  await expect(page).toHaveURL(/[?&]type=change/)
+  await expect(page).toHaveURL(/[?&]priority=P1/)
+  await expect(page).toHaveURL(/[?&]sort=oldest/)
+
+  // At 390 px (the mobile project), every menu shown, no horizontal scroll.
+  await page.goto('/tickets?tab=all&type=change&priority=P1')
+  await expect(showMenu(page)).toBeVisible()
+  await expect(sortMenu(page)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+  // Unknown values are All and aren't sent.
+  const unfiltered = page.waitForRequest(
+    (r) => queueRequestWith({})(r.url()) && !new URL(r.url()).searchParams.has('type') && !new URL(r.url()).searchParams.has('priority'),
+  )
+  await page.goto('/tickets?type=bogus&priority=p1')
+  await unfiltered
+  await expect(typeMenu(page).locator('option:checked')).toHaveText('All types')
+  await expect(priorityMenu(page).locator('option:checked')).toHaveText('All priorities')
+})
+
+for (const theme of THEMES) {
+  test(`AC-006-131 /tickets with every menu shown has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.context().clearCookies()
+    await page.goto('/tickets?tab=all&type=change&priority=P1')
+    await expect(priorityMenu(page)).toHaveValue('P1')
+    await expect(rows(page).first()).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+
+    await signInToQueue(page, USER)
+    await page.goto('/tickets?tab=all&type=change&priority=P1')
+    await expect(showMenu(page)).toBeVisible()
+    await expect(priorityMenu(page)).toHaveValue('P1')
+    await expect(rows(page).first()).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+  })
+}

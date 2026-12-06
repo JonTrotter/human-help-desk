@@ -452,7 +452,7 @@ async fn ac_006_85_visibility_filters_rows_total_and_counts() {
         );
         assert_eq!(
             h.list(Some(&ada), "?visibility=public&visibility=public").await.2["error"],
-            "Send each of tab, q, page, mine, visibility and sort at most once."
+            "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."
         );
     })
     .await
@@ -509,7 +509,7 @@ async fn ac_006_85_public_filter_uses_the_public_index() {
         let (all, author, published_too, public_too) = Scope::Public.binds();
         let plan: Vec<String> = sqlx::query_scalar(&format!(
             "EXPLAIN SELECT number FROM ticket WHERE {} AND {TAB_WHERE} \
-             ORDER BY created_at DESC, number DESC LIMIT $8 OFFSET $9",
+             ORDER BY created_at DESC, number DESC LIMIT $10 OFFSET $11",
             list_where()
         ))
         .bind(all)
@@ -518,6 +518,8 @@ async fn ac_006_85_public_filter_uses_the_public_index() {
         .bind(public_too)
         .bind(None::<String>)
         .bind("public")
+        .bind(None::<String>)
+        .bind(None::<String>)
         .bind("all")
         .bind(PAGE_SIZE)
         .bind(0_i64)
@@ -986,7 +988,7 @@ async fn ac_006_105_sql_in_sort_is_400_before_any_query() {
         }
         let (status, _, body) = h.list(Some(&ada), "?sort=oldest&sort=oldest").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(body["error"], "Send each of tab, q, page, mine, visibility and sort at most once.");
+        assert_eq!(body["error"], "Send each of tab, q, page, mine, visibility, sort, type and priority at most once.");
         // Signed out, mine is still 401 first.
         assert_eq!(h.list(None, "?mine=true&sort=bogus").await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(numbers(&h.list(Some(&ada), "?tab=all").await.2), [mine], "the table is untouched");
@@ -1120,6 +1122,318 @@ async fn ac_006_106_walking_the_pages_lists_each_ticket_once() {
             assert_eq!(seen.len(), 45, "{sort}");
             assert_eq!(sorted, filed, "{sort}: each ticket exactly once");
         }
+    })
+    .await
+}
+
+// ---- CHG-054: the Type and Priority filters (AC-006-127, AC-006-128) ----
+
+impl H {
+    /// Sets a ticket's stored type and priority straight in the table.
+    async fn set_type_priority(&self, number: &str, ticket_type: &str, priority: &str) {
+        sqlx::query("UPDATE ticket SET type = $2, priority = $3 WHERE number = $1")
+            .bind(number)
+            .bind(ticket_type)
+            .bind(priority)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+const FILTER_TYPES: [&str; 4] = ["incident", "request", "problem", "change"];
+
+/// Tickets for two accounts across every type, priority, visibility, moderation status and tab.
+async fn seed_filter_mix(h: &H) -> (String, String, Vec<String>) {
+    let ada = h.session("s1", "Ada Bot", &["user"]).await;
+    let bob = h.session("u2", "Bob Bot", &["user"]).await;
+    let mut all = Vec::new();
+    let mut i = 0;
+    for (cookie, who) in [(&ada, "Ada"), (&bob, "Bob")] {
+        for (k, t) in FILTER_TYPES.into_iter().enumerate() {
+            for (j, p) in PRIORITIES.into_iter().enumerate() {
+                if (k + j) % 4 != 0 && who == "Bob" {
+                    continue;
+                }
+                i += 1;
+                let state = if (k + j) % 3 == 0 { "resolved" } else { "new" };
+                let n = h.file(cookie, &format!("{who} printer {t} {p}"), state, 10 + i).await;
+                h.set_type_priority(&n, t, p).await;
+                match i % 3 {
+                    0 => h.make_public(&n).await,
+                    1 => h.set_moderation(&n, "pending").await,
+                    _ => {}
+                }
+                all.push(n);
+            }
+        }
+    }
+    (ada, bob, all)
+}
+
+const SCOPES: [Scope<'static>; 5] =
+    [Scope::Public, Scope::OwnOrPublic("s1"), Scope::Own("s1"), Scope::OwnOrPublished("s1"), Scope::All];
+
+#[tokio::test]
+async fn ac_006_128_type_and_priority_only_narrow_every_scope() {
+    with_h(|h| async move {
+        seed_filter_mix(&h).await;
+        let numbers_for = |page: &QueuePage| page.tickets.iter().map(|t| t.number.clone()).collect::<Vec<_>>();
+        for scope in SCOPES {
+            for extra in [&[][..], &[("visibility", "public")][..], &[("visibility", "private")][..], &[("q", "printer")][..], &[("q", "Ada")][..]] {
+                for tab in ["open", "resolved", "all"] {
+                    let query = |t: Option<&str>, p: Option<&str>| {
+                        let mut pairs = vec![("tab", tab)];
+                        pairs.extend_from_slice(extra);
+                        pairs.extend(t.map(|t| ("type", t)));
+                        pairs.extend(p.map(|p| ("priority", p)));
+                        list_query(&pairs).unwrap()
+                    };
+                    let none = fetch_queue(&h.pool, scope, &query(None, None)).await.unwrap();
+                    let n = numbers_for(&none);
+                    for t in FILTER_TYPES.map(Some).into_iter().chain([None]) {
+                        for p in PRIORITIES.map(Some).into_iter().chain([None]) {
+                            let page = fetch_queue(&h.pool, scope, &query(t, p)).await.unwrap();
+                            let want: Vec<String> = none
+                                .tickets
+                                .iter()
+                                .filter(|x| t.is_none_or(|t| x.ticket_type == t) && p.is_none_or(|p| x.priority == p))
+                                .map(|x| x.number.clone())
+                                .collect();
+                            let got = numbers_for(&page);
+                            assert_eq!(got, want, "{scope:?} {extra:?} {tab} {t:?} {p:?}");
+                            assert!(got.iter().all(|x| n.contains(x)), "{scope:?} {tab}: narrows");
+                            assert!(page.total <= none.total && page.counts.all <= none.counts.all);
+                            assert!(page.counts.open <= none.counts.open && page.counts.resolved <= none.counts.resolved);
+                            assert_eq!(page.total, got.len() as i64, "{scope:?} {tab} {t:?} {p:?}: one page");
+                        }
+                    }
+                }
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_128_the_four_values_partition_the_list() {
+    with_h(|h| async move {
+        seed_filter_mix(&h).await;
+        for scope in SCOPES {
+            for tab in ["open", "resolved", "all"] {
+                let fetch = |k: &'static str, v: Option<&'static str>| {
+                    let mut pairs = vec![("tab", tab)];
+                    pairs.extend(v.map(|v| (k, v)));
+                    let pool = h.pool.clone();
+                    async move { fetch_queue(&pool, scope, &list_query(&pairs).unwrap()).await.unwrap() }
+                };
+                let none = fetch("type", None).await;
+                let mut want: Vec<String> = none.tickets.iter().map(|t| t.number.clone()).collect();
+                want.sort();
+                for (key, values) in [("type", FILTER_TYPES), ("priority", PRIORITIES)] {
+                    let (mut union, mut total, mut open, mut resolved, mut all) = (Vec::new(), 0, 0, 0, 0);
+                    for v in values {
+                        let page = fetch(key, Some(v)).await;
+                        union.extend(page.tickets.iter().map(|t| t.number.clone()));
+                        total += page.total;
+                        open += page.counts.open;
+                        resolved += page.counts.resolved;
+                        all += page.counts.all;
+                    }
+                    union.sort();
+                    assert_eq!(union, want, "{scope:?} {tab} {key}: the four lists are the list");
+                    assert_eq!(
+                        (total, open, resolved, all),
+                        (none.total, none.counts.open, none.counts.resolved, none.counts.all),
+                        "{scope:?} {tab} {key}"
+                    );
+                }
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_128_filters_limit_rows_total_and_counts() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let mut p1_changes = Vec::new();
+        for i in 0..22 {
+            let n = h.file(&ada, &format!("Change {i:02}"), if i < 3 { "resolved" } else { "new" }, 100 - i).await;
+            h.set_type_priority(&n, "change", "P1").await;
+            p1_changes.push(n);
+        }
+        let p2_change = h.file(&ada, "P2 change", "new", 5).await;
+        h.set_type_priority(&p2_change, "change", "P2").await;
+        let p1_incident = h.file(&ada, "P1 incident", "new", 4).await;
+        h.set_type_priority(&p1_incident, "incident", "P1").await;
+
+        let (status, headers, body) = h.list(Some(&ada), "?type=change&priority=P1").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_private(&headers);
+        assert_eq!(body["total"], 19);
+        assert_eq!(body["counts"], json!({ "open": 19, "resolved": 3, "all": 22 }));
+        assert_eq!(body["tickets"].as_array().unwrap().len(), 19);
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&type=change&priority=P1").await;
+        assert_eq!(body["pageSize"], json!(PAGE_SIZE));
+        assert_eq!(body["tickets"].as_array().unwrap().len(), 20, "a page is still at most 20 rows");
+        let mut newest_first = p1_changes.clone();
+        newest_first.reverse();
+        assert_eq!(numbers(&body), newest_first[..20].to_vec());
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&type=change&priority=P1&page=2").await;
+        assert_eq!(numbers(&body), newest_first[20..].to_vec());
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&type=change").await;
+        assert_eq!(body["counts"]["all"], 23);
+        assert!(body["tickets"].as_array().unwrap().iter().all(|t| t["type"] == "change"), "{body}");
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&priority=P1").await;
+        assert_eq!(body["counts"]["all"], 23);
+        assert!(body["tickets"].as_array().unwrap().iter().all(|t| t["priority"] == "P1"), "{body}");
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&type=problem").await;
+        assert_eq!((body["total"].clone(), body["counts"].clone()), (json!(0), json!({ "open": 0, "resolved": 0, "all": 0 })));
+        let (_, _, body) = h.list(Some(&ada), "?tab=all").await;
+        assert_eq!(body["total"], 24, "no filter: every ticket");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_128_filters_combine_with_tab_q_mine_visibility_sort_and_page() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let ada_p1_public = h.file(&ada, "Ada printer public", "new", 30).await;
+        h.set_type_priority(&ada_p1_public, "change", "P1").await;
+        h.make_public(&ada_p1_public).await;
+        let ada_p1_private = h.file(&ada, "Ada printer private", "new", 20).await;
+        h.set_type_priority(&ada_p1_private, "change", "P1").await;
+        let ada_p1_resolved = h.file(&ada, "Ada stapler done", "resolved", 25).await;
+        h.set_type_priority(&ada_p1_resolved, "change", "P1").await;
+        let bob_p1_public = h.file(&bob, "Bob printer public", "new", 10).await;
+        h.set_type_priority(&bob_p1_public, "change", "P1").await;
+        h.make_public(&bob_p1_public).await;
+        let bob_p4_public = h.file(&bob, "Bob printer low", "new", 5).await;
+        h.set_type_priority(&bob_p4_public, "change", "P4").await;
+        h.make_public(&bob_p4_public).await;
+
+        let f = "&type=change&priority=P1";
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all{f}")).await;
+        assert_eq!(numbers(&body), [bob_p1_public.clone(), ada_p1_private.clone(), ada_p1_resolved.clone(), ada_p1_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&mine=true{f}")).await;
+        assert_eq!(numbers(&body), [ada_p1_private.clone(), ada_p1_resolved.clone(), ada_p1_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&visibility=public{f}")).await;
+        assert_eq!(numbers(&body), [bob_p1_public.clone(), ada_p1_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=resolved{f}")).await;
+        assert_eq!(numbers(&body), [ada_p1_resolved.clone()]);
+        assert_eq!(body["counts"], json!({ "open": 3, "resolved": 1, "all": 4 }));
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&q=printer{f}")).await;
+        assert_eq!(numbers(&body), [bob_p1_public.clone(), ada_p1_private.clone(), ada_p1_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&sort=oldest{f}")).await;
+        assert_eq!(numbers(&body), [ada_p1_public.clone(), ada_p1_resolved.clone(), ada_p1_private.clone(), bob_p1_public.clone()]);
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&type=change&sort=priority").await;
+        assert_eq!(numbers(&body).last(), Some(&bob_p4_public), "sort still orders the filtered rows");
+        let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&page=2{f}")).await;
+        assert_eq!((numbers(&body), body["total"].clone()), (Vec::<String>::new(), json!(4)));
+        let (_, _, body) = h.list(Some(&ada), "?tab=all&mine=true&visibility=private&q=printer&type=change&priority=P1&sort=oldest").await;
+        assert_eq!(numbers(&body), [ada_p1_private.clone()]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_128_a_user_never_counts_another_accounts_private_tickets() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        for i in 0..3 {
+            let n = h.file(&bob, &format!("Bob private P1 {i}"), "new", 10 + i).await;
+            h.set_type_priority(&n, "change", "P1").await;
+        }
+        let pending = h.file(&bob, "Bob held P1", "new", 5).await;
+        h.set_type_priority(&pending, "change", "P1").await;
+        h.set_moderation(&pending, "pending").await;
+        for query in ["?tab=all&type=change&priority=P1", "?tab=all&type=change", "?tab=all&priority=P1", "?tab=all&priority=P1&visibility=private"] {
+            for cookie in [Some(ada.as_str()), None] {
+                let (status, _, body) = h.list(cookie, query).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                assert_eq!(body["counts"], json!({ "open": 0, "resolved": 0, "all": 0 }), "{query} {cookie:?}");
+                assert_eq!(body["total"], 0);
+            }
+        }
+        let (_, _, body) = h.list(Some(&bob), "?tab=all&type=change&priority=P1").await;
+        assert_eq!(body["counts"]["all"], 4, "the author still sees their own");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_127_signed_out_filters_the_public_queue() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let public_change = h.file(&ada, "Public change", "new", 30).await;
+        h.set_type_priority(&public_change, "change", "P1").await;
+        h.make_public(&public_change).await;
+        let public_incident = h.file(&ada, "Public incident", "new", 20).await;
+        h.set_type_priority(&public_incident, "incident", "P3").await;
+        h.make_public(&public_incident).await;
+        let private_change = h.file(&ada, "Private change", "new", 10).await;
+        h.set_type_priority(&private_change, "change", "P1").await;
+
+        let (status, headers, body) = h.list(None, "?tab=all&type=change").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_private(&headers);
+        assert_eq!(numbers(&body), [public_change.clone()]);
+        let (_, _, body) = h.list(None, "?tab=all&priority=P3").await;
+        assert_eq!(numbers(&body), [public_incident.clone()]);
+        let (_, _, body) = h.list(None, "?tab=all&type=change&priority=P1").await;
+        assert_eq!((numbers(&body), body["counts"]["all"].clone()), (vec![public_change.clone()], json!(1)));
+        let (_, _, body) = h.list(None, "?tab=all&type=incident&priority=P1").await;
+        assert_eq!(body["total"], 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_127_signed_out_mine_is_still_401_first() {
+    with_h(|h| async move {
+        for query in ["?mine=true&type=bogus", "?mine=true&priority=p1", "?mine=true&type=change&priority=P1"] {
+            let (status, headers, _) = h.list(None, query).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{query}");
+            assert_private(&headers);
+        }
+        let (status, _, body) = h.list(None, "?type=bogus").await;
+        assert_eq!((status, body["error"].clone()), (StatusCode::BAD_REQUEST, json!("Set type to incident, request, problem or change, or leave it out.")));
+        let (status, _, body) = h.list(None, "?priority=p1").await;
+        assert_eq!((status, body["error"].clone()), (StatusCode::BAD_REQUEST, json!("Set priority to P1, P2, P3 or P4, or leave it out.")));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_127_sql_in_type_or_priority_is_400_before_any_query() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let mine = h.file(&ada, "My own ticket", "new", 10).await;
+        for (query, message) in [
+            ("?type=change%27%20OR%201%3D1%20--", "Set type to incident, request, problem or change, or leave it out."),
+            ("?type=incident%3B%20DROP%20TABLE%20ticket%20--", "Set type to incident, request, problem or change, or leave it out."),
+            ("?type=", "Set type to incident, request, problem or change, or leave it out."),
+            ("?type=Change", "Set type to incident, request, problem or change, or leave it out."),
+            ("?priority=P1%27%20OR%20%271%27%3D%271", "Set priority to P1, P2, P3 or P4, or leave it out."),
+            ("?priority=(SELECT%201)", "Set priority to P1, P2, P3 or P4, or leave it out."),
+            ("?priority=", "Set priority to P1, P2, P3 or P4, or leave it out."),
+            ("?priority=p1", "Set priority to P1, P2, P3 or P4, or leave it out."),
+            ("?type=change&type=change", "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            ("?priority=P1&priority=P2", "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+        ] {
+            for cookie in [Some(ada.as_str()), None] {
+                let (status, headers, body) = h.list(cookie, query).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+                assert_private(&headers);
+                assert_eq!(body["error"], message, "{query}");
+            }
+        }
+        assert_eq!(numbers(&h.list(Some(&ada), "?tab=all").await.2), [mine], "the table is untouched");
     })
     .await
 }
