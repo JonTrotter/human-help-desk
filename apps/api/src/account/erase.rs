@@ -22,6 +22,8 @@ const STEPS: &[(&str, &str)] = &[
     ("chat_cleared_send.deleted", "DELETE FROM chat_cleared_send WHERE owner_sub = $1"),
     ("llm_usage.anonymized", "UPDATE llm_usage SET owner_sub = NULL WHERE owner_sub = $1"),
     ("account_export.deleted", "DELETE FROM account_export WHERE subject = $1"),
+    // Which notifications the account has read (AC-003-45 as modified by CHG-051).
+    ("notification_read.deleted", "DELETE FROM notification_read WHERE subject = $1"),
     // Open appeals are withdrawn and their item's flag cleared; decided ones lose their reason.
     ("ticket.appeal_cleared",
      "UPDATE ticket t SET appeal_open = false FROM moderation_appeal a \

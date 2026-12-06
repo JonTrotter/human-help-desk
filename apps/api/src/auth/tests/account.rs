@@ -158,7 +158,7 @@ async fn ac_003_41_ac_003_42_export_holds_the_account_rows_and_nothing_else() {
         assert_eq!((tickets[1]["summary"].as_str(), tickets[1]["contentDeleted"].as_bool()), (Some(""), Some(true)));
         assert_eq!(doc["replies"].as_array().unwrap().len(), 1);
         assert_eq!(doc["chat"]["messages"][0]["body"], "hello bot");
-        assert_eq!(doc["notIncluded"].as_array().unwrap().len(), 4);
+        assert_eq!(doc["notIncluded"].as_array().unwrap().len(), 5);
         let text = doc.to_string();
         for leak in ["other-1", "Bob Other", "Not mine", "their reply", "mod-1", "Mo Derator", "secret note", "id_hash", "idToken", "scores"] {
             assert!(!text.contains(leak), "the export leaks {leak}");
@@ -643,6 +643,47 @@ async fn ac_003_46_deleted_actor_has_no_name() {
             assert_eq!(changes.len(), 1);
             assert_eq!(changes[0].actor_name, None, "no reader sees a deleted actor's name");
         }
+    })
+    .await
+}
+
+// ---- CHG-051: notification read marks (AC-003-41, AC-003-45 as modified) ----
+
+fn read_sql(subject: &str, kind: &str, id: i64) -> String {
+    format!("INSERT INTO notification_read (subject, item_kind, item_id) VALUES ('{subject}', '{kind}', {id})")
+}
+
+#[tokio::test]
+async fn ac_003_41_export_lists_notification_reads() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&read_sql("user-1", "state", 12)).await;
+        h.exec(&read_sql("other-1", "reply", 34)).await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        let reads = doc["notificationReads"].as_array().unwrap();
+        assert_eq!(reads.len(), 1, "only the account's own marks");
+        assert_eq!(reads[0]["id"], "state:12");
+        assert!(reads[0]["readAt"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(reads[0].as_object().unwrap().len(), 2);
+        assert!(doc["notIncluded"].as_array().unwrap().contains(&json!(
+            "Your notifications, which are worked out from your tickets and from other people's replies and changes. Read them on the site."
+        )));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_45_erasure_deletes_notification_reads() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&read_sql("user-1", "state", 12)).await;
+        h.exec(&read_sql("user-1", "decision", 5)).await;
+        h.exec(&read_sql("other-1", "reply", 34)).await;
+        let (status, _, _) = h.delete(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.count("SELECT count(*) FROM notification_read WHERE subject = 'user-1'").await, 0);
+        assert_eq!(h.count("SELECT count(*) FROM notification_read").await, 1, "other accounts keep theirs");
     })
     .await
 }

@@ -11,6 +11,7 @@ import { OfflineBanner } from '@/components/app/OfflineBanner'
 import { SiteFooter } from '@/components/app/SiteFooter'
 import { navFor } from '@/components/app/nav-items'
 import { SearchPalette } from '@/components/app/SearchPalette'
+import { NotificationBell } from '@/components/app/NotificationBell'
 import { isDesktopWidth } from '@/lib/site-search'
 
 /** macOS, iOS and iPadOS show ⌘ K; everything else Ctrl K (AC-002-22). */
@@ -314,6 +315,7 @@ export function AppShell({ active, children }: { active?: string; children: Reac
             <Button className="hidden xl:inline-flex" aria-haspopup="dialog" onClick={(e) => chatApi.open(e.currentTarget)}>
               Ask an Agent
             </Button>
+            <NotificationBell />
             <Account />
           </div>
         </header>

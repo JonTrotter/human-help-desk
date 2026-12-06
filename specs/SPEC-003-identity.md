@@ -373,3 +373,8 @@ The rest of CHG-047's threat model is in `changes/archive/CHG-047-admin-agent-ac
 - **AC-003-41** (modified): the export adds `ticketStateChanges`, the changes the account made (`ticketNumber`, `from`, `to`, `role`, `at`). Changes others made on the account's tickets aren't exported; `notIncluded`'s line reads "Other people's replies, edits and state changes, even on your own tickets and articles. Read them on the site." Test: `auth/tests/account.rs`: `ac_003_41_export_lists_state_changes_made`.
 - **AC-003-45** (modified): erasure sets `actor_subject` to `system:deleted` and `actor_name` to `''` on the account's state changes. The rows stay. Test: `ac_003_45_erasure_anonymizes_state_change_actors`.
 - **AC-003-46** (modified): `actorName` is `null` for a `system:deleted` actor, for every reader. Test: `ac_003_46_deleted_actor_has_no_name`.
+
+## Modified by CHG-051
+
+- **AC-003-41** (modified): the export adds `notificationReads`, the account's `notification_read` rows (`id` as `<kind>:<item id>`, `readAt`). The notifications themselves aren't exported. `notIncluded` adds "Your notifications, which are worked out from your tickets and from other people's replies and changes. Read them on the site." Test: `ac_003_41_export_lists_notification_reads`.
+- **AC-003-45** (modified): erasure deletes the account's `notification_read` rows. Test: `ac_003_45_erasure_deletes_notification_reads`.
