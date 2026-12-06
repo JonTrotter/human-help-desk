@@ -9,9 +9,9 @@ mod kb;
 mod llm;
 mod moderation;
 mod status;
-mod tickets;
 #[cfg(test)]
 mod test_tracing;
+mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
 
