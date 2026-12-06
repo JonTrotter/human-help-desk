@@ -4,7 +4,7 @@ title: Identity and sign-in
 status: implemented
 touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -500,3 +500,17 @@ flowchart LR
 
 - **AC-003-41** (modified): `notIncluded`'s notifications line becomes "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site." `ticketAssignmentChanges` stays the changes the account made, without `from_subject`: who held a ticket before you took it over is someone else's data.
 - **AC-003-45** (modified): erasure also sets `from_subject` to `system:deleted` wherever it's the account's subject, after the CHG-056 steps. Each row keeps its shape, and the erased account's `assignment` items go with its feed.
+
+## Modified by CHG-061
+
+Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
+
+- **AC-003-41** (modified): each exported ticket and reply carries `moderatorEdit`, read from its `moderation_edit` row (so it's there even after a restore): `null` when there's none, otherwise `{ reason, editedAt, original, restoredAt }`, where `original` is the kept original text, or `null` once deleted or restored (`restoredAt` says which). The Moderator's name and note aren't exported (`notIncluded`'s "Moderators' names and notes on your content." stays true). Each exported appeal carries `on`. A Moderator's own edits are already in `moderatorDecisions` as `edit_approve` rows with their notes; the original text, someone else's words, isn't in the Moderator's export.
+- **AC-003-45** (modified): erasure, before the anonymizing steps, clears the original text of every edit of the account's tickets and replies (`moderation_edit.purged`: `''` and `original_purged_at = now()`), and, with the other anonymizing steps, sets `moderator_subject = 'system:deleted'` and `moderator_name = ''` on the edits the account made as a Moderator (`moderation_edit.anonymized`). The existing steps already withdraw an open appeal of an edit and clear `appeal_open` (they join on the appeal, whatever its kind), and delete appeal reasons.
+
+| AC | Tests |
+|---|---|
+| AC-003-41 | `moderation/tests/edits.rs`: `ac_003_41_export_carries_moderator_edit_and_appeal_on` (the edit's reason, time and original, `restoredAt` `null`, the appeal's `on`, no Moderator name, `null` for an unedited ticket) |
+| AC-003-45 | `moderation/tests/edits.rs`: `ac_003_45_erasure_clears_edit_originals_and_anonymizes_a_moderators_edits` |
+
+**Implementation (CHG-061):** `apps/api/src/account/export.rs` (`moderator_edit`, the appeal's `on`), `account/erase.rs` (`moderation_edit.purged`, `moderation_edit.anonymized`), `account/registry.rs`.

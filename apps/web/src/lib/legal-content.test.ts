@@ -177,7 +177,7 @@ describe('CHG-027 appeals in the legal text', () => {
     expect(sectionText(doc, 'retention')).toContain('isn’t deleted while the appeal is open')
   })
   it('AC-011-6: the Terms moderation section links the Content Policy for appeals', () => {
-    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('You can appeal a rejection or takedown once')
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('You can appeal a rejection, takedown, or edit once')
   })
   it('AC-011-7: the Content Policy appeals section describes appeals', () => {
     const appeals = sectionText(LEGAL_DOCUMENTS['content-policy'], 'appeals')
@@ -269,7 +269,7 @@ describe('CHG-035 the seed generator in the legal text', () => {
       'The agents’ chat replies, the suggested fixes on Submit a Ticket, and some of the tickets and replies you’ll see in the Ticket Queue are written by an AI model and checked before they’re shown.',
     )
     expect(about).toContain('They can be wrong, and they aren’t advice.')
-    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-05')
+    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-06')
   })
 })
 
@@ -401,5 +401,53 @@ describe('Privacy Policy assignee notifications (CHG-058)', () => {
       'Tickets assigned to you are unassigned at once. Records of tickets taken over from you no longer point to your account.',
     )
     expect(privacy.updated).toBe('2026-12-06')
+  })
+})
+
+describe('Moderation edits in the legal text (CHG-061)', () => {
+  it('AC-011-5 the Privacy Policy covers moderator edits', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const moderation = sectionText(privacy, 'moderation')
+    expect(moderation).toContain(
+      'For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. If a Moderator removes part of something you wrote before publishing it, we keep your original text, the reason, and which Moderator edited it.',
+    )
+    const who = sectionText(privacy, 'who-can-see-it')
+    const edited =
+      'Edited content: anyone who can read it sees that a Moderator edited it, and where text was removed. Only you, Moderators, and Admins see why, and your original text.'
+    expect(who).toContain(edited)
+    expect(who.indexOf('Content that hasn’t passed review')).toBeLessThan(who.indexOf(edited))
+    const retention = sectionText(privacy, 'retention')
+    const original =
+      'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided.'
+    expect(retention).toContain(original)
+    expect(retention.indexOf('Rejected and taken-down tickets')).toBeLessThan(retention.indexOf(original))
+    const choices = sectionText(privacy, 'your-choices')
+    expect(choices).toContain('with the result of each moderation check and decision on your content, and your original text where a Moderator edited it.')
+    expect(choices).toContain(
+      'Rejected and taken-down content has its text deleted at once. Where a Moderator edited something you wrote, your original text is deleted at once too.',
+    )
+    expect(choices).toContain('If you were a Moderator, your decisions, edits, and notes stay, without your name.')
+    expect(privacy.updated).toBe('2026-12-06')
+  })
+
+  it('AC-011-6 the Terms mention edits', () => {
+    const moderation = sectionText(LEGAL_DOCUMENTS.terms, 'moderation')
+    expect(moderation).toContain('We may hold, reject, edit, or take down any content')
+    expect(moderation).toContain('You can appeal a rejection, takedown, or edit once')
+    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-06')
+  })
+
+  it('AC-011-7 the Content Policy explains edits and their appeal', () => {
+    const policy = LEGAL_DOCUMENTS['content-policy']
+    const held = sectionText(policy, 'held')
+    const edit =
+      'Instead of rejecting held content, a Moderator may remove the part that breaks this policy, or your personal details, and publish the rest. They only remove text: each removed part reads [removed], and the content is marked “Edited by a moderator”. You see why, and your original text, for 30 days.'
+    expect(held).toContain(edit)
+    expect(held.indexOf('Held content is visible only')).toBeLessThan(held.indexOf(edit))
+    const appeals = sectionText(policy, 'appeals')
+    expect(appeals).toContain('wasn’t approved or was taken down, or if a Moderator edited it, you can appeal once,')
+    expect(appeals).toContain('If you appeal an edit, a Moderator who didn’t make it, or an Admin, either restores your original text or keeps the edit.')
+    expect(policy.summary).toHaveLength(5)
+    expect(policy.updated).toBe('2026-12-06')
   })
 })

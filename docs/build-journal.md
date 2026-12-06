@@ -1096,6 +1096,16 @@ The queue now says who holds each ticket. Each `GET /api/tickets` item carries `
 - **Tests:** 1059 web unit tests green (33 in the new `lib/page-title.test.ts`, 14 new in `AppShell.test.tsx`, 3 in `ServerErrorPage.test.tsx`), `tsc` and ESLint clean. The whole Playwright suite (412 tests, including the 16 in the new `e2e/page-changes.spec.ts` with axe in both themes) passed against `docker compose up --build` at both viewports.
 - **Still open:** Q573 to Q577 and Q584 for Jon to override, in particular Q574 (titles never carry a summary) and Q584 (footer links keep their focus).
 
+## 2026-12-06: CHG-061 Moderation edits
+
+Moderators can now edit held content instead of only approving or rejecting it, and the edit is redaction only: every removed part reads `[removed]`, and the API refuses anything that adds or reorders words.
+
+- **What:** `POST /api/moderation/items/{kind}/{id}/edit` publishes the redacted text as an approval does, records an `edit_approve` decision and a `moderation_edit` row with the original text, both hashes and the reason, and is limited to 30 edits an hour per Moderator. Every reader of the item sees "Edited by a moderator"; the author, Moderators and Admins also see why and the original for 30 days. The author can appeal the edit once: a different Moderator or an Admin restores the original or keeps the edit, which restarts the 30 days. The purge, export and erasure handle the original text, and the Privacy Policy, Terms and Content Policy say so.
+- **Why this shape:** redaction only (Q567), because a free edit would put words in an author's mouth under their name. The same `is_redaction` runs in Rust and TypeScript so the form can say at once what the API will refuse. The edited text replaces the item's columns, so every existing read (queue, Home, search, notifications) shows only the edited text without changing.
+- **What went wrong:** the first build session ran out of budget and opened the PR as partial. A follow-up on the same PR added the Appeals card's edit view ("Restore Original" and "Keep Edit"), the author's edit lines in the appeal form, the legal text, `e2e/moderation-edit.spec.ts` with axe in both themes, the unit and axe tests the proposal listed, a few stronger API tests (concurrent edits, the rate limit under a race, bound SQL, the feed), and the living-spec merge. A reply's badge also moved after its time, with the note under its body, as AC-009-78 says.
+- **Tests:** the full `cargo test` against Postgres 17, and the full web suite with `tsc`, ESLint and the build clean. The E2E file runs in CI at both viewports on a fresh author account.
+- **Still open:** Q566 to Q572 for Jon to override, especially Q567 (redaction only), Q569 (who sees why and the original) and Q570 (appeals of edits).
+
 ## 2026-12-06: CHG-064 built (a real 404 for unknown pages)
 
 - **What:** the server stopped answering "soft 404s". A path that isn't an API route, isn't a file and matches no page route now gets the same `index.html` with `404`, `Cache-Control: no-store`, `text/html; charset=utf-8` and no validators, so crawlers, link checkers, `curl -I` and stale `/assets/index-<old>.js` requests see the truth while the SPA still shows "Page not found". Pages, their own "not found" cards (`/bots/no-such-bot`, `/kb/not-a-number`) and every `/api` answer are unchanged.
