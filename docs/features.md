@@ -69,8 +69,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
-| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Specced |
+| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
 | [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Specced |
+| [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -628,6 +629,7 @@ Shipped. The top bar's search field (from 1280px), a search icon (below it) and 
 - **Data:** none; nothing is stored in the browser either
 - **Tests:** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
 - **Since CHG-065:** each ticket option's second line shows the number, the queue's priority chip and the state with, signed in, its one badge; see [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options).
+- **Since CHG-068:** an "Actions" group after "Pages" holds "Ask an Agent" and the theme switch; see [CHG-068](#chg-068-actions-in-the-search-palette).
 - **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
 
 ## CHG-050: State actions on Ticket Detail
@@ -837,14 +839,14 @@ Shipped. Under the latest agent reply, "Ask an Agent" shows a "From the Knowledg
 
 ## CHG-068: Actions in the search palette
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration, new dependency or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-063's build or issue #218, so it can start now.
+Shipped. The search palette has an "Actions" group after "Pages": "Ask an Agent" opens the chat panel from every page at every width, and "Switch to dark theme" or "Switch to light theme" switches the theme as the toggle does. Web only: no API, migration, new dependency or Privacy Policy change, and no request.
 
 - **Spec:** SPEC-002, AC-002-53 to AC-002-56; modifies AC-002-23, AC-002-24, AC-002-25 and AC-002-26; SPEC-010, AC-010-18 (modified)
-- **Change:** `changes/CHG-068-search-palette-actions/`
+- **Change:** `changes/archive/CHG-068-search-palette-actions/`
 - **API:** none
-- **Frontend (planned):** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (the "Actions" group, the `onAskAgent` prop, `choose` running an action), `apps/web/src/components/app/AppShell.tsx` (`SearchHost` passes `onAskAgent`: close the palette, then `chatApi.open` with the palette's focus-return target)
+- **Frontend:** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (`useTheme`, the "Actions" group, `data-action`, the `onAskAgent` prop, `choose` running an action: `onAskAgent()`, or `onClose()` then `setTheme`), `apps/web/src/components/app/AppShell.tsx` (`dropSearch` works out the focus-return target, `closeSearch` focuses it, and `askAgentFromSearch`, passed to `SearchHost` as `onAskAgent`, gives it to `chatApi.open`)
 - **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
-- **Tests (planned):** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
+- **Tests:** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
 - **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q612 (this change next), Q613 (which actions, how they match, and SPEC-010), Q614 (what an action does, focus and storage), Q615 (how it looks and is tested), Q616 (what's left out)
 
 ## CHG-069: The Knowledge Base full-text index
@@ -858,6 +860,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
 - **Tests (planned):** `apps/api/src/kb.rs`: `ac_001_76_*` (documents equal today's, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as today's statements, no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles)
 - **Decisions:** Q439, Q461, Q602, Q617 (this change next), Q618 (stored columns, the trigram index and the statements), Q619 (how it's tested), Q620 (#109's other items), Q621 (what's left out)
+
+## CHG-070: Chat replies that use the Knowledge Base
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one E2E file: no route, response field, migration, web code or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-069's build (issue #228), CHG-063's build or issue #218, so it can start from `main` once the current build finishes.
+
+- **Spec:** SPEC-010, AC-010-53 to AC-010-56; modifies AC-010-2, AC-010-5, AC-010-13, AC-010-16 and AC-010-49
+- **Change:** `changes/CHG-070-chat-kb-grounding/`
+- **API:** none changed. `POST /api/chat/messages` sends the backend a longer `system` when articles match; its events, and `GET /api/chat`, are as before.
+- **Backend (planned):** `apps/api/src/chat/prompt.rs` (rule 9, `PROMPT_VERSION = "chat-2026-12-06"`, `Reference`, `REFERENCES_HEADER`, `REFERENCES_MAX_CHARS`, `references_block`, `with_references`), `apps/api/src/chat.rs` (the lookup before the call, `kb_references` reading the resolutions, the reservation for the largest block, `ReplyLog.kb_references`, "chat kb reference failed"), `apps/api/src/llm/fake.rs` (the normal reply names the first listed article)
+- **Data:** none. No article number or text is stored.
+- **Tests (planned):** `apps/api/src/chat/tests/kb_references.rs` (AC-010-53 to AC-010-55, AC-010-16), `chat/prompt.rs` (AC-010-53, AC-010-54), `llm/fake.rs` (AC-010-2); changed: `chat/tests.rs` (`ac_010_5_recording_provider_sees_only_server_built_requests`, `ac_010_13_every_call_reserves_then_settles_once`) and `chat/tests/kb_matches.rs` (`ac_010_49_the_lookup_runs_after_the_lock_is_released`); E2E: `apps/web/e2e/chat-kb-replies.spec.ts` (AC-010-56, with axe in both themes)
+- **Decisions:** Q109, Q239 to Q242, Q266, Q333 to Q343, Q451, Q601 to Q605, Q622 (this change next), Q623 (what the model is given and told), Q624 (when the lookup runs, and the reservation), Q625 (the `fake`, and no Privacy Policy line), Q626 (how it's tested), Q627 (what's left out)
 
 ## How to keep this current
 

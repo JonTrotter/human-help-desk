@@ -497,6 +497,113 @@ describe('AppShell search (CHG-049)', () => {
   })
 })
 
+describe('AppShell search palette actions (CHG-068)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'unauthenticated' }), { status: 401 }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const palette = () => screen.queryByRole('dialog', { name: 'Search' })
+  const chat = () => screen.queryByRole('dialog', { name: 'Ask an Agent' })
+
+  function renderAt(width: 'desktop' | 'mobile') {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: width === 'desktop' && query.includes('min-width'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    const user = userEvent.setup()
+    const view = render(
+      <MemoryRouter initialEntries={['/kb/KB0000001']}>
+        <AppShell>
+          <button type="button">Page action</button>
+          <Where />
+        </AppShell>
+      </MemoryRouter>,
+    )
+    return { user, view }
+  }
+
+  function Where() {
+    const { pathname } = useLocation()
+    return <output data-testid="where">{pathname}</output>
+  }
+
+  it('AC-002-54 Ask an Agent from the palette opens the chat panel', async () => {
+    for (const width of ['desktop', 'mobile'] as const) {
+      const { user, view } = renderAt(width)
+      const opener = view.container.querySelector<HTMLButtonElement>(width === 'desktop' ? '[data-search-trigger]' : '[data-search-icon]')!
+      await user.click(opener)
+      await user.type(screen.getByRole('combobox'), 'chat')
+      await user.keyboard('{Enter}')
+      expect(palette()).not.toBeInTheDocument()
+      const dialog = await screen.findByRole('dialog', { name: 'Ask an Agent' })
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
+      expect(screen.getByTestId('where')).toHaveTextContent('/kb/KB0000001')
+      // AC-002-22: the shortcut stays ignored while the panel is open.
+      await user.keyboard('{Control>}k{/Control}')
+      expect(palette()).not.toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
+  it("AC-002-54 closing the chat returns focus to the palette's opener", async () => {
+    const { user, view } = renderAt('desktop')
+    const trigger = view.container.querySelector<HTMLButtonElement>('[data-search-trigger]')!
+    await user.click(trigger)
+    await user.click(screen.getByRole('option', { name: 'Ask an Agent' }))
+    await screen.findByRole('dialog', { name: 'Ask an Agent' })
+    await user.keyboard('{Escape}')
+    expect(chat()).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    const action = screen.getByRole('button', { name: 'Page action' })
+    await user.click(action)
+    await user.keyboard('{Control>}k{/Control}')
+    await user.click(screen.getByRole('option', { name: 'Ask an Agent' }))
+    await screen.findByRole('dialog', { name: 'Ask an Agent' })
+    await user.click(screen.getByRole('button', { name: 'Close chat' }))
+    expect(chat()).not.toBeInTheDocument()
+    expect(action).toHaveFocus()
+  })
+
+  it('AC-002-54 from the shortcut on the body, focus returns to the trigger for the width', async () => {
+    for (const width of ['desktop', 'mobile'] as const) {
+      const { user, view } = renderAt(width)
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      await user.keyboard('{Control>}k{/Control}')
+      await user.click(screen.getByRole('option', { name: 'Ask an Agent' }))
+      await screen.findByRole('dialog', { name: 'Ask an Agent' })
+      await user.keyboard('{Escape}')
+      const target = view.container.querySelector(width === 'desktop' ? '[data-search-trigger]' : '[data-search-icon]')
+      expect(target).toHaveFocus()
+      view.unmount()
+    }
+  })
+
+  it('AC-002-54 the theme action returns focus and the toggle follows', async () => {
+    const { user, view } = renderAt('desktop')
+    const header = view.container.querySelector('header') as HTMLElement
+    const toggle = within(header).getByRole('button', { name: 'Dark theme' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    const trigger = view.container.querySelector<HTMLButtonElement>('[data-search-trigger]')!
+    await user.click(trigger)
+    await user.type(screen.getByRole('combobox'), 'dark')
+    await user.keyboard('{Enter}')
+    expect(palette()).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(localStorage.getItem('hhd.theme')).toBe('dark')
+    await user.click(trigger)
+    expect(screen.getByRole('option', { name: 'Switch to light theme' })).toBeInTheDocument()
+  })
+})
+
 describe('AppShell notifications bell (CHG-051)', () => {
   afterEach(() => vi.unstubAllGlobals())
 
