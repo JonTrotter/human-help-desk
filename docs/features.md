@@ -66,7 +66,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Shipped |
 | [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
 | [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Shipped |
-| [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Specced |
+| [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -623,6 +623,7 @@ Shipped. The top bar's search field (from 1280px), a search icon (below it) and 
 - **Frontend:** `components/app/SearchPalette.tsx` (the "Search" dialog: combobox, grouped listbox, status region, debounce and abort), `components/app/nav-items.ts` (`NAV`, the staff items and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (`searchQuery` on `kb-api.ts`'s `cleanQuery`, the 2-character rule, `matchPages`, `searchTickets`, `searchArticles`, `searchPaths`, `isDesktopWidth`), `components/app/AppShell.tsx` (the trigger button, the mobile icon button, `SearchHost`, the Ctrl/⌘ K listener and focus return)
 - **Data:** none; nothing is stored in the browser either
 - **Tests:** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
+- **Since CHG-065:** each ticket option's second line shows the number, the queue's priority chip and the state with, signed in, its one badge; see [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options).
 - **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
 
 ## CHG-050: State actions on Ticket Detail
@@ -796,14 +797,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-065: Badges on the search palette's ticket options
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency. Its build shares no file with PR #203 (CHG-061), PR #209 or CHG-063's build, so it can start now.
+Shipped. Each ticket option in the search palette shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"). Web only: no API, migration or new dependency; it touches no gated path.
 
 - **Spec:** SPEC-002, AC-002-47 to AC-002-49; modifies AC-002-23 and AC-002-25
-- **Change:** `changes/CHG-065-search-palette-ticket-badges/`
+- **Change:** `changes/archive/CHG-065-search-palette-ticket-badges/`
 - **API:** none new; the palette's existing `GET /api/tickets?tab=all&q=&page=1` already returns `priority`, `isPublic` and `moderation` (AC-006-93)
-- **Frontend (planned):** `apps/web/src/components/app/SearchPalette.tsx` (a ticket option's second line: the number, a priority chip from `PRIORITY_BADGE` and `PRIORITY_LABELS`, and `StateWithBadge` from `pages/ticket/TicketBadge.tsx` with `badge` on when `roles` is defined)
+- **Frontend:** `apps/web/src/components/app/SearchPalette.tsx` (`Option.ticket`; `TicketDetail`, the wrapping second line of number, chip and state; `PriorityChip`, the queue's chip copied with an `isPriority` guard and its classes joined without `cn`; `StateWithBadge` imported from `pages/ticket/TicketBadge.tsx` with `badge` on when `roles` is defined)
 - **Data:** none; nothing is stored
-- **Tests (planned):** `apps/web/src/components/app/SearchPalette.test.tsx` (new AC-002-47 and AC-002-48 tests, with axe); E2E: `apps/web/e2e/search-palette-badges.spec.ts` (AC-002-49, with axe in both themes)
+- **Tests:** `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-47, AC-002-48, with axe in both themes at both widths); E2E: `apps/web/e2e/search-palette-badges.spec.ts` (AC-002-49, with axe in both themes and a no-horizontal-scroll check)
 - **Decisions:** Q431, Q435, Q436, Q443 to Q446, Q451, Q493 to Q496, Q585, Q592 (this change next), Q593 (what an option shows and where the code lives), Q594 (tests), Q595 (what's left out)
 
 ## How to keep this current
