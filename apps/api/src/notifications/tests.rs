@@ -784,6 +784,23 @@ async fn ac_014_6_prune_deletes_marks_older_than_30_days() {
 }
 
 #[tokio::test]
+async fn ac_014_6_prune_logs_the_count_only() {
+    with_h(|h| async move {
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES \
+               ('secret-subject', 'state', 987654, now() - interval '31 days')").await;
+        let (buf, _guard) = capture_logs();
+        crate::moderation::retention::run_and_log(&h.pool).await.unwrap();
+        let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains("notification read prune"), "{logs}");
+        assert!(logs.contains("deleted=1"), "{logs}");
+        for secret in ["secret-subject", "987654", "state:"] {
+            assert!(!logs.contains(secret), "{secret} in {logs}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_014_6_prune_works_in_batches_and_concurrent_prunes_delete_each_row_once() {
     with_h(|h| async move {
         let n = PRUNE_BATCH * 2 + 7;
