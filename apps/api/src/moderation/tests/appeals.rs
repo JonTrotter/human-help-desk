@@ -1148,3 +1148,34 @@ async fn ac_009_48_author_never_sees_reason_or_notes() {
     })
     .await
 }
+
+// ---- CHG-044 (AC-006-101) ----
+
+#[tokio::test]
+async fn ac_006_101_overturn_leaves_a_note_private() {
+    with_h(|h| async move {
+        let u = h.session("u1", "Ada", &["user"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.file(&u, "").await;
+        h.run().await;
+        let (s, _, r) = h.post(&e, &format!("/api/tickets/{n}/notes"), &json!({ "body": "spicy-reject" })).await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        let note = r["id"].as_i64().unwrap();
+        h.run().await;
+        let (s, _, b) = h.appeal(&e, "reply", &note.to_string(), "It's satire.").await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let id = h.appeal_id("reply", &note.to_string()).await;
+        let (s, _, b) = h.decide_appeal(&m, &id, &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!((b["moderation"].as_str(), b["isPublic"].as_bool()), (Some("published"), Some(false)));
+        let (status, public): (String, bool) =
+            sqlx::query_as("SELECT moderation_status, is_public FROM ticket_reply WHERE id = $1")
+                .bind(note)
+                .fetch_one(&h.pool)
+                .await
+                .unwrap();
+        assert_eq!((status.as_str(), public), ("published", false));
+    })
+    .await
+}

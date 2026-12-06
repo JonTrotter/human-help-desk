@@ -52,6 +52,8 @@ export type Ticket = {
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
   canReply: boolean
+  /** Whether the visitor may add an internal note (AC-006-99). */
+  canAddNote?: boolean
   /** Scripted events that are due, in step order (AC-006-33). */
   events?: TicketEvent[]
   /** The SLA snapshot at the server's now (AC-006-33). */
@@ -100,6 +102,8 @@ export type Reply = {
   /** `null` for readers who aren't its author or staff (AC-006-41). */
   authorName: string | null
   authorRole: 'requester' | 'agent'
+  /** An internal note, which the requester and the public never get (AC-006-99). */
+  internal?: boolean
   /** Whether anyone can read it (AC-009-18). */
   isPublic?: boolean
   /** Its text was deleted 30 days after a rejection; `body` is then `""` (AC-009-37). */
@@ -368,7 +372,16 @@ export class ReplyFieldError extends Error {}
 
 /** `POST /api/tickets/:number/replies` (AC-006-20). Resolves to the stored reply. */
 export async function sendReply(number: string, body: string): Promise<Reply> {
-  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/replies`, {
+  return post(number, 'replies', body)
+}
+
+/** `POST /api/tickets/:number/notes` (AC-006-100). Resolves to the stored note; a `403` shows the API's message. */
+export async function sendNote(number: string, body: string): Promise<Reply> {
+  return post(number, 'notes', body)
+}
+
+async function post(number: string, route: 'replies' | 'notes', body: string): Promise<Reply> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/${route}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -378,8 +391,9 @@ export async function sendReply(number: string, body: string): Promise<Reply> {
   if (res.status === 201 && typeof json.id === 'number') return json as Reply
   if (res.status === 400) throw new ReplyFieldError(validateReply(body) ?? REPLY_MESSAGES.required)
   if (res.status === 409 && typeof json.error === 'string') throw new ReplyFieldError(json.error)
+  if (route === 'notes' && res.status === 403 && typeof json.error === 'string') throw new ReplyFieldError(json.error)
   if (res.status === 401) throw new SignedOutError()
-  throw new Error(`POST /api/tickets/${number}/replies failed with ${res.status}`)
+  throw new Error(`POST /api/tickets/${number}/${route} failed with ${res.status}`)
 }
 
 /** One suggested fix (AC-006-75). Plain text, rendered as React text only (AC-006-81). */
