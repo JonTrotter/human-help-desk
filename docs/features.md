@@ -70,8 +70,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
 | [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
-| [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Specced |
+| [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Shipped |
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
+| [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -502,7 +503,7 @@ Shipped. While a signed-in bot who can file writes a ticket, "From the Knowledge
 - **API:** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3 items with the list fields, `no-store`; `415`, `413` over 2 KiB, `400` for any other shape or text outside 1 to 120 characters)
 - **Backend:** `kb.rs` (`match_terms`, `MATCH_*` constants, `KbRepository::matching_articles` for `PgKbRepository` and `InMemoryKbRepository`, `match_text`, `match_articles`, the route in `router`)
 - **Frontend:** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` and `MATCH_MIN_CHARS` in `lib/kb-api.ts`; category names from `KB_CATEGORIES` in `lib/kb-editor-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
-- **Data:** none new; nothing about a match is stored, logged or counted as a view
+- **Data:** none new; nothing about a match is stored, logged or counted as a view. Since CHG-069 the document is stored and indexed (`match_doc`, `kb_article_match_doc`)
 - **Tests:** `kb.rs` (`tests::matches`: `match_terms` units, the checks and shape over HTTP, no terms without a query; `tests::postgres`: coffee first, stemming, weights, ties, operator characters, the 12-term cap, not a view, published only, the log capture), `kb/editor/tests/mod.rs` (`ac_001_60_matches_only_published_live_content`, `ac_001_46_matches_keep_reading_live_content`), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
 - **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
 
@@ -551,7 +552,7 @@ Shipped. The `/kb` search (and Home's hero search, which lands on `/kb?q=`) now 
 - **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and `concat_ws` of applies to, cause, resolution and note (D), or the old title-or-summary `ILIKE` substring, and orders full-text matches first by `ts_rank`, then views, then id. A query with no lexemes (no terms, or only stop words) is `NULL`, so only the substring applies.
 - **Backend:** `PgKbRepository::articles` (`SEARCH_SQL` with full-text terms; `LIST_SQL`, with no full-text document or `ts_rank`, when there are none, #109) and `InMemoryKbRepository::articles` (prefix stand-in, title hits weigh 2, summary 1) in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`; the `KbRepository::articles` doc comment
 - **Frontend:** none; `/kb` and Home's search already show the API's order
-- **Data:** none new; no index (the `GIN` expression index waits for about 1,000 articles, issue #109)
+- **Data:** none new here; the full-text document is stored and indexed since CHG-069 (`search_doc`, `kb_article_search_doc`, `kb_article_title_summary_trgm`)
 - **Tests:** `apps/api/src/kb.rs`: `postgres::ac_001_69_*` (body sections, stemming and word order, every term, substring, short and stop words, category, operators, 12 terms, live content only, not a view, never logged), `in_memory::ac_001_69_in_memory_search_matches_word_prefixes`, `postgres::ac_001_70_*` (weights, full text before substring, ties, no `q`), and `ac_001_19_contract_search` in both modules. E2E: `apps/web/e2e/kb.spec.ts` (`AC-001-71 a word from an article's body finds it on /kb`).
 - **Decisions:** Q150, Q439, Q442, Q458 (this change next), Q459 (which articles match), Q460 (the order), Q461 (tests and no index), Q462 (what's left out)
 
@@ -851,14 +852,14 @@ Shipped. The search palette has an "Actions" group after "Pages": "Ask an Agent"
 
 ## CHG-069: The Knowledge Base full-text index
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API and database only: no route, response, web or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-068's build (issue #223), CHG-063's build or issue #218, so it can start now. Its build PR closes issue #109.
+API and database only: no route, response, web or Privacy Policy change. Its build PR closes issue #109.
 
 - **Spec:** SPEC-001, AC-001-76 to AC-001-78; modifies AC-001-60 and AC-001-69
-- **Change:** `changes/CHG-069-kb-full-text-index/`
+- **Change:** `changes/archive/CHG-069-kb-full-text-index/`
 - **API:** none changed. `POST /api/kb/matches`, `GET /api/chat` (its `articles`) and `GET /api/kb/articles?q=` return the same rows in the same order.
-- **Backend (planned):** `apps/api/src/kb.rs`: `MATCH_SQL` (`matching_articles`, reading `match_doc`) and `SEARCH_SQL` (reading `search_doc`, with the full-text and substring tests as one plain `OR`)
-- **Data (planned):** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
-- **Tests (planned):** `apps/api/src/kb.rs`: `ac_001_76_*` (documents equal today's, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as today's statements, no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles)
+- **Backend:** `apps/api/src/kb.rs`: `MATCH_SQL` (`PgKbRepository::matching_articles`, reading `match_doc`) and `SEARCH_SQL` (reading `search_doc`, with the full-text and substring tests as one plain `OR`). `LIST_SQL` is unchanged.
+- **Data:** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
+- **Tests:** `apps/api/src/kb.rs` (`postgres` module): `ac_001_76_*` (documents equal the old expressions, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as the old statements, kept as `OLD_MATCH_SQL` and `OLD_SEARCH_SQL`; no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles, after `VACUUM ANALYZE`)
 - **Decisions:** Q439, Q461, Q602, Q617 (this change next), Q618 (stored columns, the trigram index and the statements), Q619 (how it's tested), Q620 (#109's other items), Q621 (what's left out)
 
 ## CHG-070: Chat replies that use the Knowledge Base
@@ -872,6 +873,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none. No article number or text is stored.
 - **Tests (planned):** `apps/api/src/chat/tests/kb_references.rs` (AC-010-53 to AC-010-55, AC-010-16), `chat/prompt.rs` (AC-010-53, AC-010-54), `llm/fake.rs` (AC-010-2); changed: `chat/tests.rs` (`ac_010_5_recording_provider_sees_only_server_built_requests`, `ac_010_13_every_call_reserves_then_settles_once`) and `chat/tests/kb_matches.rs` (`ac_010_49_the_lookup_runs_after_the_lock_is_released`); E2E: `apps/web/e2e/chat-kb-replies.spec.ts` (AC-010-56, with axe in both themes)
 - **Decisions:** Q109, Q239 to Q242, Q266, Q333 to Q343, Q451, Q601 to Q605, Q622 (this change next), Q623 (what the model is given and told), Q624 (when the lookup runs, and the reservation), Q625 (the `fake`, and no Privacy Policy line), Q626 (how it's tested), Q627 (what's left out)
+
+## CHG-071: The unread count in the browser tab's title
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration or Privacy Policy change. Its build shares no code file with PR #203 (CHG-061), PR #229 (CHG-069), CHG-070's build (issue #231), CHG-063's build or issue #218, so it can start from `main` now. In SPEC-014 it edits three lines in place, which merge with PR #203's changes there.
+
+- **Spec:** SPEC-002, AC-002-57 to AC-002-59; modifies AC-002-33 and AC-002-34; SPEC-014, modifies AC-014-7 (when the bell fetches), the Scope "Out" list and the Denial of service row
+- **Change:** `changes/CHG-071-unread-count-in-title/`
+- **API:** none changed. The bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden.
+- **Frontend (planned):** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread)`), `components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, the interval's period following visibility, `onUnreadChange`), `components/app/AppShell.tsx` (the count in state, `usePageChange`'s title effect)
+- **Data:** none. Nothing is stored in the browser.
+- **Tests (planned):** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; one AC-014-7 test renamed), `components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59)
+- **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
 
 ## How to keep this current
 
