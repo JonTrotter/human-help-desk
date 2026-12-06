@@ -471,13 +471,14 @@ fn parse_item(kind: &str, id: &str) -> Option<(Kind, Option<String>, Option<i64>
     }
 }
 
-/// An item's author, status and exact classified text.
+/// An item's author, status, exact classified text, and whether it's an internal note (always false for a ticket
+/// or a KB revision, AC-006-101).
 async fn load_item(
     pool: &PgPool,
     kind: Kind,
     ticket: Option<&str>,
     reply: Option<i64>,
-) -> Result<Option<(String, String, String)>, sqlx::Error> {
+) -> Result<Option<(String, String, String, bool)>, sqlx::Error> {
     match kind {
         Kind::Ticket => {
             let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
@@ -487,10 +488,10 @@ async fn load_item(
             .bind(ticket)
             .fetch_optional(pool)
             .await?;
-            Ok(row.map(|(a, s, summary, d, n, r)| (a, s, ticket_text(&summary, &d, &n, &r))))
+            Ok(row.map(|(a, s, summary, d, n, r)| (a, s, ticket_text(&summary, &d, &n, &r), false)))
         }
         Kind::Reply => {
-            sqlx::query_as("SELECT author_subject, moderation_status, body FROM ticket_reply WHERE id = $1")
+            sqlx::query_as("SELECT author_subject, moderation_status, body, internal FROM ticket_reply WHERE id = $1")
                 .bind(reply)
                 .fetch_optional(pool)
                 .await
@@ -503,7 +504,7 @@ async fn load_item(
             .bind(reply)
             .fetch_optional(pool)
             .await?;
-            Ok(row.map(|(a, s, t, su, ap, sy, c, r, n)| (a, s, kb_revision_text(&t, &su, &ap, &sy, &c, &r, n.as_deref()))))
+            Ok(row.map(|(a, s, t, su, ap, sy, c, r, n)| (a, s, kb_revision_text(&t, &su, &ap, &sy, &c, &r, n.as_deref()), false)))
         }
     }
 }
@@ -540,7 +541,7 @@ async fn decide_item(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Moderation isn't available right now.");
     };
-    let (author, _status, text) = match load_item(pool, kind, ticket.as_deref(), reply).await {
+    let (author, _status, text, internal) = match load_item(pool, kind, ticket.as_deref(), reply).await {
         Ok(Some(item)) => item,
         Ok(None) => return not_found(),
         Err(e) => return unavailable(e),
@@ -561,19 +562,6 @@ async fn decide_item(
     };
     // An internal note is never public (AC-006-101): `make_public` on one is a `409` with no decision row, and
     // an approve publishes it without making it public.
-    let internal = if kind == Kind::Reply {
-        match sqlx::query_scalar::<_, bool>("SELECT internal FROM ticket_reply WHERE id = $1")
-            .bind(reply)
-            .fetch_optional(pool)
-            .await
-        {
-            Ok(Some(i)) => i,
-            Ok(None) => return not_found(),
-            Err(e) => return unavailable(e),
-        }
-    } else {
-        false
-    };
     if internal && decision == "make_public" {
         return error(StatusCode::CONFLICT, NOTE_NOT_PUBLIC);
     }
