@@ -616,14 +616,23 @@ async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
         crate::account::erase::erase(&mut tx, "user-1").await.unwrap();
         let revoke = h.revoke(&admin, id, "race");
         tokio::pin!(revoke);
-        let early = tokio::time::timeout(std::time::Duration::from_secs(2), &mut revoke).await;
-        assert!(early.is_err(), "the revoke must wait for the account's lock");
-        let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))")
-            .bind(eraser)
-            .fetch_one(&h.pool)
-            .await
-            .unwrap();
-        assert_eq!(waiting, 1, "the revoke has read the account and waits on the erasure's lock");
+        // Drive the revoke until its backend is blocked by the erasure's (up to 60 s, for a loaded test run): by
+        // then it has read the account by `id` and waits on the lock.
+        let mut blocked = false;
+        for _ in 0..600 {
+            let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut revoke).await;
+            assert!(early.is_err(), "the revoke must wait for the account's lock");
+            let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))")
+                .bind(eraser)
+                .fetch_one(&h.pool)
+                .await
+                .unwrap();
+            if waiting == 1 {
+                blocked = true;
+                break;
+            }
+        }
+        assert!(blocked, "the revoke never waited on the erasure's lock");
         tx.commit().await.unwrap();
         let r = revoke.await;
         assert_eq!(err(&r), (StatusCode::NOT_FOUND, Some("No account with that ID.")));
