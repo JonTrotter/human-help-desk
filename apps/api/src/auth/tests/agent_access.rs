@@ -651,3 +651,83 @@ async fn ac_003_59_restore_lets_the_account_choose_agent_again() {
     })
     .await
 }
+
+// ---- AC-003-64 (Q491) ----
+
+/// A second session for `subject` named `name`, copied from the Admin's, so it's unexpired.
+async fn session_named(h: &Harness, subject: &str, name: &str) {
+    sqlx::query("INSERT INTO auth_session (id_hash, subject, name, email, roles, id_token) SELECT id_hash || $1::bytea, $2, $3, 'x@x', roles, id_token FROM auth_session LIMIT 1")
+        .bind(subject.as_bytes())
+        .bind(subject)
+        .bind(name)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+}
+
+async fn ticket_by(h: &Harness, number: &str, subject: &str, name: &str) {
+    sqlx::query("INSERT INTO ticket (number, type, summary, description, affected_name, affected_role, affected_tenure_years, impact, urgency, priority, author_subject, author_name, moderation_status) VALUES ($1, 'incident', 's', 'd', 'P', 'R', 1, 'low', 'low', 'P4', $2, $3, 'published')")
+        .bind(number)
+        .bind(subject)
+        .bind(name)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn ac_003_64_same_named_accounts_have_different_ids() {
+    with_harness(ORIGIN, |h| async move {
+        let admin = h.admin().await;
+        for sub in ["twin-1", "twin-2"] {
+            h.store_choice(sub, "employee").await;
+            session_named(&h, sub, "Alice Chen").await;
+        }
+        let body = h.list(Some(&admin), "?q=alice").await.2;
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0]["name"].as_str(), items[1]["name"].as_str()), (Some("Alice Chen"), Some("Alice Chen")));
+        let mut ids: Vec<i64> = items.iter().map(|i| i["id"].as_i64().unwrap()).collect();
+        ids.sort();
+        let mut want = vec![h.id_of("twin-1").await, h.id_of("twin-2").await];
+        want.sort();
+        assert_eq!(ids, want);
+        assert_ne!(ids[0], ids[1]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_64_posts_as_shows_the_content_name_when_it_differs() {
+    with_harness(ORIGIN, |h| async move {
+        let admin = h.admin().await;
+        // The abuser wrote as "Mallory", then renamed itself to the name of a real Agent.
+        h.store_choice("mallory", "employee").await;
+        ticket_by(&h, "INC0000001", "mallory", "Mallory").await;
+        session_named(&h, "mallory", "Alice Chen").await;
+        // Same session and content name: nothing extra. Content only: nothing extra.
+        h.store_choice("same", "employee").await;
+        ticket_by(&h, "INC0000002", "same", "Sam Same").await;
+        session_named(&h, "same", "Sam Same").await;
+        h.store_choice("quiet", "employee").await;
+        ticket_by(&h, "INC0000003", "quiet", "Quinn").await;
+        let item = |body: &Value, id: i64| body["items"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap();
+        let body = h.list(Some(&admin), "").await.2;
+        let m = item(&body, h.id_of("mallory").await);
+        assert_eq!((m["name"].as_str(), m["postsAs"].as_str()), (Some("Alice Chen"), Some("Mallory")));
+        for (sub, name) in [("same", "Sam Same"), ("quiet", "Quinn")] {
+            let i = item(&body, h.id_of(sub).await);
+            assert_eq!(i["name"], name);
+            assert!(!i.as_object().unwrap().contains_key("postsAs"), "{sub}");
+        }
+        // Filtering by the name the Admin was told finds the account under its new name.
+        let found = h.list(Some(&admin), "?q=mallory").await.2;
+        assert_eq!((found["total"].as_i64(), found["items"][0]["name"].as_str()), (Some(1), Some("Alice Chen")));
+        // The turned-off list shows both names too.
+        let id = h.id_of("mallory").await;
+        assert_eq!(h.revoke(&admin, id, "abuse").await.0, StatusCode::NO_CONTENT);
+        let revoked = h.list(Some(&admin), "?status=revoked&q=mallory").await.2;
+        assert_eq!((revoked["items"][0]["id"].as_i64(), revoked["items"][0]["postsAs"].as_str()), (Some(id), Some("Mallory")));
+    })
+    .await
+}

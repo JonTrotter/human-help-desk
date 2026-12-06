@@ -49,7 +49,10 @@ test('AC-003-63 an Admin turns Agent off and back on', async ({ browser }) => {
     await admin.getByRole('searchbox', { name: 'Filter by name' }).fill(fresh.name)
     await admin.getByRole('button', { name: 'Filter' }).click()
     const off = admin.getByRole('button', { name: `Turn off Agent: ${fresh.name}` })
+    // AC-003-64: the row and the confirm form name the account by its opaque ID too.
+    await expect(admin.getByText(/^Account #\d+$/)).toBeVisible()
     await off.click()
+    await expect(admin.getByText(/^You're turning off Agent for Account #\d+: /)).toBeVisible()
     await admin.getByRole('button', { name: `Turn off Agent for ${fresh.name}` }).click()
     await expect(admin.getByText('Give a reason.')).toBeVisible()
     await axeBothThemes(admin)

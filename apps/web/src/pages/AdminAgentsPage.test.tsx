@@ -73,7 +73,7 @@ describe('AdminAgentsPage', () => {
     expect(within(table).getByText('Ada Agent')).toBeInTheDocument()
     expect(within(table).getByText('No name on record')).toBeInTheDocument()
     expect(within(table).getByText('Agent since 2026-12-01')).toBeInTheDocument()
-    expect(within(table).getByRole('button', { name: 'Turn off Agent: Ada Agent' })).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: 'Turn off Agent: Ada Agent, Account #1' })).toBeInTheDocument()
     unmount()
     setDesktop(false)
     renderAt('/admin/agents?status=revoked')
@@ -82,7 +82,7 @@ describe('AdminAgentsPage', () => {
     expect(screen.getByRole('link', { name: 'Agent turned off' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('Spam notes')).toBeInTheDocument()
     expect(screen.getByText('Turned off 2026-12-01 by a deleted account')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Turn Agent back on: Rex' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn Agent back on: Rex, Account #3' })).toBeInTheDocument()
   })
 
   it('AC-003-60 the reason form validates, sends and moves focus', async () => {
@@ -90,7 +90,7 @@ describe('AdminAgentsPage', () => {
     const calls = stub()
     const u = userEvent.setup()
     renderAt('/admin/agents')
-    const open = await screen.findByRole('button', { name: 'Turn off Agent: Ada Agent' })
+    const open = await screen.findByRole('button', { name: 'Turn off Agent: Ada Agent, Account #1' })
     await u.click(open)
     const area = screen.getByRole('textbox', { name: 'Reason (only Admins see this)' })
     expect(area).toHaveFocus()
@@ -98,12 +98,12 @@ describe('AdminAgentsPage', () => {
     await u.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(open).toHaveFocus()
     await u.click(open)
-    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent' }))
+    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent (Account #1)' }))
     expect(screen.getByText('Give a reason.')).toBeInTheDocument()
     expect(calls.some((c) => c.url === '/api/admin/agents/revocations')).toBe(false)
     await u.type(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' }), ' Spam ')
     expect(screen.getByText('6 of 500 characters')).toBeInTheDocument()
-    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent' }))
+    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent (Account #1)' }))
     expect(await screen.findByRole('status', { name: '' })).toHaveTextContent('Agent turned off for Ada Agent.')
     await waitFor(() => expect(screen.queryByText('Ada Agent')).not.toBeInTheDocument())
     expect(calls.find((c) => c.url === '/api/admin/agents/revocations')?.init?.body).toBe('{"id":1,"reason":"Spam"}')
@@ -115,15 +115,15 @@ describe('AdminAgentsPage', () => {
     stub({ write: () => new Promise<Response>((r) => (release = r)) })
     const u = userEvent.setup()
     renderAt('/admin/agents')
-    await u.click(await screen.findByRole('button', { name: 'Turn off Agent: Ada Agent' }))
+    await u.click(await screen.findByRole('button', { name: 'Turn off Agent: Ada Agent, Account #1' }))
     await u.type(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' }), 'Spam')
-    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent' }))
+    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent (Account #1)' }))
     expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
     release(json(409, { error: 'Agent is already turned off for this account.' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Agent is already turned off for this account.')
     expect(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' })).toHaveValue('Spam')
     stub({ write: () => json(500, {}) })
-    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent' }))
+    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent (Account #1)' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("We couldn't turn off Agent. Try again."))
   })
 
@@ -133,15 +133,15 @@ describe('AdminAgentsPage', () => {
     const calls = stub({ write: () => new Promise<Response>((r) => (release = r)) })
     const u = userEvent.setup()
     renderAt('/admin/agents?status=revoked')
-    await u.click(await screen.findByRole('button', { name: 'Turn Agent back on: Rex' }))
-    expect(screen.getByRole('button', { name: 'Turn Agent back on: Rex' })).toBeDisabled()
+    await u.click(await screen.findByRole('button', { name: 'Turn Agent back on: Rex, Account #3' }))
+    expect(screen.getByRole('button', { name: 'Turn Agent back on: Rex, Account #3' })).toBeDisabled()
     expect(screen.getByText('Turning on…')).toBeInTheDocument()
     release(new Response(null, { status: 204 }))
     await waitFor(() => expect(screen.queryByText('Rex')).not.toBeInTheDocument())
     expect(screen.getByText('Rex can choose Agent again.')).toBeInTheDocument()
     expect(calls.find((c) => c.url === '/api/admin/agents/restorations')?.init?.body).toBe('{"id":3}')
     stub({ write: () => json(503, {}) })
-    await u.click(screen.getByRole('button', { name: 'Turn Agent back on: Gone' }))
+    await u.click(screen.getByRole('button', { name: 'Turn Agent back on: Gone, Account #4' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't turn Agent back on. Try again.")
   })
 
@@ -200,6 +200,55 @@ describe('AdminAgentsPage', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/sign-in?returnTo=%2Fadmin%2Fagents'))
   })
 
+  it('AC-003-64 same-named accounts show different IDs', async () => {
+    for (const desktop of [true, false]) {
+      setDesktop(desktop)
+      stub({
+        agents: [
+          { id: 123, name: 'Alice Chen', agentSince: '2026-12-01T10:00:00Z' },
+          { id: 456, name: 'Alice Chen', agentSince: '2026-11-30T10:00:00Z' },
+        ],
+      })
+      const { unmount } = renderAt('/admin/agents')
+      expect(await screen.findByText('Account #123')).toBeInTheDocument()
+      expect(screen.getByText('Account #456')).toBeInTheDocument()
+      expect(screen.getAllByText('Alice Chen')).toHaveLength(2)
+      expect(screen.getByRole('button', { name: 'Turn off Agent: Alice Chen, Account #123' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Turn off Agent: Alice Chen, Account #456' })).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('AC-003-64 differing name sources show both names', async () => {
+    setDesktop(true)
+    stub({
+      agents: [{ id: 7, name: 'Ada Bot', postsAs: 'Bea Bot', agentSince: '2026-12-01T10:00:00Z' }],
+      revoked: [{ id: 8, name: 'Rex', postsAs: 'Mallory', reason: 'Spam', revokedAt: '2026-12-02T10:00:00Z', revokedBy: 'Ann Admin' }],
+    })
+    const { unmount } = renderAt('/admin/agents')
+    const table = await screen.findByRole('table', { name: 'Agents' })
+    expect(within(table).getByText('(also posts as Bea Bot)', { exact: false })).toBeInTheDocument()
+    expect(within(table).getByText('Account #7')).toBeInTheDocument()
+    unmount()
+    renderAt('/admin/agents?status=revoked')
+    expect(await screen.findByText('(also posts as Mallory)', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('Account #8')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn Agent back on: Rex, Account #8' })).toBeInTheDocument()
+  })
+
+  it('AC-003-64 the confirm form shows the ID and both names', async () => {
+    setDesktop(false)
+    const calls = stub({ agents: [{ id: 7, name: 'Ada Bot', postsAs: 'Bea Bot', agentSince: '2026-12-01T10:00:00Z' }] })
+    const u = userEvent.setup()
+    renderAt('/admin/agents')
+    await u.click(await screen.findByRole('button', { name: 'Turn off Agent: Ada Bot, Account #7' }))
+    expect(screen.getByText("You're turning off Agent for Account #7: Ada Bot (also posts as Bea Bot).")).toBeInTheDocument()
+    await u.type(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' }), 'Spam')
+    await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Bot (Account #7)' }))
+    expect(await screen.findByText('Agent turned off for Ada Bot.')).toBeInTheDocument()
+    expect(calls.find((c) => c.url === '/api/admin/agents/revocations')?.init?.body).toBe('{"id":7,"reason":"Spam"}')
+  })
+
   it('AC-003-62 has no axe violations', async () => {
     for (const desktop of [true, false]) {
       setDesktop(desktop)
@@ -209,9 +258,9 @@ describe('AdminAgentsPage', () => {
         await screen.findAllByRole('button', { name: /^Turn/ })
         if (url === '/admin/agents') {
           const u = userEvent.setup()
-          await u.click(screen.getByRole('button', { name: 'Turn off Agent: Ada Agent' }))
+          await u.click(screen.getByRole('button', { name: 'Turn off Agent: Ada Agent, Account #1' }))
           await u.type(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' }), 'Spam')
-          await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent' }))
+          await u.click(screen.getByRole('button', { name: 'Turn off Agent for Ada Agent (Account #1)' }))
           await screen.findByRole('alert')
         }
         for (const dark of [false, true]) {

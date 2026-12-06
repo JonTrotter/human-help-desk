@@ -37,6 +37,10 @@ function useIsDesktop() {
 
 const date = (utc: string) => utc.slice(0, 10)
 const nameOf = (name: string | null) => name ?? 'No name on record'
+/** The opaque `account_type.id`, so same-named accounts can be told apart (AC-003-64, Q491). */
+const accountRef = (item: { id: number }) => `Account #${item.id}`
+/** The name, and the newest content's name when it differs (AC-003-64). */
+const whoOf = (item: AgentItem | RevokedItem) => nameOf(item.name) + (item.postsAs ? ` (also posts as ${item.postsAs})` : '')
 
 /** The URL is untrusted: an unknown status is Agents, a bad page is 1, and `q` is trimmed and capped. */
 function readParams(params: URLSearchParams) {
@@ -209,7 +213,15 @@ type RowsProps = {
 function Rows({ desktop, status, items, open, setOpen, onDone }: RowsProps) {
   const th = 'px-4 py-2 text-left text-caption text-muted-foreground'
   const cells = (item: AgentItem | RevokedItem) => {
-    const name = nameOf(item.name)
+    const name = (
+      <>
+        <span className="break-words">
+          {nameOf(item.name)}
+          {item.postsAs && <span className="text-muted-foreground"> (also posts as {item.postsAs})</span>}
+        </span>
+        <span className="mt-0.5 block text-caption text-muted-foreground">{accountRef(item)}</span>
+      </>
+    )
     const details =
       status === 'revoked' ? (
         <>
@@ -263,7 +275,7 @@ function Rows({ desktop, status, items, open, setOpen, onDone }: RowsProps) {
         const c = cells(item)
         return (
           <li key={item.id} className="rounded-lg border bg-card p-4">
-            <p className="text-label break-words">{c.name}</p>
+            <div className="text-label break-words">{c.name}</div>
             <div className="mt-1">{c.details}</div>
             <div className="mt-3">{c.action}</div>
           </li>
@@ -286,6 +298,7 @@ function RevokeControl({
 }) {
   const id = useId()
   const name = nameOf(item.name)
+  const account = accountRef(item)
   const button = useRef<HTMLButtonElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const [reason, setReason] = useState('')
@@ -323,7 +336,7 @@ function RevokeControl({
         ref={button}
         type="button"
         variant="secondary"
-        aria-label={`Turn off Agent: ${name}`}
+        aria-label={`Turn off Agent: ${name}, ${account}`}
         aria-expanded={open}
         onClick={() => {
           setError(null)
@@ -334,6 +347,9 @@ function RevokeControl({
       </Button>
       {open && (
         <form noValidate onSubmit={onSubmit} className="mt-3 flex flex-col gap-2">
+          <p className="text-small break-words">
+            {`You're turning off Agent for ${account}: ${whoOf(item)}.`}
+          </p>
           <label htmlFor={`${id}-reason`} className="text-label">
             Reason (only Admins see this)
           </label>
@@ -360,7 +376,7 @@ function RevokeControl({
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="destructive" disabled={sending}>
-              {sending ? 'Turning off…' : `Turn off Agent for ${name}`}
+              {sending ? 'Turning off…' : `Turn off Agent for ${name} (${account})`}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setOpen(null)}>
               Cancel
@@ -392,7 +408,7 @@ function RestoreButton({ item, onDone }: { item: AgentItem | RevokedItem; onDone
   }
   return (
     <div>
-      <Button type="button" variant="secondary" aria-label={`Turn Agent back on: ${name}`} disabled={sending} onClick={onClick}>
+      <Button type="button" variant="secondary" aria-label={`Turn Agent back on: ${name}, ${accountRef(item)}`} disabled={sending} onClick={onClick}>
         {sending ? 'Turning on…' : 'Turn Agent back on'}
       </Button>
       {error && (

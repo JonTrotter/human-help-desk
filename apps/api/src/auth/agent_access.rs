@@ -34,20 +34,30 @@ fn no_store(mut res: Response) -> Response {
     res
 }
 
-/// The account's display name as the site last saw it (AC-003-57): its most recently seen unexpired session's
-/// name, else the non-empty `author_name` of its newest ticket, reply, KB revision or appeal. `$1` and `$2` are
-/// the session lifetimes; `a` is the `account_type` row.
-fn name_sql() -> &'static str {
-    "coalesce(\
-       (SELECT nullif(s.name, '') FROM auth_session s WHERE s.subject = a.subject \
-          AND s.created_at > now() - make_interval(secs => $1) AND s.last_seen_at > now() - make_interval(secs => $2) \
-          ORDER BY s.last_seen_at DESC LIMIT 1), \
-       (SELECT x.n FROM (\
-          SELECT author_name AS n, created_at AS c FROM ticket WHERE author_subject = a.subject AND author_name <> '' \
-          UNION ALL SELECT author_name, created_at FROM ticket_reply WHERE author_subject = a.subject AND author_name <> '' \
-          UNION ALL SELECT author_name, created_at FROM kb_revision WHERE author_subject = a.subject AND author_name <> '' \
-          UNION ALL SELECT author_name, created_at FROM moderation_appeal WHERE author_subject = a.subject AND author_name <> '' \
-        ) x ORDER BY x.c DESC LIMIT 1))"
+/// The name of the account's most recently seen unexpired session (AC-003-57). `$1` and `$2` are the session
+/// lifetimes; `a` is the `account_type` row.
+const SESSION_NAME_SQL: &str = "(SELECT nullif(s.name, '') FROM auth_session s WHERE s.subject = a.subject \
+   AND s.created_at > now() - make_interval(secs => $1) AND s.last_seen_at > now() - make_interval(secs => $2) \
+   ORDER BY s.last_seen_at DESC LIMIT 1)";
+
+/// The non-empty `author_name` of the account's newest ticket, reply, KB revision or appeal (AC-003-57).
+const CONTENT_NAME_SQL: &str = "(SELECT x.n FROM (\
+     SELECT author_name AS n, created_at AS c FROM ticket WHERE author_subject = a.subject AND author_name <> '' \
+     UNION ALL SELECT author_name, created_at FROM ticket_reply WHERE author_subject = a.subject AND author_name <> '' \
+     UNION ALL SELECT author_name, created_at FROM kb_revision WHERE author_subject = a.subject AND author_name <> '' \
+     UNION ALL SELECT author_name, created_at FROM moderation_appeal WHERE author_subject = a.subject AND author_name <> '' \
+   ) x ORDER BY x.c DESC LIMIT 1)";
+
+/// Wraps a per-account query that selects `sn` (session name) and `cn` (content name). `name` is the session's
+/// name, else the content's (AC-003-57). `posts_as` is the content's name when both exist and differ, so a copied
+/// display name can't hide who wrote the content (AC-003-64, Q491). `q` matches either name.
+fn named(inner: &str) -> String {
+    format!(
+        "SELECT * FROM (SELECT r.*, coalesce(r.sn, r.cn) AS name, \
+           CASE WHEN r.sn IS NOT NULL AND r.cn IS NOT NULL AND r.cn <> r.sn THEN r.cn END AS posts_as \
+         FROM ({inner}) r) i \
+         WHERE ($3::text IS NULL OR i.name ILIKE $3 ESCAPE '\\' OR i.posts_as ILIKE $3 ESCAPE '\\')"
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -107,6 +117,9 @@ pub fn like_pattern(q: &str) -> String {
 struct Item {
     id: i64,
     name: Option<String>,
+    /// The newest content's author name, only when it differs from a session's `name` (AC-003-64).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    posts_as: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent_since: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,34 +147,34 @@ fn ts(expr: &str) -> String {
 async fn fetch(pool: &PgPool, admin: &str, q: &ListQuery) -> Result<Page, sqlx::Error> {
     let pattern = q.q.as_deref().map(like_pattern);
     let sql = if q.revoked {
-        format!(
-            "SELECT * FROM (SELECT a.id, {name} AS name, NULL::text AS agent_since, v.reason, {ra} AS revoked_at, \
+        named(&format!(
+            "SELECT a.id, {sn} AS sn, {cn} AS cn, NULL::text AS agent_since, v.reason, {ra} AS revoked_at, \
                CASE WHEN v.revoked_by_subject = '{deleted}' THEN NULL ELSE v.revoked_by_name END AS revoked_by_name, \
                v.revoked_at AS o1, a.id AS o2 \
-             FROM account_type a JOIN agent_revocation v ON v.subject = a.subject) i \
-             WHERE ($3::text IS NULL OR i.name ILIKE $3 ESCAPE '\\')",
-            name = name_sql(),
+             FROM account_type a JOIN agent_revocation v ON v.subject = a.subject",
+            sn = SESSION_NAME_SQL,
+            cn = CONTENT_NAME_SQL,
             ra = ts("v.revoked_at"),
             deleted = crate::account::DELETED_SUBJECT,
-        )
+        ))
     } else {
-        format!(
-            "SELECT * FROM (SELECT a.id, {name} AS name, {since} AS agent_since, NULL::text AS reason, \
+        named(&format!(
+            "SELECT a.id, {sn} AS sn, {cn} AS cn, {since} AS agent_since, NULL::text AS reason, \
                NULL::text AS revoked_at, NULL::text AS revoked_by_name, a.updated_at AS o1, a.id AS o2 \
              FROM account_type a WHERE a.account_type = 'employee' AND a.subject <> $4 \
-               AND NOT EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = a.subject)) i \
-             WHERE ($3::text IS NULL OR i.name ILIKE $3 ESCAPE '\\')",
-            name = name_sql(),
+               AND NOT EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = a.subject)",
+            sn = SESSION_NAME_SQL,
+            cn = CONTENT_NAME_SQL,
             since = ts("a.updated_at"),
-        )
+        ))
     };
     let page_sql = format!(
-        "SELECT id, name, agent_since, reason, revoked_at, revoked_by_name FROM ({sql}) f \
+        "SELECT id, name, agent_since, reason, revoked_at, revoked_by_name, posts_as FROM ({sql}) f \
          ORDER BY o1 DESC, o2 DESC LIMIT $5 OFFSET $6"
     );
     // `total` counts after `q`, also past the last page (AC-003-57).
     let count_sql = format!("SELECT count(*) FROM ({sql}) f WHERE $5::bigint > 0 AND $6::bigint >= 0");
-    type Row = (i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
+    type Row = (i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
     let bind = |sql| {
         sqlx::query(sql)
             .bind(SESSION_ABSOLUTE_SECS as f64)
@@ -176,14 +189,15 @@ async fn fetch(pool: &PgPool, admin: &str, q: &ListQuery) -> Result<Page, sqlx::
         .fetch_all(pool)
         .await?
         .iter()
-        .map(|r| Ok((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?, r.try_get(3)?, r.try_get(4)?, r.try_get(5)?)))
+        .map(|r| Ok((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?, r.try_get(3)?, r.try_get(4)?, r.try_get(5)?, r.try_get(6)?)))
         .collect::<Result<_, sqlx::Error>>()?;
     let total: i64 = bind(&count_sql).fetch_one(pool).await?.try_get(0)?;
     let items = rows
         .into_iter()
-        .map(|(id, name, agent_since, reason, revoked_at, revoked_by)| Item {
+        .map(|(id, name, agent_since, reason, revoked_at, revoked_by, posts_as)| Item {
             id,
             name,
+            posts_as,
             agent_since,
             revoked_by: q.revoked.then_some(revoked_by),
             reason,

@@ -2,8 +2,9 @@
 
 export type AgentStatus = 'agents' | 'revoked'
 
-export type AgentItem = { id: number; name: string | null; agentSince: string }
-export type RevokedItem = { id: number; name: string | null; reason: string; revokedAt: string; revokedBy: string | null }
+/** `postsAs` is the newest content's author name, sent only when it differs from `name` (AC-003-64). */
+export type AgentItem = { id: number; name: string | null; postsAs?: string; agentSince: string }
+export type RevokedItem = { id: number; name: string | null; postsAs?: string; reason: string; revokedAt: string; revokedBy: string | null }
 
 export type AgentsPage<T> = { items: T[]; total: number; page: number; pageSize: number }
 
