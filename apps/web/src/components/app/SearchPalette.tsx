@@ -6,6 +6,7 @@ import { BOT_PERSONAS, filterPersonas, ROLE_LABEL } from '@/lib/bot-personas'
 import type { KbArticle } from '@/lib/kb-api'
 import {
   isDesktopWidth,
+  matchActions,
   matchPages,
   PALETTE_DESKTOP,
   SEARCH_DEBOUNCE_MS,
@@ -15,7 +16,9 @@ import {
   searchPaths,
   searchQuery,
   searchTickets,
+  type PaletteAction,
 } from '@/lib/site-search'
+import { setTheme, useTheme } from '@/lib/theme'
 import { DELETED_TEXT, PRIORITY_BADGE, PRIORITY_LABELS, type Priority, type QueueItem } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
 import { StateWithBadge } from '@/pages/ticket/TicketBadge'
@@ -35,7 +38,17 @@ function useIsDesktop() {
 type Remote<T> = { status: 'idle' | 'loading' | 'done' | 'error'; items: T[] }
 const IDLE: Remote<never> = { status: 'idle', items: [] }
 
-type Option = { key: string; label: string; detail?: string; ticket?: QueueItem; path: string; icon: LucideIcon; seeAll?: boolean }
+/** An option goes to `path`, or, for an action, runs it instead (AC-002-54). */
+type Option = {
+  key: string
+  label: string
+  detail?: string
+  ticket?: QueueItem
+  path?: string
+  action?: PaletteAction
+  icon: LucideIcon
+  seeAll?: boolean
+}
 
 const isPriority = (value: unknown): value is Priority =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, value)
@@ -69,10 +82,21 @@ type Group = { name: string; options: Option[] }
 /**
  * The top bar's search palette (AC-002-22 to AC-002-26): a modal dialog with a combobox and a grouped listbox. It
  * searches the nav's pages and the static bots in the browser, and tickets and articles through the routes the
- * Ticket Queue and the Knowledge Base already use. Everything it holds lives in this component's state.
+ * Ticket Queue and the Knowledge Base already use. Everything it holds lives in this component's state. Its "Actions"
+ * group (AC-002-53, AC-002-54) opens the chat through `onAskAgent`, which closes the palette itself, or switches the
+ * theme as the toggle does.
  */
-export function SearchPalette({ roles, onClose }: { roles: readonly string[] | undefined; onClose: () => void }) {
+export function SearchPalette({
+  roles,
+  onClose,
+  onAskAgent,
+}: {
+  roles: readonly string[] | undefined
+  onClose: () => void
+  onAskAgent: () => void
+}) {
   const navigate = useNavigate()
+  const theme = useTheme()
   const desktop = useIsDesktop()
   const ids = useId()
   const listId = `${ids}-list`
@@ -118,7 +142,12 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
 
   const groups = useMemo<Group[]>(() => {
     const pages: Option[] = matchPages(roles, query).map((p) => ({ key: `page:${p.href}`, label: p.label, path: p.href, icon: p.icon }))
-    if (!records) return [{ name: 'Pages', options: pages }]
+    const actions: Option[] = matchActions(theme, query).map((a) => ({ key: `action:${a.id}`, label: a.label, action: a, icon: a.icon }))
+    const local = [
+      { name: 'Pages', options: pages },
+      { name: 'Actions', options: actions },
+    ]
+    if (!records) return local.filter((g) => g.options.length > 0)
     const ticketOptions: Option[] = tickets.items.map((t) => ({
       key: `ticket:${t.number}`,
       label: t.contentDeleted ? DELETED_TEXT.ticketTitle : t.summary,
@@ -143,12 +172,12 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
       .slice(0, SEARCH_GROUP_LIMIT)
       .map((b) => ({ key: `bot:${b.handle}`, label: b.name, detail: ROLE_LABEL[b.role], path: searchPaths.bot(b.handle), icon: Bot }))
     return [
-      { name: 'Pages', options: pages },
+      ...local,
       { name: 'Tickets', options: ticketOptions },
       { name: 'Knowledge Base', options: articleOptions },
       { name: 'Bots', options: botOptions },
     ].filter((g) => g.options.length > 0)
-  }, [roles, query, records, tickets.items, articles.items])
+  }, [roles, theme, query, records, tickets.items, articles.items])
 
   const flat = groups.flatMap((g) => g.options)
   const listKey = flat.map((o) => o.key).join('\n')
@@ -178,8 +207,15 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
   }
 
   function choose(option: Option) {
+    const action = option.action
+    if (action?.id === 'ask-agent') {
+      // The shell closes the palette and opens the chat with the palette's focus-return target (AC-002-54).
+      onAskAgent()
+      return
+    }
     onClose()
-    navigate(option.path)
+    if (action?.id === 'theme') setTheme(action.target)
+    else if (option.path) navigate(option.path)
   }
 
   function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -279,6 +315,7 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
                     role="option"
                     aria-selected={isActive}
                     data-path={option.path}
+                    data-action={option.action?.id}
                     className={cn(
                       'flex min-h-11 cursor-pointer items-center gap-3 border-s-2 px-4 py-1',
                       isActive ? 'border-primary bg-muted' : 'border-transparent',

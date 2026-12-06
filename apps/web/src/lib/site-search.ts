@@ -1,6 +1,8 @@
 /** Pure helpers for the top bar's search palette (SPEC-002, AC-002-23, AC-002-26). */
+import { MessageSquare, Moon, Sun, type LucideIcon } from 'lucide-react'
 import { navFor, type NavItem } from '@/components/app/nav-items'
 import { cleanQuery, fetchArticles, type KbArticle } from '@/lib/kb-api'
+import type { Theme } from '@/lib/theme'
 import { fetchTicketQueue, type QueueItem } from '@/lib/tickets-api'
 
 /** Ticket, article and bot results start from this many characters of query (AC-002-23). */
@@ -24,6 +26,37 @@ export function searchesRecords(query: string): boolean {
 export function matchPages(roles: readonly string[] | undefined, query: string): NavItem[] {
   const needle = query.toLowerCase()
   return navFor(roles).filter((item) => needle === '' || item.label.toLowerCase().includes(needle))
+}
+
+/**
+ * One of the palette's fixed actions (AC-002-53): it runs something instead of going to a path. `target` is the theme
+ * the theme action switches to.
+ */
+export type PaletteAction =
+  | { id: 'ask-agent'; label: string; keywords: readonly string[]; icon: LucideIcon }
+  | { id: 'theme'; label: string; keywords: readonly string[]; icon: LucideIcon; target: Theme }
+
+/** The two actions, in order, for the theme in effect. Fixed here: nothing from a response, the URL or storage. */
+export function paletteActions(theme: Theme): PaletteAction[] {
+  const target: Theme = theme === 'dark' ? 'light' : 'dark'
+  return [
+    { id: 'ask-agent', label: 'Ask an Agent', keywords: ['chat'], icon: MessageSquare },
+    {
+      id: 'theme',
+      label: target === 'dark' ? 'Switch to dark theme' : 'Switch to light theme',
+      keywords: ['dark theme', 'light theme'],
+      icon: target === 'dark' ? Moon : Sun,
+      target,
+    },
+  ]
+}
+
+/** The actions whose label or a keyword contains the query, ignoring case; both when it's empty (as `matchPages`). */
+export function matchActions(theme: Theme, query: string): PaletteAction[] {
+  const needle = query.toLowerCase()
+  return paletteActions(theme).filter(
+    (a) => needle === '' || a.label.toLowerCase().includes(needle) || a.keywords.some((k) => k.toLowerCase().includes(needle)),
+  )
 }
 
 /** The first 5 tickets in the queue's order, from `GET /api/tickets?tab=all&q=&page=1` only (AC-002-23). */

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  matchActions,
   matchPages,
+  paletteActions,
   searchArticles,
   searchesRecords,
   searchPaths,
@@ -56,6 +58,42 @@ describe('site search helpers', () => {
     expect(searchPaths.allArticles('a&b')).toBe('/kb?q=a%26b')
     for (const p of [searchPaths.ticket('x'), searchPaths.article('y'), searchPaths.bot('z')]) {
       expect(p.startsWith('/') && !p.startsWith('//')).toBe(true)
+    }
+  })
+
+  it('AC-002-53 the actions are a fixed list of two', () => {
+    expect(paletteActions('light').map((a) => [a.id, a.label, a.keywords])).toEqual([
+      ['ask-agent', 'Ask an Agent', ['chat']],
+      ['theme', 'Switch to dark theme', ['dark theme', 'light theme']],
+    ])
+    expect(paletteActions('dark').map((a) => a.id)).toEqual(['ask-agent', 'theme'])
+  })
+
+  it('AC-002-53 the theme action names the other theme', () => {
+    const theme = (t: 'light' | 'dark') => paletteActions(t).find((a) => a.id === 'theme')!
+    expect(theme('light').label).toBe('Switch to dark theme')
+    expect(theme('light').target).toBe('dark')
+    expect(theme('dark').label).toBe('Switch to light theme')
+    expect(theme('dark').target).toBe('light')
+    expect(theme('light').icon).not.toBe(theme('dark').icon)
+  })
+
+  it('AC-002-53 actions match their label or keywords, ignoring case', () => {
+    const ids = (t: 'light' | 'dark', q: string) => matchActions(t, q).map((a) => a.id)
+    expect(ids('light', 'chat')).toEqual(['ask-agent'])
+    expect(ids('light', 'AGENT')).toEqual(['ask-agent'])
+    expect(ids('light', 'dark')).toEqual(['theme'])
+    expect(ids('light', 'light')).toEqual(['theme'])
+    expect(ids('dark', 'Dark')).toEqual(['theme'])
+    expect(ids('dark', 'dark theme')).toEqual(['theme'])
+    expect(ids('dark', 'theme')).toEqual(['theme'])
+    expect(ids('light', 'switch to')).toEqual(['theme'])
+  })
+
+  it('AC-002-53 an empty query gives both and other queries none', () => {
+    expect(matchActions('light', '').map((a) => a.id)).toEqual(['ask-agent', 'theme'])
+    for (const q of ['coffee', 'offee', 'cof', 'coffees', 'lint', 'zzqx', 'ticket', '<img']) {
+      for (const t of ['light', 'dark'] as const) expect(matchActions(t, q), q).toEqual([])
     }
   })
 })

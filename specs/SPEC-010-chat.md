@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605, Q613, Q614]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -140,9 +140,10 @@ Living spec. Created by CHG-020 (`changes/archive/CHG-020-llm-chat/`).
 - **AC-010-17**: Every conversation shall be readable and deletable only by the account that owns it. No route takes a conversation or message id, so there's nothing to guess. No role, including Employee, Moderator and Admin, has a route that reads another account's chat, and no chat text appears in any other API response, the Ticket Queue, Ticket Detail, Home or the Spicy box.
 
 **Chat panel (web)**
-- **AC-010-18**: The chat panel shall open from two places:
+- **AC-010-18**: The chat panel shall open from three places (modified by CHG-068):
   - the top bar's "Ask an Agent" button (from 1280px, as today), with `aria-haspopup="dialog"`
   - a new Home section, last on the page at every width (after Trending articles): a card on `accent` with the H2 "Chat with a human-support agent", the caption "Current wait: you are #4,812 in queue" and a "Start Chat" Secondary button with `aria-haspopup="dialog"`. It renders for every visitor, signed in or not.
+  - the search palette's "Ask an Agent" action, at every width, on every page (AC-002-53, AC-002-54); the panel returns focus to what opened the palette
 
   The panel is a modal dialog (`role="dialog"`, `aria-modal="true"`, labelled by its H2 "Ask an Agent"): from 768px a right-side sheet `--layout-sheet-width` (400px, a new token) wide and full height over a scrim, and below 768px full screen. Focus moves into it on open (the message field when it's shown, otherwise the first control), stays inside while it's open, and returns to the button that opened it on close. Esc, the "Close chat" icon button (Lucide `X`) and the scrim close it. Opening and closing use the 200 ms sheet motion (design-spec §9), none under `prefers-reduced-motion`. The panel lives in `AppShell`, so it opens on every page, and Home's button reaches it through a small context, `useChatPanel()`.
 - **AC-010-19**: The panel shall show one of these states under its header (H2, then the caption "You are #4,812 in queue." and, once a persona is known, "Your agent: Tessellate", linking to `/bots/tessellate`):
@@ -565,3 +566,7 @@ Added by CHG-067 (`changes/archive/CHG-067-chat-kb-matches/`). No new route, req
 ### Implementation (CHG-067)
 
 `apps/api/src/chat.rs`: `KbArticleDto` (AC-001-59's item shape, the same JSON as `kb::ArticleDto`, whose fields are private to `kb.rs`), `gets_articles` (which statuses get a lookup), `latest_exchange` (the user message `GET` looks up), `kb_matches` (the lookup over `kb::match_terms` and `kb::PgKbRepository::matching_articles`; a failure logs "chat kb match failed" and gives `[]`), `articles` on `GET /api/chat`'s conversation and on both `end` paths, `Job.user_body`, and `ReplyLog.kb_articles`. `kb.rs` is unchanged. Tests in `apps/api/src/chat/tests/kb_matches.rs`, a child module of `chat/tests.rs` so it shares its helpers. `apps/web/src/lib/chat-api.ts` (`articles?: KbArticle[]` on the conversation and the `end` event; `CHAT_MESSAGES.kbHeading` and `kbCaption`), `apps/web/src/components/app/ChatPanel.tsx` (`KbCard`, the `articles` state, the count in the announcement). E2E: `apps/web/e2e/chat-kb-matches.spec.ts`.
+
+## Modified by CHG-068 (actions in the search palette)
+
+Archived in `changes/archive/CHG-068-search-palette-actions/`. AC-010-18's list of openers gains a third: the search palette's "Ask an Agent" action (SPEC-002, AC-002-53 and AC-002-54), at every width, on every page. The panel's dialog, focus, motion and closing rules are unchanged; it returns focus to what opened the palette. `ChatPanel.tsx` and `chat-panel-context.tsx` are untouched: `AppShell.tsx`'s `askAgentFromSearch` calls the same `chatApi.open` as the top bar's button (Q613, Q614). Tests: `AppShell.test.tsx`'s `AC-002-54 Ask an Agent from the palette opens the chat panel` and `AC-002-54 closing the chat returns focus to the palette's opener`, and `e2e/search-palette-actions.spec.ts`'s `AC-002-56 signed out, Ask an Agent from the palette on an article opens the chat`.
