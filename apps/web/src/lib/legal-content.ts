@@ -146,7 +146,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
             'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
-            'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided.',
+            'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided. If the content is taken down while your appeal is open, it’s deleted 30 days after the take-down.',
             'Appeal reasons: deleted with the item’s text if the decision stands. If the appeal publishes the item, kept for as long as the site runs.',
             'Other tickets, replies, and Knowledge Base edits, and all moderation records: for as long as the site runs. Moderation records hold the check’s scores, a fingerprint of the text, and each Moderator’s decision and note, never the text itself.',
           ),
