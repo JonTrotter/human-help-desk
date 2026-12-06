@@ -33,28 +33,49 @@ pub const PRUNE_BATCH: i64 = 500;
 
 const SIGNED_OUT: &str = "You're not signed in. Sign in and try again.";
 
-/// The feed for the subject bound as `$1`, at the transaction's `now()` (AC-014-1). Columns: `kind`, `src_id`,
-/// `ticket_number`, `at`, `to_state`, `decision`, `item_kind`, `kind_order`. Every part starts from the caller's
-/// own tickets or replies, compared with plain equality, so no `system:` subject is ever a recipient.
+/// The feed for the subject bound as `$1`, at the transaction's `now()` (AC-014-1, AC-014-11). Columns: `kind`,
+/// `src_id`, `ticket_number`, `at`, `to_state`, `decision`, `item_kind`, `kind_order`, `assigned`, `by`. Every part
+/// starts from the caller's own tickets, replies, held tickets or take-overs, compared with plain equality, so no
+/// `system:` subject is ever a recipient.
 pub const FEED: &str = "\
     SELECT 'state'::text AS kind, c.id AS src_id, c.ticket_number, c.created_at AS at, c.to_state, \
-           NULL::text AS decision, NULL::text AS item_kind, 1 AS kind_order \
+           NULL::text AS decision, NULL::text AS item_kind, 1 AS kind_order, false AS assigned, NULL::text AS by \
     FROM ticket t JOIN ticket_state_change c ON c.ticket_number = t.number \
     WHERE t.author_subject = $1 AND c.actor_subject <> $1 AND c.created_at > now() - interval '30 days' \
     UNION ALL \
-    SELECT 'reply', r.id, r.ticket_number, r.created_at, NULL, NULL, NULL, 2 \
+    SELECT 'reply', r.id, r.ticket_number, r.created_at, NULL, NULL, NULL, 2, false, NULL \
     FROM ticket t JOIN ticket_reply r ON r.ticket_number = t.number \
     WHERE t.author_subject = $1 AND NOT r.internal AND r.moderation_status = 'published' \
       AND r.author_subject <> $1 AND r.created_at > now() - interval '30 days' \
     UNION ALL \
-    SELECT 'decision', d.id, d.ticket_number, d.created_at, NULL, d.decision, 'ticket', 0 \
+    SELECT 'decision', d.id, d.ticket_number, d.created_at, NULL, d.decision, 'ticket', 0, false, NULL \
     FROM ticket t JOIN moderation_decision d ON d.item_kind = 'ticket' AND d.ticket_number = t.number \
     WHERE t.author_subject = $1 AND d.created_at > now() - interval '30 days' \
     UNION ALL \
     SELECT 'decision', d.id, r.ticket_number, d.created_at, NULL, d.decision, \
-           CASE WHEN r.internal THEN 'note' ELSE 'reply' END, 0 \
+           CASE WHEN r.internal THEN 'note' ELSE 'reply' END, 0, false, NULL \
     FROM ticket_reply r JOIN moderation_decision d ON d.item_kind = 'reply' AND d.reply_id = r.id \
-    WHERE r.author_subject = $1 AND d.created_at > now() - interval '30 days'";
+    WHERE r.author_subject = $1 AND d.created_at > now() - interval '30 days' \
+    UNION ALL \
+    SELECT 'state', c.id, c.ticket_number, c.created_at, c.to_state, NULL, NULL, 1, true, \
+           CASE WHEN c.actor_subject = t.author_subject THEN 'requester' ELSE 'agent' END \
+    FROM ticket t JOIN ticket_state_change c ON c.ticket_number = t.number \
+    WHERE t.assignee_subject = $1 AND t.author_subject <> $1 AND t.moderation_status = 'published' \
+      AND c.actor_subject <> $1 AND c.created_at > now() - interval '30 days' \
+      AND c.created_at > (SELECT max(a.created_at) FROM ticket_assignment_change a WHERE a.ticket_number = t.number) \
+    UNION ALL \
+    SELECT 'reply', r.id, r.ticket_number, r.created_at, NULL, NULL, NULL, 2, true, \
+           CASE WHEN r.author_subject = t.author_subject THEN 'requester' ELSE 'agent' END \
+    FROM ticket t JOIN ticket_reply r ON r.ticket_number = t.number \
+    WHERE t.assignee_subject = $1 AND t.author_subject <> $1 AND t.moderation_status = 'published' \
+      AND NOT r.internal AND r.moderation_status = 'published' \
+      AND r.author_subject <> $1 AND r.created_at > now() - interval '30 days' \
+      AND r.created_at > (SELECT max(a.created_at) FROM ticket_assignment_change a WHERE a.ticket_number = t.number) \
+    UNION ALL \
+    SELECT 'assignment', a.id, a.ticket_number, a.created_at, NULL, NULL, NULL, 3, false, NULL \
+    FROM ticket_assignment_change a \
+    WHERE a.from_subject = $1 AND a.action = 'take' AND a.actor_subject <> $1 \
+      AND a.created_at > now() - interval '30 days'";
 
 /// AC-014-2's order.
 const ORDER: &str = "f.at DESC, f.kind_order, f.src_id DESC";
@@ -96,6 +117,11 @@ pub struct Item {
     pub decision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item_kind: Option<String>,
+    /// Whether it's about a ticket the caller holds (AC-014-13).
+    pub assigned: bool,
+    /// `requester` or `agent`, only when `assigned` (AC-014-13).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// The unread count, capped at 100 (AC-014-2, AC-014-3).
@@ -123,7 +149,7 @@ async fn list(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
                     to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS at, \
                     NOT EXISTS (SELECT 1 FROM notification_read n \
                       WHERE n.subject = $1 AND n.item_kind = f.kind AND n.item_id = f.src_id) AS unread, \
-                    f.to_state, f.decision, f.item_kind \
+                    f.to_state, f.decision, f.item_kind, f.assigned, f.by \
              FROM ({FEED}) f ORDER BY {ORDER} LIMIT {LIST_LIMIT}"
         ))
         .bind(&user.subject)
@@ -158,10 +184,10 @@ async fn count(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
     }
 }
 
-/// Whether `id` matches `^(state|reply|decision):[1-9][0-9]{0,18}$` (AC-014-4 step 4).
+/// Whether `id` matches `^(state|reply|decision|assignment):[1-9][0-9]{0,18}$` (AC-014-4 step 4).
 pub fn is_item_id(id: &str) -> bool {
     let Some((kind, n)) = id.split_once(':') else { return false };
-    matches!(kind, "state" | "reply" | "decision")
+    matches!(kind, "state" | "reply" | "decision" | "assignment")
         && (1..=19).contains(&n.len())
         && n.bytes().all(|b| b.is_ascii_digit())
         && !n.starts_with('0')

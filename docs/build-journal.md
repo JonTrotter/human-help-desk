@@ -1063,6 +1063,14 @@ The last unbuilt item in design-spec §4's top bar. CHG-006 put the name, role a
 - **Tests:** 1056 Rust tests green against Postgres 17 (unit and integration), 927 web unit tests green, `tsc` and ESLint clean. `e2e/ticket-assignment.spec.ts` was written but not run in this session (it needs the full `docker compose` stack with Keycloak); CI runs it.
 - **Still open:** Q537 to Q543 for Jon to override; notifications to the assignee, queue-row marks and assigning others are later slices.
 
+## 2026-12-06: CHG-058 built (notifications for the assignee)
+
+- **What:** the slice Q543 left over from CHG-056. An Agent holding a ticket now hears when the requester or another Agent replies to it or changes its state ("The requester replied to INC… It's assigned to you."), and an Agent whose ticket is taken over hears "Another Agent took over INC… from you." No new route: the computed feed grew three `UNION ALL` parts, items gained `assigned` and a role-only `by`, and the mark route accepts `assignment:<id>`.
+- **Why this shape:** the held-ticket parts start from CHG-056's `ticket_assignee` index and cut at the ticket's latest assignment change, so taking over a busy ticket doesn't flood you with history, and the items go when the ticket does. Take-overs needed the previous holder, so a take now stores `from_subject`, read under the row lock the route already held, and the migration backfills it from the previous take. It's registered as a subject column (not exported, anonymized on erasure), so the registry test keeps erasure honest.
+- **What went wrong:** the first build failed because the subject-column registry is a fixed-size array (23 to 24). Three new tests failed on their first run for test-data reasons: `uphold` isn't a moderation decision (it's `appeal_uphold`), and `user` isn't a reply `author_role`. One older policy test pinned the notifications paragraph across the sentence this change inserts, so it now checks the two halves.
+- **Tests:** 1091 Rust tests green against Postgres 16; 972 web unit tests green, with `tsc`, ESLint and the build clean. Against `docker compose up --build`, the new `e2e/assignee-notifications.spec.ts` and the existing `e2e/notifications.spec.ts` ran green at both viewports (14 tests), axe included in both themes.
+- **Still open:** Q549 to Q554 for Jon to override, in particular Q550 (which events reach the assignee, and that held-ticket items leave with the ticket) and Q551 (storing `from_subject`). Everything Q554 leaves out is its own change.
+
 ## 2026-12-06 · CHG-059: the assignee in queue rows and cards
 
 The queue now says who holds each ticket. Each `GET /api/tickets` item carries `assignee` and `assigneeName`, and `/tickets` shows an "Assignee" column after "State" (cards: an "Assignee:" line between the state and the time) reading "You", the name, "An Agent" or "Unassigned". It's shown to every reader, with names only for the assignee, Moderators and Admins, as on Ticket Detail.

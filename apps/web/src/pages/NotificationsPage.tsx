@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
-import { ArrowRightLeft, MessageSquare, ShieldCheck } from 'lucide-react'
+import { ArrowRightLeft, Bell, MessageSquare, ShieldCheck, UserMinus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Mascot } from '@/components/app/BotParts'
 import { loginUrl } from '@/lib/auth-api'
@@ -27,9 +27,28 @@ function Num({ n }: { n: string }) {
   return <span className="text-mono">{n}</span>
 }
 
-/** The item's sentence (AC-014-8). Every value is React text. */
+/** Who acted on a ticket assigned to you, as a role (AC-014-15). */
+const BY = { requester: 'The requester', agent: 'Another Agent' } as const
+
+/** The item's sentence (AC-014-8, AC-014-15). Every value is React text. */
 export function Sentence({ item }: { item: NotificationItem }) {
   const n = <Num n={item.ticketNumber} />
+  const fallback = <>Something happened on {n}.</>
+  if (item.assigned && (item.kind === 'state' || item.kind === 'reply')) {
+    const who = item.by === 'requester' || item.by === 'agent' ? BY[item.by] : null
+    if (!who) return fallback
+    return item.kind === 'state' ? (
+      <>
+        {who} changed {n} to {stateLabel(item.toState ?? '')}. It’s assigned to you.
+      </>
+    ) : (
+      <>
+        {who} replied to {n}. It’s assigned to you.
+      </>
+    )
+  }
+  if (item.kind === 'assignment') return <>Another Agent took over {n} from you.</>
+  if (item.kind !== 'state' && item.kind !== 'reply' && item.kind !== 'decision') return fallback
   if (item.kind === 'state') {
     return <>An Agent changed {n} to {stateLabel(item.toState ?? '')}.</>
   }
@@ -60,7 +79,18 @@ export function Sentence({ item }: { item: NotificationItem }) {
   }
 }
 
-const ICONS = { state: ArrowRightLeft, reply: MessageSquare, decision: ShieldCheck } as const
+const ICONS: Record<string, typeof Bell> = {
+  state: ArrowRightLeft,
+  reply: MessageSquare,
+  decision: ShieldCheck,
+  assignment: UserMinus,
+}
+
+/** The item's icon: an unknown kind or `by` (a newer API) gets the bell (AC-014-15). */
+function iconFor(item: NotificationItem) {
+  if (item.assigned && item.by !== 'requester' && item.by !== 'agent') return Bell
+  return ICONS[item.kind] ?? Bell
+}
 
 type Load = { status: 'loading' } | { status: 'error'; signedOut: boolean } | { status: 'ready'; list: NotificationsList }
 
@@ -185,8 +215,8 @@ function Notifications() {
         <Mascot testId="notifications-empty-mascot" />
         <p className="text-label">No notifications from the last 30 days.</p>
         <p className="text-small text-muted-foreground">
-          When an Agent replies to your ticket or changes its state, or a Moderator decides on something you wrote, it
-          shows up here.
+          When an Agent replies to your ticket or changes its state, a Moderator decides on something you wrote, or
+          something happens on a ticket assigned to you, it shows up here.
         </p>
         <Button asChild variant="secondary">
           <Link to="/tickets/new">Submit a Ticket</Link>
@@ -212,7 +242,7 @@ function Notifications() {
         )}
         <ul aria-label="Notifications" className="divide-y rounded-lg border bg-card">
           {load.list.items.map((item) => {
-            const Icon = ICONS[item.kind] ?? ShieldCheck
+            const Icon = iconFor(item)
             const to = `/tickets/${encodeURIComponent(item.ticketNumber)}`
             return (
               <li key={item.id} className="flex items-start gap-3 px-4 py-3">

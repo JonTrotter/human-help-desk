@@ -1,11 +1,33 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchUnreadCount, markAllRead, markRead } from '@/lib/notifications-api'
+import { fetchNotifications, fetchUnreadCount, markAllRead, markRead, type NotificationItem } from '@/lib/notifications-api'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('notifications-api', () => {
+  it('AC-014-15 the item type carries assigned and by', async () => {
+    const assigned: NotificationItem = {
+      id: 'reply:3',
+      kind: 'reply',
+      ticketNumber: 'INC0000001',
+      at: '2026-12-06T10:30:00Z',
+      unread: true,
+      assigned: true,
+      by: 'requester',
+    }
+    const takeOver: NotificationItem = {
+      id: 'assignment:4',
+      kind: 'assignment',
+      ticketNumber: 'INC0000001',
+      at: '2026-12-06T10:30:00Z',
+      unread: true,
+      assigned: false,
+    }
+    vi.stubGlobal('fetch', async () => json({ items: [assigned, takeOver], unread: 2 }))
+    expect(await fetchNotifications()).toEqual({ ok: true, value: { items: [assigned, takeOver], unread: 2 } })
+  })
+
   it('AC-014-7 fetchUnreadCount maps 200 and 401', async () => {
     const fetchMock = vi.fn(async () => json({ unread: 7 }))
     vi.stubGlobal('fetch', fetchMock)

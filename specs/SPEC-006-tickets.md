@@ -1533,6 +1533,11 @@ An Agent assigns a published ticket to themself, takes it over, or lets it go, a
 - **AC-006-39** (modified): signed out, `assignee=me` is `401` right after `mine`; `assignee=none` applies.
 - **AC-006-129** (modified): the menu row is Show, Assignee (Agents only), Type, Priority, Sort; every menu keeps `assignee`.
 
+### Modified by CHG-058
+
+- **AC-006-134** (modified): a `take` inserts its change with `from_subject` set to the ticket's `assignee_subject` read under the row lock in step 8 (`null` when it had none); a `release` inserts `null`. No step, status, message or response body changes.
+- **AC-006-135** (modified): `ticket_assignment_change` also has `from_subject` and its partial index (AC-014-12). It's never serialized.
+
 ## Assignee in the queue (CHG-059)
 
 The queue says who holds each ticket, with the same words and the same rules as Ticket Detail's "Assignee" row (AC-006-133, AC-006-137). Decisions: Q555 to Q559.
