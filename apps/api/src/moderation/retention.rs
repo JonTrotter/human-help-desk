@@ -138,7 +138,9 @@ pub async fn purge_rejected(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     })
 }
 
-/// One purge run and its one log line: counts only, never text, numbers, ids or subjects (AC-009-35).
+/// One purge run and its one log line: counts only, never text, numbers, ids or subjects (AC-009-35). The same
+/// hourly run then checks waiting account deletions (AC-003-48) and, last, prunes notification read marks past
+/// 30 days (AC-014-6), each with its own counts-only line.
 pub async fn run_and_log(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     let result = purge_rejected(pool).await;
     match &result {
