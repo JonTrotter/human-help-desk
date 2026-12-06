@@ -95,7 +95,7 @@ It's chosen over the other candidates (Q480). Earlier rounds passed it over beca
 flowchart LR
   admin["Admin on /admin/agents"] -- "GET ?status&q&page" --> list["list: account_type.id, name, dates (no subject)"]
   admin -- "POST revocations { id, reason }" --> lock["advisory lock on target"]
-  lock --> rev["agent_revocation row; account_type = user; account_type_change; agent_access_change"]
+  lock --> rev["agent_revocation row; account_type = user; agent_access_change"]
   rev --> roles["effective_roles(token, chosen, revoked): no chosen employee"]
   roles --> next["target's next request, every session"]
   admin -- "POST restorations { id }" --> restore["delete agent_revocation; agent_access_change"]
