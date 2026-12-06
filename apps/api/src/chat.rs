@@ -228,6 +228,42 @@ pub async fn kb_matches(pool: &PgPool, user_body: &str) -> Vec<KbArticleDto> {
     }
 }
 
+/// AC-010-53: AC-010-49's lookup for the stored user message, then one query for those articles' resolutions, so
+/// the model is given the same articles the card shows, in the same order. An article unpublished between the two
+/// reads is left out of the references. Both read only `kb_article`, outside every transaction and lock, and never
+/// log text. A failed resolution query gives no references, keeps the articles and logs one error line.
+pub async fn kb_references(pool: &PgPool, user_body: &str) -> (Vec<KbArticleDto>, Vec<prompt::Reference>) {
+    let articles = kb_matches(pool, user_body).await;
+    if articles.is_empty() {
+        return (articles, Vec::new());
+    }
+    let ids: Vec<i32> = articles.iter().filter_map(|a| a.number.strip_prefix("KB")?.parse().ok()).collect();
+    let rows: Result<Vec<(i32, String, String, String)>, sqlx::Error> =
+        sqlx::query_as("SELECT id, title, summary, resolution FROM kb_article WHERE id = ANY($1) AND published")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await;
+    match rows {
+        Ok(rows) => {
+            let refs = ids
+                .iter()
+                .filter_map(|id| rows.iter().find(|r| r.0 == *id))
+                .map(|(id, title, summary, resolution)| prompt::Reference {
+                    number: format!("KB{id:07}"),
+                    title: title.clone(),
+                    summary: summary.clone(),
+                    resolution: resolution.clone(),
+                })
+                .collect();
+            (articles, refs)
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "chat kb reference failed");
+            (articles, Vec::new())
+        }
+    }
+}
+
 /// Serializes this account's chat writes for the rest of the transaction (AC-010-9).
 async fn lock_account(tx: &mut PgConnection, subject: &str) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('chat:' || $1, 0))").bind(subject).execute(tx).await.map(|_| ())
@@ -447,7 +483,8 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
         })
         .collect();
     let req = prompt::build(persona, &history, text, cfg);
-    let reserved = cfg.reserve_micros(&req);
+    // AC-010-55: the lookup runs after this commits, so reserve for the largest block it could add.
+    let reserved = cfg.reserve_micros(&req) + cfg.cost_micros(prompt::REFERENCES_MAX_CHARS.div_ceil(3) as u64, 0);
     let refusal = ledger::check_budgets(&mut tx, sub, reserved, cfg).await?;
     let insert = format!(
         "INSERT INTO chat_message (conversation_id, owner_sub, role, body, status, refusal, prompt_version, backend, model, completed_at) \
@@ -538,6 +575,9 @@ pub struct ReplyLog {
     pub vendor_cost_micros: Option<i64>,
     /// How many Knowledge Base articles AC-010-49 found, 0 to 3; never their numbers, titles or the terms.
     pub kb_articles: usize,
+    /// How many articles were in the request's block (AC-010-53), 0 to 3; 0 when no call was made. Never their
+    /// numbers, titles or text.
+    pub kb_references: usize,
 }
 
 fn log_reply(l: &ReplyLog) {
@@ -562,6 +602,7 @@ fn log_reply(l: &ReplyLog) {
         cause = l.cause,
         vendor_cost_micros = l.vendor_cost_micros,
         kb_articles = l.kb_articles,
+        kb_references = l.kb_references,
         "chat reply"
     );
 }
@@ -655,8 +696,20 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
         let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body, "articles": [] }))).await;
         return;
     }
-    // 2. The call.
-    let mut stream = job.provider.stream(job.req.clone());
+    // 2. The articles, once, after the screen passed and before the call (AC-010-53). Their time counts toward the
+    // first-delta limit: past it, no call is made.
+    let Ok((articles, references)) = tokio::time::timeout_at(first_deadline.min(total_deadline), kb_references(&job.pool, &job.user_body)).await
+    else {
+        log.cause = Some("deadline");
+        log.settled_micros = finish_reply(&job, "failed", None, "", Settle::NoCall).await;
+        (log.status, log.total_ms) = ("failed", started.elapsed().as_millis() as u64);
+        log_reply(&log);
+        let _ = events.send(event("end", json!({ "status": "failed", "refusal": null, "body": "", "articles": [] }))).await;
+        return;
+    };
+    log.kb_references = references.len();
+    // 3. The call.
+    let mut stream = job.provider.stream(prompt::with_references(job.req.clone(), &references));
     let mut body = String::new();
     let mut usage = None;
     let mut status = loop {
@@ -700,7 +753,7 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
     let usage = if status == "complete" { usage } else { None };
     (log.tokens_in, log.tokens_out) = (usage.map(|u| u.0), usage.map(|u| u.1));
     log.vendor_cost_micros = CALL.try_with(|c| c.vendor_cost_micros.get()).ok().flatten();
-    // 3. The reply, before it's stored, whatever its status (AC-010-36).
+    // 4. The reply, before it's stored, whatever its status (AC-010-36).
     let mut refusal = None;
     if !body.is_empty() {
         let (label, ms, screened) = screen_text(&job, "output", &body, None).await;
@@ -719,8 +772,8 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
         }
     }
     log.settled_micros = finish_reply(&job, status, refusal, &body, Settle::Call(usage)).await;
-    // After the final write has committed, outside every lock (AC-010-49).
-    let articles = if gets_articles(status, refusal.map(Refusal::code)) { kb_matches(&job.pool, &job.user_body).await } else { Vec::new() };
+    // The lookup ran before the call, outside every lock; only a complete reply carries it (AC-010-49).
+    let articles = if gets_articles(status, refusal.map(Refusal::code)) { articles } else { Vec::new() };
     log.kb_articles = articles.len();
     (log.status, log.refusal, log.total_ms) = (status, refusal.map(Refusal::code), started.elapsed().as_millis() as u64);
     log_reply(&log);
