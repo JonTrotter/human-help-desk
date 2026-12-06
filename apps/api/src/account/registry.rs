@@ -38,6 +38,9 @@ pub const SUBJECT_COLUMNS: [SubjectColumn; 25] = [
     col("ticket_reply", "author_subject", true, Erase::Anonymize),
     col("moderation_appeal", "author_subject", true, Erase::Anonymize),
     col("moderation_decision", "moderator_subject", true, Erase::Anonymize),
+    // CHG-061 (AC-003-41 as modified): exported through the `edit_approve` row each edit writes to
+    // `moderation_decision`, which the export lists under `moderatorDecisions`; the export doesn't read this
+    // table by moderator, so it never hands an editor the original text of someone else's post.
     col("moderation_edit", "moderator_subject", true, Erase::Anonymize),
     col("kb_revision", "author_subject", true, Erase::Anonymize),
     col("kb_article", "created_by_subject", true, Erase::Nullify),
