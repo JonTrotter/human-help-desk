@@ -70,6 +70,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
 | [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
 | [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Specced |
+| [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -845,6 +846,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
 - **Tests (planned):** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
 - **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q612 (this change next), Q613 (which actions, how they match, and SPEC-010), Q614 (what an action does, focus and storage), Q615 (how it looks and is tested), Q616 (what's left out)
+
+## CHG-069: The Knowledge Base full-text index
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API and database only: no route, response, web or Privacy Policy change. Its build shares no file with PR #203 (CHG-061), CHG-068's build (issue #223), CHG-063's build or issue #218, so it can start now. Its build PR closes issue #109.
+
+- **Spec:** SPEC-001, AC-001-76 to AC-001-78; modifies AC-001-60 and AC-001-69
+- **Change:** `changes/CHG-069-kb-full-text-index/`
+- **API:** none changed. `POST /api/kb/matches`, `GET /api/chat` (its `articles`) and `GET /api/kb/articles?q=` return the same rows in the same order.
+- **Backend (planned):** `apps/api/src/kb.rs`: `MATCH_SQL` (`matching_articles`, reading `match_doc`) and `SEARCH_SQL` (reading `search_doc`, with the full-text and substring tests as one plain `OR`)
+- **Data (planned):** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
+- **Tests (planned):** `apps/api/src/kb.rs`: `ac_001_76_*` (documents equal today's, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as today's statements, no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles)
+- **Decisions:** Q439, Q461, Q602, Q617 (this change next), Q618 (stored columns, the trigram index and the statements), Q619 (how it's tested), Q620 (#109's other items), Q621 (what's left out)
 
 ## How to keep this current
 
