@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { themeColor } from './tokens'
 import { createFreshAccount, deleteAccount, signInFrom } from './keycloak-admin'
+import { openAccountMenu } from './account-menu'
 
 // AC-003-63 (CHG-047): an Admin turns Agent off for a fresh account and back on, against `docker compose up`.
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -103,7 +104,9 @@ test('AC-003-63 an Admin turns Agent off and back on', async ({ browser }) => {
     expect(me.roles).not.toContain('employee')
     expect(me.agentRevoked).toBe(true)
     await target.goto('/account-type')
-    await expect(target.getByRole('banner').getByRole('link', { name: 'Account type: User. Change it.' })).toBeVisible()
+    // CHG-057: the top bar's role is in the account menu (AC-003-63 as modified).
+    await expect((await openAccountMenu(target)).getByRole('link', { name: 'Account type: User. Change it.' })).toBeVisible()
+    await target.keyboard.press('Escape')
     await expect(target.getByText("An administrator turned off Agent for your account, so you're a User.")).toBeVisible()
     await axeBothThemes(target)
     const origin = new URL(target.url()).origin

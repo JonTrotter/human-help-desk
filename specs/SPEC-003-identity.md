@@ -4,7 +4,7 @@ title: Identity and sign-in
 status: implemented
 touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -13,8 +13,8 @@ decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, 
 Every remaining page needs to know who is signed in. Sign-in works fully locally, in Compose and in CI: Keycloak runs as a container with a committed realm, the API is the OIDC client, and the browser only ever holds a session cookie (ADR 0002).
 
 ## Scope
-- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, and the onboarding account type (User or Agent, CHG-032).
-- Out: GitHub and Google brokering, passkey step-up for Moderators and Admins (Q149), bot bearer tokens, and account pages.
+- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, the onboarding account type (User or Agent, CHG-032), and the account menu and the Settings page (CHG-057).
+- Out: GitHub and Google brokering, passkey step-up for Moderators and Admins (Q149), and bot bearer tokens.
 
 ## Acceptance criteria (EARS)
 **Identity provider (local)**
@@ -35,9 +35,9 @@ Every remaining page needs to know who is signed in. Sign-in works fully locally
 
 **Web**
 - **AC-003-9**: While signed out, the top bar shall show a "Sign in" button that goes to `/sign-in`. The `/sign-in` page shall show a plain-language heading and explanation (style guide §3, no jokes) and a "Continue to sign in" button that starts `/api/auth/login`, returning to the page the visitor came from.
-- **AC-003-10** (modified by CHG-032): While signed in, the top bar shall show the account's display name and role, plus a "Sign out" control. The role is a link to `/account-type`; its text is the highest role's label ("Admin", "Moderator", "Agent" for `employee`, or "User", style guide §6), and its accessible name is "Account type: <label>. Change it." Signing out shall return the visitor to Home, signed out.
+- **AC-003-10** (modified by CHG-032, modified by CHG-057): While signed in, the top bar shall show the account's display name and role, plus a "Sign out" control. The role is a link to `/account-type`; its text is the highest role's label ("Admin", "Moderator", "Agent" for `employee`, or "User", style guide §6), and its accessible name is "Account type: <label>. Change it." Signing out shall return the visitor to Home, signed out.
 - **AC-003-11**: If sign-in fails, `/sign-in` shall show the error state: what happened ("We couldn't sign you in") and what to do next (try again).
-- **AC-003-12** (E2E): The Playwright suite shall sign in as the seeded `user` account through the real Keycloak login form. It then checks the top bar and `/api/me`, signs out, and confirms `/api/me` returns `401`. axe runs on `/sign-in` in both themes at both viewports.
+- **AC-003-12** (E2E, modified by CHG-057): The Playwright suite shall sign in as the seeded `user` account through the real Keycloak login form. It then checks the top bar and `/api/me`, signs out, and confirms `/api/me` returns `401`. axe runs on `/sign-in` in both themes at both viewports.
 
 ### Account type (CHG-032)
 
@@ -67,7 +67,7 @@ Every remaining page needs to know who is signed in. Sign-in works fully locally
 - **AC-003-34**: `account_type_change` shall record every stored choice: `id`, `subject`, `from_type` (`NULL` for a first choice), `to_type` and `changed_at`, with the same `CHECK` on both types. It shall be append-only: a trigger shall reject every `UPDATE`, and every `DELETE` of a row less than 90 days old. Each stored change shall delete the rows older than 90 days, across all accounts, in the same transaction. Each stored change shall also write one `info` log line, `account type changed`, with `from`, `to` and the row's `id`, and never the account's name, email or subject.
 
 **Web (Q377)**
-- **AC-003-35**: `/account-type` shall show, to a signed-in visitor:
+- **AC-003-35** (modified by CHG-057): `/account-type` shall show, to a signed-in visitor:
   - when no type is chosen: the H1 "Choose your account type" and the intro "You can change this later from your account type in the top bar."
   - otherwise: the H1 "Change your account type"
   - a group of two radio options, in a `fieldset` whose legend is "Account type", each a native radio input whose visible label is the whole option card, with its description tied to the input by `aria-describedby`:
@@ -86,7 +86,7 @@ Every remaining page needs to know who is signed in. Sign-in works fully locally
 
   While the request is in flight, the button is disabled and reads "Saving…".
 - **AC-003-37**: `/account-type` shall meet WCAG 2.2 AA in both themes at mobile and desktop widths: every control reachable and operable by keyboard (Tab into the group, arrow keys between options, Space to select, Enter to submit), a visible focus ring, option cards at least 24 by 24 CSS pixels (2.5.8), colors and spacing from tokens only, and the selected option shown by more than color (the radio's own mark).
-- **AC-003-38** (E2E): The Playwright suite shall create a fresh account (a random username, email, first and last name, a `*-local-only` password, no required actions, the `user` realm role) through the local Keycloak's admin API with the local bootstrap admin, then:
+- **AC-003-38** (E2E, modified by CHG-057): The Playwright suite shall create a fresh account (a random username, email, first and last name, a `*-local-only` password, no required actions, the `user` realm role) through the local Keycloak's admin API with the local bootstrap admin, then:
   - sign in from `/kb` through Keycloak's form, land on `/account-type?returnTo=%2Fkb`, choose Agent, and land on `/kb` with "Agent" in the top bar and `employee` in `/api/me`'s `roles`
   - from the top bar's account type, change back to User and see `/api/me`'s `roles` lose `employee` without signing in again
   - sign out and in again, and land on `/kb` without being asked
@@ -240,6 +240,7 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 
 ## History
 
+- CHG-057 (2026-12-06): the account menu and a Settings page. Added AC-003-65 to AC-003-68; modified AC-003-10, -12, -35, -38 and -63 (see "The account menu and Settings (CHG-057)" below). Scope: "the account menu and the Settings page" moved In; "account pages" left Out (CHG-033 built them).
 - CHG-047 (2026-12-06): Agent access for Admins. Added AC-003-55 to AC-003-64 (AC-003-64 and the AC-003-57, -60 and -62 clauses that point to it came from the PR #138 security review, Q491); modified AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (see "Agent access for Admins (CHG-047)" below).
 - CHG-033 (2026-12-04): account deletion and data export. Added AC-003-39 to AC-003-54. Modified:
   - **AC-003-3** (modified): `GET /api/auth/login` also accepts `reauth=1` (AC-003-43). Any other value of `reauth` is ignored.
@@ -308,7 +309,7 @@ An Admin turns Agent off for an account that misuses it, and back on. Archived i
 - **AC-003-62**: `/admin/agents` (both lists, an empty list, the open reason form with an error, and the non-Admin message) and `/account-type` in the turned-off state shall meet WCAG 2.2 AA in both themes at mobile and desktop widths: every control reachable and operable by keyboard with a visible focus ring, the table with a caption and column headers on desktop, each row's button naming the account in its accessible name ("Turn off Agent: <name>, Account #<id>", "Turn Agent back on: <name>, Account #<id>"), statuses and errors announced, targets at least 24 by 24 CSS pixels, the destructive button identified by its text and not only by color, and colors and spacing from tokens only.
 
 **The suite (Q484)**
-- **AC-003-63** (E2E): The Playwright suite (`e2e/admin-agents.spec.ts`), at both viewports, shall create a fresh account through the local Keycloak's admin API (`e2e/keycloak-admin.ts`), sign it in, choose Agent and file a ticket (so its name is on record), then:
+- **AC-003-63** (E2E, modified by CHG-057): The Playwright suite (`e2e/admin-agents.spec.ts`), at both viewports, shall create a fresh account through the local Keycloak's admin API (`e2e/keycloak-admin.ts`), sign it in, choose Agent and file a ticket (so its name is on record), then:
   - as the seeded `admin`, open `/admin/agents`, filter by the fresh account's name, press "Turn off Agent", submit with no reason and see the field's error, type a reason and submit, and see the status line and the row gone; under "Agent turned off", see the row with the reason and the Admin's name
   - in the fresh account's context, without signing in again, see `/api/me`'s `roles` lose `employee` and `agentRevoked` true, see the top bar say "User", see the turned-off message on `/account-type`, and get `409` from `POST /api/me/account-type` with `employee`
   - as the seeded `user`, see no "Agent access" nav item and the non-Admin message on `/admin/agents`, and get `403` from `GET /api/admin/agents`
@@ -378,3 +379,112 @@ The rest of CHG-047's threat model is in `changes/archive/CHG-047-admin-agent-ac
 
 - **AC-003-41** (modified): the export adds `notificationReads`, the account's `notification_read` rows (`id` as `<kind>:<item id>`, `readAt`). The notifications themselves aren't exported. `notIncluded` adds "Your notifications, which are worked out from your tickets and from other people's replies and changes. Read them on the site." Test: `ac_003_41_export_lists_notification_reads`.
 - **AC-003-45** (modified): erasure deletes the account's `notification_read` rows. Test: `ac_003_45_erasure_deletes_notification_reads`.
+
+## The account menu and Settings (CHG-057)
+
+Archived in `changes/archive/CHG-057-account-menu-and-settings/`.
+
+**The avatar (Q545)**
+- **AC-003-65**: While signed in, the top bar's account area shall be a single button, the avatar, in the place the name, role and "Sign out" held (after the theme toggle from 1280 px, after Notifications below it):
+  - round (`radius-full`), `secondary` background and foreground from tokens, 40 by 40 px from 1280 px and 44 by 44 px below
+  - it shows `initials(name)`, `aria-hidden`: the first letter (`\p{L}`) of the display name's first word and of its last word when there's more than one, upper-cased, so "Ada Lovelace" is "AL" and "Ada" is "A". A word with no letter is skipped; a name with no letter at all shows Lucide's `User` icon (`aria-hidden`) instead. The name is rendered as text, never as HTML.
+  - its accessible name is "Account menu: <display name>"; it has `aria-expanded` and `aria-controls` naming the menu
+  - while signed out it isn't there, and "Sign in" is (AC-003-9, unchanged); while `GET /api/me` is pending, neither is (unchanged)
+
+**The menu (Q545)**
+- **AC-003-66**: Pressing the avatar (click, Enter or Space) shall open the menu, a disclosure panel below it, aligned to its right edge, at most `min(18rem, 100vw - 1rem)` wide, with `popover` colors, `shadow-popover` and `radius-lg`. It holds, in this order:
+  1. the display name (`text-label`; a long name wraps, it isn't cut) and, under it, the role as today's link: the highest role's label (style guide §6), to `/account-type`, with the accessible name "Account type: <label>. Change it."
+  2. a "Your account" link to `/account` (design-spec §4's "Profile"; Lucide `User`)
+  3. a "Settings" link to `/settings` (Lucide `Settings`)
+  4. a "Sign out" button (Lucide `LogOut`) that runs AC-003-8's sign-out as the top bar does today, disabled while it runs
+
+  Each item is at least 44 px tall at every width, with a visible focus ring; the link to the page being shown has `aria-current="page"`. Icons are `aria-hidden`. It's not an ARIA `menu`: it's a list of links and one button, reached with Tab from the avatar, so there are no arrow-key or typeahead rules to learn. Focus stays on the avatar when it opens. It closes, and `aria-expanded` turns `false`, when:
+  - the avatar is pressed again
+  - Escape is pressed while focus is on the avatar or in the panel, and focus returns to the avatar
+  - a pointer goes down outside the avatar and the panel
+  - focus moves to something outside both
+  - any link in it is followed (the route changes)
+
+  While closed it's `hidden`, so nothing in it is in the tab order or the accessibility tree. No animation, no focus trap, no scrim, and it sends no request when it opens.
+
+**The Settings page (Q546)**
+- **AC-003-67**: `/settings` shall be a route with no nav item. Signed out, it shall redirect to `/sign-in?returnTo=%2Fsettings` (replacing the history entry), and while `GET /api/me` is pending show "Checking your sign-in…", as `/account` does (the same `SignedIn` wrapper). Signed in, it shall show the H1 "Settings" and two sections:
+  - **Theme** (H2): "Choose how Human Help Desk looks on this device. Your choice stays in this browser and isn't sent to us." Then a `fieldset` (legend "Theme", visually hidden, since the H2 says it) of three native radio buttons, each label a 44 px target: "Match my device", "Light" and "Dark". The checked one is `themeChoice()` (AC-002-28 as modified). Choosing one applies it at once through `setThemeChoice` (there's no Save button: nothing is submitted) and says, in a polite live region, "Theme set to match your device.", "Theme set to Light." or "Theme set to Dark." Arrow keys move between the options as in any radio group, and each one applies as it's checked. It follows a change made with the "Dark theme" toggle or in another tab at once.
+  - **Account type** (H2): "Your account type is <label>." (the highest role's label) and a link "Change your account type" to `/account-type`, which says what applies when the type is locked or Agent is turned off (AC-003-35, AC-003-61).
+
+  Tokens only, axe-clean in both themes at both widths. The page sends no request of its own; `GET /api/me` is the shell's.
+
+**The suite (Q547)**
+- **AC-003-68** (E2E): The Playwright suite (`e2e/account-menu.spec.ts`), at both viewports, shall:
+  - sign in as the seeded `user` through Keycloak's form (as `e2e/sign-in.spec.ts` does), press "Account menu: Test User", and see, in order, "Test User", the link "Account type: User. Change it.", "Your account", "Settings" and "Sign out"; press Escape and see the panel hidden and focus on the avatar
+  - open it, follow "Settings", land on `/settings` with the panel closed, and see "Match my device" checked with the system light (`emulateMedia`)
+  - choose "Dark": `<html data-theme="dark">`, `localStorage["hhd.theme"]` `"dark"` and the dark `background` token on the body; reload and see "Dark" still checked; at desktop, see the top bar's "Dark theme" toggle pressed
+  - choose "Light" and see `"light"` stored and `data-theme="light"`, though the system is light too; choose "Match my device" and see the key gone and no `data-theme`
+  - open the menu, follow "Your account", and land on `/account`
+  - open the menu, press "Sign out", and see `/api/me` return `401`; then visit `/settings` and land on `/sign-in?returnTo=%2Fsettings`
+  - run axe (the AC-002-2 tags) on `/` with the menu open and on `/settings`, in both themes
+
+  A new `e2e/account-menu.ts` exports `openAccountMenu(page)` (press the banner's "Account menu" button and wait for the panel), which every other spec that reads the role or signs out from the top bar uses. Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+### Modified by CHG-057
+
+- **AC-003-10** (modified): While signed in, the top bar shall show the avatar (AC-003-65), and the account's display name, role and "Sign out" control are in its menu (AC-003-66). The role keeps its link to `/account-type`, its text and its accessible name "Account type: <label>. Change it."; the "Your account: <name>" link is replaced by the menu's "Your account" item and the avatar's name "Account menu: <name>". Signing out returns the visitor where it does today (AC-003-8).
+- **AC-003-12** (modified): the E2E checks the top bar after sign-in by opening the account menu (`openAccountMenu`) and seeing the name and the role link there, and signs out with the menu's "Sign out". Everything else is unchanged.
+- **AC-003-35** (modified): with no type chosen, the intro reads "You can change this later from the account menu in the top bar." Every other line of `/account-type` is unchanged.
+- **AC-003-38** (modified): the E2E reaches the top bar's account type through `openAccountMenu` ("from the account menu's account type, change back to User"). Its steps are otherwise unchanged.
+- **AC-003-63** (modified): the E2E sees the top bar say "User" by opening the account menu in the fresh account's context. Its steps are otherwise unchanged.
+
+### Design (CHG-057)
+
+```mermaid
+flowchart LR
+  A[Avatar button<br/>Account menu: name] -- press --> M[Menu panel]
+  M --> R[Account type: label. Change it.<br/>/account-type]
+  M --> Y[Your account<br/>/account]
+  M --> S[Settings<br/>/settings]
+  M --> O[Sign out<br/>POST /api/auth/logout]
+  S --> T[Theme: Match my device / Light / Dark<br/>lib/theme.ts, localStorage hhd.theme]
+  S --> K[Account type<br/>link to /account-type]
+```
+
+- **"Your account", not "Profile".** `/account` exists, its H1 is "Your account", and the Privacy Policy and Terms link to it by that name (CHG-033). A menu item called "Profile" that opens a page called "Your account" would make a reader wonder whether they landed in the right place, and renaming the page would reach into `legal-content.ts`, which CHG-056 is editing. Design-spec §4's line becomes "The avatar menu: Your account, Settings, Sign out".
+- **A disclosure, not an ARIA menu.** The design spec's component table suggests shadcn's `DropdownMenu`, which is Radix's `role="menu"`: arrow keys, typeahead and focus moved into the menu. The panel holds three links and one button, which the ARIA Authoring Practices treat as navigation, better served by a disclosure button and a plain list in the tab order. It also needs no new dependency. Its look follows the design spec's menu: popover colors, a shadow, `radius-lg`.
+- **Initials, not pictures.** Avatars are initials until there's art (Q220), and an account has no picture anyway: Keycloak holds only a name and an email. Initials use the display name the session already has; nothing new is read or stored.
+- **The role stays one tap from the top bar.** CHG-032 promised the account type can be changed "from the top bar", and AC-003-38's E2E does it. Keeping the same link, with the same accessible name, inside the menu keeps that promise and lets the existing tests find it with one extra step.
+- **A Settings page with real settings.** The theme is the one preference the site has. On the page, "Match my device" makes the system-following state visible and choosable, which a single toggle can't (Q532), and "Light" or "Dark" there is a deliberate choice that holds even when the system changes. The account type is a setting too; its section points to `/account-type` instead of repeating that page's form.
+- **Applied at once.** A theme radio that waits for a Save button would show one theme while selected and another until saved. Nothing goes to the server, so there's nothing to submit; the live region says what changed.
+- **No email in the menu.** The top bar is seen over a shoulder and in screen shares; the email stays on `/account`.
+
+### Security (CHG-057)
+
+`trust-boundary: true` is the spec's. This change adds no route, request, stored server data or auth code: the API sees exactly the requests it sees today.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A display name crafted to look like a role or another account ("Admin", markup) misleads in the menu | The name is React text, never HTML; the role comes from `roles`, not the name, and keeps its own link and accessible name; initials take letters only | `AccountMenu.test.tsx`: `AC-003-65 initials use letters only and fall back to an icon`, `AC-003-66 a name with markup renders as text` |
+| Tampering | A crafted `hhd.theme` value reaches the DOM through the new functions | `themeChoice` reads only the literal `data-theme` values; `setThemeChoice` writes only `"light"` or `"dark"` and sets `data-theme` from a literal | `lib/theme.test.ts`: `AC-002-28 setThemeChoice writes only the two literals`, `AC-002-28 themeChoice ignores any other stored value` |
+| Repudiation | n/a: nothing new is recorded | none needed | none |
+| Information disclosure | The menu shows account details to a shoulder-surfer or screen share; the theme choice leaves the browser | The menu shows the name and role the top bar shows today, and no email; the panel is `hidden` while closed; the theme stays in `localStorage` and no request is made | `AccountMenu.test.tsx`: `AC-003-66 shows the name and role, never the email`, `AC-003-66 the closed panel is hidden`; `SettingsPage.test.tsx`: `AC-003-67 makes no request` |
+| Denial of service | A failed sign-out leaves the visitor stuck in a disabled menu; storage that throws breaks Settings | "Sign out" falls back to `/` as today (`signOut().catch`); every storage call is in `try` and the choice applies for the visit | `AccountMenu.test.tsx`: `AC-003-66 Sign out still leaves when the request fails`; `lib/theme.test.ts`: `AC-002-28 setThemeChoice with storage that throws still applies for the visit` |
+| Elevation of privilege | `/settings` shows another account's data, or the menu offers a page the reader can't use | The page renders only `useMe`'s own session and redirects signed out; it offers no new capability, and `/account-type` keeps its own rules (AC-003-35, AC-003-61) | `SettingsPage.test.tsx`: `AC-003-67 signed out redirects to sign-in with returnTo`; `e2e/account-menu.spec.ts`: `AC-003-68 signed out /settings goes to sign-in` |
+
+**Accepted:** the theme choice is visible to anything that can read the origin's `localStorage`, as it is today.
+
+### Test map (CHG-057)
+
+| AC | Tests |
+|---|---|
+| AC-003-65 | `AccountMenu.test.tsx`: `AC-003-65 initials from the first and last word`, `AC-003-65 initials use letters only and fall back to an icon`, `AC-003-65 the avatar is named Account menu with aria-expanded and aria-controls`, `AC-003-65 the avatar is 40 px from 1280px and 44 px below`; `AppShell.test.tsx`: `AC-003-65 the avatar replaces the name, role and Sign out signed in`, `AC-003-9 shows Sign in while signed out` (existing) |
+| AC-003-66 | `AccountMenu.test.tsx`: `AC-003-66 opens with the name, role link, Your account, Settings and Sign out in order`, `AC-003-66 shows the name and role, never the email`, `AC-003-66 a name with markup renders as text`, `AC-003-66 the closed panel is hidden`, `AC-003-66 Escape closes it and returns focus to the avatar`, `AC-003-66 a pointer outside closes it`, `AC-003-66 focus leaving closes it`, `AC-003-66 following a link closes it`, `AC-003-66 marks the current page`, `AC-003-66 Sign out signs out and is disabled while it runs`, `AC-003-66 Sign out still leaves when the request fails`, `AC-003-66 items are 44 px targets`, `AC-003-66 opening makes no request`, `AC-003-66 has no axe violations` (open, both themes, both widths) |
+| AC-003-67 | `SettingsPage.test.tsx`: `AC-003-67 signed out redirects to sign-in with returnTo`, `AC-003-67 shows Checking your sign-in while pending`, `AC-003-67 shows the Theme and Account type sections`, `AC-003-67 the checked option follows the stored choice`, `AC-003-67 choosing applies at once and announces it`, `AC-003-67 follows the toggle and another tab`, `AC-003-67 links to /account-type with the role label`, `AC-003-67 makes no request`, `AC-003-67 has no axe violations` (both themes, both widths); `AppShell.test.tsx`: `AC-003-67 /settings is routed with no nav item` (rendering `AppRoutes`) |
+| AC-003-68 | `e2e/account-menu.spec.ts`: `AC-003-68 the menu lists the account's items and Escape closes it`, `AC-003-68 Settings changes the theme and it sticks`, `AC-003-68 Your account and Sign out from the menu`, `AC-003-68 signed out /settings goes to sign-in`, `AC-003-68 axe on the open menu and Settings in both themes`, at both viewports |
+| AC-003-10 | `AppShell.test.tsx`: the AC-003-10 tests, reworked: `AC-003-10 the menu holds the display name, role and Sign out`, `AC-003-10 the role links to /account-type with its accessible name`, `AC-003-10 employee is labelled Agent` |
+| AC-003-12 | `e2e/sign-in.spec.ts`: `AC-003-12` (through `openAccountMenu`) |
+| AC-003-35 | `AccountTypePage.test.tsx`: the AC-003-35 first-choice test, with the new intro |
+| AC-003-38 | `e2e/account-type.spec.ts`: the AC-003-38 tests (through `openAccountMenu`) |
+| AC-003-63 | `e2e/admin-agents.spec.ts`: `AC-003-63` (through `openAccountMenu`) |
+| AC-002-28 | `lib/theme.test.ts`: the existing AC-002-28 tests, unchanged, plus `AC-002-28 themeChoice is system with no choice and the choice otherwise`, `AC-002-28 themeChoice ignores any other stored value`, `AC-002-28 setThemeChoice system clears the key and data-theme`, `AC-002-28 setThemeChoice pins a theme that matches the system`, `AC-002-28 setThemeChoice writes only the two literals`, `AC-002-28 setThemeChoice with storage that throws still applies for the visit`, `AC-002-28 setThemeChoice notifies subscribers` |
+| AC-014-7, AC-002-31 | `AppShell.test.tsx`: the existing tests, with "the account area" found by the avatar instead of the "Your account: Ada" link |
+| AC-011-12 | `LegalPage.test.tsx`: the existing test, waiting for the avatar instead of "Sign out" |
+
+**Implementation (CHG-057):** web only. `apps/web/src/components/app/AccountMenu.tsx` (`AccountMenu`, `initials`; the initials are drawn over the avatar button, not inside it, so axe's label-in-name rule holds); `components/app/AppShell.tsx` (`Account` renders `AccountMenu` signed in); `pages/SettingsPage.tsx`; `App.tsx` (the `/settings` route); `pages/AccountPages.tsx` (exports `SignedIn`); `lib/theme.ts` (`ThemeChoice`, `themeChoice`, `setThemeChoice`, `useThemeChoice`); `pages/AccountTypePage.tsx` (the intro line). E2E: `e2e/account-menu.ts` (`openAccountMenu`), `e2e/account-menu.spec.ts`, and `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs through `openAccountMenu`.

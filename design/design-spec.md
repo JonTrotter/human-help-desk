@@ -52,7 +52,7 @@ All values come from `tokens.json`. Here is a summary for orientation.
 - The **Ask an Agent** button, which opens the chat panel (§6.3)
 - Notifications
 - The theme toggle
-- The avatar menu: Profile, Settings, Sign out
+- The avatar menu: Your account (the profile page, `/account`), Settings, Sign out (CHG-057)
 
 **Mobile:** the top bar shows ☰, the logo, a search icon (which opens full-screen search) and the avatar. The drawer uses the same nav list, and ✕ or the scrim closes it. Focus is trapped in the drawer while it's open, and Esc closes it.
 
@@ -80,6 +80,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 | Moderation | `/moderation` | Queue of held items (score, category, excerpt), with approve, reject or edit actions and an audit trail | Moderators only (Q89). **Not prototyped yet.** It follows the Ticket Queue patterns. |
 | Sign in | `/sign-in` | GitHub, Google and passkey buttons (Q148) | Plain language, no jokes (style guide §3). Moderators and Admins must use a passkey or security key (Q149). **Not prototyped yet.** |
 | Account type | `/account-type` | Choose User or Agent at first sign-in, or change it later from the top bar (CHG-032) | **Not prototyped.** Follows the Sign in page: H1, short text, option cards (the radio pattern), one primary action. Plain language, no jokes. |
+| Settings | `/settings` | Theme ("Match my device", Light or Dark, on this device) and Account type (a link to `/account-type`), from the avatar menu (CHG-057) | **Not prototyped.** Follows the Account type page: H1, sections with H2s, one radio group. Plain language, no jokes. |
 | Legal | `/legal/privacy`, `/legal/terms`, `/legal/content-policy` | An in-character summary box, then the plain-language binding text (Q153) | Built from the KB article column (CHG-023) |
 | Errors | 404, Something went wrong (render errors), offline banner | The mascot, the fact, the next action, one dry line | Q132. The 404 is every unknown route (Q209). Something went wrong replaces a page that throws, inside the shell (Q277). Both reuse the KB not-found card; neither is in Penpot. The offline banner is in §7. |
 

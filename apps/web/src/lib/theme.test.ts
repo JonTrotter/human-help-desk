@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { THEME_KEY, setTheme, subscribeTheme, themeInEffect } from '@/lib/theme'
+import { THEME_KEY, setTheme, setThemeChoice, subscribeTheme, themeChoice, themeInEffect } from '@/lib/theme'
 
 type Listener = (event: { matches: boolean }) => void
 
@@ -126,5 +126,97 @@ describe('lib/theme (CHG-055)', () => {
     setTheme('light')
     expect(localStorage.getItem(THEME_KEY)).toBeNull()
     expect(() => subscribeTheme(() => {})()).not.toThrow()
+  })
+})
+
+describe('lib/theme three-way choice (CHG-057)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
+  })
+
+  it('AC-002-28 themeChoice is system with no choice and the choice otherwise', () => {
+    stubSystem(true)
+    expect(themeChoice()).toBe('system')
+    setTheme('light')
+    expect(themeChoice()).toBe('light')
+    setTheme('dark')
+    expect(themeChoice()).toBe('system')
+  })
+
+  it('AC-002-28 themeChoice ignores any other stored value', () => {
+    stubSystem(false)
+    for (const value of ['Dark', 'system', 'x" onload="alert(1)', '']) {
+      localStorage.setItem(THEME_KEY, value)
+      expect(themeChoice()).toBe('system')
+    }
+    document.documentElement.setAttribute('data-theme', 'bogus')
+    expect(themeChoice()).toBe('system')
+  })
+
+  it('AC-002-28 setThemeChoice system clears the key and data-theme', () => {
+    stubSystem(false)
+    setThemeChoice('dark')
+    setThemeChoice('system')
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
+    expect(attr()).toBeNull()
+    expect(themeChoice()).toBe('system')
+  })
+
+  it('AC-002-28 setThemeChoice pins a theme that matches the system', () => {
+    const system = stubSystem(false)
+    setThemeChoice('light')
+    expect(localStorage.getItem(THEME_KEY)).toBe('light')
+    expect(attr()).toBe('light')
+    system.change(true)
+    expect(themeInEffect()).toBe('light')
+    expect(themeChoice()).toBe('light')
+  })
+
+  it('AC-002-28 setThemeChoice writes only the two literals', () => {
+    stubSystem(false)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    setThemeChoice('dark')
+    setThemeChoice('light')
+    // Anything else at runtime is treated as "system".
+    setThemeChoice('x" onload="alert(1)' as never)
+    expect(setItem.mock.calls.map((c) => c[1])).toEqual(['dark', 'light'])
+    expect(attr()).toBeNull()
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
+  })
+
+  it('AC-002-28 setThemeChoice with storage that throws still applies for the visit', () => {
+    stubSystem(false)
+    const boom = () => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom)
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom)
+    expect(() => setThemeChoice('dark')).not.toThrow()
+    expect(attr()).toBe('dark')
+    expect(themeChoice()).toBe('dark')
+    expect(() => setThemeChoice('system')).not.toThrow()
+    expect(attr()).toBeNull()
+    expect(themeChoice()).toBe('system')
+  })
+
+  it('AC-002-28 setThemeChoice notifies subscribers', () => {
+    stubSystem(false)
+    const a = vi.fn()
+    const b = vi.fn()
+    const offA = subscribeTheme(a)
+    const offB = subscribeTheme(b)
+    setThemeChoice('light')
+    expect(a).toHaveBeenCalledTimes(1)
+    expect(b).toHaveBeenCalledTimes(1)
+    offA()
+    offB()
   })
 })
