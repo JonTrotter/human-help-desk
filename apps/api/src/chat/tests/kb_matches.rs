@@ -99,18 +99,28 @@ async fn ac_010_49_screened_withheld_failed_and_stopped_carry_none() {
     with_db(|url| async move {
         let h = H::new(&url).await;
         let c = h.session("u1", &["user"]).await;
-        // With `kb_article` locked, any lookup would hang; these replies end at once with `[]`.
+        // With `kb_article` locked, any lookup would hang; a message the input screen stops runs none (AC-010-49).
         let lock = block_kb(&h.pool).await;
         for (text, status, refusal) in [
             (format!("{COFFEE} screen-flag"), "refused", Some("screened")),
-            (format!("{COFFEE} llm-flag-out"), "refused", Some("withheld")),
-            (format!("{COFFEE} llm-down"), "failed", None),
             (format!("{COFFEE} screen-down"), "failed", None),
         ] {
             let r = tokio::time::timeout(WAIT, h.post(&c, &text)).await.unwrap_or_else(|_| panic!("{text}: a lookup ran"));
             assert_eq!((r.end()["status"].as_str(), r.end()["refusal"].as_str()), (Some(status), refusal), "{text}");
             assert_eq!(r.end()["articles"], json!([]), "{text}");
             let g = tokio::time::timeout(WAIT, h.get(Some(&c))).await.unwrap_or_else(|_| panic!("{text}: GET ran a lookup"));
+            assert_eq!(g.json["conversation"]["articles"], json!([]), "{text}");
+        }
+        lock.rollback().await.unwrap();
+        // A withheld or failed reply looked up before the call (AC-010-53), and still carries `[]`.
+        for (text, status, refusal) in [
+            (format!("{COFFEE} llm-flag-out"), "refused", Some("withheld")),
+            (format!("{COFFEE} llm-down"), "failed", None),
+        ] {
+            let r = h.post(&c, &text).await;
+            assert_eq!((r.end()["status"].as_str(), r.end()["refusal"].as_str()), (Some(status), refusal), "{text}");
+            assert_eq!(r.end()["articles"], json!([]), "{text}");
+            let g = h.get(Some(&c)).await;
             assert_eq!(g.json["conversation"]["articles"], json!([]), "{text}");
         }
         // Stopped: the bot goes away mid-reply.
@@ -131,8 +141,7 @@ async fn ac_010_49_screened_withheld_failed_and_stopped_carry_none() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert_eq!(status, "stopped");
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(waiting_lookups(&h.pool).await, 0, "no lookup for a stopped reply");
+        let lock = block_kb(&h.pool).await;
         let g = tokio::time::timeout(WAIT, h.get(Some(&c))).await.expect("GET ran a lookup for a stopped reply");
         assert_eq!(g.json["conversation"]["articles"], json!([]));
         lock.rollback().await.unwrap();
@@ -224,17 +233,20 @@ async fn ac_010_49_a_failed_lookup_keeps_the_reply_and_logs_no_text() {
 async fn ac_010_49_the_lookup_runs_after_the_lock_is_released() {
     with_db(|url| async move {
         let h = H::new(&url).await;
-        let c = h.session("u1", &["user"]).await;
+        let c = h.session("kbm-lookup-1", &["user"]).await;
         let lock = block_kb(&h.pool).await;
         let app = h.app.clone();
         let req = H::request("POST", "/api/chat/messages", Some(ORIGIN), Some(&c), Some("application/json"), serde_json::to_vec(&json!({ "body": COFFEE })).unwrap());
         let sent = tokio::spawn(async move { app.oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes() });
         wait_for_lookup(&h.pool).await;
-        // While the lookup waits, the reply is stored and the account's lock is free.
-        assert_eq!(agent_row(&h).await.0, "complete");
+        // While the lookup waits, before the call (AC-010-53), both messages are stored, the reply is still
+        // `streaming` and the account's lock is free.
+        assert_eq!(agent_row(&h).await.0, "streaming");
+        let stored: i64 = h.scalar("SELECT count(*) FROM chat_message WHERE owner_sub = 'kbm-lookup-1'").await;
+        assert_eq!(stored, 2, "both messages committed before the lookup");
         let mut other = h.pool.begin().await.unwrap();
         let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('chat:' || $1, 0))")
-            .bind("u1")
+            .bind("kbm-lookup-1")
             .fetch_one(&mut *other)
             .await
             .unwrap();
@@ -247,17 +259,17 @@ async fn ac_010_49_the_lookup_runs_after_the_lock_is_released() {
 
         // The refused path's lookup also runs after `accept()` has committed.
         let h = H::with(&url, Some((Arc::new(FakeProvider), tiny(|c| c.user_daily_micros = 10))), Duration::from_secs(10), Duration::from_secs(60)).await;
-        let c = h.session("u2", &["user"]).await;
+        let c = h.session("kbm-lookup-2", &["user"]).await;
         let lock = block_kb(&h.pool).await;
         let app = h.app.clone();
         let req = H::request("POST", "/api/chat/messages", Some(ORIGIN), Some(&c), Some("application/json"), serde_json::to_vec(&json!({ "body": COFFEE })).unwrap());
         let sent = tokio::spawn(async move { app.oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes() });
         wait_for_lookup(&h.pool).await;
-        let stored: i64 = h.scalar("SELECT count(*) FROM chat_message WHERE owner_sub = 'u2'").await;
+        let stored: i64 = h.scalar("SELECT count(*) FROM chat_message WHERE owner_sub = 'kbm-lookup-2'").await;
         assert_eq!(stored, 2, "both messages committed before the lookup");
         let mut other = h.pool.begin().await.unwrap();
         let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('chat:' || $1, 0))")
-            .bind("u2")
+            .bind("kbm-lookup-2")
             .fetch_one(&mut *other)
             .await
             .unwrap();
