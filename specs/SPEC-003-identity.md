@@ -249,3 +249,7 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
   - **AC-003-11** (modified): with `error=deleted`, `/sign-in` shows "This account is being deleted" and "You deleted this account. Its sign-in details are removed within 30 days. After that, you can sign in again to start a new account.", with a link to Home and no "Try again" button.
 - CHG-032 (2026-12-04): onboarding account type. Added AC-003-29 to AC-003-38; modified AC-003-4, AC-003-7 and AC-003-10. Scope: the onboarding role choice moved from Out to In.
 - CHG-006 (2026-12-01): added.
+
+## Modified by CHG-044 (internal notes)
+
+- **AC-003-41** (modified): each exported reply carries `internal`. Notes written about the account by others aren't exported, as other people's replies aren't (AC-003-42). Test: `auth/tests/account.rs`, `ac_003_41_export_marks_internal_notes`. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
