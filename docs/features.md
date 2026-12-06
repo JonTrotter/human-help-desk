@@ -49,7 +49,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-045](#chg-045-this-fixed-it-on-knowledge-base-matches) | "This fixed it" on Knowledge Base matches: a press counts as a yes for the article and closes Submit a Ticket without filing, with the draft kept | SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and -61 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Shipped |
 | [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Specced |
+| [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
 | [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -585,14 +585,14 @@ Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an accou
 
 ## CHG-048: A state stepper on Ticket Detail
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, changes no API and needs no keys, cloud or Keycloak change.
+Shipped. A "Ticket progress" list on Ticket Detail, after the badges and the moderation note and before the SLA meter: New, Triaged, In Progress (or Reopened Anyway), the waiting step (Awaiting Human Feelings, or the current waiting state's label) and Resolved (or Resolved (Allegedly)), with completed, current and not-started markers. A row from 1024 px, a vertical stack below. It's drawn from `state` alone, with no times, for every reader of the ticket; `rejected` and unknown states get no stepper. No gated path, no API change, no migration.
 
 - **Spec:** SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and AC-006-36 (modified)
-- **Change:** `changes/CHG-048-ticket-state-stepper/`
+- **Change:** `changes/archive/CHG-048-ticket-state-stepper/`
 - **API:** none; the stepper reads the `state` that `GET /api/tickets/:number` already returns (AC-006-34)
-- **Frontend (planned):** `pages/ticket/StateStepper.tsx` (the "Ticket progress" list), `lib/tickets-api.ts` (`stateSteps`), `pages/TicketPage.tsx` (after the moderation note, before the SLA meter)
+- **Frontend:** `apps/web/src/pages/ticket/StateStepper.tsx` (`StateStepper`, the `ol` "Ticket progress" with markers, connectors and visually hidden statuses), `lib/tickets-api.ts` (`stateSteps`, `StateStep`, `StepStatus`), `pages/TicketPage.tsx` (renders it after `ModerationNote`, before the SLA meter)
 - **Data:** none
-- **Tests (planned):** `lib/tickets-api.test.ts` (AC-006-109), `pages/ticket/StateStepper.test.tsx` (AC-006-109, AC-006-110), `pages/NewTicketPage.test.tsx` (placement); E2E: `e2e/ticket-events.spec.ts` (AC-006-111)
+- **Tests:** `apps/web/src/lib/tickets-api.test.ts` (AC-006-109), `pages/ticket/StateStepper.test.tsx` (AC-006-109, AC-006-110), `pages/NewTicketPage.test.tsx` (AC-006-109 signed out, deleted text and `rejected`; AC-006-110 placement and axe); E2E: `apps/web/e2e/ticket-events.spec.ts` (AC-006-111)
 - **Decisions:** Q115, Q116, Q206, Q213, Q214, Q486 (this change next), Q487 (what it shows), Q488 (how it looks), Q489 (tests), Q490 (what's left out)
 
 ## CHG-049: Global search with the Ctrl/⌘ K palette

@@ -132,6 +132,8 @@ test('AC-006-47: a reply shows signed out only once a Moderator makes it public'
   await page.goto(plain)
   await page.getByLabel('Reply').fill('Public e2e reply text')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
+  // Let the POST land before navigating; a goto straight after the click aborts it.
+  await expect(page.getByRole('status').filter({ hasText: 'Reply sent.' })).toBeVisible()
   await waitForText(page, plain, 'Not public')
   await signOut(page)
   await page.goto(plain)

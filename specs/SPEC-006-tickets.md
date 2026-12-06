@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -998,3 +998,86 @@ Spoofing, repudiation and elevation of privilege: unchanged. The session check, 
 | AC-006-12 | the existing `ac_006_12_*` tests, unchanged (no `sort` is newest first); `ac_006_105_each_sort_orders_rows_with_number_breaking_ties` |
 | AC-006-13, AC-006-85 | the existing `ac_006_13_list_query_defaults_and_validation` and `ac_006_85_visibility_accepts_only_public_or_private_once`, updated to the new repeated-parameter message |
 | AC-006-15, AC-006-16 | the existing `AC-006-15 *` and `AC-006-16 *` tests in `TicketQueuePage.test.tsx`, unchanged; the AC-006-107 tests |
+
+
+## State stepper (CHG-048)
+
+Decisions: Q486 to Q490. Archived in `changes/archive/CHG-048-ticket-state-stepper/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**What the stepper shows (Q487)**
+- **AC-006-109**: Ticket Detail shall show the ticket's progress as five steps, in this order, from the reported `state` (AC-006-34) alone:
+
+  | Step | Label | Current when `state` is |
+  |---|---|---|
+  | 1 | "New" | `new` |
+  | 2 | "Triaged" | `triaged` |
+  | 3 | "In Progress", or "Reopened Anyway" while `state` is `reopened` | `in_progress`, `reopened` |
+  | 4 | the current state's label while `state` is one of the waiting states, otherwise "Awaiting Human Feelings" | `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` |
+  | 5 | the current state's label while `state` is `resolved` or `resolved_disputed`, otherwise "Resolved" | `resolved`, `resolved_disputed` |
+
+  - Steps before the current step are completed; steps after it are not started. When step 5 is current, steps 1 to 4 are completed and step 5 is current.
+  - Labels come from the style guide's state labels (Q115) through `stateLabel`: "Pending Budget Cycle", "Root Cause: Unknown", "Scheduled · Very Risky", "Resolved (Allegedly)".
+  - For `rejected`, or any state not in the table, the stepper isn't rendered at all: no placeholder, no empty steps, and the raw state string is never shown in it. The state badge (AC-006-9) is unchanged and still shows the state.
+  - Steps carry no times. The stepper never shows when a step will be reached and never reads `events` or `sla`; Activity keeps each "State changed" entry with its time (AC-006-35).
+  - It's shown to every reader of the ticket, signed in and signed out, and on a ticket whose text was deleted (AC-009-38), since the state badge already is.
+
+**How it looks (Q488)**
+- **AC-006-110**: The stepper shall be an ordered list (`ol`) with the accessible name "Ticket progress", after the badges and the moderation note or caption (AC-009-18), and before the SLA meter and the description:
+  - each step is an `li` with a marker and the label. Completed: a filled `primary` circle with a check (Lucide `Check`, `aria-hidden`). Current: a `primary` ring with a filled `primary` dot. Not started: a hollow circle with a `muted-foreground` border. Markers are 24 px and decorative (`aria-hidden`); the three shapes differ, so color is never the only signal (design-spec §8).
+  - the current step's `li` has `aria-current="step"` and its label is `text-label text-foreground`; completed labels are `text-small text-foreground`; not-started labels are `text-small text-muted-foreground`
+  - each label is followed by visually hidden text, ", completed", ", current" or ", not started", so a screen reader hears each step's status in order
+  - from 1024 px, the steps sit in one row across the content width with a 2 px connector between markers (`primary` up to the current step, `border` after it) and the labels under the markers, wrapping inside each step; below 1024 px, the steps stack vertically with the connector as a vertical rule and each label beside its marker
+  - tokens only, no animation (design-spec §9), and no element in it is focusable: it's status, not a control
+
+**The suite (Q489)**
+- **AC-006-111** (E2E): The Playwright suite (`e2e/ticket-events.spec.ts`), at both viewports, shall:
+  - sign in as `user`, file a ticket, and on its detail page see the "Ticket progress" list with five steps in order, "New" as the current step (`aria-current="step"`) and "Resolved" not started
+  - sign out, open the demo ticket "Human has been on mute for the whole stand-up" (seeded 180 minutes old, past AC-006-31's step 6 at any pause length), and see "Awaiting Human Feelings" as the current step, steps 1 to 3 completed and "Resolved" not started, with the state badge saying the same state
+  - run axe on both pages, in both themes
+
+### Modified (CHG-048)
+- **AC-006-9** (modified): the page also shows the state stepper (AC-006-109, AC-006-110) after the badges and the moderation note or caption.
+- **AC-006-36** (modified): below 1280px the SLA meter comes after the state stepper, which ends the ticket header, and before the description. From 1280px it's unchanged.
+
+### Design (CHG-048)
+
+```mermaid
+flowchart LR
+  api["GET /api/tickets/:number (unchanged)"] --> state["ticket.state (AC-006-34)"]
+  state --> steps["stateSteps(state)"]
+  steps -- "null: rejected or unknown" --> none["no stepper; badge unchanged"]
+  steps -- "five steps, one current" --> ol["StateStepper: ol 'Ticket progress'"]
+  ol --> page["TicketPage: after the moderation note, before the SLA meter"]
+```
+
+- **The canonical path, not the ticket's history.** The design spec draws the canonical path, and that's what a reader needs: where the ticket is and what's left. A history (every state the ticket passed through, with times) is what Activity already shows, oldest first (Q206). Keeping the stepper to the path means it depends on `state` alone, so it can't disagree with the badge, the queue or Home (AC-006-34 makes them agree).
+- **One waiting step, labeled by the state.** The design spec has "(waiting state)" as step 4, and the style guide has four waiting states. The step takes the current state's label when the ticket is waiting and "Awaiting Human Feelings" otherwise, since that's the one waiting state the script reaches (AC-006-31). `scheduled` is a Change-only state in the style guide, and it's a wait before work resumes, so it maps to step 4 too.
+- **Off-path states get no stepper.** `rejected` ends the ticket off the path, and an unknown state would mean a newer server; drawing either onto the five steps would say something false. Nothing writes those states yet (AC-006-34), so the rule exists for when staff state actions arrive, and the badge still shows the state.
+- **No times on steps.** CHG-017's events would give each step a time, but only for scripted states; a stored state from a later change would have none, and the stepper would then show times for some steps and not others. Activity has them all.
+- **A list, not a progress bar.** Five named steps with a current one is an ordered list with `aria-current="step"`, the pattern WAI's own examples use for steps; `role="progressbar"` would give a number, not the names. The SLA meter next to it already is a progress bar, so a second one would confuse.
+- **1024 px for the row.** It's the Ticket Card breakpoint (design-spec §3): below 1024 px the page is too narrow for five labels like "Awaiting Human Feelings" in one row at 360 px. The stepper sits above the SLA meter and description grid, so it spans the whole content width, which from 1024 px is at least about 950 px (1024 px less the gutters; at 1280 px, the 1112 px maximum beside the sidebar), so each of the five steps gets about 190 px.
+- **Not on the queue or Home.** Rows already show the state badge, and five markers per row would crowd 20 rows and every Ticket Card.
+
+**Implementation (CHG-048):** `apps/web/src/lib/tickets-api.ts`: `stateSteps(state)` looks the state up in `STEP_OF_STATE` (own keys only, so `__proto__` or `toString` is off the path too) and returns five `{ label, status }` steps, labels from `STATE_LABELS` (the current state's on its step, the canonical default elsewhere), or `null`. `apps/web/src/pages/ticket/StateStepper.tsx` renders the `ol` ("Ticket progress"), each `li` with a `data-status`, a decorative marker (`Check` in a filled circle, a ring with a dot, or a hollow circle) and a connector after every step but the last (`w-0.5` vertical below `lg`, `lg:h-0.5` horizontal from it), and returns nothing when `stateSteps` is `null`. `apps/web/src/pages/TicketPage.tsx` renders it right after `ModerationNote`, before the SLA meter and description grid.
+
+### Security (CHG-048)
+`trust-boundary: true` for SPEC-006, but this change doesn't sit on it: no route, parameter, field or storage is added, and the API isn't touched.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The stepper tells a reader more than the ticket already does: a future step's time, the script's schedule, or a state from outside the reader's view | It reads only `state`, which the same reader already gets and sees in the badge; the five steps and their labels are the same fixed path for every ticket; it never reads `events` or `sla` and shows no times (AC-006-109) | `lib/tickets-api.test.ts`: `AC-006-109 stateSteps depends on the state alone`; `StateStepper.test.tsx`: `AC-006-109 shows no times` |
+| Tampering | An unexpected `state` string (a newer server, or a bad response) is drawn as a step or rendered as markup | `stateSteps` looks the state up in a fixed table and returns `null` for anything else, so the stepper isn't rendered; labels are React text from the fixed table, never the raw string (AC-006-109) | `lib/tickets-api.test.ts`: `AC-006-109 rejected and unknown states have no steps`; `StateStepper.test.tsx`: `AC-006-109 an unknown state renders nothing` |
+
+Spoofing, repudiation, denial of service and elevation of privilege: unchanged. The read check (AC-006-6), the `404` for unreadable tickets, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and the page makes no new request.
+
+### Test map (CHG-048)
+
+| AC | Tests |
+|---|---|
+| AC-006-109 | `lib/tickets-api.test.ts`: `AC-006-109 each state maps to its current step`, `AC-006-109 waiting and resolved steps take the state's label`, `AC-006-109 rejected and unknown states have no steps`, `AC-006-109 stateSteps depends on the state alone`; `StateStepper.test.tsx`: `AC-006-109 renders five steps with completed, current and not started`, `AC-006-109 an unknown state renders nothing`, `AC-006-109 shows no times`; `NewTicketPage.test.tsx`: `AC-006-109 the stepper shows signed out`, `AC-006-109 the stepper shows on a ticket with deleted text`, `AC-006-109 a rejected state shows the badge and no stepper` |
+| AC-006-110 | `StateStepper.test.tsx`: `AC-006-110 is an ordered list named Ticket progress`, `AC-006-110 the current step has aria-current and each step its hidden status`, `AC-006-110 markers differ by shape and are hidden from assistive tech`, `AC-006-110 is a row from 1024px and a stack below`, `AC-006-110 nothing in it is focusable`, `AC-006-110 has no axe violations` (both themes); `NewTicketPage.test.tsx`: `AC-006-110 the stepper sits after the moderation note and before the SLA meter`, `AC-006-110 has no axe violations on Ticket Detail with the stepper, in both themes`; layout at both real widths is covered by AC-006-111's axe runs in the `mobile` (390 px) and `desktop` (1440 px) projects |
+| AC-006-111 | `e2e/ticket-events.spec.ts`: `AC-006-111 a new ticket is at New and a demo ticket awaits human feelings`, with axe in both themes at both viewports |
+| AC-006-9 | the existing `AC-006-9` tests in `NewTicketPage.test.tsx`, unchanged; the AC-006-110 placement test |
+| AC-006-36 | the existing `TicketActivity.test.tsx` test that the SLA meter comes before the description and Details, unchanged; the AC-006-110 placement test |

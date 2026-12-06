@@ -966,6 +966,15 @@ The last missing piece of the approved queue design. `/tickets` now has a "Sort"
 - **Verified:** API suite (871 tests) and web suite (702 tests) green locally against Postgres 16. `e2e/admin-agents.spec.ts` type-checks and lints but wasn't run in this session (no `docker compose up` stack); CI's E2E job runs it.
 - **Still open:** Q480 to Q485 for Jon to override. Passkey enforcement for Admin sessions stays with CHG-031.
 
+## 2026-12-06 · CHG-048: a state stepper on Ticket Detail
+
+The last piece of the approved Ticket Detail design. Under the badges, every ticket now shows "Ticket progress": New, Triaged, In Progress, Awaiting Human Feelings, Resolved, with the current step ringed. The script walks every ticket to Awaiting Human Feelings in two hours and stops, so on the demo tickets "Resolved" sits there, always next and never reached. That's the joke, and it needed no new copy. It's web only: `stateSteps(state)` is a pure lookup from the state to five `{ label, status }` steps, or `null` off the path, and `StateStepper` draws them.
+
+- **What worked:** keeping the stepper to `state` alone. It can't disagree with the badge, it needs no API change, and the security story fits in one sentence. The lookup only reads the table's own keys, so a hostile state like `__proto__` or `toString` gets no stepper instead of a crash or a strange label. One `ol` does both layouts: `flex-col` with a vertical connector below 1024 px, `lg:flex-row` with a horizontal one from it, checked in screenshots at 390 px and 1440 px.
+- **What went wrong:** `Object.hasOwn` passed the tests but failed `tsc`, since the app targets a lib older than ES2022, so the lookup uses `hasOwnProperty.call`. My first label-class test looked at the wrapping `p`, but `getByText` finds the inner `span`, so the classes moved onto the label's own span. The placement test's first selector for the published caption also matched the SLA caption.
+- **E2E:** `e2e/ticket-events.spec.ts` (AC-006-111) ran green at both viewports against `docker compose up --build`, axe included in both themes, on a new ticket signed in and the "on mute" demo ticket signed out.
+- **Still open:** Q486 to Q490 for Jon to override, in particular Q487 (the canonical path from `state` alone, no times, no stepper for `rejected`). The items Q490 leaves out (times on steps, staff state actions, the stepper on the queue) are each their own change.
+
 ## 2026-12-06 · CHG-049: global search with the Ctrl/⌘ K palette
 
 The top bar's search field had been inert since CHG-003. It now opens a "Search" palette, and so do a new search icon in the mobile top bar and Ctrl/⌘ K on every page. The palette lists the nav's pages with an empty query. From 2 characters it adds up to 5 tickets (`GET /api/tickets?tab=all&q=`), 5 Knowledge Base articles (`GET /api/kb/articles?q=`) and 5 bots (filtered in the browser), each group with "See all" where there's a page for it. It's an ARIA combobox over a grouped listbox, hand-built like the drawer and chat panel, with no new dependency. No API, migration or stored state: each reader sees only what the Ticket Queue and Knowledge Base already show them.
