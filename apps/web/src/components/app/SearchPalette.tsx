@@ -233,9 +233,9 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
           aria-label="Results"
           className={cn('overflow-y-auto py-2', desktop ? 'max-h-[60vh]' : 'flex-1')}
         >
-          {groups.map((group) => (
-            <div key={group.name} role="group" aria-labelledby={`${ids}-${group.name}`} className="py-1">
-              <div id={`${ids}-${group.name}`} role="presentation" className="px-4 py-1 text-caption text-muted-foreground">
+          {groups.map((group, g) => (
+            <div key={group.name} role="group" aria-labelledby={`${ids}-group-${g}`} className="py-1">
+              <div id={`${ids}-group-${g}`} role="presentation" className="px-4 py-1 text-caption text-muted-foreground">
                 {group.name}
               </div>
               {group.options.map((option) => {

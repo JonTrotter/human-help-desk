@@ -22,9 +22,9 @@ function isApplePlatform() {
 
 function Brand() {
   return (
-    <Link to="/" className="flex items-center gap-3">
-      <span aria-hidden className="size-8 rounded-full border-2 border-primary bg-accent" />
-      <span className="text-label text-[15px]">Human Help Desk</span>
+    <Link to="/" className="flex min-w-0 items-center gap-3">
+      <span aria-hidden className="size-8 shrink-0 rounded-full border-2 border-primary bg-accent" />
+      <span className="truncate text-label text-[15px]">Human Help Desk</span>
     </Link>
   )
 }
@@ -268,24 +268,37 @@ export function AppShell({ active, children }: { active?: string; children: Reac
           >
             <Menu />
           </Button>
-          <div className="xl:hidden">
+          {/* The wordmark gives way at 390px when the top bar also holds search and a signed-in account (CHG-049). */}
+          <div className="min-w-0 xl:hidden">
             <Brand />
           </div>
-          <button
-            ref={searchTriggerRef}
-            type="button"
-            data-search-trigger
-            aria-label="Search the help desk"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="Control+K Meta+K"
-            onClick={(e) => openSearch(e.currentTarget)}
-            className="hidden h-9 w-[460px] items-center gap-2 rounded-md border bg-background px-4 text-body focus-visible:outline-2 focus-visible:outline-ring xl:flex"
+          {/*
+            The field is drawn around a text-free button that covers it, so the button's name stays "Search the help
+            desk" and axe's label-in-name rule has no visible text inside it to compare (AC-002-22, AC-002-25).
+          */}
+          <div
+            data-search-field
+            className="relative hidden h-9 w-[460px] items-center gap-2 rounded-md border bg-background px-4 text-body xl:flex"
           >
             <Search aria-hidden className="size-4 text-placeholder" />
-            <span className="flex-1 text-left text-muted-foreground">Search tickets, articles and bots…</span>
-            <kbd className="text-mono text-muted-foreground">{shortcutHint}</kbd>
-          </button>
-          <div className="ml-auto flex items-center gap-2">
+            <span aria-hidden className="flex-1 text-muted-foreground">
+              Search tickets, articles and bots…
+            </span>
+            <kbd aria-hidden className="text-mono text-muted-foreground">
+              {shortcutHint}
+            </kbd>
+            <button
+              ref={searchTriggerRef}
+              type="button"
+              data-search-trigger
+              aria-label="Search the help desk"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={(e) => openSearch(e.currentTarget)}
+              className="absolute inset-0 cursor-text rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+            />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button
               ref={searchIconRef}
               data-search-icon

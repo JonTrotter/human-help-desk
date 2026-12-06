@@ -387,9 +387,12 @@ describe('AppShell search (CHG-049)', () => {
     expect(trigger).toHaveAccessibleName('Search the help desk')
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
     expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
-    expect(trigger).toHaveClass('hidden', 'xl:flex', 'h-9', 'w-[460px]')
-    expect(trigger).toHaveTextContent('Search tickets, articles and bots…')
-    expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    const fieldBox = container.querySelector('[data-search-field]')!
+    expect(fieldBox).toContainElement(trigger)
+    expect(fieldBox).toHaveClass('hidden', 'xl:flex', 'h-9', 'w-[460px]')
+    expect(trigger).toHaveClass('absolute', 'inset-0')
+    expect(fieldBox).toHaveTextContent('Search tickets, articles and bots…')
+    expect(fieldBox.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     await user.click(trigger)
     expect(palette()).toBeInTheDocument()
     expect(screen.getByRole('combobox')).toHaveFocus()
@@ -471,6 +474,6 @@ describe('AppShell search (CHG-049)', () => {
   ])('AC-002-22 the hint says ⌘ K on Apple platforms and Ctrl K elsewhere (%s)', (platform, hint) => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
     const { container } = renderShell()
-    expect(container.querySelector('[data-search-trigger] kbd')).toHaveTextContent(hint)
+    expect(container.querySelector('[data-search-field] kbd')).toHaveTextContent(hint)
   })
 })

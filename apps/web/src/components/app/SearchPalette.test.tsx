@@ -154,6 +154,8 @@ describe('SearchPalette results (AC-002-23)', () => {
     const { user, field } = renderPalette()
     await typeAndWait(user, field, 'coffee')
     expect(groupNames()).toEqual(['Tickets', 'Knowledge Base'])
+    expect(screen.getByRole('group', { name: 'Tickets' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Knowledge Base' })).toBeInTheDocument()
     const [tickets, kb] = screen.getAllByRole('group')
     const ticketOptions = within(tickets).getAllByRole('option')
     expect(ticketOptions).toHaveLength(6)
