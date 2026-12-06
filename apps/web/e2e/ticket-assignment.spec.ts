@@ -59,7 +59,8 @@ async function axeBothThemes(page: Page) {
 test('AC-006-140 an Agent takes and releases a ticket and finds it in the queue', async ({ page }) => {
   test.setTimeout(120_000)
   await signIn(page, USER)
-  const number = await fileIncident(page, `Assignment check ${Date.now()}`)
+  const summary = `Assignment check ${Date.now()}`
+  const number = await fileIncident(page, summary)
   await signIn(page, EMPLOYEE)
   await openActions(page, number)
   const details = page.getByTestId('ticket-details')
@@ -89,11 +90,13 @@ test('AC-006-140 an Agent takes and releases a ticket and finds it in the queue'
   await page.goto('/tickets?tab=all')
   await page.getByLabel('Assignee').selectOption('Assigned to me')
   await expect(page).toHaveURL(/assignee=me/)
-  await expect(page.getByRole('link', { name: new RegExp(number) }).first()).toBeVisible()
+  // A queue row links its summary, not its number, so find the row by its summary link to this ticket.
+  const row = page.getByRole('main').getByRole('link', { name: summary, exact: true })
+  await expect(row).toHaveAttribute('href', `/tickets/${number}`)
   await axeBothThemes(page)
   await page.getByLabel('Assignee').selectOption('Unassigned')
   await expect(page).toHaveURL(/assignee=none/)
-  await expect(page.getByRole('link', { name: new RegExp(number) })).toHaveCount(0)
+  await expect(row).toHaveCount(0)
 
   await signIn(page, USER)
   await page.goto(`/tickets/${number}`)
