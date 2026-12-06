@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import { ModerationNote } from '@/pages/TicketPage'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
 import { CHAT_DRAFT_NOTE } from '@/lib/chat-to-ticket'
@@ -57,7 +57,7 @@ const PUBLIC = {
 
 let me: typeof ME | null
 let postResponse: { status: number; body: unknown }
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<typeof fetch>
 
 const json = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
@@ -65,7 +65,7 @@ const json = (status: number, body: unknown) =>
 beforeEach(() => {
   me = ME
   postResponse = { status: 201, body: { number: 'INC0000042' } }
-  fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+  fetchMock = vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
     if (url === '/api/tickets' && init?.method === 'POST') return json(postResponse.status, postResponse.body)
@@ -265,7 +265,7 @@ describe('Submit a Ticket (/tickets/new)', () => {
     await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
     expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
     const [, init] = fetchMock.mock.calls.find(([u, i]) => u === '/api/tickets' && i?.method === 'POST')!
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(String(init?.body))).toEqual({
       type: 'incident',
       affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
       summary: 'Human unresponsive after 3pm',
