@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520]
 ---
 
 # SPEC-006: Tickets
@@ -1095,15 +1095,15 @@ Change: `changes/archive/CHG-050-staff-state-actions/`. Decisions Q498 to Q506.
   Everyone else, signed in or not, changes nothing.
 
 **Which changes are allowed (Q500)**
-- **AC-006-113**: A pure function `state_targets(current, ticket_type, capacity)` in `apps/api/src/tickets/state.rs` shall give the states a caller may move a ticket to, in this order, from its reported state (AC-006-34). "Open" is `new`, `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` and `reopened`; "closed" is `resolved` and `resolved_disputed`.
+- **AC-006-113** (modified by CHG-052, see AC-006-122): A pure function `state_targets(current, ticket_type, capacity)` in `apps/api/src/tickets/state.rs` shall give the states a caller may move a ticket to, in this order, from its reported state (AC-006-34). "Open" is `new`, `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` and `reopened`; "closed" is `resolved`, `resolved_disputed` and `rejected` (CHG-052).
 
   | Capacity | From an open state | From a closed state |
   |---|---|---|
-  | Agent | `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` (only on a Change, `type` `change`), `resolved`, `resolved_disputed`, each except the current state | `reopened` |
+  | Agent | `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` (only on a Change, `type` `change`), `resolved`, `resolved_disputed`, each except the current state, then `rejected` (AC-006-122) | `reopened` |
   | Requester | `resolved` | `reopened` |
 
-  - No one moves a ticket to `new` or `rejected`, and `reopened` is reached only from a closed state.
-  - From `rejected` or any state not named here, the list is empty for everyone.
+  - No one moves a ticket to `new`, and only an Agent moves one to `rejected`; `reopened` is reached only from a closed state.
+  - From any state not named here, the list is empty for everyone.
 
 **What a reader gets (Q499, Q503)**
 - **AC-006-114**: `GET /api/tickets/:number` shall add, for the readers AC-006-6 allows:
@@ -1187,7 +1187,7 @@ Change: `changes/archive/CHG-050-staff-state-actions/`. Decisions Q498 to Q506.
 | STRIDE | Threat | Mitigation | Test |
 |---|---|---|---|
 | Spoofing | A cross-site page makes a signed-in Agent's browser change a state | Same-origin `Origin` first (step 1, ADR-0002), before the session is read | `tickets/tests/state.rs`: `ac_006_115_cross_origin_is_403_before_anything_else` |
-| Tampering | A requester sets an Agent-only state, anyone sets `new`, `rejected` or an unknown string, or a Change-only state lands on an Incident | `to` is checked against the 11 states (step 7) and then against `state_targets` for the capacity and type under the row lock (step 12); `ticket_state_check` and the change table's `CHECK`s are the backstop | `tickets/state.rs`: `ac_006_113_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_115_requester_cant_set_an_agent_state`, `ac_006_115_new_rejected_and_unknown_are_refused`, `ac_006_116_constraints_reject_unknown_states` |
+| Tampering | A requester sets an Agent-only state, anyone sets `new`, a requester sets `rejected` (CHG-052), anyone sets an unknown string, or a Change-only state lands on an Incident | `to` is checked against the 11 states (step 7) and then against `state_targets` for the capacity and type under the row lock (step 12); `ticket_state_check` and the change table's `CHECK`s are the backstop | `tickets/state.rs`: `ac_006_122_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_115_requester_cant_set_an_agent_state`, `ac_006_115_new_and_unknown_are_refused`, `ac_006_122_requester_cant_set_rejected`, `ac_006_116_constraints_reject_unknown_states` |
 | Tampering | Two people change one ticket at once and one silently overwrites the other | `from` must equal the reported state, read under `SELECT … FOR UPDATE` (step 11) | `tickets/tests/state.rs`: `ac_006_115_stale_from_is_409`, `ac_006_115_concurrent_changes_one_wins`, `ac_006_116_change_times_follow_commit_order` |
 | Tampering | An Agent resets the demo tickets everyone sees | Demo and generated tickets get `409` and no targets (step 9, AC-006-114) | `tickets/tests/state.rs`: `ac_006_115_demo_and_generated_tickets_are_409`, `ac_006_114_demo_tickets_offer_no_targets` |
 | Repudiation | An Agent denies resolving a ticket | Each change stores the actor's subject, name, capacity and time; no route edits or deletes one; Moderators and Admins see the name; the log carries the change's `id` | `tickets/tests/state.rs`: `ac_006_116_change_records_actor_and_time`, `ac_006_114_moderators_and_admins_see_actor_names` |
@@ -1211,12 +1211,87 @@ Change: `changes/archive/CHG-050-staff-state-actions/`. Decisions Q498 to Q506.
 | AC | Tests |
 |---|---|
 | AC-006-112 | `auth/tests/mod.rs`: `ac_006_112_can_change_state_by_role`; `tickets/tests/state.rs`: `ac_006_115_agent_on_own_ticket_acts_as_requester` |
-| AC-006-113 | `tickets/state.rs`: `ac_006_113_*` (4 tests) |
+| AC-006-113 | `tickets/state.rs`: `ac_006_113_never_new`, `ac_006_113_scheduled_only_on_a_change`, and AC-006-122's unit tests (CHG-052) |
 | AC-006-114 | `tickets/tests/state.rs`: `ac_006_114_*` (7 tests) |
 | AC-006-115 | `tickets/tests/state.rs`: `ac_006_115_*` (21 tests) |
 | AC-006-116 | `tickets/tests/state.rs`: `ac_006_116_*` (5 tests) |
 | AC-006-117 | `tickets/script.rs`: `ac_006_117_*` (5 tests); `tickets/tests/state.rs`: `ac_006_117_detail_after_a_change` |
 | AC-006-118 | `TicketActivity.test.tsx`: `AC-006-118 *` (5 tests) |
-| AC-006-119 | `SlaMeter.test.tsx`: `AC-006-119 *` (3 tests) |
+| AC-006-119 | `SlaMeter.test.tsx`: `AC-006-119 *` (3 tests), and AC-006-125's (CHG-052) |
 | AC-006-120 | `StateActions.test.tsx`: `AC-006-120 *` (9 tests, incl. `changeState`); `NewTicketPage.test.tsx`: `AC-006-120 the actions sit after the moderation note and before the stepper` |
 | AC-006-121 | `e2e/ticket-state.spec.ts`: `AC-006-121 an Agent works a ticket and the requester reopens it`, `AC-006-121 demo tickets offer no state actions` |
+
+## Won't Do (CHG-052)
+
+Change: `changes/archive/CHG-052-wont-do/`. Decisions Q516 to Q520.
+
+**Who may close a ticket as "Won't Do" (Q517)**
+- **AC-006-122**: `state_targets` (AC-006-113) shall give an Agent `rejected` from every open state, as the last target after `resolved_disputed`, on every ticket type. A requester never gets `rejected`. `rejected` is a closed state, with `resolved` and `resolved_disputed`: from it, an Agent and the requester each get exactly `reopened`, as from the other two.
+
+  | Capacity | From an open state | From a closed state (`resolved`, `resolved_disputed`, `rejected`) |
+  |---|---|---|
+  | Agent | as AC-006-113, then `rejected` | `reopened` |
+  | Requester | `resolved` | `reopened` |
+
+  - No one moves a ticket to `new`, and `reopened` is still reached only from a closed state.
+  - Only from a state not named here (an unknown string) is the list empty.
+  - `POST /api/tickets/:number/state` is unchanged (AC-006-115): a requester's `to: "rejected"` fails step 12 with `409` "That state change isn't allowed.", and an Agent's from a closed state does too.
+
+**The SLA (Q518)**
+- **AC-006-123**: `script::is_closed` shall be true for `rejected`, so AC-006-117's rules treat it as `resolved`: a change into `rejected` starts a closed span that ends at the next change out of it (or now), elapsed time is frozen while the ticket is `rejected` and resumes from that value once it's reopened, and `sla.stopped` is `true` while the reported state is `rejected`, with `pausedNote` `null`.
+
+**The label (Q518)**
+- **AC-006-124**: `stateLabel("rejected")` shall be "Won't Do · Lovingly" on every ticket type, so the state badge (AC-006-9), queue rows and cards, the search palette, the "New state" select option, the "State changed to <label>." announcement and Activity's "State changed: <from> → <to>." entries all show it. "Denied · Obviously" isn't used. The stepper is unchanged: AC-006-109 still draws no stepper for `rejected`, and the badge carries the state.
+
+**The SLA meter (Q518)**
+- **AC-006-125**: `SlaMeter` shall take the ticket's reported `state`. While `sla.stopped` is `true` and `state` is `rejected`, its caption ends "SLA stopped: ticket closed." in place of "SLA stopped: ticket resolved.", for example "41% elapsed · SLA stopped: ticket closed."; everything else in AC-006-119 (no ticking, the frozen time, the `muted-foreground` tone, no announcement) is unchanged. For `resolved` and `resolved_disputed` the caption is unchanged.
+
+**The suite (Q519)**
+- **AC-006-126** (E2E): The Playwright suite (`e2e/ticket-state.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, choose "Won't Do · Lovingly" (the select's last option) and press "Change State", and see the badge say "Won't Do · Lovingly", no "Ticket progress" list, an Activity entry "State changed: New → Won't Do · Lovingly." with "Agent", the SLA caption end "SLA stopped: ticket closed.", the ticket on `/tickets?tab=resolved`, and a "Reopen" button
+  - sign in as `user` again, see no option or button for "Won't Do · Lovingly" on an open ticket of their own, press "Reopen" on this one, and see "Reopened Anyway" on the badge and as the stepper's current step
+  - run axe on Ticket Detail while the ticket is `rejected`, with the "Reopen" button and the stopped meter, in both themes
+
+### Design
+
+- **Agents only.** "Won't Do" is the help desk declining the work; a requester who no longer needs it already has "Mark Resolved". Agents get it from every open state and on every type.
+- **A closed state, reopenable.** `rejected` is already in the Resolved tab and off the open counts (AC-006-13), so treating it as closed for the SLA and the targets keeps the queue, the meter and the actions agreeing. The requester can "Reopen" a declined ticket.
+- **One label, "Won't Do · Lovingly".** `stateLabel` takes only the state, so one label keeps every caller (badge, Activity, queue, palette, notifications) unchanged.
+- **No stepper for it.** AC-006-109 still draws none; the badge, Activity and the stopped meter say it.
+- **"SLA stopped: ticket closed."** The meter's resolved caption would be untrue for a declined ticket. `TicketPage.tsx` passes `state` to `SlaMeter`.
+- **No note, as Q501.** A reply or an internal note says why.
+
+### Security
+
+`trust-boundary: true`: it widens what one role may write through an existing authorization table.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser close tickets as "Won't Do" | Unchanged: same-origin `Origin` first (AC-006-115 step 1) | `tickets/tests/state.rs`: `ac_006_115_cross_origin_is_403_before_anything_else` |
+| Tampering | A requester declines their own ticket, an Agent sets `rejected` on a closed ticket, or anyone sets `new` | `state_targets` gives `rejected` only to an Agent and only from an open state; step 12 checks `to` against it under the row lock | `tickets/state.rs`: `ac_006_122_only_agents_get_rejected_and_only_from_open`, `ac_006_122_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_122_requester_cant_set_rejected`, `ac_006_122_rejected_from_closed_is_409` |
+| Repudiation | An Agent denies declining a ticket | Unchanged: the change row stores actor, capacity and time | `tickets/tests/state.rs`: `ac_006_122_agent_sets_rejected_and_the_row_records_it` |
+| Information disclosure | The new label or caption reveals anything beyond the state | None new: the label replaces a raw state string the reader already gets | `lib/tickets-api.test.ts`: `AC-006-124 rejected has its label` |
+| Denial of service | A self-serve Agent declines many real tickets to bury them | Unchanged limits (AC-006-115); each is one "Reopen" away for the requester; the Admin lever (CHG-047) | `tickets/tests/state.rs`: `ac_006_122_requester_reopens_a_rejected_ticket`, `ac_006_115_thirty_per_hour_then_429` |
+| Elevation of privilege | A User, a Moderator or Admin without `employee`, or an Agent on their own ticket declines it | Unchanged: `capacity` (AC-006-112); an Agent on their own ticket is its requester | `tickets/tests/state.rs`: `ac_006_122_agent_on_own_ticket_cant_set_rejected`, `ac_006_115_user_moderator_and_admin_are_403` |
+
+**Accepted:** as for CHG-050, a self-serve Agent can close up to 30 real tickets an hour, now as "Won't Do" as well as "Resolved", before an Admin turns Agent off. The requester can reopen each, and the actor is named to Moderators and Admins.
+
+### Modified
+
+- **AC-006-113**: an Agent's open targets end with `rejected`; "closed" includes `rejected`; only an unknown state has no targets (AC-006-122).
+- **AC-006-115**: unchanged in rule; its test is now `ac_006_115_new_and_unknown_are_refused`, without `rejected`.
+- **AC-006-117**: closed spans and `sla.stopped` also cover `rejected` (AC-006-123).
+- **AC-006-119**: the stopped caption depends on the state (AC-006-125).
+- **AC-006-120**: unchanged in rule; the Agent's select gains "Won't Do · Lovingly" last, and a `rejected` ticket gets "Reopen".
+- **AC-006-121**: unchanged; AC-006-126 adds its own test to the same spec file.
+- **AC-006-109**: unchanged; its page test now expects the badge to read "Won't Do · Lovingly".
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-006-122 | `tickets/state.rs`: `ac_006_122_only_agents_get_rejected_and_only_from_open`, `ac_006_122_targets_for_every_state_type_and_capacity`, `ac_006_122_rejected_is_closed`; `tickets/tests/state.rs`: `ac_006_122_agent_sets_rejected_and_the_row_records_it`, `ac_006_122_requester_cant_set_rejected`, `ac_006_122_agent_on_own_ticket_cant_set_rejected`, `ac_006_122_rejected_from_closed_is_409`, `ac_006_122_requester_reopens_a_rejected_ticket`, `ac_006_122_get_offers_reopen_on_a_rejected_ticket`, `ac_006_122_rejected_is_on_the_resolved_tab` |
+| AC-006-123 | `tickets/script.rs`: `ac_006_123_rejected_is_a_closed_span`, `ac_006_123_stopped_while_rejected`, `ac_006_123_reopened_after_rejected_resumes` |
+| AC-006-124 | `lib/tickets-api.test.ts`: `AC-006-124 rejected has its label`, `AC-006-124 stateSteps still has no stepper for rejected`; `StateActions.test.tsx`: `AC-006-124 an Agent's select ends with Won't Do`, `AC-006-124 a rejected ticket gets Reopen`; `TicketActivity.test.tsx`: `AC-006-124 a change to rejected shows its label` |
+| AC-006-125 | `SlaMeter.test.tsx`: `AC-006-125 a stopped rejected meter says ticket closed`, `AC-006-125 a stopped resolved meter still says ticket resolved`, `AC-006-125 has no axe violations` |
+| AC-006-126 | `e2e/ticket-state.spec.ts`: `AC-006-126 an Agent closes a ticket as Won't Do and the requester reopens it` |
