@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -87,11 +87,11 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 **What it searches (Q493)**
 - **AC-002-23**: The palette shall show options in up to four groups, in this order, each a `role="group"` with a visible heading:
   - **"Pages"**: the nav's own items for this reader (`navFor`, so "Moderation" and "Agent access" only for the roles that see them in the nav), each going to its page. With an empty query it lists all of them; otherwise those whose label contains the query, ignoring case.
-  - **"Tickets"**: from 2 characters of query, the first 5 rows of `GET /api/tickets?tab=all&q=<query>&page=1` through `fetchTicketQueue`, in the queue's order, each showing the number, the summary (or "Ticket text deleted" when `contentDeleted`, AC-009-38) and the state's label (`stateLabel`), and going to `/tickets/<number>`; then, when there were any, "See all matching tickets", going to `/tickets?tab=all&q=<query>`.
+  - **"Tickets"**: from 2 characters of query, the first 5 rows of `GET /api/tickets?tab=all&q=<query>&page=1` through `fetchTicketQueue`, in the queue's order, each showing the summary (or "Ticket text deleted" when `contentDeleted`, AC-009-38), then the number, a priority chip and the state's label with, signed in, its one badge (AC-002-47), and going to `/tickets/<number>`; then, when there were any, "See all matching tickets", going to `/tickets?tab=all&q=<query>`.
   - **"Knowledge Base"**: from 2 characters, the first 5 articles of `GET /api/kb/articles?q=<query>` through `fetchArticles`, in the API's order (best match first, AC-001-70), each showing the number and the title, and going to `/kb/<number>`; then, when there were any, "See all matching articles", going to `/kb?q=<query>`.
   - **"Bots"**: from 2 characters, the first 5 of `filterPersonas(BOT_PERSONAS, 'all', query)`, each showing the name and the role label, and going to `/bots/<handle>`. Nothing is fetched (Q218).
 
-  A group with no options isn't shown. The query is the `text` of `cleanQuery` (imported from `lib/kb-api.ts`, not re-implemented) applied to the field (control and format characters stripped, trimmed, cut to 100 characters); its `cut` flag is ignored, since the field shows what the visitor typed. Requests start 250 ms after the query last changed; a new query or closing the palette aborts any request still running, and a response for an older query is never shown. Each query makes at most one request per group, with the session cookie, and nothing else: no new route, no prefetch, nothing on open.
+  A group with no options isn't shown. The query is the `text` of `cleanQuery` (imported from `lib/kb-api.ts`, not re-implemented) applied to the field (control and format characters stripped, trimmed, cut to 100 characters); its `cut` flag is ignored, since the field shows what the visitor typed. Requests start 250 ms after the query last changed; a new query or closing the palette aborts any request still running, and a response for an older query is never shown. Each query makes at most one request per group, with the session cookie, and nothing else: no new route, no prefetch, nothing on open. (Modified by CHG-065.)
 
 **Choosing an option (Q494)**
 - **AC-002-24**: The palette shall follow the ARIA combobox pattern with a listbox popup:
@@ -104,7 +104,7 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 **How it looks (Q494)**
 - **AC-002-25**: From 1280px the palette shall be a `card` panel 640 px wide, centered, 96 px from the top, over a `black/50` scrim, with the field at the top, a `border` rule under it, and the groups below in a list at most 60 vh tall that scrolls. Below 1280px it fills the viewport, with the field and a ghost "Close search" icon button (`X`) in a header the height of the top bar.
-  - a group heading is `text-caption text-muted-foreground`; an option is at least 44 px tall, with the main text `text-body` and its second text (number, state, role) `text-small text-muted-foreground`; the active option has the `muted` background and a 2 px `primary` bar at its start, so the active state isn't shown by color alone
+  - a group heading is `text-caption text-muted-foreground`; an option is at least 44 px tall, with the main text `text-body` and its second text (number, state, role) `text-small text-muted-foreground`, and a ticket option's chip and badge as in AC-002-48 (modified by CHG-065); the active option has the `muted` background and a 2 px `primary` bar at its start, so the active state isn't shown by color alone
   - Pages options carry their nav icon; Tickets, Knowledge Base and Bots options carry `Ticket`, `BookOpen` and `Bot`; "See all" options carry `ArrowRight`; every icon is `aria-hidden`
   - if one group's request fails, the palette shows "Couldn't search tickets." or "Couldn't search the Knowledge Base." below the list in `text-small text-destructive`, includes it in the status message, and keeps the other groups' results; the next query tries again
   - tokens only, no animation; axe reports no violations in either theme at either width
@@ -196,6 +196,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-057 (archived in `changes/archive/CHG-057-account-menu-and-settings/`): modified AC-002-28 (`themeChoice` and `setThemeChoice`, the Settings page's three-way choice).
 - CHG-062 (archived in `changes/archive/CHG-062-page-titles-and-navigation/`): added AC-002-33 to AC-002-37, page titles and page changes, and moved per-page document titles from Scope "Out" to "In".
 - CHG-064 (archived in `changes/archive/CHG-064-unknown-page-status/`): added AC-002-43 to AC-002-46, modified AC-002-10 and AC-002-11, and moved the server-side `404` for unknown SPA paths into the scope.
+- CHG-065 (archived in `changes/archive/CHG-065-search-palette-ticket-badges/`): added AC-002-47 to AC-002-49, the priority chip and the one badge on the palette's ticket options, and modified AC-002-23 and AC-002-25.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -419,3 +420,73 @@ Archived in `changes/archive/CHG-064-unknown-page-status/`. Every path that isn'
 | AC-002-10, AC-002-11 | `main.rs`: `ac_002_10_other_unknown_paths_get_index_not_json` (reworked from `ac_002_10_other_unknown_paths_still_get_index_with_200`), the other `ac_002_10_*` tests unchanged; `e2e/not-found.spec.ts`: `AC-002-11: ${path} loads with 404 and shows the Not Found page with no nav item current` |
 
 **Implementation (CHG-064):** `apps/api/src/spa.rs` has `ROUTES_JSON` (`include_str!` of `config/spa-routes.json`), `Routes::load` (checks each pattern and names a bad one), `Routes::matches` (strips the query, fragment and trailing slashes, splits, decodes every segment as `decodeURIComponent` does or none, then compares each pattern of the same length: a parameter is any non-empty segment, a static one ignores ASCII case) and `service(static_dir)`: `ServeDir` with an axum `Router` fallback that serves `index.html` through `ServeFile` behind a `set_status` middleware. For a path that doesn't match, the middleware drops the conditional and `Range` headers before `ServeFile` sees them, then turns a `200` into a `404` with `no-store`, `text/html; charset=utf-8` and no `ETag`, `Last-Modified` or `Accept-Ranges`; any other answer (no `index.html`) passes through. `main` loads the list before binding the port, and logs and exits on a bad pattern. `apps/web/src/test/spa-routes.test.ts` checks the list against `App.tsx` and React Router.
+
+## Badges on the search palette's ticket options (CHG-065)
+
+Archived in `changes/archive/CHG-065-search-palette-ticket-badges/`. The palette's ticket options showed the summary, the number and the state, and nothing else, while the Ticket Queue and Home show a priority chip and, signed in, the one "Public" or moderation badge. A held or rejected ticket looked fine in the palette, a public one looked private, and an Agent had to open every result to find the P1. The options now show what `GET /api/tickets` already sends them, with the queue's words, rule and component.
+
+**What a ticket option shows (Q593)**
+- **AC-002-47**: Each ticket option in the palette's "Tickets" group (not "See all matching tickets") shall show, under its main text, in this order:
+  - the ticket's number
+  - a priority chip: the priority code in Mono and its label (`P1 Critical`, `P2 High`, `P3 Moderate`, `P4 Low`, from `PRIORITY_LABELS`), as the Ticket Queue shows it (AC-006-15), for every reader, signed in or out; an item whose `priority` isn't one of the four shows no chip
+  - the state's label (`stateLabel`), as today
+  - while the reader is signed in, at most one badge right after the state label, by the queue's rule (AC-006-90, AC-006-95, AC-004-29): if the item's `moderation` is `pending`, `held` or `rejected`, the neutral moderation badge with `MODERATION_LABEL`'s words ("Checking", "Pending review", "Not approved", AC-009-18); otherwise, if `isPublic` is `true`, the "Public" badge; otherwise none. Never both. A missing or unknown `moderation` reads as `published`.
+
+  "Signed in" is the `roles` the shell passes the palette being defined (AC-002-23's `navFor` input): signed out, or while sign-in status is loading, it's `undefined` and no badge shows, as in the queue (every ticket a signed-out reader can find is public and published). The badges are `StateWithBadge` from `pages/ticket/TicketBadge.tsx`, the queue's and Home's own component, so the three can't disagree. A deleted ticket (`contentDeleted`, AC-009-38) shows its chip, state and badge like any other. The values come from the `GET /api/tickets` response the palette already reads (AC-002-23); no request, field or parameter is added.
+
+**How it looks (Q593)**
+- **AC-002-48**: A ticket option's second line shall be a row that wraps (`flex flex-wrap items-center`, `gap-x-2 gap-y-1`), in `text-small text-muted-foreground`:
+  - the number and the state label keep AC-002-25's `text-small text-muted-foreground`; the chip is the queue's (`rounded-full px-2 py-0.5 text-caption`, `PRIORITY_BADGE`'s `priority-p1`…`p4` tokens, the code in `text-mono`), and the badge keeps `StateWithBadge`'s own styles; every chip and badge names itself in words, never color alone
+  - at every width the line wraps inside the option rather than overflowing it: at 390px the palette has no horizontal scroll, and the option keeps AC-002-25's 44 px minimum height and grows to fit
+  - the chip and badge are plain text inside the option, so the option's accessible name gains them (for example "Printer on fire INC0001234 P1 Critical New Public"); the option stays a `role="option"` with no focusable or interactive child, and its icon stays `aria-hidden`
+  - tokens only, no animation; axe reports no violations in either theme at either width with chips and both kinds of badge showing, on an inactive and the active option
+
+**The suite (Q594)**
+- **AC-002-49** (E2E): The Playwright suite (`e2e/search-palette-badges.spec.ts`), at both viewports, shall:
+  - signed out on `/`, open the palette and type the demo ticket's summary "Human will not boot before coffee, again"; its option, found by that summary, shows a priority chip whose text is a code and its label (`/^P[1-4] (Critical|High|Moderate|Low)$/`), and none of "Public", "Checking", "Pending review" or "Not approved"
+  - signed in as `user`, do the same and see "Public" on that option, and no moderation badge
+  - signed in as `user`, file a ticket whose summary has a unique word and whose description has `spicy-hold`; open the palette, type the word, and, closing and reopening the palette until the worker has decided (at most 20 s), see "Pending review" on its option, found by its number, and no "Public"
+  - with the "Public" and "Pending review" options showing, run axe on the open palette in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+### Design
+
+```mermaid
+flowchart LR
+  R[GET /api/tickets?tab=all&q=&page=1<br/>already sent, AC-002-23] --> I[QueueItem:<br/>number, priority, state,<br/>isPublic, moderation]
+  I --> O[Ticket option]
+  O --> M[summary]
+  O --> L[second line]
+  L --> N[number]
+  L --> C[priority chip<br/>PRIORITY_LABELS, PRIORITY_BADGE]
+  L --> S["StateWithBadge<br/>badge = roles !== undefined"]
+```
+
+- **The queue's rule and component (Q593).** `StateWithBadge` already decides "moderation badge, else Public, else nothing" for the queue and Home, and owns the words and styles. The palette passes it the item and `badge = roles !== undefined`. A second copy of the rule could drift; this can't.
+- **"Signed in" from `roles`.** The shell passes `me?.roles` (`SearchHost` in `AppShell.tsx`): an array when signed in, `undefined` when signed out (`me` is `null`) or still loading (`me` is `undefined`). That's exactly the queue's `badge={!!me}`. Passing `me` itself would edit `AppShell.tsx`, which PR #209 edits.
+- **The chip is the palette's own, for now.** The queue's `PriorityChip` is a private function in `TicketQueuePage.tsx`, which CHG-063's build edits. Moving it to a shared file now would put this build on CHG-063's file. The palette renders the same three lines from the same two exports in `tickets-api.ts` (`PRIORITY_BADGE`, `PRIORITY_LABELS`), with a guard for a value that isn't `P1`–`P4` (the queue has none, and `PRIORITY_BADGE` would give `undefined`). A later change can move both into `TicketBadge.tsx` once CHG-063 has merged; the unit test pins the chip's classes so the two can't drift silently.
+- **Code and label, not the code alone.** Home's rows show `P2` alone (AC-004-11); the queue and Ticket Detail show `P2 High`. The palette follows the queue: it's the list it stands in for ("See all matching tickets" goes there), its options already have a second line with room, and "P2 High" reads better to a screen reader than "P2" in an option's name.
+- **No separator dots.** Today's "INC0001234 · New" becomes a wrapping row of the number, chip, state and badge with gaps, as the queue's mobile cards lay them out. The chips mark their own edges, and dots between pills would read as noise.
+- **One `import` from `pages/`.** `components/app/SearchPalette.tsx` importing from `pages/ticket/TicketBadge.tsx` points from a shell component into a page folder. Home's `pages/home/HomeTicketRow.tsx` already imports it; moving `TicketBadge.tsx` to `components/` would edit `TicketQueuePage.tsx` (CHG-063) and `HomeTicketRow.tsx` for no behavior change. It's noted for the same later change as the chip.
+
+### Security
+
+`trust-boundary: false`. No route, request, parameter, field, input or stored data is added. The palette shows three more fields from a response it already reads, under the reader's own scope, so the table covers who sees them and how they render:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The palette shows a reader a ticket's moderation status or visibility they couldn't see elsewhere | The values come only from `GET /api/tickets`, which already returns them to this reader under `scope_for` (AC-006-93, AC-006-94), and the queue already shows them to the same reader; the palette adds no request (AC-002-23). Badges show only signed in, by the queue's rule (AC-002-47) | `SearchPalette.test.tsx`: `AC-002-47 signed out or loading, no Public or moderation badge`, and CHG-049's `AC-002-23 makes one request per group per query and none on open`, unchanged |
+| Tampering | A crafted `priority`, `moderation` or `state` value injects markup or a class | The chip's text and class come from fixed maps keyed by the value, and a value outside `P1`–`P4` shows no chip; `moderationLabel` returns `null` for an unknown value; `stateLabel` and the number render as React text (AC-002-26) | `SearchPalette.test.tsx`: `AC-002-47 unknown priority and moderation values show nothing extra` |
+| Spoofing, Repudiation, Denial of service, Elevation of privilege | None: no identity is read beyond the existing `roles` prop, nothing is written, and no request is added | No change | None needed |
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-002-47 | `SearchPalette.test.tsx`: `AC-002-47 a ticket option shows its number, priority chip and state, signed out or in`, `AC-002-47 signed out or loading, no Public or moderation badge`, `AC-002-47 signed in, Public on a public ticket and the moderation badge in its place`, `AC-002-47 a deleted ticket keeps its chip, state and badge`, `AC-002-47 unknown priority and moderation values show nothing extra`, `AC-002-47 See all matching tickets has no chip or badge` |
+| AC-002-48 | `SearchPalette.test.tsx`: `AC-002-48 the chip uses the queue's classes and names the priority in words`, `AC-002-48 the second line wraps`, `AC-002-48 the option's name includes the chip and badge and it has no focusable child`, `AC-002-48 has no axe violations with chips and badges` (both themes, both widths, active and inactive options) |
+| AC-002-49 | `e2e/search-palette-badges.spec.ts`: `AC-002-49 signed out, a public ticket shows its priority and no badge`, `AC-002-49 signed in, a public ticket shows Public`, `AC-002-49 signed in, your held ticket shows Pending review`, `AC-002-49 axe with chips and badges showing, in both themes`, at both viewports |
+| AC-002-23, AC-002-25 | `SearchPalette.test.tsx`: CHG-049's `AC-002-23 shows up to 5 per group in order with See all`, `AC-002-23 a deleted ticket shows Ticket text deleted` and `AC-002-25 has no axe violations`, unchanged and passing; `e2e/global-search.spec.ts`: `AC-002-27 signed in, find your own ticket by keyboard`, unchanged and passing |
+
+**Implementation (CHG-065):** `apps/web/src/components/app/SearchPalette.tsx`'s `Option` gains an optional `ticket` (the `QueueItem`), set for each ticket option in place of the old `"<number> · <state>"` detail. A ticket option's second line is `TicketDetail`: a `flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground` row of the number, `PriorityChip` and `StateWithBadge` (imported from `pages/ticket/TicketBadge.tsx`) with `badge={roles !== undefined}`. `PriorityChip` is the queue's, copied, with an `isPriority` guard (an own key of `PRIORITY_LABELS`, so `constructor` or `p3` shows nothing). Its classes are joined as a plain string, not through `cn`: tailwind-merge reads `text-caption` and `text-priority-*` as one `text-*` group and drops the size, which the unit test caught. The queue's own `PriorityChip` in `TicketQueuePage.tsx` has the same `cn` call and so renders without `text-caption` today; it's left for the change that moves both chips into one shared component (Q595), since CHG-063's build edits that file. Tests: `components/app/SearchPalette.test.tsx` (10 new), `e2e/search-palette-badges.spec.ts`.

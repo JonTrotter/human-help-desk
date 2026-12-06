@@ -90,6 +90,10 @@ test('AC-002-49 signed in, a public ticket shows Public', async ({ page }, info)
   await expect(chipOf(option)).toHaveText(CHIP)
   await expect(option.getByText('Public', { exact: true })).toBeVisible()
   await expectNo(option, MODERATION)
+  // AC-002-48: the second line wraps inside the option, so the palette never scrolls sideways (390px on mobile).
+  const listbox = palette(page).getByRole('listbox')
+  expect(await listbox.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
 test('AC-002-49 signed in, your held ticket shows Pending review', async ({ page }, info) => {
