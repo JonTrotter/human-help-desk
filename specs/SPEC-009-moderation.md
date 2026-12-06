@@ -567,3 +567,11 @@ At about 450 rubric tokens plus the text, a ticket costs about 600 input tokens:
 
 ### CHG-033 (2026-12-04): account deletion and data export
 - **AC-009-30** (modified): `shows_author_name(viewer, author_subject)` is false for every viewer when `author_subject` is `system:deleted` (AC-003-46). `can_read` is unchanged: a deleted account's published items stay readable by everyone who could read them before.
+
+## Modified by CHG-044 (internal notes)
+
+Archived in `changes/archive/CHG-044-ticket-internal-notes/`. An internal note is a `ticket_reply` row with `internal = true` (SPEC-006, AC-006-97).
+- **AC-009-11** (modified): each held reply in `GET /api/moderation/queue` carries `internal`.
+- **AC-009-15** (modified): the held card for a note says "Internal note on INC…" in place of "Reply on INC…", with the line "Approving it keeps it internal. It never becomes public."
+- **AC-009-28** (modified): `make_public` on a note is `409` "Internal notes can't be made public." and writes no decision row (AC-006-101).
+- **AC-009-26**, **AC-009-27**, **AC-009-29**, **AC-009-46** (modified): `is_public` is never set on a note; each guarded update writes `is_public = <value> AND NOT internal` (AC-006-101).

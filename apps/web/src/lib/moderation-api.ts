@@ -36,6 +36,8 @@ export type HeldItem = {
   kind: 'ticket' | 'reply' | 'kb_revision'
   id: string
   ticketNumber: string | null
+  /** A held internal note (AC-009-11). */
+  internal?: boolean
   articleNumber?: string
   revision?: number
   isOwn?: boolean
