@@ -397,9 +397,6 @@ struct TicketDto {
     assignment_changes: Vec<assign::AssignmentChangeDto>,
 }
 
-/// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
-/// Admins, and for Employees once it's `published` (AC-009-30). Everyone else, signed in or not, gets the same `404`
-/// as a ticket that doesn't exist.
 /// What a reader learns about a ticket's assignee (AC-006-133, AC-006-141): `"you"`, `"agent"` or `None`, and the
 /// name only where `shows_author_name` allows it. Ticket Detail and the queue both call this, so they never disagree.
 fn assignee_view(
@@ -414,6 +411,9 @@ fn assignee_view(
     }
 }
 
+/// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
+/// Admins, and for Employees once it's `published` (AC-009-30). Everyone else, signed in or not, gets the same `404`
+/// as a ticket that doesn't exist.
 async fn get_ticket(
     State(auth): State<Arc<Auth>>,
     headers: HeaderMap,
