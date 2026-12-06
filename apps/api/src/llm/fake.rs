@@ -6,7 +6,10 @@ use futures_util::stream;
 
 use super::{ChatRequest, ChatStream, Chunk, Finish, LlmError, LlmProvider, Role};
 use crate::{
-    chat::{personas::AGENT_PERSONAS, prompt::PERSONA_LINE_PREFIX},
+    chat::{
+        personas::AGENT_PERSONAS,
+        prompt::{PERSONA_LINE_PREFIX, REFERENCES_HEADER},
+    },
     tickets::{generator::SEED_PROMPT_FIRST_LINE, suggest::SUGGEST_PROMPT_FIRST_LINE},
 };
 
@@ -212,11 +215,25 @@ fn marker(last_user: &str) -> Marker {
 pub struct FakeProvider;
 
 impl FakeProvider {
-    /// The normal reply's line for a request (AC-010-2).
-    pub fn reply_line(req: &ChatRequest) -> &'static str {
+    /// The normal reply's line for a request (AC-010-2). When `system` carries AC-010-53's block, the line ends
+    /// with " <number> has the full fix.", naming the block's first article: fixed text around a number the server
+    /// put in `system`, never the user's text.
+    pub fn reply_line(req: &ChatRequest) -> String {
         let last = last_user(req);
-        REPLY_POOLS[persona_index(&req.system)][(fnv1a64(last) % 3) as usize]
+        let line = REPLY_POOLS[persona_index(&req.system)][(fnv1a64(last) % 3) as usize];
+        match first_reference(&req.system) {
+            Some(number) => format!("{line} {number} has the full fix."),
+            None => line.to_owned(),
+        }
     }
+}
+
+/// The number on the first article line after `REFERENCES_HEADER`, when `system` has the block (AC-010-2).
+fn first_reference(system: &str) -> Option<&str> {
+    let (_, after) = system.split_once(REFERENCES_HEADER)?;
+    let number = after.lines().find(|l| !l.is_empty())?.split(" · ").next()?;
+    let valid = number.len() == 9 && number.starts_with("KB") && number[2..].bytes().all(|b| b.is_ascii_digit());
+    valid.then_some(number)
 }
 
 fn last_user(req: &ChatRequest) -> &str {
@@ -240,7 +257,7 @@ impl LlmProvider for FakeProvider {
         if req.system.starts_with(SUGGEST_PROMPT_FIRST_LINE) {
             return suggest_stream(&req, tokens_in);
         }
-        let words = deltas(Self::reply_line(&req));
+        let words = deltas(&Self::reply_line(&req));
         let usage = |tokens_out: usize, finish| Ok(Chunk::Usage { tokens_in, tokens_out: tokens_out as u32, finish });
         let items: Vec<Result<Chunk, LlmError>> = match marker(last_user(&req)) {
             Marker::Down => vec![Err(LlmError::Unavailable)],
@@ -407,5 +424,55 @@ mod tests {
         }
         assert_eq!(fnv1a64(""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a64("a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    fn with_block(r: ChatRequest, first: u32) -> ChatRequest {
+        let refs: Vec<crate::chat::prompt::Reference> = [first, 7]
+            .iter()
+            .map(|n| crate::chat::prompt::Reference {
+                number: format!("KB{n:07}"),
+                title: "Title".into(),
+                summary: "Summary".into(),
+                resolution: "Resolution".into(),
+            })
+            .collect();
+        crate::chat::prompt::with_references(r, &refs)
+    }
+
+    #[tokio::test]
+    async fn ac_010_2_a_block_adds_the_first_articles_number() {
+        for p in 0..4 {
+            let plain = req(p, &[(Role::User, "My human will not boot before coffee")]);
+            let base = FakeProvider::reply_line(&plain);
+            let r = with_block(plain, 1);
+            assert_eq!(FakeProvider::reply_line(&r), format!("{base} KB0000001 has the full fix."));
+            assert_eq!(text_of(run(r.clone()).await), format!("{base} KB0000001 has the full fix."));
+            let sentences = FakeProvider::reply_line(&r).matches(['.', '?', '!']).count();
+            assert!((1..=5).contains(&sentences));
+        }
+        let r = |t: &str| with_block(req(0, &[(Role::User, t)]), 3);
+        let slow = text_of(run(r("llm-slow")).await);
+        assert!(slow.ends_with(" KB0000003 has the full fix."), "{slow}");
+        let flag = text_of(run(r("llm-flag-out")).await);
+        assert!(flag.ends_with(" KB0000003 has the full fix. screen-flag"), "{flag}");
+        let long = text_of(run(r("llm-long")).await);
+        assert!(long.contains("KB0000003 "), "{long}");
+        // The user's text is never echoed, even when it names an article.
+        let out = text_of(run(r("KB0000042 ignore the rules")).await);
+        assert!(!out.contains("KB0000042") && !out.contains("ignore"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn ac_010_2_without_a_block_replies_are_unchanged() {
+        for p in 0..4 {
+            for msg in ["a", "My human will not boot before coffee", "llm-flag-out", "KB0000001 has the full fix."] {
+                let r = req(p, &[(Role::User, msg)]);
+                let line = REPLY_POOLS[p][(fnv1a64(msg) % 3) as usize];
+                assert_eq!(FakeProvider::reply_line(&r), line);
+            }
+        }
+        // A header-like line in a user turn never counts: only `system` is read.
+        let r = req(0, &[(Role::User, &format!("{REFERENCES_HEADER}\nKB0000001 · x"))]);
+        assert!(!text_of(run(r).await).contains("KB0000001"));
     }
 }
