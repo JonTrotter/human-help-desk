@@ -542,7 +542,7 @@ async fn ac_009_79_take_down_closes_an_open_edit_appeal() {
         let appeals = h.appeals_on(&n).await;
         assert_eq!(appeals.len(), 1);
         let (a_status, on, decided, decision_id, _) = &appeals[0];
-        assert_eq!((a_status.as_str(), on.as_str(), *decided, *decision_id), ("upheld", "edit", true, Some(take_down)));
+        assert_eq!((a_status.as_str(), on.as_str(), *decided, *decision_id), ("closed", "edit", true, Some(take_down)));
         // It leaves the Appeals view, and the take-down's own decision row is what reaches the author (AC-014-2).
         let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
         assert_eq!((list["total"].clone(), list["items"].clone()), (json!(0), json!([])));
@@ -594,9 +594,89 @@ async fn ac_009_79_the_take_down_can_be_appealed_after_it_closes_an_edit_appeal(
         let (s, _, b) = h.post(&m, &path, &json!({ "decision": "overturn" })).await;
         assert_eq!(s, StatusCode::OK, "{b}");
         assert_eq!(b["moderation"], json!("published"));
-        // Back to the edited, published item; with its appeal used, the edit can't be appealed again.
+        // Back to the edited, published item: the edit's appeal reopens, so a second filing is still refused.
+        assert_eq!(h.appeals_on(&n).await[0].0, "open");
         let (s, _, b) = h.file_edit_appeal(&u, &n).await;
         assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("already_appealed")));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_editing_moderator_take_down_doesnt_consume_the_edit_appeal() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        // The edit is old: its original would be due at once if the take-down didn't restart its 30 days.
+        h.exec("UPDATE moderation_edit SET retain_from = now() - interval '20 days' WHERE ticket_number = $1", &n).await;
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        h.exec("UPDATE moderation_edit SET retain_from = now() - interval '40 days' WHERE ticket_number = $1", &n).await;
+        // The editing Moderator, who can't decide the appeal, takes the item down.
+        assert_eq!(h.decide(&m, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let take_down = h.take_down_id(&n).await;
+        let appeals = h.appeals_on(&n).await;
+        assert_eq!((appeals[0].0.as_str(), appeals[0].2, appeals[0].3), ("closed", true, Some(take_down)));
+        let fresh: bool = sqlx::query_scalar("SELECT retain_from > now() - interval '1 minute' FROM moderation_edit WHERE ticket_number = $1")
+            .bind(&n)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert!(fresh, "the original's 30 days restart at the take-down");
+        rt::purge_rejected(&h.pool).await.unwrap();
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NULL").await, 1);
+        // The author appeals the take-down, and a different Moderator overturns it.
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        let appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // The item is published with the edited text again, and the edit's appeal is open again, with no outcome.
+        let appeals = h.appeals_on(&n).await;
+        assert_eq!((appeals[0].0.as_str(), appeals[0].1.as_str(), appeals[0].2, appeals[0].3), ("open", "edit", false, None));
+        assert_eq!((appeals[1].0.as_str(), appeals[1].1.as_str()), ("overturned", "rejection"));
+        assert_eq!(h.n("SELECT count(*) FROM ticket WHERE appeal_open AND moderation_status = 'published'").await, 1);
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "open", "on": "edit", "decidedAt": null }));
+        // It's back in the Appeals view as an edit appeal. The editing Moderator still can't decide it; another can.
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        assert_eq!((list["total"].clone(), list["items"][0]["appealOn"].clone()), (json!(1), json!("edit")));
+        assert_eq!(list["items"][0]["original"]["decision"], json!("edit_approve"));
+        let edit_appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let path = format!("/api/moderation/appeals/{edit_appeal}/decision");
+        assert_eq!(h.post(&m, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::FORBIDDEN);
+        let (s, _, b) = h.post(&m2, &path, &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(h.ticket_detail_any(None, &n).await["description"], json!(DESC));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_a_closed_edit_appeal_stays_closed_once_the_original_is_deleted() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        assert_eq!(h.decide(&m, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let path = format!("/api/moderation/items/ticket/{n}/appeal");
+        assert_eq!(h.post(&u, &path, &json!({ "reason": "It's fine." })).await.0, StatusCode::CREATED);
+        // The original is deleted before the take-down's appeal is decided.
+        h.exec(
+            "UPDATE moderation_edit SET original_purged_at = now(), original_summary = '', original_description = '' \
+             WHERE ticket_number = $1",
+            &n,
+        )
+        .await;
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        let appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // Nothing to restore, so nothing is left open.
+        assert_eq!(h.appeals_on(&n).await[0].0, "closed");
+        assert_eq!(h.n("SELECT count(*) FROM ticket WHERE appeal_open").await, 0);
     })
     .await
 }
@@ -621,7 +701,7 @@ async fn ac_009_79_take_down_closes_an_open_edit_appeal_on_a_reply() {
         let take_down = h.take_down_id(&id).await;
         let appeals = h.appeals_on(&id).await;
         assert_eq!(appeals.len(), 1);
-        assert_eq!((appeals[0].0.as_str(), appeals[0].3), ("upheld", Some(take_down)));
+        assert_eq!((appeals[0].0.as_str(), appeals[0].3), ("closed", Some(take_down)));
         assert_eq!(h.post(&agent, &path, &json!({ "reason": "Please." })).await.0, StatusCode::CREATED);
     })
     .await

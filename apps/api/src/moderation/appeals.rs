@@ -118,9 +118,8 @@ struct Facts {
 }
 
 /// Whether appeal `a` uses up its item's one appeal (AC-009-40): every appeal does, except one of an edit that a
-/// take-down closed (AC-009-79), which was never decided on its merits.
-const COUNTS: &str = "NOT (a.appeal_on = 'edit' AND EXISTS (SELECT 1 FROM moderation_decision cd \
-                      WHERE cd.id = a.decision_id AND cd.decision = 'take_down'))";
+/// take-down closed (`closed`, AC-009-79), which was never decided on its merits.
+const COUNTS: &str = "a.status <> 'closed'";
 
 /// One item's facts, optionally locking its row (AC-009-42). Every value is bound.
 fn facts_sql(kind: Kind, lock: bool) -> String {
@@ -752,8 +751,47 @@ async fn write_appeal_decision(
         tx.rollback().await?;
         return Ok(Written::Gone);
     }
+    if overturn {
+        reopen_edit_appeal(&mut tx, kind, ticket, reply).await?;
+    }
     tx.commit().await?;
     Ok(Written::Done(is_public))
+}
+
+/// When an overturn publishes an edited item again, reopens the appeal of its edit that a take-down closed
+/// (AC-009-79), in the overturn's transaction and under its row lock: back to `open` with no outcome, and the item's
+/// `appeal_open` set, so a Moderator other than the editing one still decides the edit (AC-009-45 step 6). Only
+/// while the original is kept: once it's deleted there's nothing to restore, and the appeal stays closed.
+async fn reopen_edit_appeal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    let (table, key) = item_table(kind);
+    let reopened: Option<i64> = sqlx::query_scalar(&format!(
+        "UPDATE moderation_appeal a SET status = 'open', decided_at = NULL, decision_id = NULL \
+         WHERE a.appeal_on = 'edit' AND a.status = 'closed' \
+           AND ((a.item_kind = 'ticket' AND a.ticket_number = $1) OR (a.item_kind = 'reply' AND a.reply_id = $2)) \
+           AND EXISTS (SELECT 1 FROM {table} WHERE {key} AND moderation_status = 'published' \
+                       AND moderator_edited_at IS NOT NULL) \
+           AND EXISTS (SELECT 1 FROM moderation_edit e WHERE e.original_purged_at IS NULL \
+                       AND ((e.item_kind = 'ticket' AND e.ticket_number = $1) OR (e.item_kind = 'reply' AND e.reply_id = $2))) \
+         RETURNING a.id"
+    ))
+    .bind(ticket)
+    .bind(reply)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(appeal_id) = reopened {
+        sqlx::query(&format!("UPDATE {table} SET appeal_open = true WHERE {key}"))
+            .bind(ticket)
+            .bind(reply)
+            .execute(&mut **tx)
+            .await?;
+        tracing::info!(appeal_id, kind = kind.as_str(), "moderation appeal of an edit reopened");
+    }
+    Ok(())
 }
 
 /// An appeal of an edit (AC-009-79): overturn restores the original text, uphold keeps the edit and restarts the
@@ -872,7 +910,7 @@ pub async fn author_appeal(
         "SELECT a.status, to_char(a.decided_at AT TIME ZONE 'UTC', {ISO}), a.appeal_on FROM moderation_appeal a \
          WHERE ((a.item_kind = 'ticket' AND a.ticket_number = $1) OR (a.item_kind = 'reply' AND a.reply_id = $2)) \
            AND {COUNTS} \
-         ORDER BY a.created_at DESC, a.id DESC LIMIT 1"
+         ORDER BY a.status = 'open' DESC, a.created_at DESC, a.id DESC LIMIT 1"
     ))
     .bind(if kind == Kind::Ticket { ticket } else { None })
     .bind(if kind == Kind::Reply { reply } else { None })

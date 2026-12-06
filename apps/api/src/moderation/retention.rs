@@ -165,10 +165,11 @@ pub async fn purge_rejected(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     .execute(pool)
     .await?
     .rows_affected();
-    // An upheld appeal of an edit loses its reason with the original; a restored one keeps it (AC-009-76).
+    // An upheld appeal of an edit, or one a take-down closed, loses its reason with the original; a restored one
+    // keeps it (AC-009-76, AC-009-79).
     let edit_appeals = sqlx::query(
         "UPDATE moderation_appeal a SET reason = '', reason_purged_at = now() \
-         WHERE a.reason_purged_at IS NULL AND a.appeal_on = 'edit' AND a.status = 'upheld' \
+         WHERE a.reason_purged_at IS NULL AND a.appeal_on = 'edit' AND a.status IN ('upheld', 'closed') \
            AND EXISTS (SELECT 1 FROM moderation_edit e WHERE e.restored_at IS NULL AND e.original_purged_at IS NOT NULL \
                        AND ((a.item_kind = 'ticket' AND e.item_kind = 'ticket' AND e.ticket_number = a.ticket_number) \
                          OR (a.item_kind = 'reply' AND e.item_kind = 'reply' AND e.reply_id = a.reply_id)))",

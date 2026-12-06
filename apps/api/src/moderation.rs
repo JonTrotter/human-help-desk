@@ -675,10 +675,12 @@ async fn write_decision(
     Ok(Written::Moved)
 }
 
-/// Closes an open appeal of an edit when its item is taken down, in Take Down's transaction (AC-009-79): `upheld`,
-/// since the original isn't restored, decided now, with the take-down as its decision. The take-down's decision row
-/// is what tells the author (AC-014-2), as every appeal outcome's row does. A closed appeal doesn't use up the item's
-/// appeal (AC-009-40), so the take-down itself can still be appealed under the rejection rules.
+/// Closes an open appeal of an edit when its item is taken down, in Take Down's transaction (AC-009-79): `closed`,
+/// not decided on its merits, at now, with the take-down as its decision, and the original's 30 days restart so it
+/// outlives an appeal of the take-down. The take-down's decision row is what tells the author (AC-014-2). A closed
+/// appeal doesn't use up the item's appeal (AC-009-40), so the take-down can still be appealed; if that appeal
+/// publishes the item again, the edit's appeal reopens (`appeals::reopen_edit_appeal`), so the editing Moderator can
+/// never settle it by taking the item down (AC-009-45 step 6).
 async fn close_edit_appeal(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     kind: Kind,
@@ -687,7 +689,7 @@ async fn close_edit_appeal(
     decision_id: i64,
 ) -> Result<(), sqlx::Error> {
     let closed: Option<i64> = sqlx::query_scalar(
-        "UPDATE moderation_appeal SET status = 'upheld', decided_at = now(), decision_id = $3 \
+        "UPDATE moderation_appeal SET status = 'closed', decided_at = now(), decision_id = $3 \
          WHERE appeal_on = 'edit' AND status = 'open' \
            AND ((item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2)) \
          RETURNING id",
@@ -698,6 +700,14 @@ async fn close_edit_appeal(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(appeal_id) = closed {
+        sqlx::query(
+            "UPDATE moderation_edit SET retain_from = now() WHERE original_purged_at IS NULL \
+               AND ((item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2))",
+        )
+        .bind(if kind == Kind::Ticket { ticket } else { None })
+        .bind(if kind == Kind::Reply { reply } else { None })
+        .execute(&mut **tx)
+        .await?;
         tracing::info!(appeal_id, kind = kind.as_str(), "moderation appeal of an edit closed by a take-down");
     }
     Ok(())
