@@ -998,3 +998,12 @@ The top bar's search field had been inert since CHG-003. It now opens a "Search"
 
 - **Fix:** every test that captures logs now calls `crate::test_tracing::set_default`. It first installs, once, a global subscriber that answers "sometimes" for every callsite and enables nothing. That subscriber never dies, so a cached interest can't be "never", and each event asks the current thread's own subscriber. Test-only; no assertion changed.
 - **Verified:** looping the `llm::` tests in the `api-test` image, 4 of 240 runs failed before the change (each failure I inspected was a capture test missing its line) and 0 of 500 after. The full suite (875 + 5 + 7 tests) passed against Postgres 17.
+
+## 2026-12-06 · CHG-052: "Won't Do" on Ticket Detail
+
+The last state label in the style guide is now reachable. An Agent on someone else's open ticket gets "Won't Do · Lovingly" as the last option in "New state"; the ticket closes, the SLA freezes with "SLA stopped: ticket closed.", it moves to the Resolved tab, and the requester (or an Agent) can "Reopen" it. Two lines of API (`rejected` appended to the Agent's open targets, and `is_closed` including it) and one label and one caption in the web app. No route, migration or new file.
+
+- **What worked:** CHG-050 had put every rule in a pure table and `is_closed`, so the change was the data, and the tests could replace the old table test with an exhaustive one over every state, type and capacity. The queue's Resolved tab, the stepper's off-path rule and `StateActions`' buttons already handled `rejected`, so they needed only tests.
+- **What went wrong:** nothing serious. One existing page test (AC-006-109) asserted the badge showed the raw string `rejected`, which the new label replaced, so its assertion now reads "Won't Do · Lovingly". CHG-050's `ac_006_115_new_rejected_and_unknown_are_refused` became `ac_006_115_new_and_unknown_are_refused`, as the proposal said.
+- **Tests:** 936 Rust tests green against Postgres; 787 web unit tests green, with `tsc` and ESLint clean. `e2e/ticket-state.spec.ts` ran green at both viewports (6 tests) against `docker compose up --build`, axe included in both themes.
+- **Still open:** Q516 to Q520 for Jon to override, in particular Q517 (Agents only, from any open state, requester can reopen) and Q518 (one label, no stepper).

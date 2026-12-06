@@ -37,8 +37,8 @@ pub const STATES: [&str; 11] = [
 const OPEN: [&str; 8] =
     ["new", "triaged", "in_progress", "waiting_on_human", "pending_budget", "root_cause_unknown", "scheduled", "reopened"];
 
-/// The states an Agent may move an open ticket to, in order (AC-006-113).
-const AGENT_OPEN_TARGETS: [&str; 8] = [
+/// The states an Agent may move an open ticket to, in order (AC-006-113), ending with `rejected` (AC-006-122).
+const AGENT_OPEN_TARGETS: [&str; 9] = [
     "triaged",
     "in_progress",
     "waiting_on_human",
@@ -47,6 +47,7 @@ const AGENT_OPEN_TARGETS: [&str; 8] = [
     "scheduled",
     "resolved",
     "resolved_disputed",
+    "rejected",
 ];
 
 /// Request bodies over this many bytes get `413` (AC-006-115 step 5).
@@ -92,9 +93,9 @@ pub fn capacity(user: &CurrentUser, ticket_author_subject: &str) -> Option<Capac
     }
 }
 
-/// The states a caller may move a ticket to from its reported state, in order (AC-006-113). No one moves a ticket
-/// to `new` or `rejected`, `reopened` is reached only from a closed state, and from `rejected` or an unknown state
-/// the list is empty.
+/// The states a caller may move a ticket to from its reported state, in order (AC-006-113, AC-006-122). No one moves
+/// a ticket to `new`, only an Agent moves an open one to `rejected`, `reopened` is reached only from a closed state
+/// (`resolved`, `resolved_disputed`, `rejected`), and from an unknown state the list is empty.
 pub fn state_targets(current: &str, ticket_type: &str, capacity: Capacity) -> Vec<&'static str> {
     if script::is_closed(current) {
         return vec!["reopened"];
@@ -382,18 +383,19 @@ async fn write(pool: &PgPool, number: &str, user: &CurrentUser, cap: Capacity, b
 mod tests {
     use super::*;
 
-    const AGENT_ALL: [&str; 8] = AGENT_OPEN_TARGETS;
+    const AGENT_ALL: [&str; 9] = AGENT_OPEN_TARGETS;
 
     #[test]
-    fn ac_006_113_targets_for_every_state_type_and_capacity() {
+    fn ac_006_122_targets_for_every_state_type_and_capacity() {
         for ty in ["incident", "request", "problem", "change"] {
             for current in OPEN {
                 let want: Vec<&str> =
                     AGENT_ALL.into_iter().filter(|t| *t != current && (*t != "scheduled" || ty == "change")).collect();
+                assert_eq!(want.last(), Some(&"rejected"), "{ty} {current}");
                 assert_eq!(state_targets(current, ty, Capacity::Agent), want, "{ty} {current}");
                 assert_eq!(state_targets(current, ty, Capacity::Requester), ["resolved"], "{ty} {current}");
             }
-            for current in ["resolved", "resolved_disputed"] {
+            for current in ["resolved", "resolved_disputed", "rejected"] {
                 for cap in [Capacity::Agent, Capacity::Requester] {
                     assert_eq!(state_targets(current, ty, cap), ["reopened"], "{ty} {current}");
                 }
@@ -401,17 +403,47 @@ mod tests {
         }
         assert_eq!(
             state_targets("new", "incident", Capacity::Agent),
-            ["triaged", "in_progress", "waiting_on_human", "pending_budget", "root_cause_unknown", "resolved", "resolved_disputed"]
+            [
+                "triaged",
+                "in_progress",
+                "waiting_on_human",
+                "pending_budget",
+                "root_cause_unknown",
+                "resolved",
+                "resolved_disputed",
+                "rejected"
+            ]
         );
     }
 
     #[test]
-    fn ac_006_113_never_new_or_rejected() {
+    fn ac_006_122_only_agents_get_rejected_and_only_from_open() {
+        for current in STATES.into_iter().chain(["bogus"]) {
+            for ty in ["incident", "request", "problem", "change"] {
+                assert!(!state_targets(current, ty, Capacity::Requester).contains(&"rejected"), "{ty} {current}");
+                let agent = state_targets(current, ty, Capacity::Agent);
+                assert_eq!(agent.contains(&"rejected"), OPEN.contains(&current), "{ty} {current}");
+            }
+        }
+    }
+
+    #[test]
+    fn ac_006_122_rejected_is_closed() {
+        assert!(script::is_closed("rejected"));
+        for cap in [Capacity::Agent, Capacity::Requester] {
+            assert_eq!(state_targets("rejected", "incident", cap), ["reopened"]);
+            assert!(state_targets("bogus", "incident", cap).is_empty());
+            assert!(state_targets("", "change", cap).is_empty());
+        }
+    }
+
+    #[test]
+    fn ac_006_113_never_new() {
         for current in STATES.into_iter().chain(["bogus"]) {
             for ty in ["incident", "change"] {
                 for cap in [Capacity::Agent, Capacity::Requester] {
                     let t = state_targets(current, ty, cap);
-                    assert!(!t.contains(&"new") && !t.contains(&"rejected"), "{current}");
+                    assert!(!t.contains(&"new"), "{current}");
                     assert!(!t.contains(&"reopened") || script::is_closed(current), "{current}");
                 }
             }
@@ -425,14 +457,5 @@ mod tests {
             assert!(!state_targets("in_progress", ty, Capacity::Agent).contains(&"scheduled"), "{ty}");
         }
         assert!(!state_targets("in_progress", "change", Capacity::Requester).contains(&"scheduled"));
-    }
-
-    #[test]
-    fn ac_006_113_rejected_and_unknown_have_no_targets() {
-        for cap in [Capacity::Agent, Capacity::Requester] {
-            assert!(state_targets("rejected", "incident", cap).is_empty());
-            assert!(state_targets("bogus", "incident", cap).is_empty());
-            assert!(state_targets("", "change", cap).is_empty());
-        }
     }
 }

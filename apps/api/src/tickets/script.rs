@@ -131,9 +131,9 @@ pub struct Sla {
     pub stopped: bool,
 }
 
-/// The closed states: a ticket's SLA doesn't run in them (AC-006-117).
+/// The closed states: a ticket's SLA doesn't run in them (AC-006-117, AC-006-123).
 pub fn is_closed(state: &str) -> bool {
-    matches!(state, "resolved" | "resolved_disputed")
+    matches!(state, "resolved" | "resolved_disputed" | "rejected")
 }
 
 /// One recorded state change, as the script needs it (AC-006-117): the state it moved to and when.
@@ -637,5 +637,33 @@ mod tests {
         assert!(sla_with_changes(&s, &[ch("resolved_disputed", T0 + 5)], T0 + 9, "resolved_disputed").stopped);
         assert!(!sla_with_changes(&s, &[ch("in_progress", T0 + 5)], T0 + 9, "in_progress").stopped);
         assert!(!sla_at(&s, T0 + 9).stopped);
+    }
+
+    #[test]
+    fn ac_006_123_rejected_is_a_closed_span() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("in_progress", T0 + 100), ch("rejected", T0 + 200)];
+        for now in [T0 + 200, T0 + 300, T0 + 99_999] {
+            let sla = sla_with_changes(&s, &changes, now, "rejected");
+            assert_eq!(sla.elapsed_seconds, 200, "frozen while rejected at {now}");
+        }
+    }
+
+    #[test]
+    fn ac_006_123_stopped_while_rejected() {
+        let s = script("INC0000001", "P1", T0);
+        let rejected = [ch("rejected", s.pause_start + 10)];
+        let sla = sla_with_changes(&s, &rejected, s.pause_start + 20, "rejected");
+        assert!(sla.stopped);
+        assert_eq!(sla.paused_note, None, "no paused note while stopped");
+    }
+
+    #[test]
+    fn ac_006_123_reopened_after_rejected_resumes() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("rejected", T0 + 200), ch("reopened", T0 + 1200)];
+        let sla = sla_with_changes(&s, &changes, T0 + 1300, "reopened");
+        assert_eq!(sla.elapsed_seconds, 200 + 100);
+        assert!(!sla.stopped);
     }
 }

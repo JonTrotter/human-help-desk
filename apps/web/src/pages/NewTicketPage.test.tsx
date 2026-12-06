@@ -527,7 +527,7 @@ describe('State stepper on Ticket Detail (CHG-048)', () => {
     })
     renderAt('/tickets/INC0000042')
     await screen.findByRole('heading', { level: 1, name: TICKET.summary })
-    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('rejected')
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent("Won't Do · Lovingly")
     expect(screen.queryByRole('list', { name: 'Ticket progress' })).not.toBeInTheDocument()
   })
 

@@ -589,6 +589,13 @@ describe('Ticket Activity: state changes (CHG-050)', () => {
     expect(entry.querySelector('button, img')).toBeNull()
   })
 
+  it('AC-006-124 a change to rejected shows its label', () => {
+    renderWith([], [change(1, { actorName: 'Andy Agent', to: 'rejected' })], [])
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent(
+      "State changed: New → Won't Do · Lovingly. Andy Agent · Agent · 2026-12-01 09:14 UTC",
+    )
+  })
+
   it('AC-006-118 no name shows only the role', () => {
     renderWith([], [change(1, { actorRole: 'requester', from: 'resolved', to: 'reopened' })], [])
     expect(screen.getByTestId('activity-entry')).toHaveTextContent('State changed: Resolved → Reopened Anyway. Requester · 2026-12-01 09:14 UTC')
