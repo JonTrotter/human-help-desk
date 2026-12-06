@@ -28,7 +28,7 @@ const fn col(table: &'static str, column: &'static str, exported: bool, erase: E
     SubjectColumn { table, column, exported, erase }
 }
 
-pub const SUBJECT_COLUMNS: [SubjectColumn; 20] = [
+pub const SUBJECT_COLUMNS: [SubjectColumn; 21] = [
     col("auth_session", "subject", true, Erase::Delete),
     col("account_type", "subject", true, Erase::Delete),
     col("account_type_change", "subject", true, Erase::Keep),
@@ -52,4 +52,6 @@ pub const SUBJECT_COLUMNS: [SubjectColumn; 20] = [
     col("agent_access_change", "admin_subject", true, Erase::Keep),
     // CHG-050 (AC-003-41, AC-003-45 as modified): changes the account made are exported; erasure anonymizes them.
     col("ticket_state_change", "actor_subject", true, Erase::Anonymize),
+    // CHG-051 (AC-003-41, AC-003-45 as modified): read marks are exported and deleted.
+    col("notification_read", "subject", true, Erase::Delete),
 ];

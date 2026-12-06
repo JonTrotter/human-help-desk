@@ -361,3 +361,15 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-014-9 (CHG-051): /notifications signed out lands on Sign in, which stays axe-clean. The signed-in states
+// (unread, read and empty) are checked in notifications.spec.ts.
+for (const theme of THEMES) {
+  test(`AC-014-9: /notifications signed out has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.goto('/notifications')
+    await expect(page).toHaveURL(/\/sign-in\?returnTo=%2Fnotifications$/)
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  })
+}

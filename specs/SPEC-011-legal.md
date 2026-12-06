@@ -240,3 +240,7 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 ## Modified by CHG-050
 
 - **AC-011-5** (modified): the "We also store what you write and when" statement adds "and when you change a ticket's state", and the Tickets and replies visibility statement adds "When you change a ticket's state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name." Test: `lib/legal-content.test.ts`: `AC-011-5 the policy mentions state changes and who sees them`.
+
+## Modified by CHG-051
+
+- **AC-011-5** (modified): the Privacy Policy says, in `what-we-store`, that notifications are shown for 30 days, aren't stored, and that read marks are stored with their time; in `who-can-see-it`, "Notifications: only you. They say what happened and to which ticket, never who did it."; in `retention`, "Which notifications you've read: 30 days."; and in `your-choices`, that the download includes which notifications you've read and deletion removes that record at once. `other-companies` and `cookies` don't change. Test: `AC-011-5 the policy says what notifications are, who sees them and how long read marks are kept`.
