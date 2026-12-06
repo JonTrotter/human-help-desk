@@ -309,3 +309,12 @@ describe('Issue #111 the copied chat summary in the legal text', () => {
     expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
   })
 })
+
+describe('CHG-045 This fixed it in the legal text', () => {
+  it('AC-011-5 the Privacy Policy says This fixed it counts as a yes', () => {
+    const cookies = sectionText(LEGAL_DOCUMENTS.privacy, 'cookies')
+    expect(cookies).toContain(
+      'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+    )
+  })
+})

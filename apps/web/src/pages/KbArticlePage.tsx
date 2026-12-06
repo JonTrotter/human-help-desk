@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { canEditKb } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { fetchArticle, NotFoundError, sendFeedback, type KbArticleDetail } from '@/lib/kb-api'
+import { readAnswer, rememberAnswer } from '@/lib/kb-feedback'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: KbArticleDetail }
 
@@ -28,26 +29,6 @@ const paragraphs = (text: string) =>
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-
-/** This device's answer to "Was this helpful?" (AC-001-28). The server doesn't deduplicate (Q182). */
-const feedbackKey = (number: string) => `hhd.kb.feedback.${number}`
-
-function readAnswer(number: string) {
-  try {
-    const value = localStorage.getItem(feedbackKey(number))
-    return value === 'yes' || value === 'no' ? value : null
-  } catch {
-    return null
-  }
-}
-
-function rememberAnswer(number: string, helpful: boolean) {
-  try {
-    localStorage.setItem(feedbackKey(number), helpful ? 'yes' : 'no')
-  } catch {
-    // Storage is unavailable (private mode, quota). The thank-you line still shows for this visit.
-  }
-}
 
 function Feedback({ number }: { number: string }) {
   const labelId = useId()

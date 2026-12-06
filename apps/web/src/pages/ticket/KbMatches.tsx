@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { fetchMatches, MATCH_MIN_CHARS, type KbArticle } from '@/lib/kb-api'
+import { Button } from '@/components/ui/button'
+import { fetchMatches, MATCH_MIN_CHARS, sendFeedback, type KbArticle } from '@/lib/kb-api'
 import { KB_CATEGORIES } from '@/lib/kb-editor-api'
+import { readAnswer, rememberAnswer } from '@/lib/kb-feedback'
 
 /** Timing (AC-001-61): 600 ms after the summary stops changing. */
 export const MATCH_DEBOUNCE_MS = 600
@@ -16,8 +18,18 @@ const categoryName = (slug: string) => KB_CATEGORIES.find((c) => c.slug === slug
  * "From the Knowledge Base" on Submit a Ticket (CHG-039, AC-001-61). Sends only the trimmed summary, without
  * cookies, and shows up to 3 published articles that match it. It never changes the form or holds up submitting,
  * and it isn't rendered at all when there's nothing to show.
+ *
+ * Each article has "This fixed it" (CHG-045, AC-001-72, AC-001-73): a press counts as a yes on the article's
+ * "Was this helpful?" count, once per device (the same memory as the article page), and sends nothing from the form.
+ * `onFixed` gets the article and whether this press sent the vote.
  */
-export function KbMatches({ summary }: { summary: string }) {
+export function KbMatches({
+  summary,
+  onFixed,
+}: {
+  summary: string
+  onFixed?: (article: KbArticle, voted: boolean) => void
+}) {
   const headingId = useId()
   const trimmed = summary.trim()
   const length = [...trimmed].length
@@ -60,6 +72,34 @@ export function KbMatches({ summary }: { summary: string }) {
   const articles = (ready && answers.get(trimmed)) || []
   const count = articles.length
 
+  // AC-001-72, AC-001-73: one press at a time; a failure shows an alert under that article only.
+  const [recording, setRecording] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const pressing = useRef(false)
+
+  async function fixedIt(article: KbArticle) {
+    if (pressing.current) return
+    setFailed(null)
+    if (readAnswer(article.number) !== null) {
+      onFixed?.(article, false)
+      return
+    }
+    pressing.current = true
+    setRecording(article.number)
+    try {
+      // Only the article number and `{ helpful: true }`: nothing from the draft leaves the browser.
+      await sendFeedback(article.number, true)
+    } catch {
+      setFailed(article.number)
+      return
+    } finally {
+      pressing.current = false
+      setRecording(null)
+    }
+    rememberAnswer(article.number, true)
+    onFixed?.(article, true)
+  }
+
   return (
     <>
       <p role="status" className="sr-only">
@@ -86,6 +126,19 @@ export function KbMatches({ summary }: { summary: string }) {
                 </a>
                 <p className="text-caption text-muted-foreground">{categoryName(a.category)}</p>
                 <p className="text-small">{a.summary}</p>
+                {onFixed && (
+                  <div className="space-y-2 pt-1">
+                    <Button type="button" variant="secondary" disabled={recording !== null} onClick={() => void fixedIt(a)}>
+                      {recording === a.number ? 'Recording…' : 'This fixed it'}
+                      <span className="sr-only">: {a.title}</span>
+                    </Button>
+                    {failed === a.number && (
+                      <p role="alert" className="text-small text-danger">
+                        We couldn’t record that. Check your connection and try again.
+                      </p>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
