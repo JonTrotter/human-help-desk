@@ -265,20 +265,31 @@ enum Outcome {
     Own,
     NotFound,
     Conflict,
+    SignedOut,
 }
 
-/// The target's subject by `id`, under its advisory lock (AC-003-32's), or `None` if there's no such row.
-async fn lock_target(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64) -> Result<Option<String>, sqlx::Error> {
-    let subject: Option<String> = sqlx::query_scalar("SELECT subject FROM account_type WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?;
+/// The target's subject by `id`, under its advisory lock (AC-003-32's), or `None` if there's no such row. With
+/// `also`, that subject's lock is taken too; both are taken in subject order, so two Admins revoking each other
+/// can't deadlock.
+///
+/// The row is read again once the locks are held: an erasure (AC-003-45) takes the same lock, so one that ran
+/// between the first read and the lock has committed by now, and the account is gone. Without this, a revoke
+/// would insert an `agent_revocation` row for an erased account (AC-003-58, #142).
+async fn lock_target(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64, also: Option<&str>) -> Result<Option<String>, sqlx::Error> {
+    const BY_ID: &str = "SELECT subject FROM account_type WHERE id = $1";
+    let subject: Option<String> = sqlx::query_scalar(BY_ID).bind(id).fetch_optional(&mut **tx).await?;
     let Some(subject) = subject else { return Ok(None) };
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('account_type:' || $1, 0))")
-        .bind(&subject)
-        .execute(&mut **tx)
-        .await?;
-    Ok(Some(subject))
+    let mut subjects: Vec<&str> = std::iter::once(subject.as_str()).chain(also).collect();
+    subjects.sort_unstable();
+    subjects.dedup();
+    for s in subjects {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('account_type:' || $1, 0))")
+            .bind(s)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let locked: Option<String> = sqlx::query_scalar(BY_ID).bind(id).fetch_optional(&mut **tx).await?;
+    Ok(locked.filter(|s| *s == subject))
 }
 
 async fn is_own(pool: &PgPool, admin: &str, id: i64) -> Result<bool, sqlx::Error> {
@@ -299,7 +310,16 @@ async fn do_revoke(pool: &PgPool, admin: &CurrentUser, id: i64, reason: &str) ->
         return Ok(Outcome::Own);
     }
     let mut tx = pool.begin().await?;
-    let Some(subject) = lock_target(&mut tx, id).await? else { return Ok(Outcome::NotFound) };
+    let Some(subject) = lock_target(&mut tx, id, Some(&admin.subject)).await? else { return Ok(Outcome::NotFound) };
+    // The Admin's own lock is held too: an erasure of the Admin that committed while this waited has deleted
+    // their sessions, and this must not then write their subject into `revoked_by_subject` (AC-003-45).
+    let signed_in: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM auth_session WHERE subject = $1)")
+        .bind(&admin.subject)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !signed_in {
+        return Ok(Outcome::SignedOut);
+    }
     let inserted = sqlx::query(
         "INSERT INTO agent_revocation (subject, reason, revoked_by_subject, revoked_by_name) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (subject) DO NOTHING",
@@ -337,7 +357,7 @@ async fn do_restore(pool: &PgPool, admin: &CurrentUser, id: i64) -> Result<Outco
         return Ok(Outcome::Own);
     }
     let mut tx = pool.begin().await?;
-    let Some(subject) = lock_target(&mut tx, id).await? else { return Ok(Outcome::NotFound) };
+    let Some(subject) = lock_target(&mut tx, id, None).await? else { return Ok(Outcome::NotFound) };
     let deleted = sqlx::query("DELETE FROM agent_revocation WHERE subject = $1").bind(&subject).execute(&mut *tx).await?.rows_affected();
     if deleted == 0 {
         return Ok(Outcome::NotFound);
@@ -380,6 +400,7 @@ pub async fn revoke(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Bod
         Ok(Outcome::Own) => json_error(StatusCode::CONFLICT, OWN),
         Ok(Outcome::NotFound) => json_error(StatusCode::NOT_FOUND, "No account with that ID."),
         Ok(Outcome::Conflict) => json_error(StatusCode::CONFLICT, "Agent is already turned off for this account."),
+        Ok(Outcome::SignedOut) => not_signed_in(),
         Err(e) => {
             tracing::error!(error = %e, "agent revoke failed");
             json_error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE)
@@ -408,6 +429,7 @@ pub async fn restore(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Bo
         }
         Ok(Outcome::Own) => json_error(StatusCode::CONFLICT, OWN),
         Ok(Outcome::NotFound | Outcome::Conflict) => json_error(StatusCode::NOT_FOUND, "Agent isn't turned off for this account."),
+        Ok(Outcome::SignedOut) => not_signed_in(),
         Err(e) => {
             tracing::error!(error = %e, "agent restore failed");
             json_error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE)
