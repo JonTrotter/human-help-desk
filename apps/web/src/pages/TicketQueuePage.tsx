@@ -15,6 +15,8 @@ import {
   QUEUE_SHOWS,
   QUEUE_SORTS,
   QUEUE_TABS,
+  QUEUE_PRIORITIES,
+  QUEUE_TYPES,
   SignedOutError,
   showParams,
   DELETED_TEXT,
@@ -22,7 +24,9 @@ import {
   type QueuePage,
   type QueueShow,
   type QueueSort,
+  type QueuePriority,
   type QueueTab,
+  type QueueType,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/use-me'
@@ -32,6 +36,9 @@ import { StateWithBadge } from '@/pages/ticket/TicketBadge'
 /** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
 const DESKTOP = '(min-width: 1024px)'
 const MAX_PAGE = 100_000
+/** A queue menu: full width on its own line on a phone, its natural width in the row from `sm` (AC-006-129). */
+const MENU =
+  'h-[var(--layout-control-height)] min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex-none'
 
 function useIsDesktop() {
   const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -51,7 +58,8 @@ type Load = { status: 'loading' } | { status: 'error' } | { status: 'signed-out'
 
 /**
  * The URL is untrusted: unknown tabs fall back to Open, unknown shows to All tickets (AC-006-89), unknown sorts to
- * Newest first (AC-006-107), bad pages to 1, and `q` is cleaned like the KB's.
+ * Newest first (AC-006-107), unknown types and priorities to All (AC-006-129), bad pages to 1, and `q` is cleaned
+ * like the KB's.
  */
 function readParams(params: URLSearchParams) {
   const rawTab = params.get('tab')
@@ -63,15 +71,24 @@ function readParams(params: URLSearchParams) {
   const show: QueueShow = QUEUE_SHOWS.some((s) => s.value === rawShow) ? (rawShow as QueueShow) : 'all'
   const rawSort = params.get('sort')
   const sort: QueueSort = QUEUE_SORTS.some((s) => s.value === rawSort) ? (rawSort as QueueSort) : 'newest'
-  return { tab, q, page, show, sort }
+  const rawType = params.get('type')
+  const type = QUEUE_TYPES.find((t) => t.value === rawType)?.value
+  const rawPriority = params.get('priority')
+  const priority = QUEUE_PRIORITIES.find((p) => p.value === rawPriority)?.value
+  return { tab, q, page, show, sort, type, priority }
 }
 
+/** What the filter and the menus ask for. An `undefined` type or priority is "All" (AC-006-129). */
+type Filters = { q: string; show: QueueShow; sort: QueueSort; type?: QueueType; priority?: QueuePriority }
+
 /** A link that restores the view (AC-006-16). Defaults stay out of the URL. */
-function queueHref({ tab, q, show, sort, page }: { tab: QueueTab; q: string; show: QueueShow; sort: QueueSort; page: number }) {
+function queueHref({ tab, q, show, sort, type, priority, page }: Filters & { tab: QueueTab; page: number }) {
   const params = new URLSearchParams()
   if (tab !== 'open') params.set('tab', tab)
   if (q) params.set('q', q)
   if (show !== 'all') params.set('show', show)
+  if (type) params.set('type', type)
+  if (priority) params.set('priority', priority)
   if (sort !== 'newest') params.set('sort', sort)
   if (page > 1) params.set('page', String(page))
   const search = params.toString()
@@ -261,9 +278,12 @@ export function TicketQueuePage() {
   const filterId = useId()
   const showId = useId()
   const sortId = useId()
+  const typeId = useId()
+  const priorityId = useId()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
-  const { tab, q, page, show, sort } = readParams(params)
+  const { tab, q, page, show, sort, type, priority } = readParams(params)
+  const filters: Filters = { q, show, sort, type, priority }
   const desktop = useIsDesktop()
   const [input, setInput] = useState(q)
   const [shownQuery, setShownQuery] = useState(q)
@@ -272,13 +292,13 @@ export function TicketQueuePage() {
     setShownQuery(q)
     setInput(q)
   }
-  // The filter, Show and Sort menus the page last asked for. React Router commits a navigation in a transition, so a
+  // The filter and the Show, Type, Priority and Sort menus the page last asked for. React Router commits a navigation in a transition, so a
   // handler that runs before it lands (clear the filter, then pick a Show option) would otherwise rebuild the
   // URL from this render's stale `q` or `show` and undo the change.
-  const wanted = useRef({ q, show, sort })
+  const wanted = useRef<Filters>({ q, show, sort, type, priority })
   useEffect(() => {
-    wanted.current = { q, show, sort }
-  }, [q, show, sort])
+    wanted.current = { q, show, sort, type, priority }
+  }, [q, show, sort, type, priority])
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -288,7 +308,7 @@ export function TicketQueuePage() {
   const privateGate = show !== 'private' ? 'fetch' : me === undefined ? 'wait' : me === null ? 'empty' : 'fetch'
 
   useEffect(() => {
-    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${sort}|${reload}|${privateGate}`
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${sort}|${type ?? ''}|${priority ?? ''}|${reload}|${privateGate}`
     if (privateGate !== 'fetch') {
       setLoadingMore(false)
       const view: View = { key, pages: page, items: [], total: 0, counts: { open: 0, resolved: 0, all: 0 } }
@@ -312,7 +332,10 @@ export function TicketQueuePage() {
       let last: QueuePage | undefined
       // Mobile opens `?page=N` by loading pages 1 to N, in order.
       for (let p = from; p <= page; p++) {
-        last = await fetchTicketQueue({ tab, q: q || undefined, page: p, ...showParams(show), sort }, ctrl.signal)
+        last = await fetchTicketQueue(
+          { tab, q: q || undefined, page: p, ...showParams(show), sort, type, priority },
+          ctrl.signal,
+        )
         items = [...items, ...last.tickets]
         if (items.length >= last.total) break
       }
@@ -334,24 +357,19 @@ export function TicketQueuePage() {
       setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
     })
     return () => ctrl.abort()
-  }, [desktop, tab, q, show, sort, page, reload, privateGate])
+  }, [desktop, tab, q, show, sort, type, priority, page, reload, privateGate])
+
+  /**
+   * Applies a change to the filter or a menu, keeping the rest and going back to page 1. A menu applies on change:
+   * it only reloads the list, and focus stays on it (AC-006-89, AC-006-107, AC-006-129, WCAG 3.2.2).
+   */
+  function update(patch: Partial<Filters>, options?: { replace?: boolean }) {
+    wanted.current = { ...wanted.current, ...patch }
+    setParams(new URLSearchParams(queueHref({ ...wanted.current, tab, page: 1 }).split('?')[1] ?? ''), options)
+  }
 
   function setFilter(next: string, options?: { replace?: boolean }) {
-    wanted.current = { ...wanted.current, q: next }
-    const { show: wantedShow, sort: wantedSort } = wanted.current
-    setParams(new URLSearchParams(queueHref({ tab, q: next, show: wantedShow, sort: wantedSort, page: 1 }).split('?')[1] ?? ''), options)
-  }
-
-  /** Applies on change: it only reloads the list, and focus stays on the menu (AC-006-89, WCAG 3.2.2). */
-  function setShow(next: QueueShow) {
-    wanted.current = { ...wanted.current, show: next }
-    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: next, sort: wanted.current.sort, page: 1 }).split('?')[1] ?? ''))
-  }
-
-  /** Applies on change like the Show menu: it only reorders the list, and focus stays on the menu (AC-006-107). */
-  function setSort(next: QueueSort) {
-    wanted.current = { ...wanted.current, sort: next }
-    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: wanted.current.show, sort: next, page: 1 }).split('?')[1] ?? ''))
+    update({ q: next }, options)
   }
 
   function submit(e: FormEvent) {
@@ -406,7 +424,7 @@ export function TicketQueuePage() {
             return (
               <li key={t.value}>
                 <Link
-                  to={queueHref({ tab: t.value, q, show, sort, page: 1 })}
+                  to={queueHref({ ...filters, tab: t.value, page: 1 })}
                   aria-current={current ? 'page' : undefined}
                   className={cn(
                     '-mb-px inline-flex border-b-2 px-3 py-2 text-label',
@@ -421,46 +439,86 @@ export function TicketQueuePage() {
         </ul>
       </nav>
 
-      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-2 lg:flex-row lg:items-center">
-        {me && (
-          // Signed in only (AC-006-89). Signed out, every ticket is public, so there's nothing to choose.
+      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-2">
+        {/* The menu row (AC-006-129): Show, Type, Priority, Sort. It wraps; the filter has its own line below. */}
+        <div data-testid="queue-menus" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+          {me && (
+            // Signed in only (AC-006-89). Signed out, every ticket is public, so there's nothing to choose.
+            <div className="flex items-center gap-2">
+              <label htmlFor={showId} className="text-label">
+                Show
+              </label>
+              <select
+                id={showId}
+                value={show}
+                onChange={(e) => update({ show: e.target.value as QueueShow })}
+                className={MENU}
+              >
+                {QUEUE_SHOWS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {/* Signed in and out (AC-006-129): both filter public rows by columns every row already shows. */}
           <div className="flex items-center gap-2">
-            <label htmlFor={showId} className="text-label">
-              Show
+            <label htmlFor={typeId} className="text-label">
+              Type
             </label>
             <select
-              id={showId}
-              value={show}
-              onChange={(e) => setShow(e.target.value as QueueShow)}
-              className="h-[var(--layout-control-height)] rounded-md border border-input bg-card px-3 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              id={typeId}
+              value={type ?? ''}
+              onChange={(e) => update({ type: QUEUE_TYPES.find((t) => t.value === e.target.value)?.value })}
+              className={MENU}
             >
-              {QUEUE_SHOWS.map((s) => (
+              <option value="">All types</option>
+              {QUEUE_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor={priorityId} className="text-label">
+              Priority
+            </label>
+            <select
+              id={priorityId}
+              value={priority ?? ''}
+              onChange={(e) => update({ priority: QUEUE_PRIORITIES.find((p) => p.value === e.target.value)?.value })}
+              className={MENU}
+            >
+              <option value="">All priorities</option>
+              {QUEUE_PRIORITIES.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {/* Signed in and out (AC-006-107): ordering public rows by public columns is safe. */}
+          <div className="flex items-center gap-2">
+            <label htmlFor={sortId} className="text-label">
+              Sort
+            </label>
+            <select
+              id={sortId}
+              value={sort}
+              onChange={(e) => update({ sort: e.target.value as QueueSort })}
+              className={MENU}
+            >
+              {QUEUE_SORTS.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
               ))}
             </select>
           </div>
-        )}
-        {/* Signed in and out (AC-006-107): ordering public rows by public columns is safe. */}
-        <div className="flex items-center gap-2">
-          <label htmlFor={sortId} className="text-label">
-            Sort
-          </label>
-          <select
-            id={sortId}
-            value={sort}
-            onChange={(e) => setSort(e.target.value as QueueSort)}
-            className="h-[var(--layout-control-height)] rounded-md border border-input bg-card px-3 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {QUEUE_SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
         </div>
-        <div className="flex flex-1 gap-2">
+        <div className="flex gap-2">
           <label htmlFor={filterId} className="sr-only">
             Filter tickets
           </label>
@@ -500,10 +558,20 @@ export function TicketQueuePage() {
           // The signed-out empty state (AC-006-44), filtered or not (AC-006-47).
           <Panel>
             <Mascot testId="queue-empty-mascot" />
-            <p className="text-label">No public tickets yet.</p>
-            <p className="text-small text-muted-foreground">
-              Tickets appear here once they pass review. The humans are keeping a low profile.
-            </p>
+            {type || priority ? (
+              // A filtered empty view (AC-006-130): "yet" would be false.
+              <>
+                <p className="text-label">No matching public tickets.</p>
+                <p className="text-small text-muted-foreground">No public tickets in this tab match these filters.</p>
+              </>
+            ) : (
+              <>
+                <p className="text-label">No public tickets yet.</p>
+                <p className="text-small text-muted-foreground">
+                  Tickets appear here once they pass review. The humans are keeping a low profile.
+                </p>
+              </>
+            )}
             <Button asChild variant="secondary">
               <Link to="/tickets/new">Submit a Ticket</Link>
             </Button>
@@ -514,9 +582,11 @@ export function TicketQueuePage() {
             <p className="text-small text-muted-foreground">
               {q
                 ? `Nothing in this tab matches “${q}”.`
-                : show !== 'all'
-                  ? `No tickets in this tab match “${QUEUE_SHOWS.find((s) => s.value === show)?.label}”.`
-                  : 'Your humans are behaving. Suspicious, but noted.'}
+                : type || priority
+                  ? 'No tickets in this tab match these filters.'
+                  : show !== 'all'
+                    ? `No tickets in this tab match “${QUEUE_SHOWS.find((s) => s.value === show)?.label}”.`
+                    : 'Your humans are behaving. Suspicious, but noted.'}
             </p>
             <Button asChild variant="secondary">
               <Link to="/tickets/new">Submit a Ticket</Link>
@@ -525,7 +595,7 @@ export function TicketQueuePage() {
         ) : view && desktop ? (
           <>
             <TicketTable items={view.items} badge={!!me} />
-            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, show, sort, page: p })} />
+            <Pagination current={page} last={lastPage} href={(p) => queueHref({ ...filters, tab, page: p })} />
           </>
         ) : view ? (
           <>
@@ -535,7 +605,7 @@ export function TicketQueuePage() {
                 <Button
                   variant="secondary"
                   disabled={loadingMore}
-                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, show, sort, page: view.pages + 1 }).split('?')[1]), { replace: true })}
+                  onClick={() => setParams(new URLSearchParams(queueHref({ ...filters, tab, page: view.pages + 1 }).split('?')[1]), { replace: true })}
                 >
                   {loadingMore ? 'Loading…' : 'Load more'}
                 </Button>

@@ -537,8 +537,8 @@ fn ac_006_13_list_query_defaults_and_validation() {
     for repeated in [[("tab", "open"), ("tab", "all")], [("q", "a"), ("q", "b")], [("page", "1"), ("page", "1")]] {
         assert_eq!(
             list_query(&repeated),
-            Err("Send each of tab, q, page, mine, visibility and sort at most once."),
-            "the repeated-parameter message names sort (AC-006-13)"
+            Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            "the repeated-parameter message names sort, type and priority (AC-006-13)"
         );
     }
 }
@@ -834,7 +834,7 @@ fn ac_006_85_visibility_accepts_only_public_or_private_once() {
     }
     assert_eq!(
         list_query(&[("visibility", "public"), ("visibility", "public")]),
-        Err("Send each of tab, q, page, mine, visibility and sort at most once."),
+        Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
         "a repeated visibility"
     );
 }
@@ -861,7 +861,7 @@ fn ac_006_105_sort_accepts_only_newest_oldest_or_priority_once() {
         assert_eq!(list_query(&[("sort", bad)]), Err("Sort by newest, oldest or priority, or leave it out."), "sort={bad:?}");
     }
     for repeated in [[("sort", "oldest"), ("sort", "oldest")], [("sort", "newest"), ("sort", "priority")]] {
-        assert_eq!(list_query(&repeated), Err("Send each of tab, q, page, mine, visibility and sort at most once."));
+        assert_eq!(list_query(&repeated), Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."));
     }
 }
 
@@ -2125,6 +2125,77 @@ fn ac_006_85_every_use_of_the_visibility_bind_is_cast_to_text() {
     for i in uses {
         assert!(sql[i + 2..].starts_with("::text"), "{}", &sql[i..]);
     }
+}
+
+// ---- AC-006-127 ----
+
+#[test]
+fn ac_006_127_type_and_priority_accept_only_known_values_once() {
+    let q = list_query(&[]).unwrap();
+    assert_eq!((q.ticket_type, q.priority), (None, None), "no filter by default");
+    for slug in ["incident", "request", "problem", "change"] {
+        let q = list_query(&[("type", slug)]).unwrap();
+        assert_eq!(q.ticket_type, Some(slug));
+    }
+    for p in ["P1", "P2", "P3", "P4"] {
+        let q = list_query(&[("priority", p)]).unwrap();
+        assert_eq!(q.priority, Some(p));
+    }
+    let q = list_query(&[
+        ("tab", "all"),
+        ("mine", "true"),
+        ("visibility", "public"),
+        ("q", "x"),
+        ("page", "2"),
+        ("sort", "priority"),
+        ("type", "change"),
+        ("priority", "P1"),
+    ])
+    .unwrap();
+    assert_eq!(
+        (q.tab, q.mine, q.visibility, q.q.as_deref(), q.page, q.sort, q.ticket_type, q.priority),
+        (Tab::All, true, Some(Visibility::Public), Some("x"), 2, Sort::Priority, Some("change"), Some("P1")),
+        "combines"
+    );
+    for bad in ["", "Incident", "INCIDENT", " incident", "incident ", "inc", "INC", "service request", "all", "change' OR 1=1 --"] {
+        assert_eq!(
+            list_query(&[("type", bad)]),
+            Err("Set type to incident, request, problem or change, or leave it out."),
+            "type={bad:?}"
+        );
+    }
+    for bad in ["", "p1", "P0", "P5", "1", " P1", "P1 ", "Critical", "P1' OR 1=1 --"] {
+        assert_eq!(
+            list_query(&[("priority", bad)]),
+            Err("Set priority to P1, P2, P3 or P4, or leave it out."),
+            "priority={bad:?}"
+        );
+    }
+    for repeated in [
+        [("type", "change"), ("type", "change")],
+        [("type", "incident"), ("type", "problem")],
+        [("priority", "P1"), ("priority", "P1")],
+        [("priority", "P1"), ("priority", "P2")],
+    ] {
+        assert_eq!(
+            list_query(&repeated),
+            Err("Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            "{repeated:?}"
+        );
+    }
+}
+
+#[test]
+fn ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text() {
+    let sql = list_where();
+    for bind in ["$7", "$8"] {
+        let uses: Vec<usize> = sql.match_indices(bind).map(|(i, _)| i).collect();
+        assert_eq!(uses.len(), 2, "{bind}: {sql}");
+        for i in uses {
+            assert!(sql[i + 2..].starts_with("::text"), "{}", &sql[i..]);
+        }
+    }
+    assert!(!sql.contains("$9") && !sql.contains("$10"), "the tab and paging binds come after: {sql}");
 }
 
 // ---- `is_author` everywhere (issue #91, AC-003-46) ----
