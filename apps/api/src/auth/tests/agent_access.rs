@@ -601,6 +601,39 @@ async fn ac_003_58_revoke_and_switch_race_ends_revoked() {
     .await
 }
 
+/// A revoke that races an account erasure (issue #142): the erasure holds the account's lock and has deleted the
+/// account, the revoke has already read the account by `id` and waits for the lock. Once the erasure commits,
+/// the revoke reads the account again under the lock, finds it gone and answers `404`, leaving no orphan
+/// `agent_revocation` row and no `agent_access_change` row.
+#[tokio::test]
+async fn ac_003_58_revoke_racing_erasure_leaves_no_revocation() {
+    with_harness(ORIGIN, |h| async move {
+        let (_, id) = agent(&h).await;
+        let admin = h.admin().await;
+        let mut tx = h.pool.begin().await.unwrap();
+        crate::account::lock(&mut tx, "user-1").await.unwrap();
+        let eraser: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
+        crate::account::erase::erase(&mut tx, "user-1").await.unwrap();
+        let revoke = h.revoke(&admin, id, "race");
+        tokio::pin!(revoke);
+        let early = tokio::time::timeout(std::time::Duration::from_secs(2), &mut revoke).await;
+        assert!(early.is_err(), "the revoke must wait for the account's lock");
+        let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))")
+            .bind(eraser)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(waiting, 1, "the revoke has read the account and waits on the erasure's lock");
+        tx.commit().await.unwrap();
+        let r = revoke.await;
+        assert_eq!(err(&r), (StatusCode::NOT_FOUND, Some("No account with that ID.")));
+        assert_eq!(h.count("SELECT count(*) FROM agent_revocation").await, 0, "no orphan revocation");
+        assert_eq!(h.count("SELECT count(*) FROM agent_access_change").await, 0);
+        assert_eq!(h.count("SELECT count(*) FROM account_type WHERE subject = 'user-1'").await, 0);
+    })
+    .await
+}
+
 // ---- AC-003-59 ----
 
 #[tokio::test]

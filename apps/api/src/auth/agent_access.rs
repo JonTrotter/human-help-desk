@@ -268,17 +268,20 @@ enum Outcome {
 }
 
 /// The target's subject by `id`, under its advisory lock (AC-003-32's), or `None` if there's no such row.
+///
+/// The row is read again once the lock is held: an erasure (AC-003-45) takes the same lock, so one that ran
+/// between the first read and the lock has committed by now, and the account is gone. Without this, a revoke
+/// would insert an `agent_revocation` row for an erased account (AC-003-58, #142).
 async fn lock_target(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64) -> Result<Option<String>, sqlx::Error> {
-    let subject: Option<String> = sqlx::query_scalar("SELECT subject FROM account_type WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    const BY_ID: &str = "SELECT subject FROM account_type WHERE id = $1";
+    let subject: Option<String> = sqlx::query_scalar(BY_ID).bind(id).fetch_optional(&mut **tx).await?;
     let Some(subject) = subject else { return Ok(None) };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('account_type:' || $1, 0))")
         .bind(&subject)
         .execute(&mut **tx)
         .await?;
-    Ok(Some(subject))
+    let locked: Option<String> = sqlx::query_scalar(BY_ID).bind(id).fetch_optional(&mut **tx).await?;
+    Ok(locked.filter(|s| *s == subject))
 }
 
 async fn is_own(pool: &PgPool, admin: &str, id: i64) -> Result<bool, sqlx::Error> {
