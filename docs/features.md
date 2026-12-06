@@ -60,6 +60,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Self-assignment: an Agent assigns a ticket to themself, takes it over or unassigns it from Details, and filters the queue by Assignee | SPEC-006, AC-006-132 to AC-006-140 (and modified criteria); SPEC-003, AC-003-41, -45, -46; SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Specced |
+| [CHG-058](#chg-058-notifications-for-the-assignee) | Notifications for the assignee: an Agent hears when the requester or another Agent replies to or changes the state of a ticket assigned to them, and when another Agent takes it over | SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -714,6 +715,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none on the server. The browser keeps `hhd.theme` as before; a Settings choice of Light or Dark is kept even when it matches the system.
 - **Tests (planned):** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
 - **Decisions:** Q119, Q124, Q182, Q208, Q209, Q220, Q371, Q451, Q492 to Q496, Q510, Q531 to Q535, Q544 (this change next), Q545 (the menu), Q546 (Settings and the theme choice), Q547 (tests), Q548 (what's left out)
+
+## CHG-058: Notifications for the assignee
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Its build starts only after PR #182 (the CHG-056 build) merges: it reads and extends CHG-056's table, `tickets/assign.rs`, `account/erase.rs` and `lib/legal-content.ts`.
+
+- **Spec:** SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-058-assignee-notifications/`
+- **API (planned):** no new route. `GET /api/notifications` items gain `assigned` and `by` and a new `assignment` kind; `POST /api/notifications/read` accepts `assignment:<id>`
+- **Backend (planned):** `notifications.rs` (three new feed parts, `is_item_id`, `parse_ids`), `tickets/assign.rs` (a take stores `from_subject`), `account/erase.rs`, `account/export.rs`
+- **Frontend (planned):** `pages/NotificationsPage.tsx` (five sentences, the `UserMinus` icon, the empty-state line), `lib/notifications-api.ts`, `lib/legal-content.ts`
+- **Data (planned):** `ticket_assignment_change.from_subject` and its partial index, `notification_read`'s kind check widened (`20261225000001_assignee_notifications.sql`)
+- **Tests (planned):** `notifications/tests.rs` (AC-014-11 to AC-014-14), `tickets/tests/assign.rs` (AC-014-12, AC-006-134), `auth/tests/account.rs` (AC-003-41, -45), `NotificationsPage.test.tsx` and `lib/notifications-api.test.ts` (AC-014-15), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/assignee-notifications.spec.ts` (AC-014-16, with axe in both themes)
+- **Decisions:** Q89, Q154, Q266, Q290, Q371, Q378, Q451, Q485, Q506, Q508, Q509, Q515, Q536, Q537 to Q543, Q549 (this change next), Q550 (which events reach the assignee), Q551 (the feed parts and `from_subject`), Q552 (fields, sentences, export, erasure and the policy), Q553 (tests), Q554 (what's left out)
 
 ## How to keep this current
 
