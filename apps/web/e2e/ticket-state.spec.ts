@@ -41,6 +41,15 @@ async function axeBothThemes(page: Page) {
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme })
     await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
+    // Buttons animate their colors, so wait out every running transition (a reload would lose the conflict alert).
+    // A cancelled transition rejects `finished`, so settle each one and check again until none is left.
+    await expect
+      .poll(() => page.evaluate(async () => {
+        const running = document.getAnimations()
+        await Promise.allSettled(running.map((a) => a.finished))
+        return running.length
+      }))
+      .toBe(0)
     const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
     expect(violations).toEqual([])
   }
