@@ -43,6 +43,8 @@ pub const NOTE_MAX_CHARS: usize = 280;
 pub const OWN_CONTENT: &str = "You can't review your own content.";
 pub const ALREADY_REVIEWED: &str = "This item was already reviewed.";
 /// The `409` for a `make_public` or `take_down` on an item in the wrong state (AC-009-28).
+/// `make_public` on an internal note (AC-006-101, AC-009-28).
+pub const NOTE_NOT_PUBLIC: &str = "Internal notes can't be made public.";
 pub const CHANGED: &str = "This item changed since the page loaded. Reload the page and try again.";
 pub const STALE_KB: &str =
     "A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.";
@@ -99,6 +101,8 @@ pub(crate) struct HeldRow {
     id: String,
     ticket_number: Option<String>,
     item_id: Option<i64>,
+    /// Whether a held reply is an internal note (AC-009-11). `false` for tickets and KB revisions.
+    internal: bool,
     author_subject: String,
     author_name: String,
     created_at: String,
@@ -181,6 +185,8 @@ struct QueueItem {
     article_number: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<i32>,
+    /// A held internal note (AC-009-11, AC-009-15).
+    internal: bool,
     is_own: bool,
     author_name: Option<String>,
     created_at: String,
@@ -213,18 +219,18 @@ async fn fetch_queue(pool: &PgPool, page: u32, subject: &str) -> Result<QueuePag
         "WITH held AS ( \
            SELECT 'ticket' AS kind, 0 AS kind_order, t.number AS id, t.number AS ticket_number, NULL::bigint AS reply_id, \
                   t.author_subject, t.author_name, t.created_at, t.type AS ticket_type, t.summary, t.description, t.affected_name, \
-                  t.affected_role, t.affected_tenure_years, NULL::text AS body \
+                  t.affected_role, t.affected_tenure_years, NULL::text AS body, false AS internal \
            FROM ticket t WHERE t.moderation_status = 'held' \
            UNION ALL \
            SELECT 'reply', 1, r.id::text, r.ticket_number, r.id, r.author_subject, r.author_name, r.created_at, NULL, \
-                  t.summary, NULL, NULL, NULL, NULL::smallint, r.body \
+                  t.summary, NULL, NULL, NULL, NULL::smallint, r.body, r.internal \
            FROM ticket_reply r JOIN ticket t ON t.number = r.ticket_number WHERE r.moderation_status = 'held' \
            UNION ALL \
            SELECT 'kb_revision', 2, k.id::text, NULL, k.id, k.author_subject, k.author_name, k.submitted_at, NULL, \
-                  k.title, NULL, NULL, NULL, NULL::smallint, NULL \
+                  k.title, NULL, NULL, NULL, NULL::smallint, NULL, false \
            FROM kb_revision k WHERE k.status = 'held' \
          ) \
-         SELECT h.kind, h.id, h.ticket_number, h.reply_id AS item_id, h.author_subject, h.author_name, \
+         SELECT h.kind, h.id, h.ticket_number, h.reply_id AS item_id, h.internal, h.author_subject, h.author_name, \
                 to_char(h.created_at AT TIME ZONE 'UTC', {ISO}) AS created_at, h.ticket_type, h.summary, \
                 h.description, h.affected_name, h.affected_role, h.affected_tenure_years, h.body, \
                 v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at \
@@ -377,6 +383,7 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
     QueueItem {
         // Marks what `decide_item` refuses, so it uses the same plain equality (issue #91).
         is_own: r.author_subject == subject,
+        internal: r.internal,
         kind: r.kind,
         id: r.id,
         ticket_number: r.ticket_number,
@@ -552,9 +559,27 @@ async fn decide_item(
         Ok(v) => v,
         Err((field, message)) => return field_error(field, message),
     };
+    // An internal note is never public (AC-006-101): `make_public` on one is a `409` with no decision row, and
+    // an approve publishes it without making it public.
+    let internal = if kind == Kind::Reply {
+        match sqlx::query_scalar::<_, bool>("SELECT internal FROM ticket_reply WHERE id = $1")
+            .bind(reply)
+            .fetch_optional(pool)
+            .await
+        {
+            Ok(Some(i)) => i,
+            Ok(None) => return not_found(),
+            Err(e) => return unavailable(e),
+        }
+    } else {
+        false
+    };
+    if internal && decision == "make_public" {
+        return error(StatusCode::CONFLICT, NOTE_NOT_PUBLIC);
+    }
     // The status each decision moves to, and whether the item ends up public (AC-009-27, AC-009-28).
     let (status, is_public) = match decision {
-        "approve" => ("published", kind != Kind::KbRevision),
+        "approve" => ("published", kind != Kind::KbRevision && !internal),
         "make_public" => ("published", true),
         _ => ("rejected", false),
     };
@@ -605,8 +630,9 @@ async fn write_decision(
         }
         _ => {
             // Each decision's guard and target (AC-009-13, AC-009-27, AC-009-29). `is_public` follows the status:
-            // approve and make_public set it, reject and take_down clear it.
+            // approve and make_public set it, reject and take_down clear it. Never on a note (AC-006-101).
             let table = if kind == Kind::Ticket { "ticket" } else { "ticket_reply" };
+            let public_sql = if kind == Kind::Ticket { "$3" } else { "($3 AND NOT internal)" };
             let guard = match decision {
                 "make_public" => "moderation_status = 'published' AND NOT is_public",
                 "take_down" => "moderation_status = 'published'",
@@ -614,7 +640,7 @@ async fn write_decision(
             };
             let public = status == "published";
             let sql = format!(
-                "UPDATE {table} SET moderation_status = $2, is_public = $3, moderation_decided_at = now() \
+                "UPDATE {table} SET moderation_status = $2, is_public = {public_sql}, moderation_decided_at = now() \
                  WHERE {} AND {guard}",
                 if kind == Kind::Ticket { "number = $1" } else { "id = $1" }
             );

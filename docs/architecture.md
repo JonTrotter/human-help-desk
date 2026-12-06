@@ -119,6 +119,7 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Queue scope:** `tickets::Scope` is `Public` (signed out), `OwnOrPublic` (no staff role), `Own` (`mine=true`), `OwnOrPublished` (Employees) or `All` (Moderators, Admins), bound into `list_where()` as `$1` all, `$2` author, `$3` published, `$4` public.
 - **Caching:** every ticket response, signed-out ones included, carries `Cache-Control: no-store` and `Vary: Cookie`.
 - **Public flag:** `is_public` is set only by the worker for a non-`fake` backend (`policy::public_on_publish`), a Moderator's approve, or `make_public`; `take_down` moves a published item to `rejected`.
+- **Internal notes (CHG-044):** a reply row's audience is the ticket's unless `ticket_reply.internal` is true. A note goes only to readers who pass `CurrentUser::reads_notes` (Moderators, Admins, and Agents who didn't file the ticket) or to its own author, in the same `fetch_replies` statement as the reply rule. Every path that sets `is_public` on a reply writes `… AND NOT internal`, and a `CHECK` backs it up. Notes have their own route (`POST /api/tickets/{number}/notes`) and limit (50), apart from replies (200).
 
 ## Background tasks and rejected text retention (CHG-026)
 

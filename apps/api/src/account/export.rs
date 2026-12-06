@@ -61,7 +61,7 @@ fn sql() -> String {
     );
     let replies = format!(
         "SELECT coalesce(json_agg(json_build_object('id', r.id::text, 'ticketNumber', r.ticket_number, 'body', {b}, \
-           'authorRole', r.author_role, 'moderationStatus', r.moderation_status, 'isPublic', r.is_public, \
+           'authorRole', r.author_role, 'moderationStatus', r.moderation_status, 'isPublic', r.is_public, 'internal', r.internal, \
            'contentDeleted', {rd}, 'createdAt', {c}, 'moderation', {m}) ORDER BY r.created_at, r.id), '[]') \
          FROM ticket_reply r WHERE r.author_subject = $1",
         b = text("r", "body", &rd),

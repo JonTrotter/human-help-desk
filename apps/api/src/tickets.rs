@@ -370,6 +370,8 @@ struct TicketDto {
     replies: Vec<replies::ReplyDto>,
     /// Whether the caller passes `can_reply_to` (AC-006-20).
     can_reply: bool,
+    /// Whether the caller passes `can_add_note` (AC-006-99).
+    can_add_note: bool,
     /// Scripted events due now, in step order (AC-006-33).
     events: Vec<EventDto>,
     sla: SlaDto,
@@ -400,7 +402,9 @@ async fn get_ticket(
     // Replies are read only after the read check passes (AC-006-23).
     // Which replies a reader gets is its own rule, apart from names (AC-006-41 as modified by CHG-032).
     let full_reader = viewer.is_some_and(|u| u.is_author(&row.author_subject) || u.is_staff());
-    let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader).await {
+    // Which notes a reader gets is `reads_notes`, in the same statement (AC-006-99).
+    let reads_notes = viewer.is_some_and(|u| u.reads_notes(&row.author_subject));
+    let mut replies = match replies::fetch_replies(pool, &row.number, viewer, full_reader, reads_notes).await {
         Ok(r) => r,
         Err(e) => return unavailable(e),
     };
@@ -410,6 +414,7 @@ async fn get_ticket(
         Err(e) => return unavailable(e),
     };
     let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
+    let can_add_note = viewer.is_some_and(|u| u.can_add_note(&row.author_subject));
     // The script is computed only after the read check passes (AC-006-33).
     let s = script::script(&row.number, &row.priority, row.created_epoch);
     let events = script::due_events(&s, row.now_epoch)
@@ -443,6 +448,7 @@ async fn get_ticket(
             author_name: shows_author_name(viewer, &row.author_subject).then_some(row.author_name),
             replies,
             can_reply,
+            can_add_note,
             events,
             sla: SlaDto {
                 target_seconds: sla.target_seconds,
@@ -845,6 +851,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/tickets", post(create_ticket).get(list_tickets))
         .route("/api/tickets/{number}", get(get_ticket))
         .route("/api/tickets/{number}/replies", post(replies::create_reply))
+        .route("/api/tickets/{number}/notes", post(replies::create_note))
         .with_state(auth)
 }
 

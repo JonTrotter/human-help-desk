@@ -226,3 +226,6 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 
 ### Issue #111 (2026-12-05): the copied summary while the form is open
 - **AC-011-5** (modified): the Chats bullet in `who-can-see-it` gains one last sentence, so it says that a copied chat summary is sent like a typed one: "While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it." (AC-010-47 already starts both from the copied summary.) Its `updated` date is the build's date (2026-12-05, unchanged). Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says the copied summary is sent for suggested fixes and KB matches while the form is open`.
+
+### CHG-044 (2026-12-06): internal notes
+- **AC-011-5** (modified): the Privacy Policy's `who-can-see-it` section gains an "Internal notes" bullet: Agents can add internal notes to a ticket; the person who filed the ticket doesn't see them unless they're a Moderator or Admin; Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent; notes are never public; they're checked, kept and deleted like replies. Its `updated` date is 2026-12-06. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says who reads internal notes`. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.

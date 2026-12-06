@@ -1627,6 +1627,7 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
                     "contentDeleted",
                     "createdAt",
                     "id",
+                    "internal",
                     "isPublic",
                     "moderation"
                 ]
@@ -2228,6 +2229,417 @@ async fn ac_003_46_own_content_refusals_still_hold_for_a_system_subject() {
         let (status, _, body) = h.post_json(&seed_mod, &path, &json!({ "decision": "uphold" })).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(body["error"], crate::moderation::OWN_CONTENT);
+    })
+    .await
+}
+
+// ---- Internal notes (CHG-044) ----
+
+use super::replies::{MAX_NOTES, NOTE_FORBIDDEN, NOTE_LIMIT_REACHED};
+
+const NOTES_MIGRATION: &str = include_str!("../../../migrations/20261219000001_ticket_internal_notes.sql");
+
+impl H {
+    async fn note_raw(&self, origin: Option<&str>, cookie: Option<&str>, number: &str, body: Vec<u8>) -> (StatusCode, HeaderMap, Value) {
+        let mut req = Request::post(format!("/api/tickets/{number}/notes")).header(header::CONTENT_TYPE, "application/json");
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        self.send(req.body(Body::from(body)).unwrap()).await
+    }
+
+    async fn note(&self, cookie: &str, number: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
+        self.note_raw(Some(ORIGIN), Some(cookie), number, serde_json::to_vec(body).unwrap()).await
+    }
+
+    /// Adds a note and publishes it, as the worker would publish clean text (AC-009-26), and returns its id.
+    async fn published_note(&self, cookie: &str, number: &str, text: &str) -> i64 {
+        let (status, _, b) = self.note(cookie, number, &json!({ "body": text })).await;
+        assert_eq!(status, StatusCode::CREATED, "{b}");
+        let id = b["id"].as_i64().unwrap();
+        sqlx::query("UPDATE ticket_reply SET moderation_status = 'published' WHERE id = $1").bind(id).execute(&self.pool).await.unwrap();
+        id
+    }
+
+    /// A published ticket that anyone can read, with one public reply.
+    async fn public_with_reply(&self, author: &str, reply: &str) -> String {
+        let number = self.file_one(author).await;
+        sqlx::query("UPDATE ticket SET is_public = true WHERE number = $1").bind(&number).execute(&self.pool).await.unwrap();
+        let (status, _, b) = self.reply(author, &number, &json!({ "body": reply })).await;
+        assert_eq!(status, StatusCode::CREATED, "{b}");
+        sqlx::query("UPDATE ticket_reply SET moderation_status = 'published', is_public = true WHERE id = $1")
+            .bind(b["id"].as_i64().unwrap())
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        number
+    }
+
+    async fn note_count(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM ticket_reply WHERE internal").fetch_one(&self.pool).await.unwrap()
+    }
+}
+
+fn texts(body: &Value) -> Vec<String> {
+    body["replies"].as_array().unwrap().iter().map(|r| r["body"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn ac_006_97_existing_replies_are_not_internal() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        sqlx::query("INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role) VALUES ($1, 'old', 'u1', 'Ada Bot', 'requester')")
+            .bind(&number)
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        // Safe to replay (AC-001-18).
+        sqlx::raw_sql(NOTES_MIGRATION).execute(&h.pool).await.unwrap();
+        let internal: bool = sqlx::query_scalar("SELECT internal FROM ticket_reply").fetch_one(&h.pool).await.unwrap();
+        assert!(!internal);
+        let (_, _, b) = h.get(Some(&author), &number).await;
+        assert_eq!(b["replies"][0]["internal"], false);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_97_constraint_rejects_a_public_note() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        let r = sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status, is_public, internal) \
+             VALUES ($1, 'x', 'e1', 'E', 'agent', 'published', true, true)",
+        )
+        .bind(&number)
+        .execute(&h.pool)
+        .await;
+        let err = r.unwrap_err().to_string();
+        assert!(err.contains("ticket_reply_internal_not_public_check"), "{err}");
+    })
+    .await
+}
+
+#[test]
+fn ac_006_98_can_add_note_covers_every_role() {
+    // (roles, is the ticket's author, can add a note)
+    let cases: [(&[&str], bool, bool); 14] = [
+        (&["user"], true, false),
+        (&["user"], false, false),
+        (&["employee"], true, false),
+        (&["employee"], false, true),
+        (&["moderator"], true, false),
+        (&["moderator"], false, false),
+        (&["admin"], true, false),
+        (&["admin"], false, false),
+        (&["moderator", "employee"], true, false),
+        (&["moderator", "employee"], false, true),
+        (&["admin", "employee"], false, true),
+        (&["user", "employee"], false, true),
+        (&[], true, false),
+        (&[], false, false),
+    ];
+    for (roles, own, can) in cases {
+        let author = if own { "s1" } else { "someone-else" };
+        assert_eq!(user_as("s1", roles).can_add_note(author), can, "{roles:?} own={own}");
+    }
+    // A `system:` subject is never the author (AC-003-46).
+    assert!(user_as("system:seed", &["employee"]).can_add_note("system:seed"));
+}
+
+#[test]
+fn ac_006_98_reads_notes_covers_every_role() {
+    // (roles, is the ticket's author, reads notes)
+    let cases: [(&[&str], bool, bool); 14] = [
+        (&["user"], true, false),
+        (&["user"], false, false),
+        (&["employee"], true, false),
+        (&["employee"], false, true),
+        (&["moderator"], true, true),
+        (&["moderator"], false, true),
+        (&["admin"], true, true),
+        (&["admin"], false, true),
+        (&["user", "employee"], true, false),
+        (&["user", "employee"], false, true),
+        (&["moderator", "user"], true, true),
+        (&["admin", "employee"], true, true),
+        (&[], true, false),
+        (&[], false, false),
+    ];
+    for (roles, own, reads) in cases {
+        let author = if own { "s1" } else { "someone-else" };
+        assert_eq!(user_as("s1", roles).reads_notes(author), reads, "{roles:?} own={own}");
+    }
+}
+
+#[tokio::test]
+async fn ac_006_99_requester_user_and_signed_out_never_get_a_note() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let other = h.session("u2", "Bea Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.public_with_reply(&author, "visible reply").await;
+        h.published_note(&agent, &number, "secret-note-text").await;
+        for cookie in [Some(author.as_str()), Some(other.as_str()), None] {
+            let (status, _, b) = h.get(cookie, &number).await;
+            assert_eq!(status, StatusCode::OK, "{b}");
+            assert_eq!(texts(&b), vec!["visible reply"], "{cookie:?}");
+            let raw = b.to_string();
+            assert!(!raw.contains("secret-note-text"), "{cookie:?}: {raw}");
+            assert!(b["replies"].as_array().unwrap().iter().all(|r| r["internal"] == false));
+            assert_eq!(b["canAddNote"], false);
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_99_requester_who_becomes_an_agent_still_gets_no_note() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user", "employee"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        h.published_note(&agent, &number, "behind your back").await;
+        let (_, _, b) = h.get(Some(&author), &number).await;
+        assert!(texts(&b).is_empty(), "{b}");
+        assert_eq!(b["canAddNote"], false);
+        assert_eq!(b["canReply"], true);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_99_agents_moderators_and_admins_read_notes() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let agent2 = h.session("e2", "Other Agent", &["employee"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let admin = h.session("a1", "Admin", &["admin"]).await;
+        let number = h.public_with_reply(&author, "visible reply").await;
+        h.published_note(&agent, &number, "a note").await;
+        for cookie in [&agent, &agent2, &moderator, &admin] {
+            let (_, _, b) = h.get(Some(cookie), &number).await;
+            assert_eq!(texts(&b), vec!["visible reply", "a note"], "{cookie}");
+            assert_eq!(b["replies"][1]["internal"], true);
+            assert_eq!(b["replies"][1]["isPublic"], false);
+        }
+        // A Moderator reads notes on a ticket they filed themselves.
+        let mod_author = h.session("m2", "Mod Author", &["moderator", "user"]).await;
+        let own = h.file_one(&mod_author).await;
+        h.published_note(&agent, &own, "about the mod").await;
+        let (_, _, b) = h.get(Some(&mod_author), &own).await;
+        assert_eq!(texts(&b), vec!["about the mod"]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_99_note_author_reads_own_pending_note() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let agent2 = h.session("e2", "Other Agent", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        let (status, _, _) = h.note(&agent, &number, &json!({ "body": "pending note" })).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (_, _, b) = h.get(Some(&agent), &number).await;
+        assert_eq!(texts(&b), vec!["pending note"]);
+        assert_eq!(b["replies"][0]["moderation"], "pending");
+        // Another Agent gets it only once it's published, as a reply (AC-006-23).
+        let (_, _, b) = h.get(Some(&agent2), &number).await;
+        assert!(texts(&b).is_empty(), "{b}");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_99_note_names_follow_the_reply_rule() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let agent2 = h.session("e2", "Other Agent", &["employee"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let number = h.file_one(&author).await;
+        h.published_note(&agent, &number, "named?").await;
+        for (cookie, name) in [(&agent, json!("Agent Bot")), (&agent2, Value::Null), (&moderator, json!("Agent Bot"))] {
+            let (_, _, b) = h.get(Some(cookie), &number).await;
+            assert_eq!(b["replies"][0]["authorName"], name, "{cookie}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_99_can_add_note_in_the_response() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let mod_agent = h.session("m2", "Mod Agent", &["moderator", "employee"]).await;
+        let number = h.file_one(&author).await;
+        for (cookie, can) in [(&author, false), (&agent, true), (&moderator, false), (&mod_agent, true)] {
+            let (_, _, b) = h.get(Some(cookie), &number).await;
+            assert_eq!(b["canAddNote"], can, "{cookie}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_note_returns_201_internal() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        let (status, headers, b) = h.note(&agent, &number, &json!({ "body": "  The human is not fine.  " })).await;
+        assert_eq!(status, StatusCode::CREATED, "{b}");
+        assert_eq!(headers[header::LOCATION], format!("/api/tickets/{number}").as_str());
+        assert_private(&headers);
+        assert_eq!(b["body"], "The human is not fine.");
+        assert_eq!(b["internal"], true);
+        assert_eq!(b["authorRole"], "agent");
+        assert_eq!(b["moderation"], "pending");
+        assert_eq!(b["isPublic"], false);
+        assert_eq!(h.note_count().await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_only_agents_who_didnt_file_it_add_notes() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent_author = h.session("e9", "Agent Author", &["employee"]).await;
+        let other_user = h.session("u2", "Bea Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        let admin = h.session("a1", "Admin", &["admin"]).await;
+        let number = h.public_with_reply(&author, "r").await;
+        let own = h.file_one(&agent_author).await;
+        for (cookie, n) in [(&author, &number), (&other_user, &number), (&moderator, &number), (&admin, &number), (&agent_author, &own)] {
+            let (status, headers, b) = h.note(cookie, n, &json!({ "body": "x" })).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{cookie}: {b}");
+            assert_eq!(b, json!({ "error": NOTE_FORBIDDEN }));
+            assert_private(&headers);
+        }
+        assert_eq!(NOTE_FORBIDDEN, "Your account can't add internal notes to this ticket. Only Agents who didn't file it can.");
+        // AC-006-21's earlier steps first: origin, session, readable ticket.
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let body = serde_json::to_vec(&json!({ "body": "x" })).unwrap();
+        assert_eq!(h.note_raw(Some("http://evil.test"), Some(&agent), &number, body.clone()).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.note_raw(Some(ORIGIN), None, &number, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        let private = h.file_one(&author).await;
+        assert_eq!(h.note(&other_user, &private, &json!({ "body": "x" })).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(h.note(&agent, "INC9999999", &json!({ "body": "x" })).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(h.note_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_note_takes_only_body() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        for body in [json!({ "body": "x", "internal": false }), json!({ "body": "x", "authorRole": "requester" }), json!(["x"])] {
+            let (status, _, b) = h.note(&agent, &number, &body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {b}");
+        }
+        let (status, _, b) = h.note(&agent, &number, &json!({ "body": "   " })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(b["field"], "body");
+        assert_eq!(h.note_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_replies_route_rejects_an_internal_field() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        let (status, _, b) = h.reply(&agent, &number, &json!({ "body": "x", "internal": true })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{b}");
+        assert_eq!(h.reply_count().await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_the_51st_note_is_409() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, internal) \
+             SELECT $1, 'n' || g, 'e1', 'Agent Bot', 'agent', true FROM generate_series(1, $2 - 1) g",
+        )
+        .bind(&number)
+        .bind(MAX_NOTES as i32)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(h.note(&agent, &number, &json!({ "body": "the 50th" })).await.0, StatusCode::CREATED);
+        let (status, headers, b) = h.note(&agent, &number, &json!({ "body": "the 51st" })).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(b, json!({ "error": NOTE_LIMIT_REACHED }));
+        assert_eq!(NOTE_LIMIT_REACHED, "This ticket has reached 50 internal notes.");
+        assert_private(&headers);
+        assert_eq!(h.note_count().await, 50);
+        // Replies still go through.
+        assert_eq!(h.reply(&agent, &number, &json!({ "body": "a reply" })).await.0, StatusCode::CREATED);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_notes_never_count_toward_the_requesters_200() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let number = h.file_one(&author).await;
+        sqlx::query(
+            "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, internal) \
+             SELECT $1, 'r' || g, 'u1', 'Ada Bot', 'requester', false FROM generate_series(1, 199) g \
+             UNION ALL SELECT $1, 'n' || g, 'e1', 'Agent Bot', 'agent', true FROM generate_series(1, 50) g",
+        )
+        .bind(&number)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(h.reply(&author, &number, &json!({ "body": "the 200th" })).await.0, StatusCode::CREATED);
+        let (status, _, b) = h.reply(&author, &number, &json!({ "body": "the 201st" })).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(b, json!({ "error": LIMIT_REACHED }));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_100_note_goes_to_the_classifier() {
+    with_h(|h| async move {
+        let author = h.session("u1", "Ada Bot", &["user"]).await;
+        let agent = h.session("e1", "Agent Bot", &["employee"]).await;
+        let number = h.file_one(&author).await;
+        let (_, _, b) = h.note(&agent, &number, &json!({ "body": "plain note" })).await;
+        let id = b["id"].as_i64().unwrap();
+        let fake = crate::moderation::classifier::FakeClassifier;
+        crate::moderation::worker::run_once(&h.pool, Some(&fake), std::time::Duration::from_secs(5)).await;
+        let (status, verdicts): (String, i64) = sqlx::query_as(
+            "SELECT r.moderation_status, (SELECT count(*) FROM moderation_verdict v WHERE v.reply_id = r.id) FROM ticket_reply r WHERE r.id = $1",
+        )
+        .bind(id)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!((status.as_str(), verdicts), ("published", 1));
     })
     .await
 }
