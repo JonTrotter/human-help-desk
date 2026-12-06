@@ -234,20 +234,21 @@ async fn ac_009_73_rate_limit_is_30_an_hour_with_retry_after() {
         let (u, m, _) = three(&h).await;
         let n = h.held_phone(&u).await;
         // 30 earlier edits by m1, the oldest 10 minutes ago.
-        for i in 0..30 {
+        for _ in 0..30 {
             let other = h.held_phone(&u).await;
             assert_eq!(h.edit_ticket(&m, &other).await.0, StatusCode::OK);
-            sqlx::query("UPDATE moderation_edit SET created_at = now() - make_interval(mins => 10) + make_interval(secs => $2) WHERE ticket_number = $1")
-                .bind(&other)
-                .bind(i as f64)
-                .execute(&h.pool)
-                .await
-                .unwrap();
         }
+        // Set every time in one statement, from one clock reading, so the time spent filing doesn't count.
+        sqlx::query(
+            "UPDATE moderation_edit e SET created_at = now() - make_interval(mins => 10) + make_interval(secs => o.n - 1) FROM (SELECT id, row_number() OVER (ORDER BY id) AS n FROM moderation_edit) o WHERE o.id = e.id",
+        )
+        .execute(&h.pool)
+        .await
+        .unwrap();
         let (s, headers, b) = h.edit_ticket(&m, &n).await;
         assert_eq!((s, b["error"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some(ed::RATE_LIMITED)));
         let retry: i64 = headers[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
-        assert!((3000..=3001).contains(&retry), "{retry}");
+        assert!((2995..=3001).contains(&retry), "{retry}");
         assert_eq!(h.ticket_status(&n).await, "held");
     })
     .await

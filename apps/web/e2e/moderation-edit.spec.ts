@@ -150,7 +150,7 @@ test('AC-009-82 a moderator redacts and publishes a ticket', async ({ page }) =>
   // Removing the number without a marker isn't a redaction.
   await description.fill(`${BASE} Call me on `)
   await card.getByRole('button', { name: 'Publish Edit' }).click()
-  await expect(card.getByText(NOT_REDACTION)).toBeVisible()
+  await expect(card.getByText(NOT_REDACTION, { exact: true })).toBeVisible()
   await expect(description).toHaveAttribute('aria-invalid', 'true')
   await expect(description).toBeFocused()
   await description.fill(`${BASE} Call me on [removed]`)
