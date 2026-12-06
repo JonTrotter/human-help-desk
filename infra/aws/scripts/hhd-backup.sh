@@ -1,6 +1,8 @@
 #!/bin/bash
 # hhd-backup daily|shutdown|check|restore (AC-012-26 to AC-012-28). Runs on the instance, as the instance role.
-# Needs BACKUP_BUCKET. Exit codes: 3 one database has data, 4 restore failed, 5 dump missing or unreadable.
+# Needs BACKUP_BUCKET. Exit codes: 3 one database has data, 4 restore failed, 5 dump missing or unreadable,
+# 6 db or db-init not ready, 7 an emptiness check failed, 8 listing the dumps failed. restore fails closed: a check
+# it can't answer never counts as "has data" or "no dump".
 set -euo pipefail
 mode="${1:?usage: hhd-backup daily|shutdown|check|restore}"
 bucket="${BACKUP_BUCKET:?BACKUP_BUCKET is not set}"
@@ -41,24 +43,65 @@ check() {
   echo "hhd-backup: both shutdown dumps are readable"
 }
 
-hhd_empty() { [ "$(psql_q hhd "SELECT pg_catalog.to_regclass('public._sqlx_migrations') IS NULL")" = "t" ]; }
-kc_empty() { [ "$(psql_q keycloak "SELECT pg_catalog.count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'")" = "0" ]; }
+# Waits (bounded) until the db container accepts connections and this task's db-init has exited 0, so the emptiness
+# checks never run against a Postgres that is still starting or a database db-init hasn't created yet.
+wait_db() {
+  local deadline=$((SECONDS + ${HHD_DB_WAIT_SECONDS:-600})) c task init
+  while :; do
+    c="$(cid || true)"
+    if [ -n "$c" ] && docker exec "$c" pg_isready -U hhd -d hhd >/dev/null 2>>"$errlog"; then
+      task="$(docker inspect -f '{{index .Config.Labels "com.amazonaws.ecs.task-arn"}}' "$c" 2>>"$errlog" || true)"
+      init=""
+      if [ -n "$task" ]; then
+        init="$(docker ps -a --filter "label=com.amazonaws.ecs.container-name=db-init" --filter "label=com.amazonaws.ecs.task-arn=$task" --format '{{.Status}}' 2>>"$errlog" | head -n1 || true)"
+      fi
+      case "$init" in
+        "Exited (0)"*) echo "hhd-backup: db is accepting connections and db-init has finished"; return 0 ;;
+        "Exited ("*) echo "HHD_DB_NOT_READY: db-init failed ($init); restoring nothing" >&2; exit 6 ;;
+      esac
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "HHD_DB_NOT_READY: db isn't accepting connections or db-init hasn't exited 0 after ${HHD_DB_WAIT_SECONDS:-600}s; restoring nothing" >&2; exit 6
+    fi
+    sleep "${HHD_DB_WAIT_INTERVAL:-5}"
+  done
+}
 
-# Prints "<prefix> <LastModified>" for the newest complete dump set, or nothing.
+# Sets $empty to 1 or 0. Only a successful query with a known answer counts; anything else fails closed (exit 7).
+check_empty() {
+  local db="$1" sql="$2" yes="$3" no="$4" out
+  if ! out="$(psql_q "$db" "$sql" 2>>"$errlog")"; then
+    echo "HHD_DB_QUERY_FAILED: couldn't check whether $db is empty (details: $errlog on the instance); restoring nothing" >&2; exit 7
+  fi
+  if [ "$out" = "$yes" ]; then empty=1
+  elif [[ "$out" =~ $no ]]; then empty=0
+  else echo "HHD_DB_QUERY_FAILED: unexpected answer checking whether $db is empty; restoring nothing" >&2; exit 7
+  fi
+}
+
+# Runs one listing; any error fails closed (exit 8) instead of looking like "no dump".
+list_q() {
+  if ! aws s3api list-objects-v2 --bucket "$bucket" "$@" --output text 2>>"$errlog"; then
+    echo "HHD_LIST_FAILED: couldn't list s3://$bucket ($*) (details: $errlog on the instance); restoring nothing" >&2; exit 8
+  fi
+}
+
+# Sets $set_prefix and $set_when to the newest complete dump set, or both to "".
 newest() {
-  local shut daily_prefix daily
-  shut="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix shutdown/latest/hhd.dump --query 'Contents[0].LastModified' --output text 2>/dev/null || true)"
-  daily_prefix="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix daily/ --delimiter / --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null | tr '\t' '\n' | grep -v '^None$' | sort | tail -n1 || true)"
-  daily=""
+  local shut daily_out daily_prefix daily=""
+  shut="$(list_q --prefix shutdown/latest/hhd.dump --query 'Contents[0].LastModified')" || exit $?
+  daily_out="$(list_q --prefix daily/ --delimiter / --query 'CommonPrefixes[].Prefix')" || exit $?
+  daily_prefix="$(printf '%s\n' "$daily_out" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' | sort | tail -n1 || true)"
   if [ -n "$daily_prefix" ]; then
-    daily="$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "${daily_prefix}hhd.dump" --query 'Contents[0].LastModified' --output text 2>/dev/null || true)"
+    daily="$(list_q --prefix "${daily_prefix}hhd.dump" --query 'Contents[0].LastModified')" || exit $?
   fi
   [ "$shut" = "None" ] && shut=""
   [ "$daily" = "None" ] && daily=""
+  set_prefix=""; set_when=""
   if [ -n "$shut" ] && { [ -z "$daily" ] || [[ "$shut" > "$daily" ]]; }; then
-    echo "shutdown/latest $shut"
+    set_prefix="shutdown/latest"; set_when="$shut"
   elif [ -n "$daily" ]; then
-    echo "${daily_prefix%/} $daily"
+    set_prefix="${daily_prefix%/}"; set_when="$daily"
   fi
 }
 
@@ -75,15 +118,16 @@ SQL
 }
 
 restore() {
-  local he=0 ke=0
-  hhd_empty && he=1
-  kc_empty && ke=1
+  local he ke empty
+  wait_db
+  check_empty hhd "SELECT pg_catalog.to_regclass('public._sqlx_migrations') IS NULL" t '^f$'; he=$empty
+  check_empty keycloak "SELECT pg_catalog.count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'" 0 '^[1-9][0-9]*$'; ke=$empty
   if [ "$he" = 0 ] && [ "$ke" = 0 ]; then echo "hhd-backup: both databases have data; restoring nothing"; return 0; fi
   if [ "$he" != "$ke" ]; then echo "HHD_PARTIAL_DATA: exactly one database has data; restoring nothing" >&2; exit 3; fi
-  local set prefix when
-  set="$(newest)"
-  if [ -z "$set" ]; then echo "no dump found; starting with an empty database"; return 0; fi
-  prefix="${set% *}"; when="${set#* }"
+  local set_prefix set_when prefix when
+  newest
+  if [ -z "$set_prefix" ]; then echo "no dump found; starting with an empty database"; return 0; fi
+  prefix="$set_prefix"; when="$set_when"
   echo "hhd-backup: restoring $prefix from $when"
   for d in "${dbs[@]}"; do
     if ! aws s3 cp "s3://$bucket/$prefix/$d.dump" - | docker exec -i "$(cid)" pg_restore --exit-on-error --single-transaction -U "${owner[$d]}" -d "$d" 2>>"$errlog"; then

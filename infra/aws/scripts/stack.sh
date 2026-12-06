@@ -45,10 +45,17 @@ case "${1:?}" in
     aws ecs wait services-stable --cluster "$cluster" --services keycloak web ;;
   backup|restore)
     id=$(instance_id)
-    if [ "$1" = restore ]; then doc=hhd-restore; params='{}'; else doc=hhd-backup; params="{\"mode\":[\"${2:?}\"]}"; fi
+    if [ "$1" = restore ]; then
+      # The restore's emptiness checks need db running; hhd-backup then waits for pg_isready and db-init (AC-012-28).
+      aws ecs wait services-stable --cluster "$cluster" --services db || { echo "::error::HHD_DB_NOT_STABLE: the db service isn't stable after 10 minutes; restoring nothing"; exit 1; }
+      doc=hhd-restore; params='{}'
+    else doc=hhd-backup; params="{\"mode\":[\"${2:?}\"]}"; fi
     cmd=$(aws ssm send-command --instance-ids "$id" --document-name "$doc" --parameters "$params" --query 'Command.CommandId' --output text)
-    aws ssm wait command-executed --command-id "$cmd" --instance-id "$id" || true
     inv() { aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query "$1" --output text; }
+    # Poll up to the documents' 30-minute timeout; the CLI's command-executed waiter gives up after 100 seconds.
+    for _ in $(seq 1 360); do
+      case "$(inv Status 2>/dev/null || echo Pending)" in Pending|InProgress|Delayed) sleep 5 ;; *) break ;; esac
+    done
     # Only hhd-backup's own status lines reach the log; anything else (a database error quoting a row) stays on the
     # instance in /var/log/hhd-backup.err (AC-012-31).
     { inv StandardOutputContent; inv StandardErrorContent; } | grep -E '^(HHD_[A-Z_]+:|hhd-backup:|no dump found)' || true

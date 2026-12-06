@@ -2,14 +2,23 @@
 # AC-012-27, AC-012-28: hhd-backup with docker and aws stubbed on PATH. State lives in $STUB.
 
 setup() {
-  STUB="$(mktemp -d)"; export STUB BACKUP_BUCKET=b HHD_BACKUP_ERRLOG="$STUB/err"
+  STUB="$(mktemp -d)"; export STUB BACKUP_BUCKET=b HHD_BACKUP_ERRLOG="$STUB/err" HHD_DB_WAIT_SECONDS=1 HHD_DB_WAIT_INTERVAL=0
   mkdir -p "$STUB/bin"
   cat > "$STUB/bin/docker" <<'SH'
 #!/bin/bash
 echo "docker $*" >> "$STUB/log"
-[ "$1" = ps ] && { echo cid; exit 0; }
+if [ "$1" = ps ]; then
+  case "$*" in
+    *db-init*) cat "$STUB/init_status" ;;
+    *) [ -f "$STUB/no_db" ] || echo cid ;;
+  esac
+  exit 0
+fi
+[ "$1" = inspect ] && { echo arn:aws:ecs:task/hhd/1; exit 0; }
 shift 2
 case "$*" in
+  *"pg_isready"*) [ -f "$STUB/not_ready" ] && exit 2; exit 0 ;;
+  *"psql -U"*" -tAc"*) [ -f "$STUB/psql_fail" ] && { echo 'psql: error: connection refused' >&2; exit 2; } ;;&
   *"_sqlx_migrations"*) cat "$STUB/hhd_empty" ;;
   *"pg_tables"*) cat "$STUB/kc_tables" ;;
   *"pg_restore --list"*) cat > /dev/null; [ -f "$STUB/unreadable" ] && exit 1; exit 0 ;;
@@ -22,6 +31,7 @@ SH
   cat > "$STUB/bin/aws" <<'SH'
 #!/bin/bash
 echo "aws $*" >> "$STUB/log"
+[[ "$*" == "s3api list-objects-v2"* ]] && [ -f "$STUB/list_fail" ] && { echo 'An error occurred (SlowDown)' >&2; exit 254; }
 case "$*" in
   *"--prefix shutdown/latest/hhd.dump"*) cat "$STUB/shutdown_time" 2>/dev/null || echo None ;;
   *"--prefix daily/ --delimiter"*) cat "$STUB/daily_prefixes" 2>/dev/null || echo None ;;
@@ -33,7 +43,7 @@ esac
 SH
   chmod +x "$STUB/bin/"*
   export PATH="$STUB/bin:$PATH"
-  echo t > "$STUB/hhd_empty"; echo 0 > "$STUB/kc_tables"
+  echo t > "$STUB/hhd_empty"; echo 0 > "$STUB/kc_tables"; echo "Exited (0) 1 minute ago" > "$STUB/init_status"
   SCRIPT="$BATS_TEST_DIRNAME/../hhd-backup.sh"
 }
 
@@ -83,6 +93,89 @@ teardown() { rm -rf "$STUB"; }
   run "$SCRIPT" restore
   [ "$status" -eq 0 ]
   [[ "$output" == *"no dump found; starting with an empty database"* ]]
+}
+
+@test "ac_012_28_psql_error_fails_closed" {
+  touch "$STUB/psql_fail"
+  run "$SCRIPT" restore
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"HHD_DB_QUERY_FAILED: couldn't check whether hhd is empty"* ]]
+  [[ "$output" != *"both databases have data"* ]]
+  ! grep -q "pg_restore" "$STUB/log"
+  ! grep -q "list-objects-v2" "$STUB/log"
+}
+
+@test "ac_012_28_unexpected_query_answer_fails_closed" {
+  echo "" > "$STUB/kc_tables"
+  run "$SCRIPT" restore
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"HHD_DB_QUERY_FAILED: unexpected answer checking whether keycloak is empty"* ]]
+  [[ "$output" != *"both databases have data"* ]]
+}
+
+@test "ac_012_28_s3_listing_error_fails_closed" {
+  touch "$STUB/list_fail"
+  run "$SCRIPT" restore
+  [ "$status" -eq 8 ]
+  [[ "$output" == *HHD_LIST_FAILED* ]]
+  [[ "$output" != *"no dump found"* ]]
+  [[ "$output" != *SlowDown* ]]
+  ! grep -q "pg_restore" "$STUB/log"
+}
+
+@test "ac_012_28_db_not_running_fails_closed" {
+  touch "$STUB/no_db"
+  run "$SCRIPT" restore
+  [ "$status" -eq 6 ]
+  [[ "$output" == *HHD_DB_NOT_READY* ]]
+  [[ "$output" != *"both databases have data"* ]]
+  ! grep -q -- "-tAc" "$STUB/log"
+}
+
+@test "ac_012_28_db_not_ready_fails_closed" {
+  touch "$STUB/not_ready"
+  run "$SCRIPT" restore
+  [ "$status" -eq 6 ]
+  [[ "$output" == *HHD_DB_NOT_READY* ]]
+  ! grep -q -- "-tAc" "$STUB/log"
+}
+
+@test "ac_012_28_db_init_not_finished_fails_closed" {
+  echo "Up 5 seconds" > "$STUB/init_status"
+  run "$SCRIPT" restore
+  [ "$status" -eq 6 ]
+  [[ "$output" == *"HHD_DB_NOT_READY: db isn't accepting connections or db-init hasn't exited 0"* ]]
+  ! grep -q -- "-tAc" "$STUB/log"
+}
+
+@test "ac_012_28_db_init_failure_fails_closed" {
+  echo "Exited (3) 1 minute ago" > "$STUB/init_status"
+  run "$SCRIPT" restore
+  [ "$status" -eq 6 ]
+  [[ "$output" == *"HHD_DB_NOT_READY: db-init failed"* ]]
+  ! grep -q -- "-tAc" "$STUB/log"
+}
+
+@test "ac_012_28_db_init_checked_in_the_db_task" {
+  run "$SCRIPT" restore
+  [ "$status" -eq 0 ]
+  grep -q -- "--filter label=com.amazonaws.ecs.container-name=db-init --filter label=com.amazonaws.ecs.task-arn=arn:aws:ecs:task/hhd/1" "$STUB/log"
+}
+
+@test "ac_012_28_stack_waits_for_db_before_restore" {
+  cat > "$STUB/bin/aws" <<'SH'
+#!/bin/bash
+echo "aws $*" >> "$STUB/log"
+case "$*" in
+  "ec2 describe-instances"*) echo i-0123456789abcdef0 ;;
+  "ecs wait services-stable --cluster hhd --services db") exit 255 ;;
+esac
+SH
+  chmod +x "$STUB/bin/aws"
+  run "$BATS_TEST_DIRNAME/../stack.sh" restore
+  [ "$status" -eq 1 ]
+  [[ "$output" == *HHD_DB_NOT_STABLE* ]]
+  ! grep -q "ssm send-command" "$STUB/log"
 }
 
 @test "ac_012_28_failed_restore_leaves_database_empty" {
