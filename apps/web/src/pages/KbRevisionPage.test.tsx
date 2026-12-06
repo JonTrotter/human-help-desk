@@ -210,4 +210,34 @@ describe('KbRevisionPage compare and restore', () => {
     document.documentElement.classList.remove('dark')
     await waitFor(() => expect(document.documentElement).not.toHaveClass('dark'))
   })
+
+  it('AC-001-55 a revision number with leading zeros is replaced by the canonical URL', async () => {
+    function Where() {
+      return <p data-testid="where">{useLocation().pathname}</p>
+    }
+    const calls = stub(['employee'], REV)
+    render(
+      <MemoryRouter initialEntries={['/kb/KB0000003/revisions/002']}>
+        <Routes>
+          <Route path="/kb/:number/revisions/:rev" element={<KbRevisionPage />} />
+        </Routes>
+        <Where />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/kb/KB0000003/revisions/2'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Old title' })).toBeInTheDocument()
+    expect(calls.map((c) => c.url).filter((u) => u.includes('/revisions/'))).toEqual(['/api/kb/articles/KB0000003/revisions/2'])
+  })
+
+  it("AC-001-55 a :rev that isn't 1 to 9 digits shows Revision not found, calls nothing and doesn't echo it", async () => {
+    for (const rev of ['abc', '1234567890', '-1', '1.0', '1e3', '%3Cb%3Ex', '%EF%BC%91']) {
+      const calls = stub(['employee'], REV)
+      const { unmount } = renderAt(`/kb/KB0000003/revisions/${rev}`)
+      expect(await screen.findByRole('heading', { name: 'Revision not found' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Back to the article' })).toHaveAttribute('href', '/kb/KB0000003')
+      expect(calls.filter((c) => !c.url.startsWith('/api/me'))).toEqual([])
+      expect(document.body).not.toHaveTextContent(/abc|1234567890|<b>|１/)
+      unmount()
+    }
+  })
 })
