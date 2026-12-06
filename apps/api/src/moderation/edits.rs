@@ -330,21 +330,27 @@ async fn write_edit(
     edit: &Edit,
     user: &CurrentUser,
 ) -> Result<EditWritten, sqlx::Error> {
-    let (table, key, verdict_key) = if kind == Kind::Ticket {
-        ("ticket", "number = $1", "ticket_number = $1")
+    let (table, key, verdict_key, texts) = if kind == Kind::Ticket {
+        ("ticket", "number = $1", "ticket_number = $1", "summary, description")
     } else {
-        ("ticket_reply", "id = $2", "reply_id = $2")
+        ("ticket_reply", "id = $2", "reply_id = $2", "body, ''::text")
     };
     let mut tx = pool.begin().await?;
-    // 1. The row lock, then steps 10 and 11.
-    let status: Option<String> = sqlx::query_scalar(&format!(
-        "SELECT moderation_status FROM {table} WHERE {key} AND ($1::text IS NOT NULL OR $2::bigint IS NOT NULL) FOR UPDATE"
+    // 1. The row lock, then steps 10 and 11. The text is read again under the lock: the redaction check, the stored
+    // original and both hashes used the text read before it, so a change in between is a conflict, never a mix.
+    let locked: Option<(String, String, String)> = sqlx::query_as(&format!(
+        "SELECT moderation_status, {texts} FROM {table} WHERE {key} AND ($1::text IS NOT NULL OR $2::bigint IS NOT NULL) FOR UPDATE"
     ))
     .bind(ticket)
     .bind(reply)
     .fetch_optional(&mut *tx)
     .await?;
-    if status.as_deref() != Some("held") {
+    let unchanged = match (&locked, &item.text) {
+        (Some((_, s, d)), EditedText::Ticket { summary, description }) => s == summary && d == description,
+        (Some((_, b, _)), EditedText::Reply { body }) => b == body,
+        (None, _) => false,
+    };
+    if locked.as_ref().map(|(status, _, _)| status.as_str()) != Some("held") || !unchanged {
         tx.rollback().await?;
         return Ok(EditWritten::NotHeld);
     }

@@ -50,6 +50,8 @@ pub enum Appealability {
 /// The one appealability rule (AC-009-40), used by filing and by Ticket Detail. Only a `rejected` ticket or reply
 /// that was never appealed qualifies; its text must not be deleted yet, and no verdict on it may score
 /// `sexual/minors` at or above `HOLD_CATEGORY`. Any such signal fails closed, whatever rejected the item.
+// The app calls `appealability_with_edit`; this rejection-only form stays for the CHG-027 tests.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn appealability(kind: Kind, status: &str, content_deleted: bool, has_appeal: bool, minors: Option<f64>) -> Appealability {
     appealability_with_edit(kind, status, content_deleted, has_appeal, minors, None)
 }
