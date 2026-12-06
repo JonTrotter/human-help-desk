@@ -396,9 +396,9 @@ async fn ac_006_85_visibility_only_narrows_every_scope() {
                     pairs.extend(v.map(|v| ("visibility", v)));
                     list_query(&pairs).unwrap()
                 };
-                let none = fetch_queue(&h.pool, scope, &query(None)).await.unwrap();
-                let public = fetch_queue(&h.pool, scope, &query(Some("public"))).await.unwrap();
-                let private = fetch_queue(&h.pool, scope, &query(Some("private"))).await.unwrap();
+                let none = fetch_queue(&h.pool, scope, None, &query(None)).await.unwrap();
+                let public = fetch_queue(&h.pool, scope, None, &query(Some("public"))).await.unwrap();
+                let private = fetch_queue(&h.pool, scope, None, &query(Some("private"))).await.unwrap();
                 let (n, pu, pr) = (numbers_for(&none), numbers_for(&public), numbers_for(&private));
                 assert!(pu.iter().all(|x| n.contains(x)), "{scope:?} {tab}: public ⊆ unfiltered");
                 assert!(pr.iter().all(|x| n.contains(x)), "{scope:?} {tab}: private ⊆ unfiltered");
@@ -410,7 +410,7 @@ async fn ac_006_85_visibility_only_narrows_every_scope() {
                 assert_eq!(public.counts.open + private.counts.open, none.counts.open, "{scope:?} {tab}");
             }
         }
-        let everything = fetch_queue(&h.pool, Scope::All, &list_query(&[("tab", "all")]).unwrap()).await.unwrap();
+        let everything = fetch_queue(&h.pool, Scope::All, None, &list_query(&[("tab", "all")]).unwrap()).await.unwrap();
         assert_eq!(everything.total, all.len() as i64);
     })
     .await
@@ -452,7 +452,7 @@ async fn ac_006_85_visibility_filters_rows_total_and_counts() {
         );
         assert_eq!(
             h.list(Some(&ada), "?visibility=public&visibility=public").await.2["error"],
-            "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."
+            "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."
         );
     })
     .await
@@ -509,8 +509,8 @@ async fn ac_006_85_public_filter_uses_the_public_index() {
         let (all, author, published_too, public_too) = Scope::Public.binds();
         let plan: Vec<String> = sqlx::query_scalar(&format!(
             "EXPLAIN SELECT number FROM ticket WHERE {} AND {TAB_WHERE} \
-             ORDER BY created_at DESC, number DESC LIMIT $10 OFFSET $11",
-            list_where()
+             ORDER BY created_at DESC, number DESC LIMIT $11 OFFSET $12",
+            list_where(None)
         ))
         .bind(all)
         .bind(author)
@@ -518,6 +518,7 @@ async fn ac_006_85_public_filter_uses_the_public_index() {
         .bind(public_too)
         .bind(None::<String>)
         .bind("public")
+        .bind(None::<String>)
         .bind(None::<String>)
         .bind(None::<String>)
         .bind("all")
@@ -988,7 +989,7 @@ async fn ac_006_105_sql_in_sort_is_400_before_any_query() {
         }
         let (status, _, body) = h.list(Some(&ada), "?sort=oldest&sort=oldest").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(body["error"], "Send each of tab, q, page, mine, visibility, sort, type and priority at most once.");
+        assert_eq!(body["error"], "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once.");
         // Signed out, mine is still 401 first.
         assert_eq!(h.list(None, "?mine=true&sort=bogus").await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(numbers(&h.list(Some(&ada), "?tab=all").await.2), [mine], "the table is untouched");
@@ -1039,7 +1040,7 @@ async fn all_pages(
         let mut pairs = vec![("tab", tab), ("page", page)];
         pairs.extend(extra.iter().copied());
         pairs.extend(sort.map(|s| ("sort", s)));
-        let p = fetch_queue(pool, scope, &list_query(&pairs).unwrap()).await.unwrap();
+        let p = fetch_queue(pool, scope, None, &list_query(&pairs).unwrap()).await.unwrap();
         sizes.push(p.tickets.len());
         seen.extend(p.tickets.iter().map(|t| t.number.clone()));
         first.get_or_insert((p.total, p.counts.open, p.counts.resolved, p.counts.all));
@@ -1189,11 +1190,11 @@ async fn ac_006_128_type_and_priority_only_narrow_every_scope() {
                         pairs.extend(p.map(|p| ("priority", p)));
                         list_query(&pairs).unwrap()
                     };
-                    let none = fetch_queue(&h.pool, scope, &query(None, None)).await.unwrap();
+                    let none = fetch_queue(&h.pool, scope, None, &query(None, None)).await.unwrap();
                     let n = numbers_for(&none);
                     for t in FILTER_TYPES.map(Some).into_iter().chain([None]) {
                         for p in PRIORITIES.map(Some).into_iter().chain([None]) {
-                            let page = fetch_queue(&h.pool, scope, &query(t, p)).await.unwrap();
+                            let page = fetch_queue(&h.pool, scope, None, &query(t, p)).await.unwrap();
                             let want: Vec<String> = none
                                 .tickets
                                 .iter()
@@ -1225,7 +1226,7 @@ async fn ac_006_128_the_four_values_partition_the_list() {
                     let mut pairs = vec![("tab", tab)];
                     pairs.extend(v.map(|v| (k, v)));
                     let pool = h.pool.clone();
-                    async move { fetch_queue(&pool, scope, &list_query(&pairs).unwrap()).await.unwrap() }
+                    async move { fetch_queue(&pool, scope, None, &list_query(&pairs).unwrap()).await.unwrap() }
                 };
                 let none = fetch("type", None).await;
                 let mut want: Vec<String> = none.tickets.iter().map(|t| t.number.clone()).collect();
@@ -1423,8 +1424,8 @@ async fn ac_006_127_sql_in_type_or_priority_is_400_before_any_query() {
             ("?priority=(SELECT%201)", "Set priority to P1, P2, P3 or P4, or leave it out."),
             ("?priority=", "Set priority to P1, P2, P3 or P4, or leave it out."),
             ("?priority=p1", "Set priority to P1, P2, P3 or P4, or leave it out."),
-            ("?type=change&type=change", "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
-            ("?priority=P1&priority=P2", "Send each of tab, q, page, mine, visibility, sort, type and priority at most once."),
+            ("?type=change&type=change", "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."),
+            ("?priority=P1&priority=P2", "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once."),
         ] {
             for cookie in [Some(ada.as_str()), None] {
                 let (status, headers, body) = h.list(cookie, query).await;
