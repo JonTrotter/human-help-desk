@@ -4,14 +4,13 @@
  * text only, never as HTML and never auto-linked.
  */
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { compareRevisions, type DiffParagraph } from '@/lib/kb-diff'
-import { fetchRevision, fetchRevisions, NotFoundError, REVISION_LABEL, type Revision, type RevisionSummary } from '@/lib/kb-editor-api'
+import { canonicalRev, fetchRevision, fetchRevisions, NotFoundError, REVISION_LABEL, type Revision, type RevisionSummary } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { LoadError, NoAccess, SignInPrompt } from '@/pages/KbEditorPage'
 
-const REV_RE = /^\d{1,9}$/
 const NUMBER_RE = /^KB\d{7}$/
 
 function Skeleton() {
@@ -39,7 +38,7 @@ function Paragraph({ p }: { p: DiffParagraph }) {
   if (p.kind === 'removed') {
     return (
       <del className="block whitespace-pre-line rounded-md bg-danger-subtle p-2 text-body text-foreground line-through">
-        <span aria-hidden="true" className="mr-2 font-semibold no-underline">
+        <span aria-hidden="true" className="mr-2 font-semibold">
           −
         </span>
         <span className="sr-only">Removed: </span>
@@ -175,15 +174,20 @@ function CompareView({ number, from, to }: { number: string; from: string; to: s
   )
 }
 
-/** `/kb/:number/compare?from=A&to=B`. Admins may read history (AC-001-47), like the revision page. */
+/**
+ * `/kb/:number/compare?from=A&to=B`. Admins may read history (AC-001-47), like the revision page. `from` and `to`
+ * must be 1 to 9 digits; leading zeros are replaced by the canonical URL (AC-001-67).
+ */
 export function KbComparePage() {
   const { number = '' } = useParams()
   const [params] = useSearchParams()
-  const from = params.get('from') ?? ''
-  const to = params.get('to') ?? ''
+  const rawFrom = params.get('from') ?? ''
+  const rawTo = params.get('to') ?? ''
+  const from = canonicalRev(rawFrom)
+  const to = canonicalRev(rawTo)
   const me = useMe()
+  if (from !== null && to !== null && (from !== rawFrom || to !== rawTo)) return <Navigate to={{ search: `?from=${from}&to=${to}` }} replace />
   const allowed = !!me && ['employee', 'moderator', 'admin'].some((r) => me.roles.includes(r))
-  const wellFormed = NUMBER_RE.test(number) && REV_RE.test(from) && REV_RE.test(to)
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
       {me === undefined ? (
@@ -192,7 +196,7 @@ export function KbComparePage() {
         <SignInPrompt />
       ) : !allowed ? (
         <NoAccess />
-      ) : !wellFormed ? (
+      ) : !NUMBER_RE.test(number) || from === null || to === null ? (
         <RevisionNotFound number={NUMBER_RE.test(number) ? number : ''} />
       ) : (
         <CompareView number={number} from={from} to={to} />
