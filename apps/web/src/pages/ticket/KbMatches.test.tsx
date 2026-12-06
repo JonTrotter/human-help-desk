@@ -220,3 +220,170 @@ describe('From the Knowledge Base (CHG-039)', () => {
     document.documentElement.classList.remove('dark')
   })
 })
+
+describe('This fixed it (CHG-045)', () => {
+  type FeedbackAnswer = number | 'network-error' | 'hold'
+  let feedback: FeedbackAnswer[]
+  let release: (() => void) | null
+
+  beforeEach(() => {
+    localStorage.clear()
+    feedback = []
+    release = null
+    const matches = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith('/feedback')) return matches(input, init)
+      const a = feedback.shift() ?? 204
+      if (a === 'network-error') return Promise.reject(new TypeError('offline'))
+      if (a === 'hold') return new Promise<Response>((resolve) => (release = () => resolve(new Response(null, { status: 204 }))))
+      return Promise.resolve(new Response(a === 204 ? null : '{}', { status: a }))
+    })
+    answers = [{ status: 200, body: { articles: [COFFEE, MUTE] } }]
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  const feedbackCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/feedback'))
+  // jsdom puts a space before the visually hidden span when it computes the name; browsers don't.
+  const named = (label: string, title: string) => new RegExp(`^${label} ?: ${title}$`)
+  const fixedIt = (title: string) => screen.getByRole('button', { name: named('This fixed it', title) })
+
+  async function shown(onFixed = vi.fn()) {
+    const r = render(<KbMatches summary={SUMMARY} onFixed={onFixed} />)
+    await advance(600)
+    expect(section()).toBeInTheDocument()
+    return { ...r, onFixed }
+  }
+
+  async function press(title: string) {
+    await act(async () => {
+      fixedIt(title).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  }
+
+  it('AC-001-72 each match has This fixed it naming the article', async () => {
+    await shown()
+    for (const a of [COFFEE, MUTE]) {
+      const button = fixedIt(a.title)
+      expect(button.textContent).toBe(`This fixed it: ${a.title}`)
+      expect(button.querySelector('.sr-only')?.textContent).toBe(`: ${a.title}`)
+      // After the summary, inside the same item.
+      const summary = screen.getByText(a.summary)
+      expect(summary.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(summary.closest('li')).toBe(button.closest('li'))
+    }
+    // The same whether or not this device already answered.
+    localStorage.setItem('hhd.kb.feedback.KB0000001', 'no')
+    expect(fixedIt(COFFEE.title)).toBeEnabled()
+  })
+
+  it("AC-001-72 the button doesn't submit the form", async () => {
+    const onSubmit = vi.fn((e: Event) => e.preventDefault())
+    const form = document.createElement('form')
+    form.addEventListener('submit', onSubmit)
+    document.body.appendChild(form)
+    render(<KbMatches summary={SUMMARY} onFixed={vi.fn()} />, { container: form })
+    await advance(600)
+    expect(fixedIt(COFFEE.title)).toHaveAttribute('type', 'button')
+    await press(COFFEE.title)
+    expect(onSubmit).not.toHaveBeenCalled()
+    form.remove()
+  })
+
+  it('AC-001-72 one press at a time', async () => {
+    feedback = ['hold']
+    const { onFixed } = await shown()
+    await press(COFFEE.title)
+    expect(screen.getByRole('button', { name: named('Recording…', COFFEE.title) })).toBeDisabled()
+    expect(fixedIt(MUTE.title)).toBeDisabled()
+    await press(MUTE.title)
+    expect(feedbackCalls()).toHaveLength(1)
+    await act(async () => {
+      release!()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(onFixed).toHaveBeenCalledTimes(1)
+    expect(onFixed).toHaveBeenCalledWith(COFFEE, true)
+  })
+
+  it('AC-001-73 sends only helpful true for the article, nothing from the form', async () => {
+    await shown()
+    await press(COFFEE.title)
+    expect(feedbackCalls()).toHaveLength(1)
+    const [url, init] = feedbackCalls()[0] as [string, RequestInit]
+    expect(url).toBe('/api/kb/articles/KB0000001/feedback')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"helpful":true}')
+    expect(init.headers).toEqual({ 'content-type': 'application/json' })
+    expect(`${url} ${String(init.body)}`).not.toContain('coffee')
+  })
+
+  it('AC-001-73 stores yes on 204', async () => {
+    const { onFixed } = await shown()
+    await press(COFFEE.title)
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe('yes')
+    expect(onFixed).toHaveBeenCalledWith(COFFEE, true)
+  })
+
+  it.each(['yes', 'no'])('AC-001-73 sends nothing when this device already answered (%s)', async (stored) => {
+    localStorage.setItem('hhd.kb.feedback.KB0000001', stored)
+    const { onFixed } = await shown()
+    await press(COFFEE.title)
+    expect(feedbackCalls()).toHaveLength(0)
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe(stored)
+    expect(onFixed).toHaveBeenCalledWith(COFFEE, false)
+  })
+
+  it.each([500, 415, 'network-error'] as const)('AC-001-73 a failure shows the alert and keeps the form (%s)', async (failure) => {
+    feedback = [failure]
+    const { onFixed } = await shown()
+    await press(COFFEE.title)
+    expect(onFixed).not.toHaveBeenCalled()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('We couldn’t record that. Check your connection and try again.')
+    expect(alert.closest('li')).toBe(fixedIt(COFFEE.title).closest('li'))
+    expect(fixedIt(COFFEE.title)).toBeEnabled()
+    expect(fixedIt(MUTE.title)).toBeEnabled()
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBeNull()
+    // Trying again works and clears the alert.
+    await press(COFFEE.title)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(onFixed).toHaveBeenCalledWith(COFFEE, true)
+  })
+
+  it('AC-001-73 unavailable storage counts as no answer', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    const { onFixed } = await shown()
+    await press(COFFEE.title)
+    expect(feedbackCalls()).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(onFixed).toHaveBeenCalledWith(COFFEE, true)
+  })
+
+  it.each([true, false])('AC-001-72 has no axe violations with the buttons and the alert, in both themes (desktop %s)', async (desktop) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: desktop && query.includes('min-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    feedback = [500]
+    const { container } = await shown()
+    await press(COFFEE.title)
+    vi.useRealTimers()
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
+    document.documentElement.classList.remove('dark')
+  })
+})
