@@ -5,6 +5,7 @@ import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import { SlaMeter } from './ticket/SlaMeter'
+import { StateStepper } from './ticket/StateStepper'
 import { TicketActivity } from './ticket/TicketActivity'
 import { ModerationPanel } from './ticket/ModerationPanel'
 import { useMe } from '@/lib/use-me'
@@ -101,6 +102,9 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         contentDeleted={deleted}
         appeal={ticket.appeal ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
       />
+
+      {/* The canonical path from `state` alone; ends the header, before the SLA meter (AC-006-109, AC-006-110). */}
+      <StateStepper state={ticket.state} />
 
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
         {/* After the header below 1280px; the first card in the right rail from 1280px (AC-006-36). */}
@@ -278,7 +282,7 @@ export function ModerationNote({
   )
 }
 
-/** Ticket Detail (SPEC-006, AC-006-9, AC-006-25, AC-006-36). SLA meter, description, Details and Activity. */
+/** Ticket Detail (SPEC-006, AC-006-9, AC-006-25, AC-006-36, AC-006-110). State stepper, SLA meter, description, Details and Activity. */
 export function TicketPage() {
   const { number = '' } = useParams()
   return <TicketLoader key={number} number={number} />

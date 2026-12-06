@@ -169,6 +169,39 @@ export function stateLabel(state: string) {
   return STATE_LABELS[state] ?? state
 }
 
+export type StepStatus = 'completed' | 'current' | 'not-started'
+export type StateStep = { label: string; status: StepStatus }
+
+/** The canonical path's default labels (design-spec §6.1). Steps 3 to 5 take the current state's label when it's on them. */
+const STEP_DEFAULTS = ['new', 'triaged', 'in_progress', 'waiting_on_human', 'resolved'] as const
+
+/** Which of the five steps each state sits on. Anything else (`rejected`, an unknown state) is off the path. */
+const STEP_OF_STATE: Record<string, number> = {
+  new: 0,
+  triaged: 1,
+  in_progress: 2,
+  reopened: 2,
+  waiting_on_human: 3,
+  pending_budget: 3,
+  root_cause_unknown: 3,
+  scheduled: 3,
+  resolved: 4,
+  resolved_disputed: 4,
+}
+
+/**
+ * The state stepper's five steps from the ticket's `state` alone (SPEC-006, AC-006-109), or `null` for a state off
+ * the canonical path, so no stepper is drawn. Labels come from the fixed table, never the raw state string.
+ */
+export function stateSteps(state: string): StateStep[] | null {
+  if (!Object.prototype.hasOwnProperty.call(STEP_OF_STATE, state)) return null
+  const current = STEP_OF_STATE[state]
+  return STEP_DEFAULTS.map((fallback, i) => ({
+    label: STATE_LABELS[i === current ? state : fallback],
+    status: i < current ? 'completed' : i === current ? 'current' : 'not-started',
+  }))
+}
+
 /** The messages match the API's, so a server `400` maps to the same inline message (AC-006-8). */
 export const MESSAGES: Record<FieldName, string> = {
   type: 'Choose a ticket type: Incident, Service Request, Problem or Change.',

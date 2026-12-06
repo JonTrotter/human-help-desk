@@ -95,3 +95,54 @@ for (const theme of THEMES) {
     expect(results.violations).toEqual([])
   })
 }
+
+// AC-006-111 (CHG-048): the state stepper on a new ticket signed in and on a demo ticket signed out, at both viewports.
+const MUTE_DEMO = 'Human has been on mute for the whole stand-up'
+const progress = (page: Page) => page.getByRole('list', { name: 'Ticket progress' })
+
+async function expectNoAxeViolations(page: Page) {
+  for (const theme of THEMES) {
+    await page.emulateMedia({ colorScheme: theme })
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe(themeColor(theme, 'background'))
+    // Switching theme on a live page starts color transitions. Let every finite animation settle so axe checks the
+    // colors at rest, not a mid-transition blend (as in admin-agents.spec.ts and account.spec.ts).
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    )
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+    expect(results.violations).toEqual([])
+  }
+}
+
+test('AC-006-111 a new ticket is at New and a demo ticket awaits human feelings', async ({ page }) => {
+  await signIn(page)
+  await fileIncident(page, `Stepper check ${Date.now()}`)
+  const steps = progress(page).getByRole('listitem')
+  await expect(steps).toHaveText(['New, current', 'Triaged, not started', 'In Progress, not started', 'Awaiting Human Feelings, not started', 'Resolved, not started'])
+  await expect(progress(page).locator('[aria-current="step"]')).toHaveText('New, current')
+  await expectNoAxeViolations(page)
+
+  await page.context().clearCookies()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto(`/tickets?tab=all&q=${encodeURIComponent(MUTE_DEMO)}`)
+  await page.getByRole('main').getByRole('link', { name: MUTE_DEMO, exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: MUTE_DEMO })).toBeVisible()
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(steps).toHaveText([
+    'New, completed',
+    'Triaged, completed',
+    'In Progress, completed',
+    'Awaiting Human Feelings, current',
+    'Resolved, not started',
+  ])
+  await expect(progress(page).locator('[aria-current="step"]')).toHaveText('Awaiting Human Feelings, current')
+  await expect(page.getByTestId('ticket-state-badge')).toHaveText('Awaiting Human Feelings')
+  await expectNoAxeViolations(page)
+})
