@@ -72,6 +72,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
 | [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Specced |
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
+| [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -874,6 +875,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none. No article number or text is stored.
 - **Tests (planned):** `apps/api/src/chat/tests/kb_references.rs` (AC-010-53 to AC-010-55, AC-010-16), `chat/prompt.rs` (AC-010-53, AC-010-54), `llm/fake.rs` (AC-010-2); changed: `chat/tests.rs` (`ac_010_5_recording_provider_sees_only_server_built_requests`, `ac_010_13_every_call_reserves_then_settles_once`) and `chat/tests/kb_matches.rs` (`ac_010_49_the_lookup_runs_after_the_lock_is_released`); E2E: `apps/web/e2e/chat-kb-replies.spec.ts` (AC-010-56, with axe in both themes)
 - **Decisions:** Q109, Q239 to Q242, Q266, Q333 to Q343, Q451, Q601 to Q605, Q622 (this change next), Q623 (what the model is given and told), Q624 (when the lookup runs, and the reservation), Q625 (the `fake`, and no Privacy Policy line), Q626 (how it's tested), Q627 (what's left out)
+
+## CHG-071: The unread count in the browser tab's title
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration or Privacy Policy change. Its build shares no code file with PR #203 (CHG-061), PR #229 (CHG-069), CHG-070's build (issue #231), CHG-063's build or issue #218, so it can start from `main` now. In SPEC-014 it edits three lines in place, which merge with PR #203's changes there.
+
+- **Spec:** SPEC-002, AC-002-57 to AC-002-59; modifies AC-002-33 and AC-002-34; SPEC-014, modifies AC-014-7 (when the bell fetches), the Scope "Out" list and the Denial of service row
+- **Change:** `changes/CHG-071-unread-count-in-title/`
+- **API:** none changed. The bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden.
+- **Frontend (planned):** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread)`), `components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, the interval's period following visibility, `onUnreadChange`), `components/app/AppShell.tsx` (the count in state, `usePageChange`'s title effect)
+- **Data:** none. Nothing is stored in the browser.
+- **Tests (planned):** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; one AC-014-7 test renamed), `components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59)
+- **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
 
 ## How to keep this current
 
