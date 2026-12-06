@@ -76,6 +76,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'We also store what you write and when, and when you change a ticket’s state: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
           p(
+            'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. We don’t store notifications: the site works them out from your tickets and what happened to them. When you open one or mark them all as read, we store which ones you’ve read, and when.',
+          ),
+          p(
             'When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days.',
           ),
           p('While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.'),
@@ -107,6 +110,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
             'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket. While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it.',
+            'Notifications: only you. They say what happened and to which ticket, never who did it.',
           ),
           p([
             'The name of the human a ticket is about is part of the ticket, so it’s public when the ticket is. Don’t use real people’s names. See the ',
@@ -136,6 +140,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Your account type: until you delete your account. The record of each change: 90 days, even if you delete your account.',
             'That an Admin turned off Agent for your account, with the reason, which Admin did it, and when: until it’s turned back on or you delete your account. The record of each time it’s turned off or on: 90 days, even if you delete your account.',
             'Records of downloads of your data: 1 hour.',
+            'Which notifications you’ve read: 30 days.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
             'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
@@ -174,11 +179,11 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'You can download a copy of your data from ',
             YOUR_ACCOUNT,
-            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, and chat usage records, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
+            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, chat usage records, and which notifications you’ve read, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
           ]),
           p(['You can delete your account from ', YOUR_ACCOUNT, '. You sign in again first. Then:']),
           ul(
-            'Your chat, your account type, your drafts, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once.',
+            'Your chat, your account type, your drafts, the record of which notifications you’ve read, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once.',
             'Rejected and taken-down content has its text deleted at once. Open appeals are withdrawn, and the reasons you gave in appeals are deleted.',
             'Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again.',
             'Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name.',

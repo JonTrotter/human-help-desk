@@ -477,3 +477,25 @@ describe('AppShell search (CHG-049)', () => {
     expect(container.querySelector('[data-search-field] kbd')).toHaveTextContent(hint)
   })
 })
+
+describe('AppShell notifications bell (CHG-051)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-014-7 the bell sits after Ask an Agent and the search icon and before the account area', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === '/api/notifications/count'
+        ? new Response(JSON.stringify({ unread: 2 }), { status: 200 })
+        : new Response(JSON.stringify({ name: 'Ada', email: 'ada@hhd.local', roles: ['user'] }), { status: 200 }),
+    )
+    renderShell()
+    const bell = await screen.findByRole('link', { name: 'Notifications, 2 unread' })
+    const header = bell.closest('header') as HTMLElement
+    const ask = within(header).getByRole('button', { name: 'Ask an Agent' })
+    const icon = header.querySelector('[data-search-icon]') as HTMLElement
+    const account = await within(header).findByRole('link', { name: 'Your account: Ada' })
+    for (const before of [ask, icon]) {
+      expect(before.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(bell.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
