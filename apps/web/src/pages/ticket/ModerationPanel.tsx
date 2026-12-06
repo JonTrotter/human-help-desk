@@ -34,6 +34,7 @@ export function ModerationControl({
   number,
   moderation: initialModeration,
   isPublic: initialPublic,
+  internal = false,
   onDone,
 }: {
   kind: 'ticket' | 'reply'
@@ -41,6 +42,8 @@ export function ModerationControl({
   number: string
   moderation: Moderation
   isPublic: boolean
+  /** An internal note: never public, so no Make Public (AC-006-102). */
+  internal?: boolean
   /** Moves focus after a `200`: the section's H2, or the entry. */
   onDone?: () => void
 }) {
@@ -118,7 +121,7 @@ export function ModerationControl({
       </p>
       {published && !confirming && (
         <div className="flex flex-wrap gap-2">
-          {!isPublic && (
+          {!isPublic && !internal && (
             <Button variant="secondary" disabled={busy !== null} onClick={() => void decide('make_public')}>
               {busy === 'make_public' ? 'Making public…' : 'Make Public'}
             </Button>

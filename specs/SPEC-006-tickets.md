@@ -2,9 +2,9 @@
 id: SPEC-006
 title: Tickets
 status: implemented
-touches: [api, web]
+touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: the queue's Show menu and "Public" badge (CHG-037), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), internal notes, LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: the queue's Show menu and "Public" badge (CHG-037), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -314,6 +314,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-017 (2026-12-02): added AC-006-30 to AC-006-38 (scripted ticket life events, the scripted state and the SLA meter). AC-006-35 extends AC-006-25 ("No replies yet." follows the entries), and AC-006-6, AC-006-9 and AC-006-12 report the scripted state through AC-006-34. Archived in `changes/archive/CHG-017-scripted-ticket-events/`.
 - CHG-037 (2026-12-05): added AC-006-85 to AC-006-92 (the queue's Show menu, `visibility` and `isPublic`, and the "Public" badge). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17, and AC-004-10 in SPEC-004. Archived in `changes/archive/CHG-037-queue-show-filter/`.
 - CHG-038 (2026-12-05): added AC-006-93 to AC-006-96 (the queue's `moderation` field and moderation badges). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-90. Archived in `changes/archive/CHG-038-queue-moderation-badges/`.
+- CHG-044 (2026-12-06): added AC-006-97 to AC-006-104 (internal notes on tickets). Modified AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46; SPEC-009's AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46; SPEC-003's AC-003-41; SPEC-011's AC-011-5. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 
 
@@ -803,3 +804,110 @@ flowchart LR
   - `canReply` is `false` signed out, and otherwise follows AC-006-20 unchanged."
 
   The same name rule applies to a published ticket that isn't public: an Agent who isn't its author gets `authorName` `null` for the ticket and for other people's replies, and AC-006-45's rendering applies. The replies an Agent gets don't change on any ticket.
+
+## Internal notes (CHG-044)
+
+Decisions: Q463 to Q469. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
+
+**Storage (Q465)**
+- **AC-006-97**: A migration shall add `internal BOOLEAN NOT NULL DEFAULT false` to `ticket_reply` and a constraint `ticket_reply_internal_not_public_check CHECK (NOT (internal AND is_public))`. Existing rows stay replies. An internal note is a `ticket_reply` row with `internal = true`; every rule for replies (moderation, held review, appeals, deleting rejected text, export, erasure) applies to it unless a criterion below says otherwise. The 200-reply limit doesn't: it counts only replies (`internal = false`), and notes have their own limit of 50 (AC-006-24, AC-006-100). The migration is safe to replay (AC-001-18).
+
+**Who writes and who reads (Q464)**
+- **AC-006-98**: `CurrentUser::can_add_note(ticket_author_subject)` in `apps/api/src/auth.rs` shall be true when the caller holds `employee` and isn't the ticket's author (`is_author`). `CurrentUser::reads_notes(ticket_author_subject)` shall be true when the caller passes `sees_unpublished()` (Moderators and Admins), or holds `employee` and isn't the ticket's author. A User, a signed-out visitor and the ticket's own author (whatever roles they hold, unless they're a Moderator or Admin) never read or write notes. A Moderator or Admin without `employee` reads notes but doesn't write them (Q89, Q204).
+- **AC-006-99**: `GET /api/tickets/:number` shall return a note in `replies` only to a reader who passes `reads_notes` and would get that row as a reply (AC-006-23, AC-006-41), or to the note's own author (`is_author_sql`). The rule is applied in the same SQL statement as the reply rule, never after fetching. Each reply gains `internal` (bool). The response gains `canAddNote` (`can_add_note`). Because a note is never public (AC-006-97), a signed-out visitor and every reader of a public ticket who fails `reads_notes` get no note, and no count, gap or field reveals that one exists.
+
+**The route (Q465)**
+- **AC-006-100**: When a caller sends `POST /api/tickets/:number/notes` with `{ "body": "…" }`, the API shall store an internal note and return `201` with it (the reply shape, `internal: true`) and `Location: /api/tickets/:number`. Its checks run in AC-006-21's order with AC-006-21's bodies and messages, except that step 4 uses `can_add_note`: a caller who can read the ticket but can't add a note gets `403` "Your account can't add internal notes to this ticket. Only Agents who didn't file it can." The note's `author_role` is `agent`. It starts `pending` and goes to the classifier like a reply (AC-009-9). A ticket holds at most 50 notes, counted separately from its 200 replies, under the same row lock (AC-006-24): the 51st note gets `409` "This ticket has reached 50 internal notes." and nothing is written. The reply limit counts only rows with `internal = false`, so notes never bring a requester's reply closer to the `409`. `POST /api/tickets/:number/replies` still accepts exactly one field, `body`, so `internal` sent there is a `400`.
+
+**Never public (Q465)**
+- **AC-006-101**: No path shall set `is_public` on a note: the worker's publish (AC-009-26), a Moderator's approve (AC-009-27), `make_public` (AC-009-29) and an appeal overturn (AC-009-46) each write `is_public = <their value> AND NOT internal` in their guarded update. A `make_public` on a note returns `409` "Internal notes can't be made public." and writes no decision row. The constraint in AC-006-97 is the backstop, not the mechanism: a test proves none of the four paths reaches it.
+
+**Ticket Detail (Q466)**
+- **AC-006-102**: In Activity, a note shall render as an Activity entry with, after the time, a badge with the Lucide `Lock` icon (decorative) and the text "Internal note", and a dashed border on the entry, so it's marked by text and shape, never by color alone (WCAG 1.4.1). Notes sit among replies in time order. The Moderator's per-entry control (AC-006-46) offers no "Make Public" on a note.
+- **AC-006-103**: While `canAddNote` is `true`, the form at the end of Activity shall start with a native radio group, legend "Send as", options "Reply" (checked) and "Internal note". Choosing "Internal note":
+  - changes the field's label to "Internal note" and its placeholder to "Write a note… the requester won't see it."
+  - changes the caption to "Agents who didn't file this ticket, Moderators and Admins see internal notes. The requester doesn't, unless they're a Moderator or Admin. Anyone who signs in can choose to be an Agent."
+  - changes the button to "Add note" ("Adding…" while sending) and sends to `/notes`
+  - on `201`, appends the note, clears the field, keeps the choice and focus, and announces "Internal note added."; on `403` shows the API's message in the inline error; every other result as AC-006-27.
+
+  The text in the field is kept when the choice changes. While `canAddNote` is `false`, there's no radio group and the form is AC-006-26's. A reader who can add a note but not reply can't exist (`employee` passes `can_reply_to`).
+
+**The suite (Q468)**
+- **AC-006-104** (E2E): The Playwright suite (`e2e/ticket-notes.spec.ts`), at both viewports, shall:
+  - as `user`, file a ticket with a unique summary
+  - as `employee`, open it, choose "Internal note", add a note with unique text, and see it with "Internal note"; then send a reply
+  - as `user`, reload the ticket and see the reply but not the note's text or "Internal note"
+  - as `moderator`, see the note with "Internal note" and no "Make Public" on it; make the ticket and the reply public (the local fake classifier never makes anything public, AC-009-26, and making a ticket public doesn't make its replies public, Q262)
+  - signed out, open the ticket and see the reply but not the note
+  - run axe on the ticket with a note and the form set to "Internal note", in both themes
+
+### Modified (CHG-044)
+- **AC-006-20** (modified): replies are unchanged; notes have their own route and check (AC-006-100, AC-006-98).
+- **AC-006-23** (modified): each reply carries `internal`; the response adds `canAddNote`; which notes a reader gets is AC-006-99.
+- **AC-006-24** (modified): the 200 counts replies only (`internal = false`); notes have their own limit of 50 (AC-006-100).
+- **AC-006-26** (modified): with `canAddNote`, the form adds "Send as" (AC-006-103).
+- **AC-006-46** (modified): no "Make Public" on a note (AC-006-102).
+- **AC-009-11** (modified): each held reply in `GET /api/moderation/queue` carries `internal`.
+- **AC-009-15** (modified): the held card for a note says "Internal note on INC…" in place of "Reply on INC…", with the line "Approving it keeps it internal. It never becomes public."
+- **AC-009-28** (modified): `make_public` on a note is `409` (AC-006-101).
+- **AC-009-26**, **AC-009-27**, **AC-009-29**, **AC-009-46** (modified): `is_public` is never set on a note (AC-006-101).
+- **AC-003-41** (modified): each exported reply carries `internal`. Notes written about the account by others aren't exported, as other people's replies aren't (AC-003-42).
+- **AC-011-5** (modified): the Privacy Policy says Agents can add internal notes to a ticket; that the ticket's author doesn't see them unless they're a Moderator or Admin; that Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent; that notes are never public; and that they're checked, kept and deleted like replies.
+
+### Design (CHG-044)
+
+```mermaid
+flowchart LR
+  agent["Agent (not the requester)"] -- "POST /tickets/:n/notes (new)" --> route["can_add_note, AC-006-21 checks"]
+  route --> row["ticket_reply, internal = true, pending"]
+  row --> worker["classifier (unchanged)"]
+  worker -- "publish: is_public = x AND NOT internal" --> pub["published, never public"]
+  worker -- "hold" --> mod["held card: 'Internal note on …'"]
+  read["GET /tickets/:n"] -- "reply rule AND (NOT internal OR reads_notes OR own)" --> act["Activity: Lock badge, dashed border"]
+```
+
+- **A column, not a table.** A separate `ticket_note` table would need its own moderation kind, worker branch, held-queue arm, appeal arm, retention batch, export and erasure entries and registry row: seven files that already handle `ticket_reply`. A flag inherits all of them, and the risk moves to one place: every path that sets `is_public` (four, all listed in AC-006-101), each tested.
+- **A route, not a field.** An `internal` field on the replies route would change AC-006-21's "exactly one field" rule and put two permissions behind one route. A separate route keeps each check simple, and the existing reply tests stay as they are.
+- **"Staff" means the roles that already read a published ticket, minus its author.** Q204 deferred who staff are; since Q371 anyone can be an Agent, so a note is hidden from the requester and the public, not secret. Hiding it from the requester as a User or an Agent keeps the promise the feature makes ("the requester doesn't see it") even when the requester switches to Agent. Moderators and Admins read every note because they review every held one, including notes on tickets they filed themselves; the caption and the Privacy Policy say so.
+- **Text and shape, not color.** A lock icon, the words "Internal note" and a dashed border carry the meaning; the radio group's caption says who reads it before the Agent writes.
+- **No appeal or held-card redesign.** A note is moderated exactly as a reply. The held card only renames the item so a Moderator knows approving it won't publish it.
+
+**Implementation (CHG-044):** migration `20261219000001_ticket_internal_notes.sql`. `CurrentUser::can_add_note` and `reads_notes` in `auth.rs`. `tickets/replies.rs`: `create_note` and `create_reply` share one handler (`create`) that differs only at step 4, the role, the limit (`MAX_NOTES` / `MAX_REPLIES`, counted by `internal` under the row lock) and the `409` message; `fetch_replies` adds `AND (NOT internal OR $5 OR own)` to the reply rule in the same statement. `moderation/worker.rs`, `moderation.rs` (`write_decision`, and `decide_item`'s `409` `NOTE_NOT_PUBLIC` before any write) and `moderation/appeals.rs` (`write_appeal_decision` returns the stored `is_public`) write `is_public` with `AND NOT internal` for replies. The held queue and the appeal rows carry `internal`. On the web, `sendNote` in `lib/tickets-api.ts`; `TicketActivity`'s entry renders the badge, the dashed border and passes `internal` to `ModerationControl` (no Make Public); its form adds the "Send as" fieldset from one `COPY` table; `ModerationPage`'s `replyLabel` names held notes.
+
+### Security (CHG-044)
+`trust-boundary: true`. One write route and one read rule are added; four existing writes gain a condition.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The requester, a User or a signed-out visitor reads a note, or learns one exists | One SQL statement applies the reply rule and `NOT internal OR reads_notes OR own`; notes are never public; no count or field reveals them (AC-006-99) | `tickets/tests/mod.rs`: `ac_006_99_requester_user_and_signed_out_never_get_a_note`, `ac_006_99_requester_who_becomes_an_agent_still_gets_no_note`, `ac_006_99_agents_moderators_and_admins_read_notes`; `e2e/ticket-notes.spec.ts`: `AC-006-104 internal notes reach staff and never the requester` |
+| Information disclosure | A note becomes public through the classifier, an approve, `make_public` or an appeal overturn | Each update writes `is_public = … AND NOT internal`; `make_public` on a note is `409`; the `CHECK` is a backstop (AC-006-101) | `moderation/tests/public.rs`: `ac_006_101_real_backend_publish_leaves_a_note_private`, `ac_006_101_approve_leaves_a_note_private`, `ac_006_101_make_public_on_a_note_is_409_with_no_decision`; `moderation/tests/appeals.rs`: `ac_006_101_overturn_leaves_a_note_private`; `tickets/tests/mod.rs`: `ac_006_97_constraint_rejects_a_public_note` |
+| Elevation of privilege | A User, the ticket's author, or a Moderator without `employee` writes a note | `can_add_note` at step 4 returns `403` (AC-006-98, AC-006-100) | `tickets/tests/mod.rs`: `ac_006_98_can_add_note_covers_every_role`, `ac_006_100_only_agents_who_didnt_file_it_add_notes` |
+| Spoofing | A client marks a reply internal, or sets the author or role | The replies route still denies unknown fields; the notes route takes only `body`; author, role and status come from the session and server (AC-006-22, AC-006-100) | `tickets/tests/mod.rs`: `ac_006_100_replies_route_rejects_an_internal_field`, `ac_006_100_note_takes_only_body` |
+| Information disclosure | A note shows an author's name to an Agent | Names follow `shows_author_name` unchanged (Q378) | `tickets/tests/mod.rs`: `ac_006_99_note_names_follow_the_reply_rule` |
+| Tampering | Note text injects markup | Notes render through the reply entry as React text (AC-006-28) | `TicketActivity.test.tsx`: `AC-006-102 renders note text as text, not markup` |
+| Denial of service | Notes flood a ticket or the held queue | At most 50 notes per ticket under the row lock, and the edge's `POST /api/*` rule (Q290) (AC-006-100) | `tickets/tests/mod.rs`: `ac_006_100_the_51st_note_is_409` |
+| Information disclosure | The requester infers hidden notes from the reply limit (a `409` with fewer than 200 replies on screen) | The reply limit counts only `internal = false` rows; notes have a separate limit that only note writers can reach (AC-006-24, AC-006-100) | `tickets/tests/mod.rs`: `ac_006_100_notes_never_count_toward_the_requesters_200` (a ticket with 199 replies and 50 notes: the requester's 200th reply is `201`, the 201st is `409`) |
+
+Repudiation: unchanged; the author comes from the session and every decision keeps its `moderation_decision` row.
+
+**Accepted:** "internal" means hidden from the requester and the public, not confidential. Any signed-in account can choose Agent (Q371) and read notes on tickets it didn't file. Notes are in-character, moderated text; the composer's caption and the Privacy Policy say who reads them.
+
+### Test map (CHG-044)
+
+| AC | Tests |
+|---|---|
+| AC-006-97 | `tickets/tests/mod.rs`: `ac_006_97_existing_replies_are_not_internal`, `ac_006_97_constraint_rejects_a_public_note` |
+| AC-006-98 | `tickets/tests/mod.rs`: `ac_006_98_can_add_note_covers_every_role`, `ac_006_98_reads_notes_covers_every_role` |
+| AC-006-99 | `tickets/tests/mod.rs`: `ac_006_99_requester_user_and_signed_out_never_get_a_note`, `ac_006_99_requester_who_becomes_an_agent_still_gets_no_note`, `ac_006_99_agents_moderators_and_admins_read_notes`, `ac_006_99_note_author_reads_own_pending_note`, `ac_006_99_note_names_follow_the_reply_rule`, `ac_006_99_can_add_note_in_the_response` |
+| AC-006-100 | `tickets/tests/mod.rs`: `ac_006_100_note_returns_201_internal`, `ac_006_100_only_agents_who_didnt_file_it_add_notes`, `ac_006_100_note_takes_only_body`, `ac_006_100_replies_route_rejects_an_internal_field`, `ac_006_100_the_51st_note_is_409`, `ac_006_100_notes_never_count_toward_the_requesters_200`, `ac_006_100_note_goes_to_the_classifier` |
+| AC-006-101 | `moderation/tests/public.rs`: `ac_006_101_real_backend_publish_leaves_a_note_private`, `ac_006_101_approve_leaves_a_note_private`, `ac_006_101_make_public_on_a_note_is_409_with_no_decision`; `moderation/tests/appeals.rs`: `ac_006_101_overturn_leaves_a_note_private` |
+| AC-006-102 | `TicketActivity.test.tsx`: `AC-006-102 a note shows the Internal note badge and dashed border`, `AC-006-102 no Make Public on a note`, `AC-006-102 renders note text as text, not markup` |
+| AC-006-103 | `TicketActivity.test.tsx`: `AC-006-103 Send as shows only with canAddNote`, `AC-006-103 Internal note changes label, placeholder, caption and button and keeps the text`, `AC-006-103 a note is sent to notes and announced`, `AC-006-103 a 403 shows the API message`, `AC-006-103 has no axe violations with Internal note chosen, in both themes (desktop true/false)`; `lib/tickets-api.test.ts`: `sendNote posts to notes` |
+| AC-006-104 | `e2e/ticket-notes.spec.ts`: `AC-006-104 internal notes reach staff and never the requester` (with axe in both themes) |
+| AC-006-20, -23, -24, -26 | the existing `ac_006_20_*` to `ac_006_24_*` tests and AC-006-26 web tests, unchanged; the AC-006-99 and AC-006-100 tests |
+| AC-006-46 | `TicketActivity.test.tsx`: `AC-006-102 no Make Public on a note` |
+| AC-009-11 | `moderation/tests/public.rs`: `ac_009_11_queue_marks_a_held_note` |
+| AC-009-15 | `ModerationPage.test.tsx`: `AC-009-15 a held note's card says Internal note and that approval keeps it internal` |
+| AC-009-26, -27, -28, -29, -46 | the AC-006-101 tests; the existing tests for each, unchanged |
+| AC-003-41 | `auth/tests/account.rs`: `ac_003_41_export_marks_internal_notes` |
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says who reads internal notes` |

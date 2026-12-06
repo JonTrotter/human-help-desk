@@ -26,12 +26,16 @@ const CONTROL =
 
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter((p) => p.trim())
 
-const itemLabel = (item: Pick<HeldItem, 'kind' | 'ticketNumber' | 'articleNumber' | 'revision'>) =>
+/** "Internal note on …" for a held note, "Reply on …" for a reply (AC-009-15). */
+const replyLabel = (item: Pick<HeldItem, 'ticketNumber' | 'internal'>) =>
+  `${item.internal === true ? 'Internal note' : 'Reply'} on ${item.ticketNumber}`
+
+const itemLabel = (item: Pick<HeldItem, 'kind' | 'ticketNumber' | 'articleNumber' | 'revision' | 'internal'>) =>
   item.kind === 'kb_revision'
     ? `${item.articleNumber} v${item.revision}`
     : item.kind === 'ticket'
       ? item.ticketNumber
-      : `Reply on ${item.ticketNumber}`
+      : replyLabel(item)
 
 const FIELD_LABEL: Record<string, string> = {
   title: 'Title',
@@ -194,8 +198,11 @@ export function QueueItem({ item, onDone }: { item: HeldItem; onDone: (outcome: 
         </Link>
       </p>
       <h2 id={titleId} tabIndex={-1} className="mt-2 text-h3">
-        {'summary' in c ? c.summary : `Reply on ${item.ticketNumber}`}
+        {'summary' in c ? c.summary : replyLabel(item)}
       </h2>
+      {item.internal === true && (
+        <p className="mt-1 text-small">Approving it keeps it internal. It never becomes public.</p>
+      )}
       <p className="mt-1 text-caption text-muted-foreground">
         {item.authorName} <span aria-hidden>·</span>{' '}
         <time dateTime={item.createdAt} className="text-mono">

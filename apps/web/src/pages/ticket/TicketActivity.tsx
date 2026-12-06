@@ -1,13 +1,14 @@
 import { AppealForm } from './AppealForm'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
 import { DELETED_TEXT, MODERATION_LABEL } from '@/lib/tickets-api'
 import {
   isoDateTime,
   ReplyFieldError,
+  sendNote,
   sendReply,
   SignedOutError,
   validateReply,
@@ -45,7 +46,13 @@ function ActivityEntry({
   // A Moderator's control on every reply but their own (AC-006-46).
   const moderate = moderatorName !== null && reply.authorName !== moderatorName
   return (
-    <article ref={ref} tabIndex={-1} data-testid="activity-entry" data-kind="reply" className="rounded-lg bg-muted p-4">
+    <article
+      ref={ref}
+      tabIndex={-1}
+      data-testid="activity-entry"
+      data-kind={reply.internal === true ? 'note' : 'reply'}
+      className={cn('rounded-lg bg-muted p-4', reply.internal === true && 'border-2 border-dashed border-border')}
+    >
       <p className="flex flex-wrap items-baseline gap-x-2">
         {/* Without a name, only the role label shows (AC-006-45). */}
         {reply.authorName !== null ? (
@@ -64,12 +71,22 @@ function ActivityEntry({
             {isoDateTime(reply.createdAt)}
           </time>
         </span>
+        {/* Marked by text and shape, never by color alone (AC-006-102, WCAG 1.4.1). */}
+        {reply.internal === true && (
+          <span
+            data-testid="internal-note-badge"
+            className="inline-flex items-center gap-1 rounded-sm bg-card px-2 text-caption text-foreground"
+          >
+            <Lock aria-hidden className="size-3" />
+            Internal note
+          </span>
+        )}
         {reply.moderation !== 'published' && (
           <span data-testid="reply-moderation-badge" className="rounded-sm bg-card px-2 text-caption text-foreground">
             {MODERATION_LABEL[reply.moderation]}
           </span>
         )}
-        {ticketPublic && reply.moderation === 'published' && reply.isPublic !== true && (
+        {ticketPublic && reply.moderation === 'published' && reply.isPublic !== true && reply.internal !== true && (
           <span data-testid="reply-not-public-badge" className="rounded-sm bg-card px-2 text-caption text-foreground">
             Not public
           </span>
@@ -98,6 +115,7 @@ function ActivityEntry({
             number={number}
             moderation={reply.moderation}
             isPublic={reply.isPublic === true}
+            internal={reply.internal === true}
             onDone={() => ref.current?.focus()}
           />
         </div>
@@ -146,9 +164,35 @@ function merge(events: TicketEvent[], replies: Reply[]): Entry[] {
 
 type Failure = 'signed-out' | 'error' | null
 
-function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => void }) {
+type SendAs = 'reply' | 'note'
+
+const COPY: Record<SendAs, { label: string; placeholder: string; caption: string; button: string; busy: string; done: string }> = {
+  reply: {
+    label: 'Reply',
+    placeholder: 'Write a reply… the human will not read it.',
+    caption: 'Replies are checked before anyone else can see them.',
+    button: 'Send',
+    busy: 'Sending…',
+    done: 'Reply sent.',
+  },
+  note: {
+    label: 'Internal note',
+    placeholder: "Write a note… the requester won't see it.",
+    caption:
+      "Agents who didn't file this ticket, Moderators and Admins see internal notes. The requester doesn't, unless they're a Moderator or Admin. Anyone who signs in can choose to be an Agent.",
+    button: 'Add note',
+    busy: 'Adding…',
+    done: 'Internal note added.',
+  },
+}
+
+function ReplyForm({ number, canAddNote, onSent }: { number: string; canAddNote: boolean; onSent: (r: Reply) => void }) {
   const { pathname, search } = useLocation()
   const id = useId()
+  const [sendAs, setSendAs] = useState<SendAs>('reply')
+  // Without `canAddNote` there's no choice, and the form is AC-006-26's (AC-006-103).
+  const mode: SendAs = canAddNote ? sendAs : 'reply'
+  const copy = COPY[mode]
   const errorId = `${id}-error`
   const captionId = `${id}-caption`
   const field = useRef<HTMLTextAreaElement>(null)
@@ -172,10 +216,10 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
     setError(undefined)
     setSending(true)
     try {
-      const reply = await sendReply(number, text)
+      const reply = mode === 'note' ? await sendNote(number, text) : await sendReply(number, text)
       onSent(reply)
       setText('')
-      setAnnounce('Reply sent.')
+      setAnnounce(copy.done)
       field.current?.focus()
     } catch (err) {
       if (err instanceof ReplyFieldError) {
@@ -191,8 +235,28 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-2">
+      {canAddNote && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="text-label">Send as</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {(['reply', 'note'] as const).map((value) => (
+              <label key={value} className="flex items-center gap-2 text-body">
+                <input
+                  type="radio"
+                  name={`${id}-send-as`}
+                  value={value}
+                  checked={sendAs === value}
+                  onChange={() => setSendAs(value)}
+                  className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                />
+                {COPY[value].label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <label htmlFor={id} className="text-label">
-        Reply
+        {copy.label}
       </label>
       <textarea
         ref={field}
@@ -201,13 +265,13 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
         rows={4}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Write a reply… the human will not read it."
+        placeholder={copy.placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${captionId} ${errorId}` : captionId}
         className={CONTROL}
       />
       <p id={captionId} className="text-caption text-muted-foreground">
-        Replies are checked before anyone else can see them.
+        {copy.caption}
       </p>
       {error && (
         <p id={errorId} className="text-small text-danger">
@@ -230,7 +294,7 @@ function ReplyForm({ number, onSent }: { number: string; onSent: (r: Reply) => v
       )}
       <div>
         <Button type="submit" disabled={sending}>
-          {sending ? 'Sending…' : 'Send'}
+          {sending ? copy.busy : copy.button}
         </Button>
       </div>
       <p role="status" aria-live="polite" className="sr-only">
@@ -250,6 +314,7 @@ export function TicketActivity({
   events = [],
   replies: initial,
   canReply,
+  canAddNote = false,
   ticketPublic = false,
   moderatorName = null,
   className,
@@ -258,6 +323,8 @@ export function TicketActivity({
   events?: TicketEvent[]
   replies: Reply[]
   canReply: boolean
+  /** Whether the visitor may add an internal note, which adds "Send as" to the form (AC-006-103). */
+  canAddNote?: boolean
   /** Whether the ticket is public, so published replies that aren't get "Not public" (AC-009-18). */
   ticketPublic?: boolean
   /** The signed-in Moderator's name, for the per-reply control; `null` for everyone else (AC-006-46). */
@@ -289,7 +356,7 @@ export function TicketActivity({
         </div>
       )}
       {replies.length === 0 && <p className="text-body text-muted-foreground">No replies yet.</p>}
-      {canReply && <ReplyForm number={number} onSent={(r) => setReplies((rs) => [...rs, r])} />}
+      {canReply && <ReplyForm number={number} canAddNote={canAddNote} onSent={(r) => setReplies((rs) => [...rs, r])} />}
     </section>
   )
 }

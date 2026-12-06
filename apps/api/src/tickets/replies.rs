@@ -36,6 +36,13 @@ pub const TOO_LONG: &str = "Keep replies to 2,000 characters or fewer.";
 pub const LIMIT_REACHED: &str =
     "This ticket has reached 200 replies. Submit a new ticket to continue.";
 
+/// The most internal notes one ticket can hold, counted apart from its replies (AC-006-100).
+pub const MAX_NOTES: i64 = 50;
+
+pub const NOTE_LIMIT_REACHED: &str = "This ticket has reached 50 internal notes.";
+pub const NOTE_FORBIDDEN: &str =
+    "Your account can't add internal notes to this ticket. Only Agents who didn't file it can.";
+
 /// The request body's shape: exactly one field, `body`, which is a string (AC-006-21 step 6). Everything else comes from the server
 /// (AC-006-22), so `authorName`, `authorRole` or `moderation` in the body are rejected here.
 #[derive(Deserialize)]
@@ -94,24 +101,28 @@ pub struct ReplyDto {
     pub is_public: bool,
     /// Whether its text was deleted, 30 days after a rejection (AC-009-37). `body` is then `""`.
     pub content_deleted: bool,
+    /// Whether it's an internal note, which the requester and the public never get (AC-006-99).
+    pub internal: bool,
     /// The appeal state, for the reply's author only (AC-009-48). `null` for everyone else.
     #[sqlx(skip)]
     pub appeal: Option<crate::moderation::appeals::AuthorAppeal>,
 }
 
-const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, \
+const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, internal, \
      content_purged_at IS NOT NULL AS content_deleted, \
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at";
 
 /// The ticket's replies the caller may see, oldest first (AC-006-23, AC-006-41). A full reader (the ticket's author
 /// or `is_staff()`) sees published replies, their own and, for Moderators and Admins, every reply. Everyone else
 /// sees only public replies. A reply's name goes only to its author, Moderators and Admins (AC-009-30 as modified
-/// by CHG-032). Applied in SQL, never after fetching.
+/// by CHG-032). An internal note also needs `reads_notes`, or to be the reader's own (AC-006-99), in the same
+/// statement. Applied in SQL, never after fetching.
 pub async fn fetch_replies(
     pool: &PgPool,
     number: &str,
     viewer: Option<&CurrentUser>,
     full_reader: bool,
+    reads_notes: bool,
 ) -> Result<Vec<ReplyDto>, sqlx::Error> {
     let deleted = retention::content_deleted_sql("moderation_status", true);
     // The author test is `is_author` in SQL, so a `system:` reply is never the reader's own (AC-003-46).
@@ -120,16 +131,18 @@ pub async fn fetch_replies(
     sqlx::query_as::<_, ReplyDto>(&format!(
         "SELECT id, CASE WHEN {deleted} THEN '' ELSE body END AS body, \
                 CASE WHEN author_subject <> 'system:deleted' AND ($3::bool OR {own}) THEN author_name END AS author_name, \
-                author_role, moderation_status, is_public, {deleted} AS content_deleted, \
+                author_role, moderation_status, is_public, internal, {deleted} AS content_deleted, \
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
          FROM ticket_reply WHERE ticket_number = $1 \
            AND (is_public OR ($4::bool AND (moderation_status = 'published' OR {own} OR $3::bool))) \
+           AND (NOT internal OR $5::bool OR {own}) \
          ORDER BY created_at, id"
     ))
     .bind(number)
     .bind(viewer.map(|u| u.subject.as_str()))
     .bind(viewer.is_some_and(CurrentUser::sees_unpublished))
     .bind(full_reader)
+    .bind(reads_notes)
     .fetch_all(pool)
     .await
 }
@@ -146,14 +159,16 @@ impl From<sqlx::Error> for InsertError {
     }
 }
 
-/// Locks the ticket's row, counts its replies and inserts the new one in one transaction, so concurrent posts
-/// can't pass the limit (AC-006-24).
+/// Locks the ticket's row, counts its replies (or, for a note, its notes) and inserts the new one in one
+/// transaction, so concurrent posts can't pass the limit (AC-006-24, AC-006-100). Replies and notes are counted
+/// apart, so notes never bring a requester's reply closer to the `409`.
 async fn insert_reply(
     pool: &PgPool,
     number: &str,
     body: &str,
     user: &CurrentUser,
     role: &str,
+    internal: bool,
 ) -> Result<ReplyDto, InsertError> {
     let mut tx = pool.begin().await?;
     let locked: Option<String> =
@@ -165,22 +180,24 @@ async fn insert_reply(
         return Err(InsertError::Gone);
     }
     let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ticket_reply WHERE ticket_number = $1")
+        sqlx::query_scalar("SELECT count(*) FROM ticket_reply WHERE ticket_number = $1 AND internal = $2")
             .bind(number)
+            .bind(internal)
             .fetch_one(&mut *tx)
             .await?;
-    if count >= MAX_REPLIES {
+    if count >= if internal { MAX_NOTES } else { MAX_REPLIES } {
         return Err(InsertError::Full);
     }
     let reply = sqlx::query_as::<_, ReplyDto>(&format!(
-        "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status) \
-         VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING {REPLY_COLUMNS}"
+        "INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status, internal) \
+         VALUES ($1, $2, $3, $4, $5, 'pending', $6) RETURNING {REPLY_COLUMNS}"
     ))
     .bind(number)
     .bind(body)
     .bind(&user.subject)
     .bind(&user.name)
     .bind(role)
+    .bind(internal)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -194,6 +211,27 @@ pub async fn create_reply(
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     body: Body,
+) -> Response {
+    create(auth, headers, path, body, false).await
+}
+
+/// `POST /api/tickets/:number/notes` (AC-006-100). AC-006-21's checks in its order, except that step 4 is
+/// `can_add_note`. A note is always written as `agent` and, like a reply, starts `pending`.
+pub async fn create_note(
+    State(auth): State<Arc<Auth>>,
+    headers: HeaderMap,
+    path: Result<Path<String>, PathRejection>,
+    body: Body,
+) -> Response {
+    create(auth, headers, path, body, true).await
+}
+
+async fn create(
+    auth: Arc<Auth>,
+    headers: HeaderMap,
+    path: Result<Path<String>, PathRejection>,
+    body: Body,
+    internal: bool,
 ) -> Response {
     if !auth.is_same_origin(&headers) {
         return error(
@@ -226,7 +264,10 @@ pub async fn create_reply(
     let Some((author, _, _)) = author.filter(|(a, status, public)| can_read(Some(&user), a, status, *public)) else {
         return not_found();
     };
-    if !user.can_reply_to(&author) {
+    if internal && !user.can_add_note(&author) {
+        return error(StatusCode::FORBIDDEN, NOTE_FORBIDDEN);
+    }
+    if !internal && !user.can_reply_to(&author) {
         return error(
             StatusCode::FORBIDDEN,
             "Your account can't reply to this ticket. Only the requester and Agents can.",
@@ -264,7 +305,8 @@ pub async fn create_reply(
         &number,
         &text,
         &user,
-        author_role(&user.subject, &author),
+        if internal { "agent" } else { author_role(&user.subject, &author) },
+        internal,
     )
     .await
     {
@@ -276,7 +318,7 @@ pub async fn create_reply(
             }
             no_store(res)
         }
-        Err(InsertError::Full) => error(StatusCode::CONFLICT, LIMIT_REACHED),
+        Err(InsertError::Full) => error(StatusCode::CONFLICT, if internal { NOTE_LIMIT_REACHED } else { LIMIT_REACHED }),
         Err(InsertError::Gone) => not_found(),
         Err(InsertError::Db(e)) => unavailable(e),
     }
