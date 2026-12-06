@@ -73,7 +73,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'An Admin can turn off Agent for an account. We then store that Agent is turned off for your account, the reason the Admin gave, which Admin did it, and when. We also keep a record of each time Agent is turned off or back on for your account for 90 days, even if you delete your account. You aren’t shown the reason, and it isn’t in your download.',
           ),
           p(
-            'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
+            'We also store what you write and when, and when you change a ticket’s state: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
           ),
           p(
             'When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days.',
@@ -101,7 +101,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name.',
             'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. Notes are never public. They’re checked, kept and deleted like replies.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',

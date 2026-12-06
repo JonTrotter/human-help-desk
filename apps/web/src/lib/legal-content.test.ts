@@ -332,3 +332,13 @@ describe('CHG-047 Agent access in the legal text', () => {
     expect(sectionText(doc, 'your-choices')).toContain('If an Admin turned off Agent for your account, that is deleted at once.')
   })
 })
+
+describe('CHG-050 state changes in the legal text', () => {
+  it('AC-011-5 the policy mentions state changes and who sees them', () => {
+    const text = JSON.stringify(LEGAL_DOCUMENTS)
+    expect(text).toContain('We also store what you write and when, and when you change a ticket’s state')
+    expect(text).toContain(
+      'When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name.',
+    )
+  })
+})

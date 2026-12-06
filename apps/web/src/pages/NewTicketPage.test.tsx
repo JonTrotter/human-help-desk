@@ -546,6 +546,24 @@ describe('State stepper on Ticket Detail (CHG-048)', () => {
     expect(follows(progress(), description)).toBe(true)
   })
 
+  it('AC-006-120 the actions sit after the moderation note and before the stepper', async () => {
+    me = null
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/tickets/INC0000044'
+        ? Promise.resolve(new Response(JSON.stringify({ ...PUBLIC, stateActor: 'requester', stateTargets: ['resolved'] }), { status: 200 }))
+        : inner(input, init),
+    )
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const group = screen.getByRole('group', { name: 'State actions' })
+    expect(follows(caption, group)).toBe(true)
+    expect(follows(group, progress())).toBe(true)
+    expect(within(group).getByRole('button', { name: 'Mark Resolved' })).toBeInTheDocument()
+  })
+
   it('AC-006-110 has no axe violations on Ticket Detail with the stepper, in both themes', async () => {
     me = null
     const { container } = renderAt('/tickets/INC0000044')
