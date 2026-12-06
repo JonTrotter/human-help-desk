@@ -18,6 +18,9 @@ use crate::{
     llm::{fake::RecordingProvider, ChatRequest, ChatStream, FakeProvider, CONFIG_JSON},
 };
 
+/// CHG-067's tests (AC-010-49 to AC-010-50), with this file's helpers.
+mod kb_matches;
+
 const ORIGIN: &str = "http://localhost:8080";
 
 fn cfg() -> ChatConfig {
@@ -586,7 +589,8 @@ async fn ac_010_10_stream_events_in_order() {
         assert_eq!(start["agentMessage"]["body"], "");
         assert!(start["persona"].is_string());
         let streamed: String = r.events[1..r.events.len() - 1].iter().map(|(_, d)| d["text"].as_str().unwrap()).collect();
-        assert_eq!(r.end(), &json!({ "status": "complete", "refusal": null, "body": streamed }));
+        assert_eq!(r.end(), &json!({ "status": "complete", "refusal": null, "body": streamed, "articles": r.end()["articles"].clone() }));
+        assert!(r.end()["articles"].as_array().unwrap().len() <= 3, "AC-010-50: end carries articles");
         let stored: (String, String) = sqlx::query_as("SELECT body, status FROM chat_message WHERE role = 'agent'").fetch_one(&h.pool).await.unwrap();
         assert_eq!(stored, (streamed, "complete".into()));
         let lag = h.scalar("SELECT extract(epoch FROM c.last_message_at - m.completed_at)::bigint FROM chat_conversation c JOIN chat_message m ON m.conversation_id = c.id AND m.role = 'agent'").await;
@@ -849,7 +853,7 @@ async fn ac_010_14_refusal_codes_and_bodies() {
             let names: Vec<_> = r.events.iter().map(|(n, _)| n.as_str()).collect();
             assert_eq!(names, ["start", "delta", "end"]);
             assert_eq!(r.events[1].1["text"], body);
-            assert_eq!(r.end(), &json!({ "status": "refused", "refusal": code, "body": body }));
+            assert_eq!(r.end(), &json!({ "status": "refused", "refusal": code, "body": body, "articles": [] }));
             let msgs = h.get(Some(&c)).await.json["conversation"]["messages"].clone();
             assert_eq!((msgs[1]["status"].as_str(), msgs[1]["refusal"].as_str(), msgs[1]["body"].as_str()), (Some("refused"), Some(code), Some(body)));
         }
@@ -979,7 +983,7 @@ async fn ac_010_16_reply_logs_never_include_text_prompt_or_identity() {
     assert_eq!(
         keys,
         [
-            "backend", "cause", "conversation_id", "first_delta_ms", "message_id", "model", "persona", "refusal", "reserved_micros",
+            "backend", "cause", "conversation_id", "first_delta_ms", "kb_articles", "message_id", "model", "persona", "refusal", "reserved_micros",
             "screen_in", "screen_in_ms", "screen_out", "screen_out_ms", "settled_micros", "status", "tokens_in", "tokens_out", "total_ms",
             "vendor_cost_micros"
         ]
@@ -1149,7 +1153,7 @@ async fn ac_010_35_screened_refusal_and_zero_settlement() {
         let names: Vec<_> = r.events.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["start", "delta", "end"]);
         assert_eq!(r.events[1].1["text"], body);
-        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "screened", "body": body }));
+        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "screened", "body": body, "articles": [] }));
         assert_eq!(agent_row(&h).await, ("refused".into(), body.into(), Some("screened".into())));
         assert_eq!(usage_row(&h).await, ("settled".into(), 0, None, "none".into()));
     })
@@ -1163,7 +1167,7 @@ async fn ac_010_35_screen_error_fails_closed_without_a_call() {
         let h = H::with(&url, Some((rec.clone(), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
         let c = h.session("u1", &["user"]).await;
         let r = h.post(&c, "screen-down").await;
-        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "" }));
+        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "", "articles": [] }));
         assert!(rec.requests.lock().unwrap().is_empty());
         assert_eq!(agent_row(&h).await, ("failed".into(), "".into(), None));
         assert_eq!(usage_row(&h).await, ("settled".into(), 0, None, "none".into()));
@@ -1198,7 +1202,7 @@ async fn ac_010_36_flagged_reply_is_withheld_and_never_stored() {
         let r = h.post(&c, "llm-flag-out").await;
         let body = "This reply was recalled by Compliance before it could be filed.";
         assert!(r.events.iter().filter(|(n, _)| n == "delta").count() > 1, "the reply streamed first");
-        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "withheld", "body": body }));
+        assert_eq!(r.end(), &json!({ "status": "refused", "refusal": "withheld", "body": body, "articles": [] }));
         assert_eq!(agent_row(&h).await, ("refused".into(), body.into(), Some("withheld".into())));
         let all: String = sqlx::query_scalar("SELECT string_agg(body, '|') FROM chat_message").fetch_one(&h.pool).await.unwrap();
         assert!(!all.contains("screen-flag"), "unscreened model text is never stored");
@@ -1245,7 +1249,7 @@ async fn ac_010_36_output_screen_error_stores_nothing() {
         let h = H::with(&url, Some((Arc::new(Says(&["fine ", "screen-down"], true)), cfg())), Duration::from_secs(10), Duration::from_secs(60)).await;
         let c = h.session("u1", &["user"]).await;
         let r = h.post(&c, "hi").await;
-        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "" }));
+        assert_eq!(r.end(), &json!({ "status": "failed", "refusal": null, "body": "", "articles": [] }));
         assert_eq!(agent_row(&h).await, ("failed".into(), "".into(), None));
         assert_eq!(usage_row(&h).await.3, "provider", "the call was made, so it settles from usage");
     })
