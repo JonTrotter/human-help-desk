@@ -127,6 +127,11 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Table:** `ticket_state_change` (append-only by convention; cascades with its ticket; erasure anonymizes `actor_subject`), plus `ticket_state_check` on `ticket.state`.
 - **Reads:** `GET /api/tickets/{number}` adds `stateActor`, `stateTargets` and `stateChanges` (names by the reply rule). The script stops at the first change (the cutoff) and the SLA skips closed spans (`script::sla_with_changes`); the queue and Home never read the table.
 
+## Bot recent activity (CHG-053)
+
+- **Route:** `GET /api/bots/{handle}/activity` (`tickets/activity.rs`), merged by `tickets::router` because it reads tickets. It reads no session: every caller gets what a signed-out visitor could already open. The handle rule (AC-008-2) runs before any query; a malformed handle is `404`, a well-formed one with nothing to list is `200` with `[]` (the API holds no persona list).
+- **Query:** one statement over the two exact subjects `system:demo:<handle>` and `system:gen:<handle>`, each read through a `LATERAL` index scan (`ticket_author_created_idx`, `ticket_reply_author_created_idx`) and cut to 10 per side, then merged and cut to 10. Filings must be `is_public` and `published`; replies must also be non-internal and on a public, published ticket. Only `kind`, `ticketNumber`, `summary` and `at` are serialized.
+- **Web:** `RecentActivity` in `pages/BotProfilePage.tsx`, keyed on the handle, fetches through `lib/bot-activity-api.ts`.
 
 ## Notifications (CHG-051)
 

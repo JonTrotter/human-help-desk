@@ -906,9 +906,12 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/tickets/{number}/replies", post(replies::create_reply))
         .route("/api/tickets/{number}/notes", post(replies::create_note))
         .route("/api/tickets/{number}/state", post(state::change_state))
+        // A persona's public filings and replies (SPEC-008, AC-008-16). It reads tickets, so it lives here.
+        .route("/api/bots/{handle}/activity", get(activity::bot_activity))
         .with_state(auth)
 }
 
+mod activity;
 mod replies;
 pub mod state;
 pub mod demo;
