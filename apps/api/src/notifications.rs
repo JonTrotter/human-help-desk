@@ -294,7 +294,9 @@ async fn read_all(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Body)
 /// mark request or a second replica's prune; it loops until a batch comes back short. Returns how many it deleted.
 pub async fn prune_read(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let sql = format!(
-        "DELETE FROM notification_read WHERE ctid IN (SELECT ctid FROM notification_read            WHERE read_at < now() - interval '30 days' LIMIT {PRUNE_BATCH} FOR UPDATE SKIP LOCKED)          AND read_at < now() - interval '30 days'"
+        "DELETE FROM notification_read WHERE ctid IN (SELECT ctid FROM notification_read \
+          WHERE read_at < now() - interval '30 days' LIMIT {PRUNE_BATCH} FOR UPDATE SKIP LOCKED) \
+          AND read_at < now() - interval '30 days'"
     );
     let mut total = 0;
     loop {

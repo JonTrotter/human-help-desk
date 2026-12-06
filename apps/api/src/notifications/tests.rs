@@ -603,7 +603,8 @@ async fn ac_014_4_erased_meanwhile_writes_nothing() {
     .await
 }
 
-/// Captures this thread's log output while the test runs (the test runtime is single-threaded).
+/// Captures this thread's log output while the test runs (the test runtime is single-threaded). `test_tracing` keeps
+/// a parallel test that logs the same callsite with no subscriber from caching it as "never" (#167).
 fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
     let buf = Arc::new(Mutex::new(Vec::new()));
     let writer = buf.clone();
@@ -612,7 +613,7 @@ fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_ansi(false)
         .with_max_level(tracing::Level::INFO)
         .finish();
-    (buf, tracing::subscriber::set_default(sub))
+    (buf, crate::test_tracing::set_default(sub))
 }
 
 struct LogWriter(Arc<Mutex<Vec<u8>>>);
@@ -763,7 +764,8 @@ async fn ac_014_6_constraints_reject_unknown_kinds() {
 async fn ac_014_6_prune_deletes_marks_older_than_30_days() {
     with_h(|h| async move {
         let (req, _) = setup(&h).await;
-        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES                ('other', 'state', 1, now() - interval '31 days'), ('other', 'state', 2, now() - interval '29 days')").await;
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES \
+               ('other', 'state', 1, now() - interval '31 days'), ('other', 'state', 2, now() - interval '29 days')").await;
         // A mark writes only the caller's rows: the old one waits for the hourly run.
         assert_eq!(h.read(&req, &["state:3"]).await.0, StatusCode::OK);
         assert_eq!(h.read_all(&req).await.0, StatusCode::OK);
@@ -785,7 +787,8 @@ async fn ac_014_6_prune_works_in_batches_and_concurrent_prunes_delete_each_row_o
     with_h(|h| async move {
         let n = PRUNE_BATCH * 2 + 7;
         h.run(&format!(
-            "INSERT INTO notification_read (subject, item_kind, item_id, read_at)              SELECT 'acct-' || (g % 9), 'state', g, now() - interval '31 days' FROM generate_series(1, {n}) g"
+            "INSERT INTO notification_read (subject, item_kind, item_id, read_at) \
+              SELECT 'acct-' || (g % 9), 'state', g, now() - interval '31 days' FROM generate_series(1, {n}) g"
         ))
         .await;
         h.run("INSERT INTO notification_read (subject, item_kind, item_id) VALUES ('acct-1', 'reply', 1)").await;
@@ -810,7 +813,8 @@ async fn ac_014_6_concurrent_marks_all_succeed_and_old_rows_are_still_pruned() {
         }
         // Old marks of many accounts, the rows the old in-request prune made every mark fight over.
         h.run(
-            "INSERT INTO notification_read (subject, item_kind, item_id, read_at)              SELECT 'old-' || (g % 50), 'reply', g, now() - interval '31 days' FROM generate_series(1, 2000) g",
+            "INSERT INTO notification_read (subject, item_kind, item_id, read_at) \
+              SELECT 'old-' || (g % 50), 'reply', g, now() - interval '31 days' FROM generate_series(1, 2000) g",
         )
         .await;
         let mut tasks = Vec::new();
