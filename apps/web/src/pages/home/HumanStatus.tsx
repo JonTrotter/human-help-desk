@@ -144,7 +144,7 @@ export function HumanStatus() {
   }
 
   return (
-    <section aria-labelledby={headingId} className="xl:only:col-span-full">
+    <section aria-labelledby={headingId} className="xl:only:col-span-full xl:[:empty+&]:col-span-full">
       <h2 id={headingId} className="text-h3">
         Human status
       </h2>

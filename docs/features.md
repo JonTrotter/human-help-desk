@@ -61,7 +61,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Shipped |
 | [CHG-058](#chg-058-notifications-for-the-assignee) | Notifications for the assignee: an Agent hears when the requester or another Agent replies to or changes the state of a ticket assigned to them, and when another Agent takes it over | SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-059](#chg-059-the-assignee-in-queue-rows-and-cards) | The assignee in queue rows and cards: an "Assignee" column (cards: an "Assignee:" line) reading "You", the name (Moderators and Admins), "An Agent" or "Unassigned", for every reader, as on Ticket Detail | SPEC-006, AC-006-141 to AC-006-143, and AC-006-12, -15, -87 and -136 (modified) | Specced |
-| [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Specced |
+| [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Shipped |
 | [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -735,14 +735,12 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-060: "Assigned to you" on Home for Agents
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Its build can start from `main` now; it shares no code file with the CHG-058 or CHG-059 builds.
-
 - **Spec:** SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified)
-- **Change:** `changes/CHG-060-home-assigned-tickets/`
-- **API (planned):** none new; Home sends `GET /api/tickets?tab=open&assignee=me&page=1` (AC-006-136) for Agents only
-- **Frontend (planned):** `pages/home/AssignedTickets.tsx` (the section and its states), `pages/HomePage.tsx` (the main-column wrapper), `pages/home/HumanStatus.tsx` (its spanning class, if it moves)
-- **Data (planned):** none
-- **Tests (planned):** `pages/home/AssignedTickets.test.tsx` (AC-004-32, AC-004-33), `pages/HomePage.test.tsx` (AC-004-32, AC-004-34, and the reworked AC-004-20 to AC-004-23 tests); E2E: `e2e/home-assigned.spec.ts` (AC-004-35, with axe in both themes)
+- **Change:** `changes/archive/CHG-060-home-assigned-tickets/`
+- **API:** none new; Home sends `GET /api/tickets?tab=open&assignee=me&page=1` (AC-006-136) for Agents (`employee`) only
+- **Frontend:** `apps/web/src/pages/home/AssignedTickets.tsx` (the section and its loading, empty, error and `401` states), `apps/web/src/pages/HomePage.tsx` (the `home-tickets` main-column wrapper), `apps/web/src/pages/home/HumanStatus.tsx` (spans the row when the wrapper is empty: `xl:[:empty+&]:col-span-full`)
+- **Data:** none
+- **Tests:** `apps/web/src/pages/home/AssignedTickets.test.tsx` (AC-004-32, AC-004-33), `apps/web/src/pages/HomePage.test.tsx` (AC-004-32 to AC-004-34, and the reworked AC-004-20 to AC-004-23 tests); E2E: `apps/web/e2e/home-assigned.spec.ts` (AC-004-35, with axe in both themes)
 - **Decisions:** Q194, Q199 to Q201, Q371, Q451, Q538 to Q540, Q559, Q560 (this change next), Q561 (what it lists, to whom, and where), Q562 (looks, states and layout), Q563 (tests), Q564 (what's left out)
 
 ## CHG-061: The Moderation "Edit" action

@@ -66,7 +66,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 
 | Page | Route | Key components | Notes |
 |---|---|---|---|
-| Home Portal | `/` | Hero search, 4 Action Cards (Incident, Request, Problem, Change), My open tickets, Human Status, Trending articles, chat banner | Shows "My open tickets" only when signed in. Signed out, it shows "Recent public tickets". |
+| Home Portal | `/` | Hero search, 4 Action Cards (Incident, Request, Problem, Change), My open tickets, Assigned to you (Agents), Human Status, Trending articles, chat banner | Shows "My open tickets" only when signed in. Signed out, it shows "Recent public tickets". Agents also see Assigned to you, their open assigned tickets. |
 | Knowledge Base | `/kb` | Search, 6 category cards, Popular articles (KB rows) | |
 | KB Article | `/kb/:number` | Breadcrumb, H1, meta caption, badges, Symptoms / Cause / Resolution, Note callout, a "Was this helpful?" control, right rail (On this page, Article details, Related) | The Edit Article button is visible to Employees and Moderators |
 | KB Editor | `/kb/:number/edit`, `/kb/new` | Title, Category, Applies to, a formatting toolbar, section editors, Publishing panel, Content check (Spicy and style guide), Revision history | The CMS lives in the database (Q150). Employees submit for review, and Moderators publish. Autosave runs every 10 s. |
