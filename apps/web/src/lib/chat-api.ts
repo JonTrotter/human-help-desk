@@ -1,4 +1,6 @@
-/** Chat API client (SPEC-010, AC-010-7 to AC-010-12, AC-010-21). */
+/** Chat API client (SPEC-010, AC-010-7 to AC-010-12, AC-010-21, AC-010-50). */
+
+import type { KbArticle } from '@/lib/kb-api'
 
 export type ChatStatus = 'complete' | 'streaming' | 'stopped' | 'failed' | 'refused'
 export type Refusal = 'user_daily' | 'paused' | 'screened' | 'withheld' | null
@@ -14,14 +16,15 @@ export type ChatMessage = {
 
 export type ChatState = {
   available: boolean
-  conversation: { persona: string; messages: ChatMessage[] } | null
+  /** `articles`: the latest reply's Knowledge Base matches, 0 to 3 (AC-010-50). The API always sends it. */
+  conversation: { persona: string; messages: ChatMessage[]; articles?: KbArticle[] } | null
   limits: { maxChars: number }
 }
 
 export type ChatEvent =
   | { type: 'start'; userMessage: ChatMessage; agentMessage: ChatMessage; persona: string }
   | { type: 'delta'; text: string }
-  | { type: 'end'; status: ChatStatus; refusal: Refusal; body: string }
+  | { type: 'end'; status: ChatStatus; refusal: Refusal; body: string; articles?: KbArticle[] }
 
 export const MAX_CHARS = 1000
 
@@ -54,6 +57,8 @@ export const CHAT_MESSAGES = {
   cleared: 'Chat cleared.',
   clearError: "We couldn't clear the chat. Try again.",
   turnIntoTicket: 'Turn into a ticket',
+  kbHeading: 'From the Knowledge Base',
+  kbCaption: 'These articles might help.',
 } as const
 
 export class ChatHttpError extends Error {
