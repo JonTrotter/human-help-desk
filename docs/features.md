@@ -45,7 +45,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
 | [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
-| [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester never sees, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
