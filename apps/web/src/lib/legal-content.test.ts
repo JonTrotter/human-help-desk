@@ -357,3 +357,15 @@ describe('Privacy Policy notifications (CHG-051)', () => {
     expect(section('your-choices')).toContain('the record of which notifications you’ve read')
   })
 })
+
+describe('Privacy Policy theme choice (CHG-055)', () => {
+  it('AC-011-5 the Privacy Policy says the theme choice stays in the browser', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const cookies = doc.sections.find((s) => s.id === 'cookies')
+    const list = cookies?.blocks.find((b) => b.kind === 'ul')
+    expect(list && 'items' in list ? list.items.at(-1) : undefined).toBe(
+      'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
+    )
+    expect(JSON.stringify(cookies)).toContain('These are needed for the site to work, so there’s no cookie banner.')
+  })
+})

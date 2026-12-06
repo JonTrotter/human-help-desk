@@ -1035,3 +1035,13 @@ The queue now has the last two menus the design spec's §5 asked for. "Type" and
 - **What went wrong:** `npx prettier --write` reformatted both web files with defaults the repo doesn't use (it has no Prettier config), so I reverted and re-applied the edits by script. A first `git push` timed out connecting to GitHub and was retried. Two new Rust tests failed on their first run for test-data reasons: a 4-character summary (the minimum is 5) and a ticket that was public but pending, which the schema forbids.
 - **Tests:** 946 Rust tests green against Postgres 17; 814 web unit tests green, with `tsc`, ESLint and the build clean. `e2e/ticket-queue.spec.ts`'s AC-006-131 tests, and the existing Show and Sort ones, ran green at both viewports (14 tests) against `docker compose up --build`, axe included in both themes.
 - **Still open:** Q526 to Q530 for Jon to override, in particular Q527 (type and priority only, one value each, narrowing the counts). Everything Q530 leaves out (state, author and moderation filters, multi-select, a Clear button, an index) is its own change.
+
+## 2026-12-06 · CHG-055: a theme toggle in the top bar
+
+Q124's toggle, the last top-bar control in design-spec §4 with a defined behavior. "Dark theme" sits after the bell from 1280 px and at the foot of the nav drawer below, pressed while dark is in effect. A choice is stored on the device only while it differs from the system, so pressing twice follows the system again.
+
+- **Why this shape:** the tokens already had both themes keyed on `data-theme`, so the change is one attribute and no color. A small classic script in `public/` applies a stored choice before the first paint without an inline script, which keeps a future `script-src 'self'` policy possible. `themeInEffect` reads the attribute first, so a switch still holds for the visit when storage throws.
+- **What went wrong:** one existing test, KB's AC-001-8, counted every unpressed button on the page to find the 6 category cards; the shell's toggle made it 7. It now counts inside `main`. Testing the pre-paint script with `new Function` would have hidden a leaked global, so the test runs it with indirect `eval`, as a classic script runs.
+- **Tests:** 872 web unit tests green, `tsc` and ESLint clean, and the build adds no warning. Against `docker compose up --build`, `e2e/theme.spec.ts` (5 tests) ran green at both viewports, with axe in both themes, and so did `a11y`, `legal`, `global-search`, `notifications`, `home`, `kb` and `nav-drawer`.
+- **Still open:** Q531 to Q535 for Jon to override, in particular Q532 (two states, cleared when it matches the system).
+

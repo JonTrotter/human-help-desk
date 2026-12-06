@@ -499,3 +499,65 @@ describe('AppShell notifications bell (CHG-051)', () => {
     expect(bell.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+
+describe('AppShell theme toggle (CHG-055)', () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  it('AC-002-31 the toggle sits after Notifications and before the account area from 1280px', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === '/api/notifications/count' ? json({ unread: 2 }) : json({ name: 'Ada', email: 'ada@hhd.local', roles: ['user'] }),
+    )
+    renderShell()
+    const bell = await screen.findByRole('link', { name: 'Notifications, 2 unread' })
+    const header = bell.closest('header') as HTMLElement
+    const toggle = within(header).getByRole('button', { name: 'Dark theme' })
+    const account = await within(header).findByRole('link', { name: 'Your account: Ada' })
+    expect(bell.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Shown from 1280px only: below that it's in the drawer.
+    expect(toggle.className).toMatch(/(^|\s)hidden(\s|$)/)
+    expect(toggle.className).toMatch(/\bxl:inline-flex\b/)
+    expect(toggle).toHaveAttribute('aria-pressed')
+  })
+
+  it('AC-002-31 it shows signed out too', async () => {
+    vi.stubGlobal('fetch', async () => json({ error: 'unauthenticated' }, 401))
+    renderShell()
+    const signIn = await screen.findByRole('link', { name: 'Sign in' })
+    const header = signIn.closest('header') as HTMLElement
+    const toggle = within(header).getByRole('button', { name: 'Dark theme' })
+    expect(toggle.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-002-31 below 1280px it’s in the drawer after the nav, inside the focus trap', async () => {
+    vi.stubGlobal('fetch', async () => json({ error: 'unauthenticated' }, 401))
+    const { user, drawer } = await openDrawer()
+    const toggle = within(drawer).getByRole('button', { name: 'Dark theme' })
+    expect(toggle).toHaveTextContent('Dark theme')
+    const nav = within(drawer).getByRole('navigation', { name: 'Main' })
+    expect(nav.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // It's the last focusable item: Tab from it wraps to the first, Shift+Tab from the first comes back to it.
+    toggle.focus()
+    await user.tab()
+    expect(drawer).toContainElement(document.activeElement as HTMLElement)
+    expect(toggle).not.toHaveFocus()
+    await user.tab({ shift: true })
+    expect(toggle).toHaveFocus()
+  })
+
+  it('AC-002-31 pressing it in the drawer keeps the drawer open', async () => {
+    vi.stubGlobal('fetch', async () => json({ error: 'unauthenticated' }, 401))
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    const { user, drawer } = await openDrawer()
+    const toggle = within(drawer).getByRole('button', { name: 'Dark theme' })
+    await user.click(toggle)
+    expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveFocus()
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+  })
+})

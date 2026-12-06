@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -124,7 +124,7 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 ## Design
 - **Tools:** `@playwright/test` and `@axe-core/playwright`, dev dependencies with exact versions. `apps/web/playwright.config.ts` runs Chromium only, with `baseURL` from `BASE_URL`, a `mobile` (390×844) and a `desktop` (1440×900) project, `trace: "retain-on-failure"`, `screenshot: "only-on-failure"`, and the HTML reporter writing to `playwright-report/` without opening it.
-- **Themes:** set with `page.emulateMedia({ colorScheme })`, like a visitor's system setting (Q124; there's no toggle yet). Before axe runs, each test checks that the body background matches the theme's `background` token from `design/tokens/tokens.json`.
+- **Themes:** set with `page.emulateMedia({ colorScheme })`, like a visitor's system setting (Q124), with no stored choice, so these tests exercise the system path; `e2e/theme.spec.ts` covers the toggle (CHG-055). Before axe runs, each test checks that the body background matches the theme's `background` token from `design/tokens/tokens.json`.
 - **Separate suites:** Vitest includes only `src/**/*.test.{ts,tsx}` and excludes `e2e/`. Playwright's `testDir` is `e2e/`.
 - **Nav drawer (design-spec §4):** `AppShell` moves focus to the drawer's ✕ button when it opens, traps Tab and Shift+Tab inside it, closes it on Escape, the ✕ button, the scrim or a nav link, and returns focus to the "Open menu" button. The ☰ button exposes `aria-expanded`.
 - **Running locally:** `docs/running-e2e-tests.md`.
@@ -192,7 +192,53 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-018 (archived in `changes/archive/CHG-018-bot-directory/`): modified AC-002-9 (Bot Directory back in the nav) and AC-002-11 (`/bots` is a page, and the nav has its link).
 - CHG-025 (archived in `changes/archive/CHG-025-error-and-offline-states/`): added AC-002-13 to AC-002-21, and the Something went wrong page, the offline banner and the API panic handler to the scope.
 - CHG-049 (archived in `changes/archive/CHG-049-global-search/`): added AC-002-22 to AC-002-27, and the top bar's global search to the scope.
+- CHG-055 (archived in `changes/archive/CHG-055-theme-toggle/`): added AC-002-28 to AC-002-32, the theme toggle.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
 - **AC-002-9** (modified by CHG-047): for an Admin the nav also lists "Agent access" (`/admin/agents`, right after Moderation; SPEC-003, AC-003-60), a routed page. Test: `AppShell.test.tsx`, `AC-003-60 Agent access shows only for admin, after Moderation`.
+
+## Theme toggle (CHG-055)
+
+Q124's "Light and dark, following the system setting, with a toggle" (design-spec §2 and §4). The tokens already carry both themes, and `tokens.css` honors `data-theme` on `<html>`; this adds what sets it.
+
+**The choice (Q532)**
+- **AC-002-28**: `lib/theme.ts` shall decide the theme in effect, on every page, signed in or out:
+  1. the stored choice, when `localStorage` holds exactly `"light"` or `"dark"` under the key `hhd.theme`
+  2. otherwise the system setting (`matchMedia('(prefers-color-scheme: dark)')`), and `"light"` where `matchMedia` doesn't exist
+
+  With a stored choice, `<html>` carries `data-theme` set to that choice; with none, `<html>` has no `data-theme`, and `tokens.css`'s `prefers-color-scheme` rule applies. When the visitor chooses a theme (`setTheme`):
+  - if it's the theme the system setting gives, the key is removed and so is `data-theme`, so the site follows the system again
+  - otherwise the key is written and `data-theme` set
+
+  Any other stored value is ignored (treated as no choice) and never written into the DOM: `data-theme` is only ever set to one of the two literals. If storage can't be read or written (private mode, quota, a blocked origin), the switch still applies for this page view and nothing is shown; the next load follows the system. While no choice is stored, the theme in effect follows a system change at once. A choice made or cleared in another tab applies at once (the `storage` event). Nothing is sent to the server, logged or kept anywhere else.
+
+**Before the first paint (Q532)**
+- **AC-002-29**: `apps/web/public/theme-init.js` shall run before the first paint: `index.html` loads it with a classic, blocking `<script src="/theme-init.js"></script>` in `<head>`, before the module script. It reads `hhd.theme` and sets `data-theme` to `"light"` or `"dark"` only when the stored value is exactly that; any other value, or any error (storage unavailable), leaves `<html>` alone. It writes nothing, defines no global, and is a file rather than an inline script, so a later `script-src 'self'` policy allows it. A visitor who chose dark on a light system never sees a light flash on load or reload.
+
+**The control (Q533)**
+- **AC-002-30**: `components/app/ThemeToggle.tsx` shall render a `button` named "Dark theme" with `aria-pressed` `true` when the theme in effect is dark (by choice or by the system) and `false` when it's light. It shows Lucide's `Moon` when dark is in effect and `Sun` when light is (`aria-hidden`), so the state isn't shown by color alone. Pressing it (click, Enter or Space) switches to the other theme through `setTheme` and keeps focus on the button. Tokens only, no animation, a visible focus ring, a 44 px target wherever it shows below 1280 px (the drawer, including 1024 to 1279 px), axe-clean in both themes at both widths. It sends no request.
+- **AC-002-31**: The toggle shall appear in two places, signed in and signed out:
+  - **from 1280 px**: in the top bar's right-hand group, after Notifications (CHG-051's bell, shown signed in) and before the account area ("Sign in", or the name, role and "Sign out"), as a ghost icon button (design-spec §4's order)
+  - **below 1280 px**: not in the top bar, but in the nav drawer, after the `Main` nav at the bottom of the panel, as a ghost button with the visible text "Dark theme" beside the icon. It's inside the drawer's focus trap (AC-002-5), and pressing it doesn't close the drawer.
+
+  The two never show at once: the top-bar one is `hidden xl:inline-flex` and the drawer is `xl:hidden`.
+
+**The suite (Q534)**
+- **AC-002-32** (E2E): The Playwright suite (`e2e/theme.spec.ts`), at both viewports, shall:
+  - with the system light (`emulateMedia`), open `/`, press "Dark theme" (in the top bar at desktop, in the drawer after "Open menu" on mobile), see it pressed, `<html data-theme="dark">` and the body background equal to the dark `background` token (`tokens.ts`), then reload and see the same
+  - with the system dark, press it to switch to light, see `localStorage["hhd.theme"]` be `"light"`, press it again, and see the key gone and `<html>` without `data-theme`
+  - store `"dark"`, reload with every script request except `/theme-init.js` aborted, and see `<html data-theme="dark">` and the dark body background: the pre-paint script alone applied it
+  - run axe (the AC-002-2 tags) on `/` with the toggle visible (the drawer open on mobile), with the theme set by the toggle, in both themes
+
+**Design notes:** two states, not three: choosing the system's own theme clears the stored choice, so pressing twice returns to following the system. The toggle only sets one attribute; `tokens.css` and `tokens.json` are unchanged. The pre-paint script is a file in `public/`, served by the API's `ServeDir` like any asset. `hhd.theme` sits beside `hhd.kb.feedback.*` (Q182), and storage failures are swallowed the same way. A fixed name with `aria-pressed` is announced as "Dark theme, toggle button, pressed".
+
+| AC | Tests |
+|---|---|
+| AC-002-28 | `lib/theme.test.ts`: `AC-002-28 follows the system setting with no stored choice`, `… a stored choice overrides the system`, `… choosing the system’s theme clears the stored choice`, `… choosing the other theme stores it`, `… any other stored value is ignored`, `… storage that throws still switches for the visit`, `… follows a system change while no choice is stored`, `… applies a choice made in another tab`, `… no matchMedia means light` |
+| AC-002-29 | `lib/theme-init.test.ts`: `AC-002-29 applies a stored dark or light choice`, `… ignores a missing or unknown value`, `… survives storage that throws`, `… writes nothing`, `… index.html loads it as a classic script before the module` |
+| AC-002-30 | `components/app/ThemeToggle.test.tsx`: `AC-002-30 is a toggle button named Dark theme`, `… aria-pressed and the icon follow the theme in effect`, `… pressing switches the theme and keeps focus`, `… makes no request`, `… the drawer button is a 44 px target at 390 and 1100 px`, `… has no axe violations` |
+| AC-002-31 | `components/app/AppShell.test.tsx`: `AC-002-31 the toggle sits after Notifications and before the account area from 1280px`, `… it shows signed out too`, `… below 1280px it’s in the drawer after the nav, inside the focus trap`, `… pressing it in the drawer keeps the drawer open` |
+| AC-002-32 | `e2e/theme.spec.ts`: `AC-002-32 switching to dark sticks after a reload`, `… switching back to the system theme clears the choice`, `… the pre-paint script applies the choice before the app runs`, `… axe with the toggle in both themes` (light and dark), at both viewports |
+
+**Implementation (CHG-055):** `apps/web/src/lib/theme.ts` (`THEME_KEY`, `systemTheme`, `themeInEffect`, `setTheme`, `subscribeTheme`, `useTheme` over `useSyncExternalStore`). `themeInEffect` reads `<html data-theme>` first, so a switch survives storage that can't be written for the rest of the page view. `subscribeTheme` adds one `storage` listener and one `matchMedia` `change` listener while anything is subscribed. `apps/web/public/theme-init.js` is an IIFE, loaded by `apps/web/index.html` before the module script; Vite copies it to `dist/` as is and the build adds no warning. `apps/web/src/components/app/ThemeToggle.tsx` has an `icon` variant (the top bar, `hidden xl:inline-flex`, after `NotificationBell`) and a `drawer` variant (`min-h-11 w-full`, at the foot of `NavDrawer`'s panel). `KnowledgeBasePage.test.tsx`'s AC-001-8 test now counts its unpressed category cards inside `main`, since the shell's toggle is a pressed-state button too.
