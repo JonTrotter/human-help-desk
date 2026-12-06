@@ -57,7 +57,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
-| [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -690,9 +690,9 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-056: Agents assign tickets to themselves
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. It builds on CHG-055's build (PR #177, merged), which also edits `lib/legal-content.ts`, its test and SPEC-011.
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. It builds on CHG-055's edits to `lib/legal-content.ts` and SPEC-011 (PR #177, merged).
 
-- **Spec:** SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified)
+- **Spec:** SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified)
 - **Change:** `changes/CHG-056-staff-assignment/`
 - **API (planned):** `POST /api/tickets/:number/assignee` (`{ action: "take" | "release", from }`); `assignee`, `assigneeName`, `assignmentId`, `assignTargets` and `assignmentChanges` on `GET /api/tickets/:number`; `assignee=me|none` on `GET /api/tickets`
 - **Backend (planned):** `tickets/assign.rs` (the route, `assign_targets`), `tickets.rs` (the detail fields, `ListQuery.assignee`, `parse_list_query`, `list_where`), `account/export.rs`, `account/erase.rs`
