@@ -2679,5 +2679,6 @@ async fn ac_006_100_note_goes_to_the_classifier() {
 }
 
 mod demo;
+mod state;
 mod generator;
 mod public;

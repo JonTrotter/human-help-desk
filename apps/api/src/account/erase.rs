@@ -69,6 +69,9 @@ const STEPS: &[(&str, &str)] = &[
     ("ticket_reply.anonymized", "UPDATE ticket_reply SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
     ("moderation_appeal.anonymized", "UPDATE moderation_appeal SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
     ("kb_revision.anonymized", "UPDATE kb_revision SET author_subject = $2, author_name = '' WHERE author_subject = $1"),
+    // State changes keep their shape; the actor is anonymized (AC-003-45 as modified by CHG-050).
+    ("ticket_state_change.anonymized",
+     "UPDATE ticket_state_change SET actor_subject = $2, actor_name = '' WHERE actor_subject = $1"),
     ("moderation_decision.anonymized",
      "UPDATE moderation_decision SET moderator_subject = $2, moderator_name = '' WHERE moderator_subject = $1"),
 ];

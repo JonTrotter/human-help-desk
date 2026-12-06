@@ -58,6 +58,23 @@ export type Ticket = {
   events?: TicketEvent[]
   /** The SLA snapshot at the server's now (AC-006-33). */
   sla?: Sla
+  /** The caller's capacity for state actions, or `null` (AC-006-114). */
+  stateActor?: 'agent' | 'requester' | null
+  /** The states the caller may move the ticket to, in order (AC-006-113). */
+  stateTargets?: string[]
+  /** Every recorded state change, oldest first (AC-006-114). */
+  stateChanges?: StateChange[]
+}
+
+/** One recorded state change (AC-006-114). Fixed labels only, never visitor text. */
+export type StateChange = {
+  id: number
+  from: string
+  to: string
+  /** `null` unless the reader is the actor, a Moderator or an Admin (AC-006-114). */
+  actorName: string | null
+  actorRole: 'agent' | 'requester'
+  at: string
 }
 
 /** One scripted system event (AC-006-33). Its text is a fixed line, never visitor text. */
@@ -73,6 +90,8 @@ export type Sla = {
   targetSeconds: number
   elapsedSeconds: number
   pausedNote: string | null
+  /** True while the ticket is resolved: the meter doesn't tick (AC-006-117, AC-006-119). */
+  stopped?: boolean
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -438,6 +457,35 @@ async function post(number: string, route: 'replies' | 'notes', body: string): P
   if (route === 'notes' && res.status === 403 && typeof json.error === 'string') throw new ReplyFieldError(json.error)
   if (res.status === 401) throw new SignedOutError()
   throw new Error(`POST /api/tickets/${number}/${route} failed with ${res.status}`)
+}
+
+export const STATE_MESSAGES = {
+  signedOut: "You're signed out. Sign in to change the state.",
+  failed: "We couldn't change the state. Check your connection and try again.",
+} as const
+
+/** A `409` or `429` from the state route, with the server's message (AC-006-120). */
+export class StateChangeError extends Error {
+  readonly status: 409 | 429
+  constructor(message: string, status: 409 | 429) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** `POST /api/tickets/:number/state` (AC-006-115). Sends the state the person saw as `from`. */
+export async function changeState(number: string, from: string, to: string): Promise<StateChange> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/state`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ from, to }),
+  })
+  const json = (await res.json().catch(() => ({}))) as { stateChange?: StateChange; error?: unknown }
+  if (res.status === 200 && json.stateChange) return json.stateChange
+  if ((res.status === 409 || res.status === 429) && typeof json.error === 'string') throw new StateChangeError(json.error, res.status)
+  if (res.status === 401) throw new SignedOutError()
+  throw new Error(`POST /api/tickets/${number}/state failed with ${res.status}`)
 }
 
 /** One suggested fix (AC-006-75). Plain text, rendered as React text only (AC-006-81). */

@@ -121,6 +121,12 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Public flag:** `is_public` is set only by the worker for a non-`fake` backend (`policy::public_on_publish`), a Moderator's approve, or `make_public`; `take_down` moves a published item to `rejected`.
 - **Internal notes (CHG-044):** a reply row's audience is the ticket's unless `ticket_reply.internal` is true. A note goes only to readers who pass `CurrentUser::reads_notes` (Moderators, Admins, and Agents who didn't file the ticket) or to its own author, in the same `fetch_replies` statement as the reply rule. Every path that sets `is_public` on a reply writes `… AND NOT internal`, and a `CHECK` backs it up. Notes have their own route (`POST /api/tickets/{number}/notes`) and limit (50), apart from replies (200).
 
+## State changes (CHG-050)
+
+- **Route:** `POST /api/tickets/{number}/state` (`tickets/state.rs`). Capacity is `CurrentUser::can_change_state` (Agent) or the ticket's author while they can file tickets (requester); the allowed targets are the pure `state_targets` table. The write runs in one transaction: `account::lock` (the same advisory lock erasure and the Agent revoke take), a re-read of the session and `agent_revocation`, then `SELECT … FOR UPDATE` on the ticket, then the change's time `greatest(clock_timestamp(), latest change)`, so a ticket's changes are in commit order by time.
+- **Table:** `ticket_state_change` (append-only by convention; cascades with its ticket; erasure anonymizes `actor_subject`), plus `ticket_state_check` on `ticket.state`.
+- **Reads:** `GET /api/tickets/{number}` adds `stateActor`, `stateTargets` and `stateChanges` (names by the reply rule). The script stops at the first change (the cutoff) and the SLA skips closed spans (`script::sla_with_changes`); the queue and Home never read the table.
+
 ## Background tasks and rejected text retention (CHG-026)
 
 - **Tasks in `main`:** after migrations (and demo seeding), `main` spawns background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly), the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly) and, when `SEED_GENERATOR=on`, the seed generator (`tickets::generator::spawn_generator`, 30 s after startup and then every 5 minutes, at most one run per 6-hour UTC slot through a unique `seed_run` row). Each is its own task, so one can't delay another.

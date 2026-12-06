@@ -10,6 +10,8 @@ import {
   ReplyFieldError,
   sendNote,
   sendReply,
+  stateLabel,
+  type StateChange,
   SignedOutError,
   validateReply,
   type Reply,
@@ -148,16 +150,49 @@ function SystemEntry({ event }: { event: TicketEvent }) {
   )
 }
 
-type Entry = { kind: 'system'; event: TicketEvent } | { kind: 'reply'; reply: Reply }
+/**
+ * One state change (AC-006-118): drawn like a system entry, with the fixed labels, then the actor's name when the
+ * reader may see it, the role and the time. No avatar and no controls: it isn't content. React text only.
+ */
+function StateChangeEntry({ change }: { change: StateChange }) {
+  return (
+    <article data-testid="activity-entry" data-kind="state" className="flex gap-3 px-4">
+      <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center">
+        <span className="mt-1.5 size-3 shrink-0 rounded-full bg-muted-foreground" />
+        <span className="w-px grow bg-border" />
+      </div>
+      <p className="min-w-0 pb-1 text-small text-muted-foreground">
+        {`State changed: ${stateLabel(change.from)} \u2192 ${stateLabel(change.to)}.`}{' '}
+        <span className="text-caption whitespace-nowrap">
+          {change.actorName !== null && (
+            <>
+              {change.actorName} <span aria-hidden>·</span>{' '}
+            </>
+          )}
+          {change.actorRole === 'agent' ? 'Agent' : 'Requester'} <span aria-hidden>·</span>{' '}
+          <time dateTime={change.at} className="text-mono">
+            {isoDateTime(change.at)}
+          </time>
+        </span>
+      </p>
+    </article>
+  )
+}
 
-/** Events and replies in one list, oldest first; an event comes first on a tie (AC-006-35). */
-function merge(events: TicketEvent[], replies: Reply[]): Entry[] {
+type Entry =
+  | { kind: 'system'; event: TicketEvent }
+  | { kind: 'state'; change: StateChange }
+  | { kind: 'reply'; reply: Reply }
+
+/** Events, state changes and replies in one list, oldest first; on a tie events, then changes, then replies (AC-006-35, AC-006-118). */
+function merge(events: TicketEvent[], changes: StateChange[], replies: Reply[]): Entry[] {
   const entries: Entry[] = [
     ...events.map((event) => ({ kind: 'system' as const, event })),
+    ...changes.map((change) => ({ kind: 'state' as const, change })),
     ...replies.map((reply) => ({ kind: 'reply' as const, reply })),
   ]
-  const at = (e: Entry) => Date.parse(e.kind === 'system' ? e.event.at : e.reply.createdAt)
-  const rank = (e: Entry) => (e.kind === 'system' ? 0 : 1)
+  const at = (e: Entry) => Date.parse(e.kind === 'system' ? e.event.at : e.kind === 'state' ? e.change.at : e.reply.createdAt)
+  const rank = (e: Entry) => ({ system: 0, state: 1, reply: 2 })[e.kind]
   // Array.prototype.sort is stable, so events keep step order and replies keep server order.
   return entries.sort((a, b) => at(a) - at(b) || rank(a) - rank(b))
 }
@@ -312,6 +347,7 @@ function ReplyForm({ number, canAddNote, onSent }: { number: string; canAddNote:
 export function TicketActivity({
   number,
   events = [],
+  stateChanges = [],
   replies: initial,
   canReply,
   canAddNote = false,
@@ -321,6 +357,8 @@ export function TicketActivity({
 }: {
   number: string
   events?: TicketEvent[]
+  /** Recorded state changes, oldest first (AC-006-118). */
+  stateChanges?: StateChange[]
   replies: Reply[]
   canReply: boolean
   /** Whether the visitor may add an internal note, which adds "Send as" to the form (AC-006-103). */
@@ -338,11 +376,13 @@ export function TicketActivity({
       <h2 id={headingId} className="text-h2">
         Activity
       </h2>
-      {(events.length > 0 || replies.length > 0) && (
+      {(events.length > 0 || stateChanges.length > 0 || replies.length > 0) && (
         <div data-testid="activity-list" className="flex flex-col gap-3">
-          {merge(events, replies).map((e) =>
+          {merge(events, stateChanges, replies).map((e) =>
             e.kind === 'system' ? (
               <SystemEntry key={`event-${e.event.step}`} event={e.event} />
+            ) : e.kind === 'state' ? (
+              <StateChangeEntry key={`state-${e.change.id}`} change={e.change} />
             ) : (
               <ActivityEntry
                 key={e.reply.id}

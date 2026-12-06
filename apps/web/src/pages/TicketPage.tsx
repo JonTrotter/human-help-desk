@@ -1,10 +1,11 @@
 import { AppealForm } from './ticket/AppealForm'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ticketTypeFor } from '@/lib/ticket-types'
 import { SlaMeter } from './ticket/SlaMeter'
+import { StateActions } from './ticket/StateActions'
 import { StateStepper } from './ticket/StateStepper'
 import { TicketActivity } from './ticket/TicketActivity'
 import { ModerationPanel } from './ticket/ModerationPanel'
@@ -49,8 +50,23 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
-function TicketView({ ticket }: { ticket: Ticket }) {
+function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promise<void> }) {
   const titleId = useId()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const [focusAfter, setFocusAfter] = useState(0)
+  // After a change: focus the new group's first control, or the H1 when there's none (AC-006-120).
+  useEffect(() => {
+    if (focusAfter === 0) return
+    const first = actionsRef.current?.querySelector<HTMLElement>('select, button')
+    ;(first ?? titleRef.current)?.focus()
+  }, [focusAfter])
+  async function changed(to: string) {
+    await refresh()
+    setAnnouncement(`State changed to ${stateLabel(to)}.`)
+    setFocusAfter((n) => n + 1)
+  }
   const detailsId = useId()
   const typeName = ticketTypeFor(ticket.type)?.name ?? ticket.type
   const human = ticket.affectedHuman
@@ -81,7 +97,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
       <p data-testid="ticket-number" className="mt-3 text-mono text-muted-foreground">
         {ticket.number}
       </p>
-      <h1 id={titleId} className={deleted ? 'mt-1 text-h1 text-muted-foreground' : 'mt-1 text-h1'}>
+      <h1 id={titleId} ref={titleRef} tabIndex={-1} className={deleted ? 'mt-1 text-h1 text-muted-foreground' : 'mt-1 text-h1'}>
         {deleted ? DELETED_TEXT.ticketTitle : ticket.summary}
       </h1>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -102,6 +118,24 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         contentDeleted={deleted}
         appeal={ticket.appeal ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
       />
+
+      {/* After the badges and the moderation note, before the stepper (AC-006-120, design spec §5). */}
+      <div ref={actionsRef}>
+        {ticket.stateActor && (ticket.stateTargets?.length ?? 0) > 0 && (
+          <StateActions
+            key={`${ticket.state}-${ticket.stateChanges?.length ?? 0}`}
+            number={ticket.number}
+            state={ticket.state}
+            actor={ticket.stateActor}
+            targets={ticket.stateTargets ?? []}
+            onChanged={changed}
+            onReload={() => void refresh()}
+          />
+        )}
+      </div>
+      <p data-testid="state-announcement" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
 
       {/* The canonical path from `state` alone; ends the header, before the SLA meter (AC-006-109, AC-006-110). */}
       <StateStepper state={ticket.state} />
@@ -160,6 +194,7 @@ function TicketView({ ticket }: { ticket: Ticket }) {
         <TicketActivity
           number={ticket.number}
           events={ticket.events ?? []}
+          stateChanges={ticket.stateChanges ?? []}
           replies={ticket.replies ?? []}
           canReply={ticket.canReply === true}
           canAddNote={ticket.canAddNote === true}
@@ -202,6 +237,11 @@ function TicketLoader({ number }: { number: string }) {
   const valid = NUMBER.test(number)
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>(valid ? { status: 'loading' } : { status: 'not-found' })
+  // One GET after a state change, without the loading state, so the page stays put (AC-006-120).
+  const refresh = () =>
+    fetchTicket(number)
+      .then((data) => setLoad({ status: 'ok', data }))
+      .catch(() => setReload((n) => n + 1))
 
   useEffect(() => {
     if (!valid) return
@@ -228,7 +268,7 @@ function TicketLoader({ number }: { number: string }) {
     case 'error':
       return <ErrorState onRetry={() => setReload((n) => n + 1)} />
     case 'ok':
-      return <TicketView ticket={load.data} />
+      return <TicketView ticket={load.data} refresh={refresh} />
   }
 }
 
