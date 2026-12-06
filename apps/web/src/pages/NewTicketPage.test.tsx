@@ -334,7 +334,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     expect(note).toHaveAttribute('role', 'status')
     expect(note.compareDocumentPosition(screen.getByRole('group', { name: 'Ticket type' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Type is never chosen from a chat, so the first type card is the first empty field.
-    expect(screen.getAllByRole('radio')[0]).toHaveFocus()
+    await waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus())
     expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true)
     // AC-006-7: nothing is filed until the bot submits.
     expect(fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/tickets' && init?.method === 'POST')).toBe(false)
@@ -359,7 +359,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     expect(screen.getByLabelText('Impact')).toHaveValue('high')
     expect(screen.getByText(CHAT_DRAFT_NOTE)).toBeInTheDocument()
     // No field is empty, so focus goes to Summary.
-    expect(screen.getByLabelText('Summary')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveFocus())
   })
 
   it('AC-010-47 the draft is cleared from history after use', async () => {
@@ -369,7 +369,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     await waitFor(() => expect(where()).toEqual({ path: '/tickets/new', search: '?type=incident', state: null }))
     // The draft was read once; the type from the query string is still pre-selected (AC-004-9).
     expect(screen.getByRole('radio', { name: /^Incident/ })).toBeChecked()
-    expect(screen.getByLabelText('Name')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
   })
 
   it('AC-010-47 a malformed or oversized state is ignored or cut', async () => {
