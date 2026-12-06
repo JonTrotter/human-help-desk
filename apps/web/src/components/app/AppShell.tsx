@@ -364,7 +364,7 @@ export function AppShell({
         {/* Not role="status": the offline banner and the palette are the status regions (AC-002-35). */}
         {/*
           A new text node for each history entry, even when the name repeats (two "Ticket Not Found" pages in a row): a
-          screen reader announces an added node, but React leaves a text node alone when its text is the same (AC-002-36).
+          screen reader announces an added node, but React leaves a text node alone when its text is the same (AC-002-35).
         */}
         <div aria-live="polite" aria-atomic="true" data-testid="page-announcement" className="sr-only">
           <Fragment key={announcement.key}>{announcement.text}</Fragment>
