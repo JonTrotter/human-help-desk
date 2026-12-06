@@ -127,6 +127,14 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Table:** `ticket_state_change` (append-only by convention; cascades with its ticket; erasure anonymizes `actor_subject`), plus `ticket_state_check` on `ticket.state`.
 - **Reads:** `GET /api/tickets/{number}` adds `stateActor`, `stateTargets` and `stateChanges` (names by the reply rule). The script stops at the first change (the cutoff) and the SLA skips closed spans (`script::sla_with_changes`); the queue and Home never read the table.
 
+
+## Notifications (CHG-051)
+
+- **Computed, not stored:** `apps/api/src/notifications.rs` holds one `FEED` query (a `UNION ALL` of state changes and published, non-internal replies by others on the caller's tickets, and Moderator decisions on the caller's tickets, replies and notes, from the last 30 days). Each part starts from the caller's own rows by plain subject equality, so `system:` subjects are never recipients. Items go when their source rows go.
+- **Routes:** `GET /api/notifications` (newest 50 plus the unread count, in one repeatable-read snapshot), `GET /api/notifications/count` (capped at 100), `POST /api/notifications/read` and `/read-all`. The writes take `account::lock`, re-read the session (erasure takes the same lock), insert only ids in the caller's feed and prune marks older than 30 days. Every response is `no-store` with `Vary: Cookie`.
+- **Table:** `notification_read` (per-item read marks, no foreign key; exported and deleted by erasure).
+- **Client:** `NotificationBell` in the top bar polls the count on route change, every 60 s while visible, on visibility and on `hhd:notifications-changed`; `/notifications` is `NotificationsPage`.
+
 ## Background tasks and rejected text retention (CHG-026)
 
 - **Tasks in `main`:** after migrations (and demo seeding), `main` spawns background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly), the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly) and, when `SEED_GENERATOR=on`, the seed generator (`tickets::generator::spawn_generator`, 30 s after startup and then every 5 minutes, at most one run per 6-hour UTC slot through a unique `seed_run` row). Each is its own task, so one can't delay another.
