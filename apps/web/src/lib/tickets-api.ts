@@ -325,21 +325,32 @@ export function showParams(show: QueueShow): { mine?: boolean; visibility?: Queu
   return {}
 }
 
+/** The Ticket Queue's "Sort" menu, in order (AC-006-107). "Newest first" is the default and stays out of the URL. */
+export const QUEUE_SORTS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'priority', label: 'Highest priority' },
+] as const
+
+export type QueueSort = (typeof QUEUE_SORTS)[number]['value']
+
 export class SignedOutError extends Error {}
 
 /**
  * `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff.
  * `mine` narrows any role to the tickets the account filed (AC-006-19); `visibility` to public or non-public
- * tickets within the reader's scope (AC-006-85).
+ * tickets within the reader's scope (AC-006-85). `sort` only orders the list, and the default (newest) isn't sent
+ * (AC-006-105, AC-006-107).
  */
 export async function fetchTicketQueue(
-  query: { tab: QueueTab; q?: string; page: number; mine?: boolean; visibility?: QueueVisibility },
+  query: { tab: QueueTab; q?: string; page: number; mine?: boolean; visibility?: QueueVisibility; sort?: QueueSort },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
   const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
   if (query.q) params.set('q', query.q)
   if (query.mine) params.set('mine', 'true')
   if (query.visibility) params.set('visibility', query.visibility)
+  if (query.sort && query.sort !== 'newest') params.set('sort', query.sort)
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',
