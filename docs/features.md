@@ -72,7 +72,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
 | [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Shipped |
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
-| [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Specced |
+| [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -657,6 +657,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 - **Tests:** `apps/api/src/notifications/tests/mod.rs` (AC-014-1 to AC-014-6), `apps/api/src/auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10) and `/notifications` in `e2e/a11y.spec.ts`
 - **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 to Q515, Q536
 - **Since CHG-058:** the feed also holds the assignee's rows (state changes and published replies by others on a ticket you hold, since your take) and `assignment` items for take-overs; see [CHG-058](#chg-058-notifications-for-the-assignee).
+- **Since CHG-071:** the bell also polls every 5 minutes while the page is hidden, and reports its count to the shell for the title; see [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title).
 
 ## CHG-052: "Won't Do" on Ticket Detail
 
@@ -780,6 +781,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 - **Data:** none; nothing is stored
 - **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-33, AC-002-34), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-33 to AC-002-36), `apps/web/src/pages/ServerErrorPage.test.tsx` (AC-002-34); E2E: `apps/web/e2e/page-changes.spec.ts` (AC-002-37, with axe in both themes). `src/test/setup.ts` stubs jsdom's missing `window.scrollTo` and resets `document.title` after each test
 - **Decisions:** Q108, Q132, Q209, Q277, Q451, Q494, Q573 (this change next), Q574 (what titles say and where they come from), Q575 (focus, scroll and the announcement), Q576 (tests), Q577 (what's left out), Q584 (the build's two calls)
+- **Since CHG-071:** signed in with unread notifications, the title starts with the bell's count ("(3) "); see [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title).
 
 ## CHG-063: The "Contacting the human…" loading line
 
@@ -878,14 +880,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-071: The unread count in the browser tab's title
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration or Privacy Policy change. Its build shares no code file with PR #203 (CHG-061), PR #229 (CHG-069), CHG-070's build (issue #231), CHG-063's build or issue #218, so it can start from `main` now. In SPEC-014 it edits three lines in place, which merge with PR #203's changes there.
+Shipped. Signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `(99+)` from 100), and a hidden tab fetches the count every 5 minutes so its title follows. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration, new dependency or Privacy Policy change.
 
 - **Spec:** SPEC-002, AC-002-57 to AC-002-59; modifies AC-002-33 and AC-002-34; SPEC-014, modifies AC-014-7 (when the bell fetches), the Scope "Out" list and the Denial of service row
-- **Change:** `changes/CHG-071-unread-count-in-title/`
+- **Change:** `changes/archive/CHG-071-unread-count-in-title/`
 - **API:** none changed. The bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden.
-- **Frontend (planned):** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread)`), `components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, the interval's period following visibility, `onUnreadChange`), `components/app/AppShell.tsx` (the count in state, `usePageChange`'s title effect)
+- **Frontend:** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread = 0)`), `apps/web/src/components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, one interval restarted on `visibilitychange` with the period for the new state, the optional `onUnreadChange` prop called from a layout effect with the count it holds, 0 when signed out), `apps/web/src/components/app/AppShell.tsx` (the count in state from `onUnreadChange`; `usePageChange`'s title layout effect also runs on the count, and keeps the "Something went wrong" title only while the path is unchanged)
 - **Data:** none. Nothing is stored in the browser.
-- **Tests (planned):** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; one AC-014-7 test renamed), `components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59)
+- **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `apps/web/src/components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; `AC-014-7 polls every 60 s while visible, one request at a time` renamed), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59, both viewports)
 - **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
 
 ## How to keep this current
