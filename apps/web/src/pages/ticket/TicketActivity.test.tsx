@@ -426,4 +426,127 @@ describe('Ticket Activity: scripted events', () => {
     const activity = screen.getByRole('region', { name: 'Activity' })
     expect(within(activity).getByRole('article')).toHaveAttribute('data-kind', 'system')
   })
+
+  describe('internal notes (CHG-044)', () => {
+    const note = (id: number, over: Partial<Reply> = {}): Reply =>
+      reply(id, { body: `Note ${id}`, authorName: 'Agent Bot', authorRole: 'agent', internal: true, moderation: 'published', ...over })
+
+    function renderNotes(replies: Reply[], { canAddNote = true, moderatorName = null as string | null } = {}) {
+      return render(
+        <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+          <TicketActivity number={NUMBER} replies={replies} canReply canAddNote={canAddNote} moderatorName={moderatorName} />
+        </MemoryRouter>,
+      )
+    }
+
+    const chooseNote = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('radio', { name: 'Internal note' }))
+
+    it('AC-006-102 a note shows the Internal note badge and dashed border', () => {
+      renderNotes([reply(1, { moderation: 'published' }), note(2, { createdAt: '2026-12-01T10:00:00Z' })])
+      const [first, second] = screen.getAllByRole('article')
+      expect(first).toHaveAttribute('data-kind', 'reply')
+      expect(within(first).queryByText('Internal note')).not.toBeInTheDocument()
+      expect(second).toHaveAttribute('data-kind', 'note')
+      expect(second).toHaveClass('border-dashed')
+      const badge = within(second).getByTestId('internal-note-badge')
+      expect(badge).toHaveTextContent('Internal note')
+      expect(badge.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it('AC-006-102 no Make Public on a note', () => {
+      renderNotes([note(1), reply(2, { moderation: 'published', authorName: 'Ada Bot' })], { moderatorName: 'Mo Derator' })
+      const [n, r] = screen.getAllByRole('article')
+      expect(within(n).queryByRole('button', { name: 'Make Public' })).not.toBeInTheDocument()
+      expect(within(n).getByRole('button', { name: 'Take Down' })).toBeInTheDocument()
+      expect(within(r).getByRole('button', { name: 'Make Public' })).toBeInTheDocument()
+    })
+
+    it('AC-006-102 renders note text as text, not markup', () => {
+      renderNotes([note(1, { body: '<img src=x onerror=alert(1)><b>bold</b>' })])
+      const entry = screen.getByRole('article')
+      expect(entry).toHaveTextContent('<img src=x onerror=alert(1)><b>bold</b>')
+      expect(entry.querySelector('img')).toBeNull()
+      expect(entry.querySelector('b')).toBeNull()
+    })
+
+    it('AC-006-103 Send as shows only with canAddNote', () => {
+      const { unmount } = renderNotes([])
+      const group = screen.getByRole('group', { name: 'Send as' })
+      expect(within(group).getByRole('radio', { name: 'Reply' })).toBeChecked()
+      expect(within(group).getByRole('radio', { name: 'Internal note' })).not.toBeChecked()
+      unmount()
+      renderNotes([], { canAddNote: false })
+      expect(screen.queryByRole('group', { name: 'Send as' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+      expect(field()).toBeInTheDocument()
+    })
+
+    it('AC-006-103 Internal note changes label, placeholder, caption and button and keeps the text', async () => {
+      const user = userEvent.setup()
+      renderNotes([])
+      await user.type(field(), 'Draft text')
+      await chooseNote(user)
+      const box = screen.getByRole('textbox', { name: 'Internal note' })
+      expect(box).toHaveValue('Draft text')
+      expect(box).toHaveAttribute('placeholder', "Write a note… the requester won't see it.")
+      expect(box).toHaveAccessibleDescription(
+        "Agents who didn't file this ticket, Moderators and Admins see internal notes. The requester doesn't, unless they're a Moderator or Admin. Anyone who signs in can choose to be an Agent.",
+      )
+      expect(screen.getByRole('button', { name: 'Add note' })).toBeInTheDocument()
+      await user.click(screen.getByRole('radio', { name: 'Reply' }))
+      expect(field()).toHaveValue('Draft text')
+      expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
+    })
+
+    it('AC-006-103 a note is sent to notes and announced', async () => {
+      const user = userEvent.setup()
+      let resolve!: (r: Response) => void
+      fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === `/api/tickets/${NUMBER}/notes` && init?.method === 'POST')
+          return new Promise<Response>((r) => (resolve = r))
+        return json(404, {})
+      })
+      renderNotes([])
+      await chooseNote(user)
+      const box = screen.getByRole('textbox', { name: 'Internal note' })
+      await user.type(box, 'The printer is fine.')
+      await user.click(screen.getByRole('button', { name: 'Add note' }))
+      expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled()
+      expect(JSON.parse(String((posts()[0][1] as RequestInit).body))).toEqual({ body: 'The printer is fine.' })
+      await act(async () => resolve(await json(201, note(7, { body: 'The printer is fine.', moderation: 'pending' }))))
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Internal note added.'))
+      const entry = screen.getByRole('article')
+      expect(entry).toHaveTextContent('The printer is fine.')
+      expect(within(entry).getByText('Internal note')).toBeInTheDocument()
+      expect(box).toHaveValue('')
+      expect(box).toHaveFocus()
+      expect(screen.getByRole('radio', { name: 'Internal note' })).toBeChecked()
+    })
+
+    it('AC-006-103 a 403 shows the API message', async () => {
+      const user = userEvent.setup()
+      const message = "Your account can't add internal notes to this ticket. Only Agents who didn't file it can."
+      fetchMock.mockImplementation(() => json(403, { error: message }))
+      renderNotes([])
+      await chooseNote(user)
+      const box = screen.getByRole('textbox', { name: 'Internal note' })
+      await user.type(box, 'x')
+      await user.click(screen.getByRole('button', { name: 'Add note' }))
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(box).toHaveAttribute('aria-invalid', 'true')
+      expect(box).toHaveValue('x')
+    })
+
+    for (const desktop of [true, false]) {
+      it(`AC-006-103 has no axe violations with Internal note chosen, in both themes (desktop ${desktop})`, async () => {
+        window.innerWidth = desktop ? 1280 : 375
+        const user = userEvent.setup()
+        const { container } = renderNotes([note(1), reply(2, { moderation: 'published' })], { moderatorName: 'Mo Derator' })
+        await chooseNote(user)
+        expect((await axe(container)).violations).toEqual([])
+        document.documentElement.classList.add('dark')
+        expect((await axe(container)).violations).toEqual([])
+      })
+    }
+  })
 })
