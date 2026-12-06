@@ -677,7 +677,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-055: A theme toggle in the top bar
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. The build starts after CHG-051's build (PR #163) merges, since both edit `AppShell.tsx` and `legal-content.ts`.
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. It builds on CHG-051's top bar (PR #163, merged).
 
 - **Spec:** SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified)
 - **Change:** `changes/CHG-055-theme-toggle/`
