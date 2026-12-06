@@ -66,6 +66,13 @@ let number = ''
 test('AC-014-10 a requester hears about a reply and a state change', async ({ page }) => {
   test.setTimeout(180_000)
   await signIn(page, USER)
+  // Earlier specs reply to `user`'s tickets, so start from nothing unread (AC-014-5's endpoint).
+  const status = await page.evaluate(() =>
+    fetch('/api/notifications/read-all', { method: 'POST', credentials: 'same-origin' }).then((r) => r.status),
+  )
+  expect(status).toBe(200)
+  await page.goto('/tickets')
+  await expect(bell(page)).toHaveAttribute('aria-label', 'Notifications')
   number = await fileIncident(page, `Notifications ${Date.now()}`)
   await signIn(page, EMPLOYEE)
   await openActions(page, number)
