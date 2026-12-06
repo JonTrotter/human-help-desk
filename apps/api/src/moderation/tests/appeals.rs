@@ -1179,3 +1179,44 @@ async fn ac_006_101_overturn_leaves_a_note_private() {
     })
     .await
 }
+
+// ---- Issue #125 (AC-006-99) ----
+
+#[tokio::test]
+async fn ac_006_99_appeal_route_is_404_for_requester_on_a_note() {
+    with_h(|h| async move {
+        // The requester also holds `employee`, so `can_read` alone would pass for a published note (issue #125).
+        let u = h.session("u1", "Ada", &["user", "employee"]).await;
+        let e = h.session("e1", "Agent", &["employee"]).await;
+        let e2 = h.session("e2", "Agent Two", &["employee"]).await;
+        let m = h.session("m1", "Mod", &["moderator"]).await;
+        let n = h.file(&u, "").await;
+        h.run().await;
+        let (s, _, r) = h.post(&e, &format!("/api/tickets/{n}/notes"), &json!({ "body": "Checked the logs." })).await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        let note = r["id"].as_i64().unwrap().to_string();
+        h.run().await;
+        let status: String = sqlx::query_scalar("SELECT moderation_status FROM ticket_reply WHERE id = $1::bigint")
+            .bind(&note)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "published");
+        // The requester gets the same 404 as for a reply that doesn't exist, so nothing reveals the note.
+        let missing = h.appeal(&u, "reply", "999999999", "x").await;
+        assert_eq!(missing.0, StatusCode::NOT_FOUND);
+        let (s, _, b) = h.appeal(&u, "reply", &note, "x").await;
+        assert_eq!((s, &b), (StatusCode::NOT_FOUND, &missing.2));
+        // Readers of notes who didn't write it still get the author-only 403.
+        for c in [&e2, &m] {
+            let (s, _, b) = h.appeal(c, "reply", &note, "x").await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{b}");
+            assert_eq!(b["error"], ap::ONLY_AUTHOR);
+        }
+        // Its author passes the read check and reaches the next rule (the note isn't rejected).
+        let (s, _, b) = h.appeal(&e, "reply", &note, "x").await;
+        assert_eq!((s, b["code"].as_str()), (StatusCode::CONFLICT, Some("not_rejected")), "{b}");
+        assert_eq!(h.count("moderation_appeal").await, 0);
+    })
+    .await
+}

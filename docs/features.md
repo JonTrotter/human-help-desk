@@ -46,6 +46,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
 | [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
 | [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-045](#chg-045-this-fixed-it-on-knowledge-base-matches) | "This fixed it" on Knowledge Base matches: a press counts as a yes for the article and closes Submit a Ticket without filing, with the draft kept | SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and -61 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -553,6 +554,18 @@ Shipped. An Agent who didn't file a ticket can add an internal note under it: a 
 - **Data:** `apps/api/migrations/20261219000001_ticket_internal_notes.sql`: `ticket_reply.internal BOOLEAN NOT NULL DEFAULT false` and `ticket_reply_internal_not_public_check CHECK (NOT (internal AND is_public))`
 - **Tests:** `apps/api/src/tickets/tests/mod.rs` (`ac_006_97_*`, `ac_006_98_*`, `ac_006_99_*`, `ac_006_100_*`), `moderation/tests/public.rs` (`ac_006_101_*`, `ac_009_11_queue_marks_a_held_note`), `moderation/tests/appeals.rs` (`ac_006_101_overturn_leaves_a_note_private`), `auth/tests/account.rs` (`ac_003_41_export_marks_internal_notes`); `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-102, AC-006-103), `pages/ModerationPage.test.tsx` (AC-009-15), `lib/tickets-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/ticket-notes.spec.ts` (AC-006-104)
 - **Decisions:** Q89, Q116, Q203, Q204, Q229, Q257, Q266, Q371, Q378, Q463 (this change next), Q464 (who reads and writes), Q465 (storage and route), Q466 (Ticket Detail), Q467 (Privacy Policy and export), Q468 (the E2E), Q469 (what's left out)
+
+## CHG-045: "This fixed it" on Knowledge Base matches
+
+Shipped. Each match in "From the Knowledge Base" on Submit a Ticket has "This fixed it". A press counts as a yes on the article's existing "Was this helpful?" count, once per device (the same `localStorage` memory as the article page), sends nothing from the draft, and hides the form behind a "No ticket needed" panel; "File a ticket anyway" brings the form back unchanged. No gated path, no migration, no API change.
+
+- **Spec:** SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and AC-001-61 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-045-kb-match-this-fixed-it/`
+- **API:** none new; Submit a Ticket calls the existing `POST /api/kb/articles/{number}/feedback` with exactly `{ "helpful": true }`, only when this device has no answer for the article
+- **Frontend:** `apps/web/src/pages/ticket/KbMatches.tsx` (optional `onFixed(article, voted)` prop; the "This fixed it" button with a visually hidden ": <title>", "Recording…", one press at a time, the per-article `role="alert"`), `pages/NewTicketPage.tsx` (`TicketFormView` keeps `fixed` in state and sets `hidden` on the form so every field and the matches stay; `NoTicketNeeded` with the focused `h2`, the counting line only when the press voted, "Back to Home", "Read the article", "File a ticket anyway", which refocuses Summary), `lib/kb-feedback.ts` (`feedbackKey`, `readAnswer`, `rememberAnswer`, moved unchanged from `pages/KbArticlePage.tsx`, which imports them), `lib/legal-content.ts` (the Privacy Policy's `cookies` bullet)
+- **Data:** none; a press adds to `kb_article.helpful_yes` through the existing route, and the browser keeps `hhd.kb.feedback.<number>` (`yes`/`no`) in `localStorage`
+- **Tests:** `apps/web/src/pages/ticket/KbMatches.test.tsx` (AC-001-72, AC-001-73), `pages/NewTicketPage.test.tsx` (AC-001-74), `pages/KbArticlePage.test.tsx` (AC-001-28), `lib/kb-feedback.test.ts` (AC-001-73), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/kb-matches.spec.ts` (AC-001-75)
+- **Decisions:** Q116, Q182, Q266, Q439 to Q442, Q458, Q470 (this change next), Q471 (what a press records), Q472 (the panel), Q473 (tests and the Privacy Policy), Q474 (what's left out)
 
 ## How to keep this current
 

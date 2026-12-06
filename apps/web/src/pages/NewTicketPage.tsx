@@ -21,6 +21,7 @@ import { CHAT_DRAFT_NOTE, readChatDraft } from '@/lib/chat-to-ticket'
 import { useMe } from '@/lib/use-me'
 import { SuggestedFixes } from '@/pages/ticket/SuggestedFixes'
 import { KbMatches } from '@/pages/ticket/KbMatches'
+import type { KbArticle } from '@/lib/kb-api'
 import { cn } from '@/lib/utils'
 
 const CONTROL =
@@ -104,6 +105,10 @@ function TicketFormView() {
   const [focusAfterDraft, setFocusAfterDraft] = useState(0)
   const location = useLocation()
   const handledKey = useRef<string | null>(null)
+  // "This fixed it" (CHG-045, AC-001-74): the article, and whether the press sent the vote. Only in the page's
+  // state; the form stays mounted but hidden, so "File a ticket anyway" brings every field back.
+  const [fixed, setFixed] = useState<{ article: KbArticle; voted: boolean } | null>(null)
+  const [refocusSummary, setRefocusSummary] = useState(0)
   const priority = priorityFor(form.impact, form.urgency)
 
   const set = <K extends keyof TicketForm>(key: K, value: TicketForm[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -145,6 +150,16 @@ function TicketFormView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusAfterDraft])
 
+  // After "File a ticket anyway", once the form is visible again, focus Summary (AC-001-74).
+  useEffect(() => {
+    if (refocusSummary > 0) focusField('summary')
+  }, [refocusSummary])
+
+  function fileAnyway() {
+    setFixed(null)
+    setRefocusSummary((n) => n + 1)
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (sending) return
@@ -177,7 +192,8 @@ function TicketFormView() {
       <div role="status" className={fromChat ? 'mt-6 rounded-md border bg-card p-4 text-body' : 'sr-only'}>
         {fromChat ? CHAT_DRAFT_NOTE : ''}
       </div>
-      <form ref={formRef} noValidate onSubmit={submit} className="mt-6 flex flex-col gap-6">
+      {fixed && <NoTicketNeeded article={fixed.article} voted={fixed.voted} onFileAnyway={fileAnyway} />}
+      <form ref={formRef} noValidate onSubmit={submit} hidden={fixed !== null} className="mt-6 flex flex-col gap-6">
         {failed && (
           <div role="alert" className="flex gap-3 rounded-md border border-l-4 border-l-destructive bg-card p-4">
             <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
@@ -249,7 +265,7 @@ function TicketFormView() {
         </Field>
 
         <SuggestedFixes type={form.type} summary={form.summary} />
-        <KbMatches summary={form.summary} />
+        <KbMatches summary={form.summary} onFixed={(article, voted) => setFixed({ article, voted })} />
 
         <Field name="description" label="Description" hint="What happened, and what you've tried. 10 to 4,000 characters." error={errors.description}>
           {(p) => <textarea {...p} rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(CONTROL, 'py-2')} />}
@@ -293,6 +309,36 @@ function TicketFormView() {
         </div>
       </form>
     </>
+  )
+}
+
+/** "No ticket needed" (AC-001-74): shown in place of the form after "This fixed it". The title is React text. */
+function NoTicketNeeded({ article, voted, onFileAnyway }: { article: KbArticle; voted: boolean; onFileAnyway: () => void }) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => headingRef.current?.focus(), [])
+  return (
+    <section aria-labelledby="no-ticket-needed" className="mt-6 flex flex-col items-start gap-3 rounded-lg border bg-card p-6">
+      <h2 id="no-ticket-needed" ref={headingRef} tabIndex={-1} className="text-h3 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2">
+        No ticket needed
+      </h2>
+      <p className="text-body">Glad “{article.title}” fixed it. Nothing was filed.</p>
+      {voted && (
+        <p className="text-body text-muted-foreground">
+          We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        <Link to="/" className="text-primary underline">
+          Back to Home
+        </Link>
+        <Link to={`/kb/${encodeURIComponent(article.number)}`} className="text-primary underline">
+          Read the article
+        </Link>
+        <Button type="button" variant="secondary" onClick={onFileAnyway}>
+          File a ticket anyway
+        </Button>
+      </div>
+    </section>
   )
 }
 
