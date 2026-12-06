@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Menu, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { roleLabel, signOut } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
+import { AccountMenu } from '@/components/app/AccountMenu'
 import { ChatPanel } from '@/components/app/ChatPanel'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
 import { OfflineBanner } from '@/components/app/OfflineBanner'
@@ -130,11 +130,10 @@ function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }
   )
 }
 
-/** The top bar's account area: "Sign in" while signed out, name, role and "Sign out" while signed in. */
+/** The top bar's account area: "Sign in" while signed out, the avatar and its menu while signed in (AC-003-65). */
 function Account() {
   const me = useMe()
   const { pathname, search } = useLocation()
-  const [signingOut, setSigningOut] = useState(false)
 
   if (me === undefined) return null
   if (me === null) {
@@ -145,34 +144,7 @@ function Account() {
       </Button>
     )
   }
-  async function onSignOut() {
-    setSigningOut(true)
-    // The API deletes the session, then Keycloak ends its own and sends the visitor Home (AC-003-8).
-    window.location.assign(await signOut().catch(() => '/'))
-  }
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex min-w-0 flex-col items-end">
-        <Link
-          to="/account"
-          aria-label={`Your account: ${me.name}`}
-          className="inline-flex min-h-6 max-w-32 items-center truncate text-label hover:underline focus-visible:outline-2 focus-visible:outline-ring xl:max-w-60"
-        >
-          {me.name}
-        </Link>
-        <Link
-          to="/account-type"
-          aria-label={`Account type: ${roleLabel(me.roles)}. Change it.`}
-          className="inline-flex min-h-6 items-center text-caption text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {roleLabel(me.roles)}
-        </Link>
-      </div>
-      <Button variant="ghost" onClick={onSignOut} disabled={signingOut}>
-        Sign out
-      </Button>
-    </div>
-  )
+  return <AccountMenu me={me} />
 }
 
 /**

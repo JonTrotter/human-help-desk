@@ -48,7 +48,7 @@ describe('AccountTypePage', () => {
     stub(NONE)
     renderAt('/account-type?returnTo=%2Fkb')
     expect(await screen.findByRole('heading', { level: 1, name: 'Choose your account type' })).toBeInTheDocument()
-    expect(screen.getByText('You can change this later from your account type in the top bar.')).toBeInTheDocument()
+    expect(screen.getByText('You can change this later from the account menu in the top bar.')).toBeInTheDocument()
     const group = screen.getByRole('group', { name: 'Account type' })
     const user = within(group).getByRole('radio', { name: /^User/ })
     const agent = within(group).getByRole('radio', { name: /^Agent/ })

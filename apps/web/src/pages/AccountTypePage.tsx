@@ -93,7 +93,7 @@ function AccountTypeForm({ me, returnTo }: { me: Me; returnTo: string }) {
         {revoked ? 'Your account type' : firstChoice ? 'Choose your account type' : 'Change your account type'}
       </h1>
       {firstChoice && !revoked && (
-        <p className="mt-2 text-body text-muted-foreground">You can change this later from your account type in the top bar.</p>
+        <p className="mt-2 text-body text-muted-foreground">You can change this later from the account menu in the top bar.</p>
       )}
       {locked || revoked ? (
         <p className="mt-6 rounded-lg border bg-card p-6 text-body">{revoked ?? LOCKED_MESSAGE}</p>

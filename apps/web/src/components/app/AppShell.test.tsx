@@ -110,7 +110,22 @@ describe('AppShell account area', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
   })
 
-  it('AC-003-10: shows the display name, role and "Sign out" while signed in', async () => {
+  it('AC-003-65 the avatar replaces the name, role and Sign out signed in', async () => {
+    stubFetch(() => json(200, { name: 'Test Moderator', email: 'moderator@hhd.local', roles: ['user', 'moderator'] }))
+    renderShell()
+    const banner = screen.getByRole('banner')
+    const avatar = await within(banner).findByRole('button', { name: 'Account menu: Test Moderator' })
+    expect(avatar).toHaveTextContent('TM')
+    expect(within(banner).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(within(banner).queryByRole('link', { name: /^Your account:/ })).not.toBeInTheDocument()
+    // Closed, the name, role and Sign out aren't in the accessibility tree.
+    expect(within(banner).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+    expect(within(banner).queryByRole('link', { name: /^Account type:/ })).not.toBeInTheDocument()
+    // It's the top bar's last item.
+    expect(avatar.closest('header > div:last-child')?.lastElementChild).toContainElement(avatar)
+  })
+
+  it('AC-003-10 the menu holds the display name, role and Sign out', async () => {
     const calls = stubFetch((url) =>
       url === '/api/me'
         ? json(200, { name: 'Test Moderator', email: 'moderator@hhd.local', roles: ['user', 'moderator'] })
@@ -120,11 +135,12 @@ describe('AppShell account area', () => {
     vi.stubGlobal('location', { ...window.location, assign })
     renderShell()
     const banner = screen.getByRole('banner')
-    expect(await within(banner).findByText('Test Moderator')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(await within(banner).findByRole('button', { name: 'Account menu: Test Moderator' }))
+    expect(within(banner).getByText('Test Moderator')).toBeInTheDocument()
     expect(within(banner).getByText('Moderator')).toBeInTheDocument()
-    expect(within(banner).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
 
-    await userEvent.setup().click(within(banner).getByRole('button', { name: 'Sign out' }))
+    await user.click(within(banner).getByRole('button', { name: 'Sign out' }))
     const logout = calls.find((c) => c.url === '/api/auth/logout')
     expect(logout?.init?.method).toBe('POST')
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
@@ -137,19 +153,21 @@ describe('AppShell account type (CHG-032)', () => {
   const stubFetch = (handler: () => Response) => vi.stubGlobal('fetch', async () => handler())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('AC-003-10: the role links to /account-type with its accessible name', async () => {
+  it('AC-003-10 the role links to /account-type with its accessible name', async () => {
     stubFetch(() => json(200, { name: 'Test Moderator', email: 'm@hhd.local', roles: ['user', 'moderator'], accountType: null, accountTypeLocked: false }))
     renderShell()
     const banner = screen.getByRole('banner')
+    await userEvent.setup().click(await within(banner).findByRole('button', { name: /^Account menu:/ }))
     const link = await within(banner).findByRole('link', { name: 'Account type: Moderator. Change it.' })
     expect(link).toHaveAttribute('href', '/account-type')
     expect(link).toHaveTextContent('Moderator')
   })
 
-  it('AC-003-10: employee is labelled Agent', async () => {
+  it('AC-003-10 employee is labelled Agent', async () => {
     stubFetch(() => json(200, { name: 'Bot', email: 'b@hhd.local', roles: ['user', 'employee'], accountType: 'employee', accountTypeLocked: false }))
     renderShell()
     const banner = screen.getByRole('banner')
+    await userEvent.setup().click(await within(banner).findByRole('button', { name: /^Account menu:/ }))
     const link = await within(banner).findByRole('link', { name: 'Account type: Agent. Change it.' })
     expect(link).toHaveTextContent('Agent')
     expect(within(banner).queryByText('Employee')).not.toBeInTheDocument()
@@ -492,7 +510,7 @@ describe('AppShell notifications bell (CHG-051)', () => {
     const header = bell.closest('header') as HTMLElement
     const ask = within(header).getByRole('button', { name: 'Ask an Agent' })
     const icon = header.querySelector('[data-search-icon]') as HTMLElement
-    const account = await within(header).findByRole('link', { name: 'Your account: Ada' })
+    const account = await within(header).findByRole('button', { name: 'Account menu: Ada' })
     for (const before of [ask, icon]) {
       expect(before.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
@@ -515,7 +533,7 @@ describe('AppShell theme toggle (CHG-055)', () => {
     const bell = await screen.findByRole('link', { name: 'Notifications, 2 unread' })
     const header = bell.closest('header') as HTMLElement
     const toggle = within(header).getByRole('button', { name: 'Dark theme' })
-    const account = await within(header).findByRole('link', { name: 'Your account: Ada' })
+    const account = await within(header).findByRole('button', { name: 'Account menu: Ada' })
     expect(bell.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toggle.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Shown from 1280px only: below that it's in the drawer.
@@ -559,5 +577,27 @@ describe('AppShell theme toggle (CHG-055)', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     expect(toggle).toHaveFocus()
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+  })
+})
+
+describe('AppShell Settings route (CHG-057)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('AC-003-67 /settings is routed with no nav item', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === '/api/me'
+        ? new Response(JSON.stringify({ name: 'Ada', email: 'ada@hhd.local', roles: ['user'] }), { status: 200 })
+        : new Response(JSON.stringify({ unread: 0 }), { status: 200 }),
+    )
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    for (const nav of screen.getAllByRole('navigation', { name: 'Main' })) {
+      expect(within(nav).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+      expect(nav.querySelector('[aria-current="page"]')).toBeNull()
+    }
   })
 })
