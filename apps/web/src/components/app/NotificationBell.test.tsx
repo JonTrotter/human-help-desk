@@ -143,6 +143,23 @@ describe('NotificationBell', () => {
     vi.restoreAllMocks()
   })
 
+  it('AC-014-7 stays quiet when the count fetch fails: no badge, no crash', async () => {
+    // Vitest fails the run on any unhandled rejection, so a throw that escaped would show up here.
+    const calls = stub(() => Promise.reject(new TypeError('Failed to fetch')))
+    renderBell()
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/notifications')
+    expect(screen.queryByTestId('notification-badge')).toBeNull()
+    // It keeps trying on the next trigger.
+    act(() => {
+      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+    })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByTestId('notification-badge')).toBeNull()
+  })
+
   it('AC-014-7 a 401 clears the count and stops polling', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let signedOut = false

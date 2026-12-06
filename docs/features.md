@@ -631,11 +631,11 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 - **Spec:** SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
 - **Change:** `changes/archive/CHG-051-notifications/`
 - **API:** `GET /api/notifications` (`items`, `unread`), `GET /api/notifications/count`, `POST /api/notifications/read` (`{ ids }`), `POST /api/notifications/read-all`
-- **Backend:** `apps/api/src/notifications.rs` (the computed `FEED` query and the four routes), `main.rs` (merges its router), `account/export.rs` (`notificationReads`, a `notIncluded` line), `account/erase.rs` (`notification_read.deleted`), `account/registry.rs` (`notification_read.subject`)
+- **Backend:** `apps/api/src/notifications.rs` (the computed `FEED` query, the four routes and `prune_read`, the batched 30-day prune of read marks), `moderation/retention.rs` (`run_and_log` runs `prune_read` hourly, #167), `main.rs` (merges its router), `account/export.rs` (`notificationReads`, a `notIncluded` line), `account/erase.rs` (`notification_read.deleted`), `account/registry.rs` (`notification_read.subject`)
 - **Frontend:** `components/app/NotificationBell.tsx` (the bell and its polling), `components/app/AppShell.tsx` (renders it before the account area), `pages/NotificationsPage.tsx` (`/notifications`), `lib/notifications-api.ts` (client, `NOTIFICATIONS_CHANGED_EVENT`, `bellName`), `App.tsx` (the route, no nav), `lib/legal-content.ts` (Privacy Policy)
 - **Data:** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` (`subject`, `item_kind`, `item_id`, `read_at`) and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
 - **Tests:** `apps/api/src/notifications/tests.rs` (AC-014-1 to AC-014-6), `apps/api/src/auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10) and `/notifications` in `e2e/a11y.spec.ts`
-- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 to Q515
+- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 to Q515, Q536
 
 ## CHG-052: "Won't Do" on Ticket Detail
 

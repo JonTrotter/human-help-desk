@@ -28,6 +28,8 @@ pub const MAX_IDS: usize = 50;
 pub const READ_ALL_LIMIT: i64 = 500;
 /// Request bodies over this many bytes get `413` (AC-014-4, AC-014-5).
 pub const MAX_BYTES: usize = 4096;
+/// The most read marks one prune batch deletes (AC-014-6).
+pub const PRUNE_BATCH: i64 = 500;
 
 const SIGNED_OUT: &str = "You're not signed in. Sign in and try again.";
 
@@ -209,7 +211,8 @@ async fn checks(auth: &Auth, headers: &HeaderMap, body: Body) -> Result<(String,
 }
 
 /// Takes the account lock, re-reads the session, runs `insert` with the subject as `$1` and, when `ids` is given,
-/// its kinds and ids as `$2` and `$3`, then prunes (AC-014-4).
+/// its kinds and ids as `$2` and `$3` (AC-014-4). It writes only the caller's rows: old marks are pruned by the
+/// hourly retention run (`prune_read`), never here, so concurrent marks can't contend on other accounts' rows.
 async fn mark(
     pool: &PgPool,
     subject: &str,
@@ -231,7 +234,6 @@ async fn mark(
         q = q.bind(kinds).bind(ids);
     }
     let n = q.execute(&mut *tx).await?.rows_affected();
-    sqlx::query("DELETE FROM notification_read WHERE read_at < now() - interval '30 days'").execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Marked::Done(n))
 }
@@ -285,6 +287,23 @@ async fn read_all(State(auth): State<Arc<Auth>>, headers: HeaderMap, body: Body)
         unread_feed()
     );
     marked(mark(pool, &subject, &insert, None).await)
+}
+
+/// Deletes every read mark with `read_at` more than 30 days ago, of any account (AC-014-6). Each batch of up to
+/// `PRUNE_BATCH` rows is its own transaction and skips rows another transaction holds, so it never waits on a
+/// mark request or a second replica's prune; it loops until a batch comes back short. Returns how many it deleted.
+pub async fn prune_read(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let sql = format!(
+        "DELETE FROM notification_read WHERE ctid IN (SELECT ctid FROM notification_read            WHERE read_at < now() - interval '30 days' LIMIT {PRUNE_BATCH} FOR UPDATE SKIP LOCKED)          AND read_at < now() - interval '30 days'"
+    );
+    let mut total = 0;
+    loop {
+        let n = sqlx::query(&sql).execute(pool).await?.rows_affected();
+        total += n;
+        if n < PRUNE_BATCH as u64 {
+            return Ok(total);
+        }
+    }
 }
 
 pub fn router(auth: Arc<Auth>) -> Router {
