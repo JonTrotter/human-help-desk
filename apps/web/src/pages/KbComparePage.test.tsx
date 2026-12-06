@@ -256,4 +256,50 @@ describe('KbComparePage', () => {
     expect(signals[0].aborted).toBe(true)
     expect(await screen.findByText('No differences.')).toBeInTheDocument()
   })
+
+  it('AC-001-67 leading zeros in from or to are replaced by the canonical URL', async () => {
+    for (const [path, canonical] of [
+      ['/kb/KB0000003/compare?from=01&to=2', '/kb/KB0000003/compare?from=1&to=2'],
+      ['/kb/KB0000003/compare?from=1&to=000000002', '/kb/KB0000003/compare?from=1&to=2'],
+      ['/kb/KB0000003/compare?from=002&to=002', '/kb/KB0000003/compare?from=2&to=2'],
+    ]) {
+      const calls = stub(['employee'])
+      const { unmount } = renderAt(path)
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(canonical))
+      expect(await screen.findByRole('heading', { level: 1, name: 'Compare versions' })).toBeInTheDocument()
+      expect(api(calls).map((c) => c.url)).not.toContainEqual(expect.stringMatching(/\/revisions\/0/))
+      unmount()
+    }
+  })
+
+  it("AC-001-67 from or to that isn't 1 to 9 digits shows Revision not found and calls nothing", async () => {
+    for (const path of [
+      '/kb/KB0000003/compare?from=-1&to=2',
+      '/kb/KB0000003/compare?from=1.0&to=2',
+      '/kb/KB0000003/compare?from=1e3&to=2',
+      '/kb/KB0000003/compare?from=%201&to=2',
+      '/kb/KB0000003/compare?from=1&to=%EF%BC%91',
+      '/kb/KB0000003/compare?from=1&to=',
+      '/kb/KB0000003/compare?from=0001234567890&to=1',
+    ]) {
+      const calls = stub(['employee'])
+      const { unmount } = renderAt(path)
+      expect(await screen.findByRole('heading', { name: 'Revision not found' })).toBeInTheDocument()
+      expect(api(calls)).toEqual([])
+      expect(screen.getByTestId('where').textContent).toBe(path)
+      unmount()
+    }
+  })
+
+  it('AC-001-64 the removed sign has no dead no-underline class and keeps the hidden word', async () => {
+    stub(['employee'])
+    const { container } = renderAt('/kb/KB0000003/compare?from=1&to=2')
+    await screen.findByText('2 fields changed: Summary, Cause.')
+    for (const del of container.querySelectorAll('del')) {
+      const sign = del.querySelector('[aria-hidden="true"]')
+      expect(sign).toHaveTextContent('−')
+      expect(sign).not.toHaveClass('no-underline')
+      expect(del.querySelector('.sr-only')).toHaveTextContent('Removed:')
+    }
+  })
 })

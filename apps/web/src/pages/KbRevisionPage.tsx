@@ -1,13 +1,14 @@
 /** One KB revision (SPEC-001, CHG-021: AC-001-55, AC-001-56; CHG-042: AC-001-65, AC-001-66). Author text renders as React text only. */
 import { RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ArticleBody } from '@/components/app/ArticleBody'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
 import {
   ApiError,
   canEditKb,
+  canonicalRev,
   DELETED_REVISION,
   fetchEditor,
   fetchRevision,
@@ -230,10 +231,15 @@ function RevisionView({ number, rev, canEdit }: { number: string; rev: string; c
   )
 }
 
-/** `/kb/:number/revisions/:rev`. Admins may read history (AC-001-47). */
+/**
+ * `/kb/:number/revisions/:rev`. Admins may read history (AC-001-47). `:rev` must be 1 to 9 digits; leading zeros
+ * are replaced by the canonical URL (AC-001-55).
+ */
 export function KbRevisionPage() {
   const { number = '', rev = '' } = useParams()
   const me = useMe()
+  const canonical = canonicalRev(rev)
+  if (canonical !== null && canonical !== rev) return <Navigate to={`../${canonical}`} relative="path" replace />
   const allowed = !!me && ['employee', 'moderator', 'admin'].some((r) => me.roles.includes(r))
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
@@ -246,8 +252,10 @@ export function KbRevisionPage() {
           <h1 className="text-h2">You don't have access to this.</h1>
           <p className="text-body">Editing the Knowledge Base needs the Employee or Moderator role.</p>
         </div>
+      ) : canonical === null ? (
+        <RevisionNotFound number={/^KB\d{7}$/.test(number) ? number : ''} />
       ) : (
-        <RevisionView number={number} rev={rev} canEdit={canEditKb(me.roles)} />
+        <RevisionView number={number} rev={canonical} canEdit={canEditKb(me.roles)} />
       )}
     </section>
   )

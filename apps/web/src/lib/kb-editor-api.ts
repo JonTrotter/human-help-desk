@@ -183,6 +183,14 @@ export const fetchRevisions = (number: string, signal?: AbortSignal) =>
 export const fetchRevision = (number: string, rev: string, signal?: AbortSignal) =>
   call<Revision>('GET', `${base(number)}/revisions/${encodeURIComponent(rev)}`, undefined, signal)
 
+/**
+ * A revision number from a URL (`:rev`, `from`, `to`; AC-001-55, AC-001-67): 1 to 9 digits, without leading zeros,
+ * so each view has one URL. `null` for anything else; `'007'` gives `'7'`.
+ */
+export function canonicalRev(raw: string): string | null {
+  return /^\d{1,9}$/.test(raw) ? String(Number(raw)) : null
+}
+
 /** The 6 categories (AC-001-4, Q179). */
 export const KB_CATEGORIES: { slug: string; name: string }[] = [
   { slug: 'power-and-caffeine', name: 'Power & Caffeine' },

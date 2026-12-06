@@ -44,7 +44,8 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-040](#chg-040-home-ticket-badges) | Home: moderation and "Public" badges in "My open tickets" | SPEC-004, AC-004-29 to AC-004-31, and AC-004-11 (modified) | Shipped |
 | [CHG-041](#chg-041-turn-a-chat-into-a-ticket) | Turn a chat into a ticket: copy the bot's own chat messages into Submit a Ticket | SPEC-010, AC-010-44 to AC-010-48, and AC-010-17 and -19 (modified); SPEC-006, AC-006-7 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-042](#chg-042-compare-and-restore-kb-revisions) | Compare and restore Knowledge Base revisions: a paragraph diff between two revisions, and "Restore as draft" | SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified) | Shipped |
-| [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Specced |
+| [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
+| [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -508,23 +509,36 @@ Shipped. A revision page links to "Compare versions", a paragraph diff of two re
 - **Spec:** SPEC-001, AC-001-63 to AC-001-68, and AC-001-55 and AC-001-56 (modified)
 - **Change:** `changes/archive/CHG-042-kb-compare-and-restore/`
 - **API:** none new; the compare page reads `GET /api/kb/articles/{number}/revisions/{rev}` and `GET .../revisions`, and restore uses `GET` and `PUT /api/kb/articles/{number}/draft`, all unchanged
-- **Frontend:** `/kb/:number/compare` (`pages/KbComparePage.tsx`, route in `App.tsx` with Knowledge Base current); `lib/kb-diff.ts` (`splitParagraphs`, `diffParagraphs`, `DIFF_CELL_LIMIT`, `COMPARE_FIELDS`, `compareRevisions`); "Compare versions" and `RestoreAsDraft` in `pages/KbRevisionPage.tsx`; `revisionFields` and `RESTORE_MESSAGES` in `lib/kb-editor-api.ts`. The editor (`KbEditorPage.tsx`) is unchanged: it starts from the draft and announces `announce` from navigation state.
+- **Frontend:** `/kb/:number/compare` (`pages/KbComparePage.tsx`, route in `App.tsx` with Knowledge Base current); `lib/kb-diff.ts` (`splitParagraphs`, `diffParagraphs`, `DIFF_CELL_LIMIT`, `COMPARE_FIELDS`, `compareRevisions`); "Compare versions" and `RestoreAsDraft` in `pages/KbRevisionPage.tsx`; `revisionFields`, `RESTORE_MESSAGES` and `canonicalRev` (`:rev`, `from` and `to` must be 1 to 9 digits; leading zeros redirect to one canonical URL, #119) in `lib/kb-editor-api.ts`. The editor (`KbEditorPage.tsx`) is unchanged: it starts from the draft and announces `announce` from navigation state.
 - **Data:** none new; a restore saves the caller's own draft through the existing route
 - **Tests:** `lib/kb-diff.test.ts` (AC-001-63), `pages/KbComparePage.test.tsx` (AC-001-64, AC-001-67), `pages/KbRevisionPage.test.tsx` (AC-001-65, AC-001-66). E2E: `e2e/kb-revisions.spec.ts` (AC-001-68, a fresh Agent account, axe on the compare page and the revision page in both themes).
 - **Decisions:** Q247, Q249, Q251, Q252, Q371, Q378, Q453 (this change next), Q454 (compare), Q455 (restore), Q456 (the E2E), Q457 (what's left out)
 
 ## CHG-043: Full-text search on the Knowledge Base list
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path, adds no route, field or migration, changes no web code and needs no keys or cloud.
+Shipped. The `/kb` search (and Home's hero search, which lands on `/kb?q=`) now finds an article when every word of `q` is anywhere in its live text after English stemming, in any order, as well as by the old title-or-summary substring. Full-text matches come first, best rank first. No route, field, migration, index or web code change, and no gated path.
 
 - **Spec:** SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, AC-001-3 and AC-001-19 (modified)
-- **Change:** `changes/CHG-043-kb-full-text-search/`
-- **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query (planned) matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and applies to, cause, resolution and note (D), or the old title-or-summary substring, and orders full-text matches first by `ts_rank`, then views, then id
-- **Backend (planned):** `PgKbRepository::articles` and `InMemoryKbRepository::articles` in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`
+- **Change:** `changes/archive/CHG-043-kb-full-text-search/`
+- **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and `concat_ws` of applies to, cause, resolution and note (D), or the old title-or-summary `ILIKE` substring, and orders full-text matches first by `ts_rank`, then views, then id. A query with no lexemes (no terms, or only stop words) is `NULL`, so only the substring applies.
+- **Backend:** `PgKbRepository::articles` (`SEARCH_SQL` with full-text terms; `LIST_SQL`, with no full-text document or `ts_rank`, when there are none, #109) and `InMemoryKbRepository::articles` (prefix stand-in, title hits weigh 2, summary 1) in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`; the `KbRepository::articles` doc comment
 - **Frontend:** none; `/kb` and Home's search already show the API's order
 - **Data:** none new; no index (the `GIN` expression index waits for about 1,000 articles, issue #109)
-- **Tests (planned):** `ac_001_69_*` and `ac_001_70_*` in `apps/api/src/kb.rs`, and the contract's `search` case; E2E: `e2e/kb.spec.ts` (AC-001-71)
+- **Tests:** `apps/api/src/kb.rs`: `postgres::ac_001_69_*` (body sections, stemming and word order, every term, substring, short and stop words, category, operators, 12 terms, live content only, not a view, never logged), `in_memory::ac_001_69_in_memory_search_matches_word_prefixes`, `postgres::ac_001_70_*` (weights, full text before substring, ties, no `q`), and `ac_001_19_contract_search` in both modules. E2E: `apps/web/e2e/kb.spec.ts` (`AC-001-71 a word from an article's body finds it on /kb`).
 - **Decisions:** Q150, Q439, Q442, Q458 (this change next), Q459 (which articles match), Q460 (the order), Q461 (tests and no index), Q462 (what's left out)
+
+## CHG-044: Internal notes on tickets
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change; one migration adds a column.
+
+- **Spec:** SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46 (modified); SPEC-009, AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-044-ticket-internal-notes/`
+- **API (planned):** `POST /api/tickets/{number}/notes` (same-origin, `{ "body" }`, `201` with the reply shape and `internal: true`); `GET /api/tickets/{number}` adds `internal` to each reply and `canAddNote`; each held reply in `GET /api/moderation/queue` carries `internal`; `make_public` on a note is `409`
+- **Backend (planned):** `auth.rs` (`can_add_note`, `reads_notes`), `tickets/replies.rs` (the notes route, the read rule in `fetch_replies`), `tickets.rs` (`canAddNote`, the route), `moderation/worker.rs`, `moderation.rs` and `moderation/appeals.rs` (`is_public = … AND NOT internal`), `account/export.rs` (`internal` on exported replies)
+- **Frontend (planned):** `pages/ticket/TicketActivity.tsx` (the note badge, "Send as", no Make Public on a note), `pages/TicketPage.tsx` (`canAddNote`), `pages/ModerationPage.tsx` ("Internal note on …"), `lib/tickets-api.ts` (`Reply.internal`, `canAddNote`, `sendNote`), `lib/legal-content.ts` (Privacy Policy)
+- **Data (planned):** a migration adds `ticket_reply.internal` (default `false`) and `CHECK (NOT (internal AND is_public))`
+- **Tests (planned):** `ac_006_97_*` to `ac_006_100_*` in `tickets/tests/mod.rs`, `ac_006_101_*` and `ac_009_11_*` in `moderation/tests/public.rs` and `moderation/tests/appeals.rs`, `ac_003_41_export_marks_internal_notes` in `auth/tests/account.rs`, `TicketActivity.test.tsx`, `ModerationPage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`; E2E: `e2e/ticket-notes.spec.ts` (AC-006-104)
+- **Decisions:** Q89, Q116, Q203, Q204, Q229, Q257, Q266, Q371, Q378, Q463 (this change next), Q464 (who reads and writes), Q465 (storage and route), Q466 (Ticket Detail), Q467 (Privacy Policy and export), Q468 (the E2E), Q469 (what's left out)
 
 ## How to keep this current
 
