@@ -817,7 +817,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Spec:** SPEC-002, AC-002-50 to AC-002-52; modifies AC-002-45
 - **Change:** `changes/CHG-066-security-headers/`
 - **API (planned):** no new route; every response gains seven fixed headers. `apps/api/src/security_headers.rs` (the header values, the Content-Security-Policy string and `add`, which sets each header a response doesn't already carry), `apps/api/src/main.rs` (`with_layers` adds `middleware::map_response(security_headers::add)` outside `TraceLayer`)
-- **Frontend:** none; the built SPA already runs under the policy (no inline script or style, no `eval`, no `data:`, `blob:` or other origin)
+- **Frontend:** none; the built SPA already runs under the policy (no inline script or style, no `eval`, no `data:`, `blob:` or other-origin subresource; the export's `blob:` download link is a download, which the policy doesn't restrict)
 - **Data:** none; nothing is stored
 - **Tests (planned):** `apps/api/src/security_headers.rs` unit tests (AC-002-50, AC-002-51); the `ac_002_50_*` HTTP tests in `main.rs` (AC-002-50, AC-002-45); E2E: `apps/web/e2e/security-headers.spec.ts` (AC-002-52: exact headers, no policy violation on any page as each role, no framing)
 - **Decisions:** Q66, Q67, Q532, Q585 to Q588, Q596 (this change next), Q597 (which headers, on which responses), Q598 (the policy and the trust boundary), Q599 (tests), Q600 (what's left out)
