@@ -506,3 +506,193 @@ describe('SearchPalette keeps nothing (AC-002-26)', () => {
     )
   })
 })
+
+// CHG-065: the priority chip and the one badge on ticket options (AC-002-47, AC-002-48).
+const BADGED = [
+  { summary: 'Printer on fire', priority: 'P1', isPublic: true, moderation: 'published' },
+  { summary: 'Coffee machine held', priority: 'P2', isPublic: false, moderation: 'held' },
+  { summary: 'Coffee machine checking', priority: 'P3', isPublic: true, moderation: 'pending' },
+  { summary: 'Coffee machine rejected', priority: 'P4', isPublic: false, moderation: 'rejected' },
+  { summary: 'Coffee private', priority: 'P3', isPublic: false },
+].map((t, i) => ({
+  number: `INC000010${i + 1}`,
+  type: 'incident',
+  state: 'new',
+  createdAt: '2026-12-01T00:00:00Z',
+  affectedHuman: 'Dave (Engineer, 3 yrs)',
+  contentDeleted: false,
+  ...t,
+}))
+
+function stubBadged(tickets: unknown[] = BADGED) {
+  return stubFetch((url) =>
+    url.startsWith('/api/tickets') ? json({ tickets, total: tickets.length, page: 1, pageSize: 20, counts: {} }) : json([]),
+  )
+}
+
+const ticketOption = (name: RegExp | string) =>
+  within(screen.getByRole('group', { name: 'Tickets' })).getByRole('option', { name: typeof name === 'string' ? new RegExp(name) : name })
+const MODERATION_WORDS = ['Checking', 'Pending review', 'Not approved']
+
+describe('SearchPalette ticket badges (AC-002-47)', () => {
+  it('AC-002-47 a ticket option shows its number, priority chip and state, signed out or in', async () => {
+    for (const roles of [undefined, ['user']]) {
+      stubBadged()
+      const { user, field, view } = renderPalette(roles)
+      await typeAndWait(user, field, 'coffee')
+      const words: Record<string, string> = { P1: 'Critical', P2: 'High', P3: 'Moderate', P4: 'Low' }
+      for (const t of BADGED) {
+        const option = ticketOption(t.number)
+        expect(option).toHaveTextContent(t.summary)
+        const chip = within(option).getByText(t.priority, { exact: true }).parentElement!
+        expect(chip).toHaveTextContent(`${t.priority} ${words[t.priority]}`)
+        expect(within(option).getByText('New', { exact: true })).toBeInTheDocument()
+        // Order: summary, number, chip, state.
+        const text = option.textContent!
+        expect(text.indexOf(t.summary)).toBeLessThan(text.indexOf(t.number))
+        expect(text.indexOf(t.number)).toBeLessThan(text.indexOf(`${t.priority} ${words[t.priority]}`))
+        expect(text.indexOf(`${t.priority} ${words[t.priority]}`)).toBeLessThan(text.indexOf('New'))
+      }
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('AC-002-47 signed out or loading, no Public or moderation badge', async () => {
+    stubBadged()
+    const { user, field } = renderPalette(undefined)
+    await typeAndWait(user, field, 'coffee')
+    const list = screen.getByRole('group', { name: 'Tickets' })
+    for (const word of ['Public', ...MODERATION_WORDS]) {
+      expect(within(list).queryByText(word, { exact: true })).not.toBeInTheDocument()
+    }
+  })
+
+  it('AC-002-47 signed in, Public on a public ticket and the moderation badge in its place', async () => {
+    stubBadged()
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const expected: Record<string, string | null> = {
+      INC0000101: 'Public',
+      INC0000102: 'Pending review',
+      INC0000103: 'Checking',
+      INC0000104: 'Not approved',
+      INC0000105: null,
+    }
+    for (const [number, badge] of Object.entries(expected)) {
+      const option = ticketOption(number)
+      for (const word of ['Public', ...MODERATION_WORDS]) {
+        const found = within(option).queryByText(word, { exact: true })
+        if (word === badge) {
+          expect(found, `${number} ${word}`).toBeInTheDocument()
+          // Right after the state label.
+          expect(found!.previousElementSibling).toHaveTextContent('New')
+        } else expect(found, `${number} ${word}`).not.toBeInTheDocument()
+      }
+    }
+  })
+
+  it('AC-002-47 a deleted ticket keeps its chip, state and badge', async () => {
+    stubBadged([{ ...BADGED[0], summary: '', contentDeleted: true }])
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const option = ticketOption('INC0000101')
+    expect(option).toHaveTextContent('Ticket text deleted')
+    expect(option).toHaveTextContent('P1 Critical')
+    expect(within(option).getByText('New', { exact: true })).toBeInTheDocument()
+    expect(within(option).getByText('Public', { exact: true })).toBeInTheDocument()
+  })
+
+  it('AC-002-47 unknown priority and moderation values show nothing extra', async () => {
+    stubBadged([
+      { ...BADGED[0], priority: 'p9<script>', isPublic: false, moderation: 'bogus' },
+      { ...BADGED[1], number: 'INC0000106', priority: 'constructor', isPublic: true, moderation: 'toString' },
+    ])
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const odd = ticketOption('INC0000101')
+    expect(odd.querySelector('.rounded-full')).toBeNull()
+    for (const word of ['Public', ...MODERATION_WORDS]) expect(within(odd).queryByText(word, { exact: true })).not.toBeInTheDocument()
+    const proto = ticketOption('INC0000106')
+    expect(within(proto).getByText('Public', { exact: true })).toBeInTheDocument()
+    expect(proto.querySelectorAll('.rounded-full')).toHaveLength(1)
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('AC-002-47 See all matching tickets has no chip or badge', async () => {
+    stubBadged()
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const all = ticketOption('See all matching tickets')
+    expect(all.querySelector('.rounded-full')).toBeNull()
+    expect(all).toHaveTextContent(/^See all matching tickets$/)
+  })
+})
+
+describe('SearchPalette ticket badges look (AC-002-48)', () => {
+  it("AC-002-48 the chip uses the queue's classes and names the priority in words", async () => {
+    stubBadged()
+    const { user, field } = renderPalette()
+    await typeAndWait(user, field, 'coffee')
+    const words: Record<string, string> = { P1: 'Critical', P2: 'High', P3: 'Moderate', P4: 'Low' }
+    for (const t of BADGED) {
+      const code = within(ticketOption(t.number)).getByText(t.priority, { exact: true })
+      expect(code).toHaveClass('text-mono')
+      const chip = code.parentElement!
+      expect(chip).toHaveClass(
+        'inline-flex',
+        'items-center',
+        'gap-1',
+        'rounded-full',
+        'px-2',
+        'py-0.5',
+        'text-caption',
+        `bg-priority-${t.priority.toLowerCase()}-subtle`,
+        `text-priority-${t.priority.toLowerCase()}`,
+      )
+      expect(chip).toHaveTextContent(`${t.priority} ${words[t.priority]}`)
+    }
+  })
+
+  it('AC-002-48 the second line wraps', async () => {
+    stubBadged()
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const option = ticketOption('INC0000101')
+    const number = within(option).getByText('INC0000101', { exact: true })
+    const line = number.parentElement!
+    expect(line).toHaveClass('flex', 'flex-wrap', 'items-center', 'gap-x-2', 'gap-y-1', 'text-small', 'text-muted-foreground')
+    expect(option).toHaveClass('min-h-11')
+    expect(option).not.toHaveClass('h-11')
+    expect(line.parentElement).toHaveClass('min-w-0')
+  })
+
+  it("AC-002-48 the option's name includes the chip and badge and it has no focusable child", async () => {
+    stubBadged()
+    const { user, field } = renderPalette(['user'])
+    await typeAndWait(user, field, 'coffee')
+    const option = ticketOption('INC0000101')
+    expect(option).toHaveAccessibleName('Printer on fire INC0000101 P1 Critical New Public')
+    expect(option).toHaveAttribute('role', 'option')
+    expect(option.querySelectorAll('a, button, input, [tabindex]')).toHaveLength(0)
+    expect(option.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('AC-002-48 has no axe violations with chips and badges', async () => {
+    for (const desktop of [true, false]) {
+      for (const dark of [false, true]) {
+        stubBadged()
+        stubWidth(desktop)
+        document.documentElement.classList.toggle('dark', dark)
+        const { user, field, view } = renderPalette(['user'])
+        await typeAndWait(user, field, 'coffee')
+        // The first ticket option is active, the badged ones after it are inactive.
+        await user.keyboard('{ArrowDown}')
+        expect(screen.getAllByRole('option').some((o) => o.getAttribute('aria-selected') === 'true' && /INC/.test(o.textContent!))).toBe(true)
+        expect(await axe(view.container), `desktop=${desktop} dark=${dark}`).toHaveNoViolations()
+        view.unmount()
+        vi.unstubAllGlobals()
+      }
+    }
+  })
+})

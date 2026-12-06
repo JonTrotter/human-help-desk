@@ -16,8 +16,9 @@ import {
   searchQuery,
   searchTickets,
 } from '@/lib/site-search'
-import { DELETED_TEXT, stateLabel, type QueueItem } from '@/lib/tickets-api'
+import { DELETED_TEXT, PRIORITY_BADGE, PRIORITY_LABELS, type Priority, type QueueItem } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
+import { StateWithBadge } from '@/pages/ticket/TicketBadge'
 
 function useIsDesktop() {
   const [desktop, setDesktop] = useState(isDesktopWidth)
@@ -34,7 +35,35 @@ function useIsDesktop() {
 type Remote<T> = { status: 'idle' | 'loading' | 'done' | 'error'; items: T[] }
 const IDLE: Remote<never> = { status: 'idle', items: [] }
 
-type Option = { key: string; label: string; detail?: string; path: string; icon: LucideIcon; seeAll?: boolean }
+type Option = { key: string; label: string; detail?: string; ticket?: QueueItem; path: string; icon: LucideIcon; seeAll?: boolean }
+
+const isPriority = (value: unknown): value is Priority =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, value)
+
+/**
+ * The queue's priority chip (AC-006-15), copied here until CHG-063 merges and both can share one (AC-002-48). A value
+ * that isn't P1 to P4 shows no chip (AC-002-47).
+ */
+function PriorityChip({ priority }: { priority: unknown }) {
+  if (!isPriority(priority)) return null
+  return (
+    // Joined, not `cn`: tailwind-merge reads `text-caption` and `text-priority-*` as one group and would drop the size.
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption ${PRIORITY_BADGE[priority]}`}>
+      <span className="text-mono">{priority}</span> {PRIORITY_LABELS[priority]}
+    </span>
+  )
+}
+
+/** A ticket option's second line (AC-002-47, AC-002-48): number, chip, state and, signed in, its one badge. */
+function TicketDetail({ item, signedIn }: { item: QueueItem; signedIn: boolean }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
+      <span>{item.number}</span>
+      <PriorityChip priority={item.priority} />
+      <StateWithBadge item={item} badge={signedIn} />
+    </span>
+  )
+}
 type Group = { name: string; options: Option[] }
 
 /**
@@ -93,7 +122,7 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
     const ticketOptions: Option[] = tickets.items.map((t) => ({
       key: `ticket:${t.number}`,
       label: t.contentDeleted ? DELETED_TEXT.ticketTitle : t.summary,
-      detail: `${t.number} · ${stateLabel(t.state)}`,
+      ticket: t,
       path: searchPaths.ticket(t.number),
       icon: Ticket,
     }))
@@ -261,7 +290,11 @@ export function SearchPalette({ roles, onClose }: { roles: readonly string[] | u
                     <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-body">{option.label}</span>
-                      {option.detail && <span className="text-small text-muted-foreground">{option.detail}</span>}
+                      {option.ticket ? (
+                        <TicketDetail item={option.ticket} signedIn={roles !== undefined} />
+                      ) : (
+                        option.detail && <span className="text-small text-muted-foreground">{option.detail}</span>
+                      )}
                     </span>
                   </div>
                 )
