@@ -10,7 +10,7 @@ export type NotificationItem = {
   at: string
   unread: boolean
   toState?: string
-  decision?: 'approve' | 'reject' | 'make_public' | 'take_down' | 'appeal_overturn' | 'appeal_uphold'
+  decision?: 'approve' | 'reject' | 'make_public' | 'take_down' | 'appeal_overturn' | 'appeal_uphold' | 'edit_approve' | 'appeal_restore' | 'appeal_keep'
   itemKind?: 'ticket' | 'reply' | 'note'
   /** About a ticket assigned to you (AC-014-13, CHG-058). */
   assigned: boolean

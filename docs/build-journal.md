@@ -1087,3 +1087,7 @@ The queue now says who holds each ticket. Each `GET /api/tickets` item carries `
 - **What went wrong:** nothing beyond the expected: three existing desktop-row tests read "My open tickets" as the row's first child and now read the wrapper. The unit mock answers `assignee=me` apart from `mine=true`, so each section's rows can be told apart.
 - **Tests:** 985 web unit tests green (12 new in `AssignedTickets.test.tsx`, 8 new in `HomePage.test.tsx`), `tsc`, ESLint and the build clean. Against `docker compose up --build`, `e2e/home-assigned.spec.ts` (6 tests, on a fresh Agent per viewport, with axe in both themes), `home-row.spec.ts` and `home-my-tickets.spec.ts` ran green at both viewports (38 tests).
 - **Still open:** Q560 to Q564 for Jon to override, especially Q561 (the section comes after "My open tickets").
+
+## 2026-12-06: CHG-061 Moderation edits
+
+Built the redaction-only Edit action: `POST /api/moderation/items/{kind}/{id}/edit`, `moderation_edit` with the original kept 30 days, edit appeals (restore or keep), the purge step, export and erasure, the queue's `editable`, the Spicy box edit form and the "Edited by a moderator" note. Partial: the session budget ran out before the E2E file, the Appeals-card edit view, the edit-specific author lines in AppealForm, the legal text and the living-spec merge.

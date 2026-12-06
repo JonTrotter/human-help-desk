@@ -1,3 +1,4 @@
+import { ModeratorEditNote } from './ModeratorEditNote'
 import { AppealForm } from './AppealForm'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
@@ -95,6 +96,13 @@ function ActivityEntry({
           </span>
         )}
       </p>
+      {reply.moderatorEdit && (
+        <ModeratorEditNote
+          edit={reply.moderatorEdit}
+          own={reply.appeal != null}
+          appeal={reply.appeal?.on === 'edit' ? <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} /> : null}
+        />
+      )}
       <div className="mt-2 flex flex-col gap-2">
         {reply.contentDeleted === true ? (
           // Its text was deleted 30 days after the rejection (AC-009-38).

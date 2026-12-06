@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, Pencil } from 'lucide-react'
+import { EditForm } from './moderation/EditForm'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
 import {
@@ -94,7 +95,7 @@ export function ErrorState({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-type Outcome = { kind: 'done'; decision: 'approve' | 'reject' } | { kind: 'already' }
+type Outcome = { kind: 'done'; decision: 'approve' | 'reject' | 'edit' } | { kind: 'already' }
 
 /** The note and the two decisions (AC-009-16). */
 export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcome: Outcome) => void }) {
@@ -108,6 +109,8 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
   const [busy, setBusy] = useState<'approve' | 'reject'>()
   const [failure, setFailure] = useState<'signed-out' | 'error' | 'stale'>()
   const stale = 'stale' in item.content && item.content.stale
+  const [editing, setEditing] = useState(false)
+  const editRef = useRef<HTMLButtonElement>(null)
 
   async function submit(decision: 'approve' | 'reject') {
     if ([...note.trim()].length > NOTE_MAX) {
@@ -129,6 +132,20 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
       setBusy(undefined)
     }
   }
+
+  if (editing)
+    return (
+      <EditForm
+        item={item}
+        note={note}
+        setNote={setNote}
+        onDone={onDone}
+        onCancel={() => {
+          setEditing(false)
+          requestAnimationFrame(() => editRef.current?.focus())
+        }}
+      />
+    )
 
   return (
     <div className="mt-4 flex flex-col gap-2">
@@ -177,6 +194,12 @@ export function DecisionForm({ item, onDone }: { item: HeldItem; onDone: (outcom
         <Button variant="destructive" disabled={!!busy} onClick={() => submit('reject')}>
           {busy === 'reject' ? 'Rejecting…' : 'Reject'}
         </Button>
+        {item.editable && (
+          <Button ref={editRef} variant="secondary" disabled={!!busy} onClick={() => setEditing(true)}>
+            <Pencil aria-hidden />
+            Edit
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -341,7 +364,7 @@ function Queue() {
     setAnnouncement(
       outcome.kind === 'already'
         ? `${label} was already reviewed.`
-        : `${label} ${outcome.decision === 'approve' ? 'approved' : 'rejected'}.`,
+        : `${label} ${{ approve: 'approved', reject: 'rejected', edit: 'edited and published' }[outcome.decision]}.`,
     )
     requestAnimationFrame(() => {
       const headings = listRef.current?.querySelectorAll<HTMLElement>('article h2')

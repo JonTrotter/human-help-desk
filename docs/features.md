@@ -797,3 +797,5 @@ Every builder PR that adds or changes a feature updates this file in the same PR
 - **Queue:** since CHG-059 the queue's rows and cards also show the assignee (see [CHG-059](#chg-059-the-assignee-in-queue-rows-and-cards)).
 - **Tests:** `apps/api/src/tickets/assign.rs` (unit), `apps/api/src/tickets/tests/assign.rs`, `apps/api/src/tickets/tests/mod.rs`, `apps/api/src/auth/tests/account.rs`; `AssignmentControl.test.tsx`, `TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`; `e2e/ticket-assignment.spec.ts`.
 
+
+- **CHG-061 Moderation edits** (shipped in part): `apps/api/src/moderation/edits.rs`, `migrations/20261226000001_moderation_edits.sql`, `apps/web/src/pages/moderation/EditForm.tsx`, `apps/web/src/pages/ticket/ModeratorEditNote.tsx`. Tests: `moderation/tests/edits.rs`, `EditForm.test.tsx`, `ModeratorEditNote.test.tsx`, `lib/moderation-api.test.ts`.

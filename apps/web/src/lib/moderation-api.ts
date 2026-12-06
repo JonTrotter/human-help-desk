@@ -41,6 +41,8 @@ export type HeldItem = {
   articleNumber?: string
   revision?: number
   isOwn?: boolean
+  /** Whether the Moderator can edit it, decided by the API (AC-009-11, AC-009-81). */
+  editable?: boolean
   authorName: string
   createdAt: string
   content: TicketContent | ReplyContent | KbContent
@@ -131,7 +133,7 @@ export function reasonText(r: Reason): string {
 
 /** An item's appeal state, for its author only (AC-009-48). */
 export type AppealStatus = 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'
-export type AuthorAppeal = { status: AppealStatus; decidedAt: string | null }
+export type AuthorAppeal = { status: AppealStatus; on?: 'rejection' | 'edit'; decidedAt: string | null }
 
 /** The longest appeal reason, in Unicode scalar values (AC-009-41). */
 export const APPEAL_REASON_MAX = 280
@@ -142,6 +144,12 @@ export const APPEAL_LINES = {
   not_appealable: "This decision can't be appealed.",
   open: "Appeal sent. A different moderator will review it. The text won't be deleted while the appeal is open.",
   upheld: 'Appeal reviewed. The decision stands. The text will be deleted 30 days after the appeal was decided.',
+} as const
+
+/** The author's lines for an appeal of an edit (AC-009-80). */
+export const EDIT_APPEAL_LINES = {
+  open: "Appeal sent. A different moderator will review the edit. Your original text won't be deleted while the appeal is open.",
+  upheld: 'Appeal reviewed. The edit stands. Your original text will be deleted 30 days after the appeal was decided.',
 } as const
 
 /** A filing `409` (AC-009-41 step 8), with its `code` and the API's message. */
@@ -175,12 +183,16 @@ export type AppealItem = Omit<HeldItem, 'createdAt' | 'articleNumber' | 'revisio
   kind: 'ticket' | 'reply'
   appealedAt: string
   reason: string
+  /** `rejection` or `edit` (AC-009-79). */
+  appealOn?: 'rejection' | 'edit'
   original: {
     by: 'classifier' | 'moderator'
-    decision: 'reject' | 'take_down'
+    decision: 'reject' | 'take_down' | 'edit_approve'
     moderatorName: string | null
     note: string | null
     decidedAt: string | null
+    /** For an appeal of an edit: the reason and the stored original text. */
+    edit?: { reason: EditReason | null; original: EditOriginal | null }
   }
   isOwnDecision: boolean
 }
@@ -217,4 +229,80 @@ export async function decideAppeal(appealId: string, decision: 'overturn' | 'uph
     throw new AppealForbiddenError(b.error ?? 'Appeals need the Moderator or Admin role.')
   }
   if (!res.ok) throw new Error(`appeal decision failed with ${res.status}`)
+}
+
+// ---- Moderation edits (CHG-061, AC-009-72, AC-009-81) ----
+
+/** The marker that replaces each removed part (AC-009-72). */
+export const REMOVED = '[removed]'
+export type EditReason = 'personal_data' | 'content_policy'
+export type EditOriginal = { summary: string; description: string } | { body: string }
+
+/** The edit reasons, in form order, with their labels (AC-009-81). */
+export const EDIT_REASONS: { code: EditReason; label: string }[] = [
+  { code: 'personal_data', label: 'To remove personal details' },
+  { code: 'content_policy', label: 'To remove content that breaks the Content Policy' },
+]
+
+export const EDIT_MESSAGES = {
+  unchanged: 'Remove something, or approve it as it is.',
+  notRedaction: 'You can only remove text. Replace each part you remove with [removed].',
+  noReason: "Choose why you're editing it.",
+  failed: "We couldn't save the edit. Check your connection and try again.",
+} as const
+
+/** The same rule as the API's `is_redaction` (AC-009-72): trimmed text, Unicode scalars, leftmost-first. */
+export function isRedaction(original: string, edited: string): boolean {
+  const o = Array.from(original.trim())
+  const e = edited.trim()
+  const segments = e.split(REMOVED).map((s) => Array.from(s))
+  if (segments.length === 1) return e === original.trim()
+  const eq = (at: number, seg: string[]) => seg.every((c, i) => o[at + i] === c)
+  const first = segments[0]
+  const last = segments[segments.length - 1]
+  if (first.length > o.length || !eq(0, first)) return false
+  let end = first.length
+  for (const seg of segments.slice(1, -1)) {
+    let found = -1
+    for (let i = end + 1; i + seg.length <= o.length; i++) {
+      if (eq(i, seg)) {
+        found = i
+        break
+      }
+    }
+    if (found < 0) return false
+    end = found + seg.length
+  }
+  return o.length >= last.length && o.length - last.length > end && eq(o.length - last.length, last)
+}
+
+/** A `400` on one field, a `409` `not_editable`, or a `429`: the API's message, keeping what was typed. */
+export class EditRefusedError extends Error {
+  field: string | null
+  constructor(message: string, field: string | null) {
+    super(message)
+    this.field = field
+  }
+}
+
+export type EditBody =
+  | { summary: string; description: string; reason: EditReason; note?: string }
+  | { body: string; reason: EditReason; note?: string }
+
+/** `POST /api/moderation/items/{kind}/{id}/edit` (AC-009-73). */
+export async function editItem(item: Pick<HeldItem, 'kind' | 'id'>, body: EditBody): Promise<void> {
+  const res = await fetch(`/api/moderation/items/${item.kind}/${encodeURIComponent(item.id)}/edit`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.ok) return
+  if (res.status === 401) throw new SignedOutError()
+  const b = (await res.json().catch(() => ({}))) as { error?: string; field?: string; code?: string }
+  if (res.status === 409 && b.code !== 'not_editable') throw new AlreadyReviewedError()
+  if ((res.status === 409 || res.status === 429 || (res.status === 400 && b.field)) && b.error) {
+    throw new EditRefusedError(b.error, res.status === 400 ? (b.field ?? null) : null)
+  }
+  throw new Error(`edit failed with ${res.status}`)
 }
