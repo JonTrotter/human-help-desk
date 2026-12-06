@@ -1,5 +1,6 @@
 import { personaByHandle } from '@/lib/bot-personas'
 import { canonicalRev } from '@/lib/kb-editor-api'
+import { badgeText } from '@/lib/notifications-api'
 
 /** The site's name: the whole title on Home, and the suffix everywhere else (AC-002-33). */
 export const SITE_NAME = 'Human Help Desk'
@@ -14,9 +15,20 @@ export const NOT_FOUND_PAGE_NAME = 'Page Not Found'
 export const KB_NUMBER = /^KB\d{7}$/
 export const TICKET_NUMBER = /^(INC|REQ|PRB|CHG)\d{7}$/
 
-/** The browser tab's title for a page name: "<page> · Human Help Desk", or the site name alone on Home. */
-export function documentTitle(pageName: string): string {
-  return pageName === 'Home' ? SITE_NAME : `${pageName} · ${SITE_NAME}`
+/**
+ * The unread count in front of the title, written as the bell's badge writes it: "(3) ", "(99+) " (AC-002-57).
+ * Empty unless the count is a whole number of 1 or more.
+ */
+export function unreadPrefix(unread: number): string {
+  return Number.isInteger(unread) && unread >= 1 ? `(${badgeText(unread)}) ` : ''
+}
+
+/**
+ * The browser tab's title for a page name: "<page> · Human Help Desk", or the site name alone on Home (AC-002-33),
+ * with the signed-in reader's unread count in front when there is one (AC-002-57).
+ */
+export function documentTitle(pageName: string, unread = 0): string {
+  return unreadPrefix(unread) + (pageName === 'Home' ? SITE_NAME : `${pageName} · ${SITE_NAME}`)
 }
 
 type Params = Readonly<Record<string, string | undefined>>
