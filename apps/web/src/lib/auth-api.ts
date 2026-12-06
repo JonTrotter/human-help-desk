@@ -11,6 +11,8 @@ export type Me = {
   accountType: AccountType | null
   /** True when an administrator made the account an Agent in Keycloak, so the choice can't be changed here. */
   accountTypeLocked: boolean
+  /** True while an Admin has turned Agent off for the account (AC-003-56, AC-003-61). */
+  agentRevoked: boolean
   /** The person authenticated in the last 10 minutes, so they can delete the account (AC-003-7, AC-003-43). */
   signedInRecently: boolean
 }
@@ -44,7 +46,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
 /** Reads a `GET /api/me` body (AC-003-7). An unknown `accountType` reads as `null`. */
 export function toMe(body: unknown): Me | null {
   if (typeof body !== 'object' || body === null) return null
-  const { name, email, roles, accountType, accountTypeLocked, signedInRecently } = body as Record<string, unknown>
+  const { name, email, roles, accountType, accountTypeLocked, agentRevoked, signedInRecently } = body as Record<string, unknown>
   if (typeof name !== 'string' || typeof email !== 'string' || !Array.isArray(roles) || !roles.every((r) => typeof r === 'string')) {
     return null
   }
@@ -54,6 +56,7 @@ export function toMe(body: unknown): Me | null {
     roles,
     accountType: accountType === 'user' || accountType === 'employee' ? accountType : null,
     accountTypeLocked: accountTypeLocked === true,
+    agentRevoked: agentRevoked === true,
     signedInRecently: signedInRecently === true,
   }
 }
