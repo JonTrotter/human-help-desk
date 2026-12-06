@@ -125,6 +125,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 
 - Every interactive element is reachable by keyboard, and the focus ring uses `ring`, 2px with an offset.
 - There's a skip link to the main content, and landmarks for header, nav, main and complementary.
+- Every page sets its own title, "<page> · Human Help Desk", from the route, never from loaded text. When the page changes, the window scrolls to the top (new entries only), the page's name is announced politely, and focus moves to `main` if it was lost.
 - **Target size is at least 24×24** (2.5.8). The prototypes use 40×40 for icon buttons.
 - SLA timers are `aria-live="off"`, with a polite announcement only when the state changes (At risk, Breached).
 - Streaming replies sit in an `aria-live="polite"` region that announces the completed message, not every token.
