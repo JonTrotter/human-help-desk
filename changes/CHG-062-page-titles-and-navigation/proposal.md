@@ -57,8 +57,8 @@ Two gaps travel with it, both from the same cause (the app changes pages with `B
   The title depends only on the path: a change to the query string or hash (a queue filter, a page number, `?view=appeals`, a legal page's `#section`) keeps it.
 
 - **AC-002-34**: A title shall hold only fixed text and URL parameters that pass the page's own check, and never text loaded from the API:
-  - `:number` on a `/kb/…` route appears only if it matches `^KB\d{7}$`; otherwise the page name is "Article Not Found"
-  - `:rev` appears as `canonicalRev(rev)` (1 to 9 digits, no leading zeros); otherwise the page name is "Revision Not Found"
+  - `:number` on every `/kb/…` route (the article, Edit, revision and compare routes) appears only if it matches `^KB\d{7}$`; otherwise the page name is "Article Not Found", checked before `:rev`, so `/kb/bad/revisions/3` and `/kb/bad/compare` are "Article Not Found"
+  - `:rev` appears as `canonicalRev(rev)` (1 to 9 digits, no leading zeros); otherwise, with a well-formed `:number`, the page name is "Revision Not Found"
   - `:number` on `/tickets/:number` appears only if it matches `^(INC|REQ|PRB|CHG)\d{7}$`; otherwise the page name is "Ticket Not Found"
   - `:handle` is never shown; a handle `personaByHandle` doesn't know gives "Bot Not Found"
   - no ticket summary, article or revision title, account name, reason, note or count is ever in a title
@@ -129,7 +129,7 @@ Repudiation, denial of service and elevation of privilege: unchanged. Titles are
 | AC | Tests |
 |---|---|
 | AC-002-33 | `lib/page-title.test.ts`: `AC-002-33 every route has its title`, `AC-002-33 Home is the site name alone`, `AC-002-33 the legal pages use their document titles`; `AppShell.test.tsx`: `AC-002-33 sets the title for the matched route`, `AC-002-33 an unknown path is Page Not Found`, `AC-002-33 a query or hash change keeps the title` |
-| AC-002-34 | `lib/page-title.test.ts`: `AC-002-34 malformed numbers, revisions and handles give the not-found names`, `AC-002-34 a known handle gives the persona's name`, `AC-002-34 titles hold no loaded text`, `AC-002-34 the patterns agree with the pages'`; `AppShell.test.tsx`: `AC-002-34 a ticket page's title is its number, not its summary`; `ServerErrorPage.test.tsx`: `AC-002-34 the error page sets Something Went Wrong`, `AC-002-34 a path change after an error sets the new title`, `AC-002-34 the standalone page sets the same title` |
+| AC-002-34 | `lib/page-title.test.ts`: `AC-002-34 malformed numbers, revisions and handles give the not-found names`, `AC-002-34 a malformed number on the revision and compare routes is Article Not Found`, `AC-002-34 a known handle gives the persona's name`, `AC-002-34 titles hold no loaded text`, `AC-002-34 the patterns agree with the pages'`; `AppShell.test.tsx`: `AC-002-34 a ticket page's title is its number, not its summary`; `ServerErrorPage.test.tsx`: `AC-002-34 the error page sets Something Went Wrong`, `AC-002-34 a path change after an error sets the new title`, `AC-002-34 the standalone page sets the same title` |
 | AC-002-35 | `AppShell.test.tsx`: `AC-002-35 a push scrolls to the top`, `AC-002-35 a pop or a hash leaves scroll alone`, `AC-002-35 announces the new page once, and nothing on first load`, `AC-002-35 the announcement is text`, `AC-002-35 focus on body moves to main without scrolling`, `AC-002-35 focus elsewhere stays`, `AC-002-35 a page that focuses on mount keeps its focus`, `AC-002-35 query-only changes do nothing` |
 | AC-002-36 | `AppShell.test.tsx`: `AC-002-36 main has tabIndex -1 and no outline class`, `AC-002-36 the skip link focuses main` |
 | AC-002-37 | `e2e/page-changes.spec.ts`: `AC-002-37 each route's title`, `AC-002-37 a footer link scrolls to the top, focuses main and announces`, `AC-002-37 Back announces the previous page`, `AC-002-37 a nav link keeps focus`, `AC-002-37 a query change does nothing`, `AC-002-37 the error page's title`, `AC-002-37 axe after a page change`, at both viewports |
