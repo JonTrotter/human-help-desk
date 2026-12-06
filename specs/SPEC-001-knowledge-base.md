@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,16 +13,16 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q41
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
 Living criteria are added here by change folders in `changes/`.
 
 **API**
-- **AC-001-1**: When a client requests `GET /api/kb/articles`, the API shall return `200` with a JSON array of published articles, each with `number`, `title`, `category`, `summary` and `views`, ordered by `views` descending.
+- **AC-001-1**: When a client requests `GET /api/kb/articles`, the API shall return `200` with a JSON array of published articles, each with `number`, `title`, `category`, `summary` and `views`, ordered by `views` descending when there's no `q`; with `q`, by AC-001-70. *(Modified by CHG-043.)*
 - **AC-001-2**: The API shall format every article `number` as `KB` followed by exactly 7 digits.
-- **AC-001-3**: When the request includes `q`, the API shall return only articles whose title or summary contains `q`, ignoring case and leading or trailing whitespace.
+- **AC-001-3**: When the request includes `q`, the API shall return only articles that match it by AC-001-69: every word of `q` in the article's text after stemming, or `q` as a substring of the title or summary, ignoring case and leading or trailing whitespace. *(Modified by CHG-043.)*
 - **AC-001-4**: When the request includes a `category` that is one of the 6 known category slugs, the API shall return only articles in that category.
 - **AC-001-5**: If the request includes a `category` that is not a known slug, then the API shall return `400` with a JSON body `{ "error": "<message>" }`.
 - **AC-001-6**: The API shall serve a seed set of at least 12 articles covering all 6 categories, including `KB0000001` about coffee (Q129). Seed copy is PG-13 and follows the content style guide.
@@ -42,7 +42,7 @@ Living criteria are added here by change folders in `changes/`.
 - **AC-001-16**: When the API starts, it shall apply any pending database migrations from `apps/api/migrations` before it accepts requests.
 - **AC-001-17**: If `DATABASE_URL` is not set, or the database can't be reached or migrated at startup, then the API shall log the reason and exit with a non-zero status, instead of serving requests.
 - **AC-001-18**: The migrations shall create the KB schema and insert the CHG-001 seed articles (at least 12, covering all 6 categories, with `KB0000001` about coffee). Running them on a database that is already migrated shall change nothing.
-- **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts.
+- **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts. The contract's "search" case checks what both repositories share: substring matches, literal `%`, `_` and `\`, the combination with `category`, published only, and a word that both find in a title. The in-memory repository stands in for full text with a prefix match on title and summary words (as `matching_articles` does); stemming, the body sections, stop words and ranking are checked against Postgres only. *(Modified by CHG-043.)*
 - **AC-001-20**: When an article is unpublished in the database, the API shall leave it out of `GET /api/kb/articles` and out of every category's `articleCount`.
 
 **Article API (CHG-004)**
@@ -195,7 +195,7 @@ Living criteria are added here by change folders in `changes/`.
 
 **Implementation (CHG-001):** `apps/api/src/kb.rs` (`KbRepository` trait, `InMemoryKbRepository` seed, `/api/kb/articles` and `/api/kb/categories`), `apps/web/src/pages/KnowledgeBasePage.tsx`, `apps/web/src/lib/kb-api.ts`, and React Router in `apps/web/src/App.tsx`.
 
-**Implementation (CHG-002):** `apps/api/src/db.rs` (`DATABASE_URL`, connect, embedded `sqlx` migrations, fail-fast startup), `apps/api/migrations/` (`kb_category`, `kb_article` and the seed), `PgKbRepository` and the async `KbRepository` contract in `apps/api/src/kb.rs` (search and filters in SQL, `ILIKE` with escaped wildcards and bound parameters), `apps/api/tests/startup.rs` (runs the binary), and the `api-test` Docker stage (`cargo test --workspace --no-run`, in the debug profile because it builds much faster than release, while e2e tests the release image; tests run with `DATABASE_URL`, see `docs/running-api-tests.md`). `InMemoryKbRepository` and the Rust seed are test-only now, and a test keeps the seed identical to the migration.
+**Implementation (CHG-002):** `apps/api/src/db.rs` (`DATABASE_URL`, connect, embedded `sqlx` migrations, fail-fast startup), `apps/api/migrations/` (`kb_category`, `kb_article` and the seed), `PgKbRepository` and the async `KbRepository` contract in `apps/api/src/kb.rs` (search and filters in SQL, `ILIKE` with escaped wildcards and, since CHG-043, full text, all with bound parameters), `apps/api/tests/startup.rs` (runs the binary), and the `api-test` Docker stage (`cargo test --workspace --no-run`, in the debug profile because it builds much faster than release, while e2e tests the release image; tests run with `DATABASE_URL`, see `docs/running-api-tests.md`). `InMemoryKbRepository` and the Rust seed are test-only now, and a test keeps the seed identical to the migration.
 
 **Implementation (CHG-004):** migration `20261130000002_kb_article_body.sql` adds `applies_to`, `symptoms`, `cause`, `resolution` (text, not null, default `''`), `note` (text, null), and `helpful_yes` and `helpful_no` (bigint, default 0, never negative), and fills the 14 seed bodies only where `symptoms` is empty, so a replay never overwrites an edit. In `apps/api/src/kb.rs`: `parse_number` (`KB` plus 7 ASCII digits, before any query), `KbRepository::view_article` (one `UPDATE … SET views = views + 1 … RETURNING` joined to the category, so the bump is atomic and the response shows the new count; `updated_at` doesn't move), `is_published` and `record_feedback` (one atomic `UPDATE` of `helpful_yes` or `helpful_no`), and the routes `GET /api/kb/articles/{number}` and `POST /api/kb/articles/{number}/feedback`. Feedback checks the number and the article first (`404`), then reads at most 1 KiB of body (`413`), then parses it strictly with `deny_unknown_fields` (`400`). Related is up to 3 other published articles in the category by views descending, then id. `updatedAt` is UTC, `YYYY-MM-DDTHH:MM:SSZ`. The article tests run over HTTP against both repositories. The web side is `apps/web/src/pages/KbArticlePage.tsx` (the article, the rail, the skeleton, not-found and error states, and the feedback control, which stores `yes` or `no` under `hhd.kb.feedback.<number>`), `fetchArticle` and `sendFeedback` in `kb-api.ts`, the `/kb/:number` route, and title links in the `/kb` rows. The rail width is a new token, `layout.rail-width` (352px). The layout is one column below `xl` (1280px) and `minmax(0,1fr)` plus the rail from `xl`. Rate limiting is deferred to the platform's edge protection.
 
@@ -211,6 +211,7 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-007 (archived in `changes/archive/CHG-007-home-portal/`): extended AC-001-9 so the `/kb` search is driven by `q` in the URL, and added AC-001-37 and AC-001-38 (cleaning and capping that `q`, from the PR #38 security review).
 - CHG-039 (archived in `changes/archive/CHG-039-kb-matches-on-submit/`): added AC-001-59 to AC-001-62 (`POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket) and modified AC-001-46. See "Matching articles on Submit a Ticket (CHG-039)" below. Still `trust-boundary: true`.
 - CHG-042 (archived in `changes/archive/CHG-042-kb-compare-and-restore/`): added AC-001-63 to AC-001-68 (the paragraph diff, the compare page `/kb/:number/compare`, Compare versions and Restore as draft on the revision page, and the E2E) and modified AC-001-55 and AC-001-56. See "Compare and restore revisions (CHG-042)" below. Still `trust-boundary: true`.
+- CHG-043 (archived in `changes/archive/CHG-043-kb-full-text-search/`): added AC-001-69 to AC-001-71 (full-text search on `GET /api/kb/articles?q=`, its order, and the E2E) and modified AC-001-1, AC-001-3 and AC-001-19. See "Full-text search on the list (CHG-043)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
@@ -348,3 +349,46 @@ Change: `changes/archive/CHG-042-kb-compare-and-restore/`. Still `trust-boundary
 | AC-001-56 | the existing AC-001-56 tests; `KbComparePage.test.tsx`: `AC-001-67 loading, error with Retry`, `AC-001-67 signed out or without a role, the page calls nothing` |
 
 **Implementation (CHG-042):** `apps/web/src/lib/kb-diff.ts` holds `splitParagraphs` (CRLF and CR to LF, split on blank-line runs, trimmed, empties dropped), `diffParagraphs` (strips common ends, then a `Uint32Array` LCS table over the rest, buffering each changed run so removed paragraphs come before added ones; above `DIFF_CELL_LIMIT` cells it returns removed then added), `COMPARE_FIELDS` and `compareRevisions` (category by slug, shown by name; `deleted` is `from`, `to` or `both`). `pages/KbComparePage.tsx` is the `/kb/:number/compare` route (in `App.tsx`, nav `/kb`): it checks `KB` plus 7 digits and 1 to 9 digit `from` and `to` before any request, then fetches both revisions and the first history page in one `Promise.all` under one `AbortController` keyed on `number`, `from`, `to` and Retry. The selects hold local state and Compare navigates. `del` sits on `danger-subtle` and `ins` on `success-subtle` (existing tokens, so no new `destructive-subtle` token was needed), each with an `aria-hidden` sign and an `sr-only` word. `pages/KbRevisionPage.tsx` adds the Compare versions link and `RestoreAsDraft` (`fetchEditor`, then `saveDraft` with `null` or the existing draft's `lockVersion`, then navigate to the editor with `announce`); the question is an in-place block whose paragraph takes focus, and Cancel returns focus to the button through an effect. `revisionFields` and `RESTORE_MESSAGES` are in `lib/kb-editor-api.ts`.
+
+## Full-text search on the list (CHG-043)
+
+Change: `changes/archive/CHG-043-kb-full-text-search/`. Still `trust-boundary: true`: `GET /api/kb/articles` takes free text from anyone, signed in or not. The route, its parameters, its response and its errors are unchanged; only the query behind `q` changes.
+
+**Which articles match (Q459)**
+- **AC-001-69**: When `GET /api/kb/articles` has a `q` that is non-empty after trimming, the API shall return the published articles (combined with `category` when given, AC-001-4) that match `q` in either of two ways:
+  - **full text:** `q` is turned into terms by `match_terms` (AC-001-60: lowercased, split on every character that isn't a Unicode letter or digit, terms of 3 or more scalars, no repeats, the first 12), and the terms, joined by single spaces, are passed as one bound parameter to `websearch_to_tsquery('english', …)`, so an article matches when it contains **every** term after English stemming and stop words. The document is the article's `title` (weight A), `summary` (B), `symptoms` (C), and `applies_to`, `cause`, `resolution` and `note` (D, a `null` note counting as empty).
+  - **substring:** the title or summary contains the trimmed `q`, ignoring case, with `%`, `_` and `\` matched literally (AC-001-3's rule).
+
+  When `q` gives no terms (every word is shorter than 3 scalars, or `q` has no letters or digits), or the terms are all stop words, only the substring rule applies. Only `kb_article`'s live content of published articles can match (AC-001-46): an unpublished article, a draft, and a `pending`, `held` or `rejected` revision never do. A search doesn't count as a view, and `q` is never logged.
+
+**The order of results (Q460)**
+- **AC-001-70**: When `q` is present, the API shall order the matching articles by: full-text matches first, by `ts_rank` of the document against the query, descending; then articles that match only by substring; within each, `views` descending, then id. Without `q` the order stays `views` descending, then id (AC-001-1).
+
+**The suite (Q461)**
+- **AC-001-71** (E2E): The Playwright suite (`e2e/kb.spec.ts`), at both viewports, shall search `/kb` for "caffeine", a word in `KB0000001`'s Cause and in no title or summary, and see `KB0000001` under "for “caffeine”"; then load `/kb?q=coffee%20human` directly and see `KB0000001` in the results (ranking is checked in the API tests, since other specs add articles).
+
+### Security (CHG-043)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | `q` changes the query: tsquery operators, SQL, quotes, or a tsquery parse error that turns into a `500` | The full-text side uses only `match_terms`' letters-and-digits terms, bound as one parameter and parsed by `websearch_to_tsquery`, which never raises a syntax error; a query with no lexemes becomes `NULL`, so `@@` never sees an empty query; the substring side keeps `like_contains`' escaping and its own bound parameter; user text never enters SQL text | `ac_001_69_operator_and_quote_characters_in_q_are_ignored`; `ac_001_19_contract_search` |
+| Information disclosure | A search reveals an unpublished article, or the text of a draft or of a `pending`, `held` or `rejected` revision | The query reads only `kb_article` rows with `published`; revisions and drafts live in `kb_revision` | `ac_001_69_search_reads_only_published_live_content` |
+| Information disclosure | Search text ends up in the logs | No new log line; a failure logs only the repository error, which doesn't carry bound values, and the error body never echoes `q` | `ac_001_69_search_text_is_never_logged` |
+| Denial of service | Long or many searches make the query expensive | `q` capped at 100 characters (AC-001-38); at most 12 terms; one query per request; the 10 s request timeout (CHG-005); the `GIN` index is the plan near 1,000 articles (issue #109) | `ac_001_69_uses_at_most_12_terms`; `ac_001_38_q_over_100_characters_is_400_with_error_body` |
+
+Accepted: a visitor can learn whether a word appears anywhere in a published article's body, which they could already learn by opening it.
+
+### Tests (CHG-043)
+
+All API tests are in `apps/api/src/kb.rs`, in the `postgres` module unless noted.
+
+| AC | Tests |
+|---|---|
+| AC-001-69 | `ac_001_69_q_matches_words_in_the_body_sections`, `ac_001_69_stemming_and_word_order`, `ac_001_69_every_term_must_match`, `ac_001_69_substring_still_matches`, `ac_001_69_short_or_stop_words_fall_back_to_substring`, `ac_001_69_combines_with_category`, `ac_001_69_operator_and_quote_characters_in_q_are_ignored`, `ac_001_69_uses_at_most_12_terms`, `ac_001_69_search_reads_only_published_live_content`, `ac_001_69_a_search_is_not_a_view`, `ac_001_69_search_text_is_never_logged`, `ac_001_69_in_memory_search_matches_word_prefixes` (`in_memory`) |
+| AC-001-70 | `ac_001_70_title_outranks_summary_outranks_body`, `ac_001_70_full_text_matches_come_before_substring_only_matches`, `ac_001_70_ties_order_by_views_then_id`, `ac_001_70_without_q_the_order_is_unchanged` |
+| AC-001-71 | `e2e/kb.spec.ts`: `AC-001-71 a word from an article's body finds it on /kb` |
+| AC-001-1 | the existing `ac_001_1_lists_published_articles_by_views_desc` and `ac_001_1_seed_is_ordered_by_views_desc`; `ac_001_70_without_q_the_order_is_unchanged` |
+| AC-001-3 | the existing `ac_001_3_q_matches_title_or_summary_case_and_whitespace_insensitive` (its expected lists needed no change); the AC-001-69 tests |
+| AC-001-19 | `ac_001_19_contract_search` (in memory and Postgres): adds "coffee human" (both repositories find `KB0000001` and `KB0000014`, in either order), "COFFEE office" (every word must match) and "door badge" with and without its category |
+
+**Implementation (CHG-043):** in `apps/api/src/kb.rs`, `PgKbRepository::articles` is one statement: a `websearch_to_tsquery('english', $3)` CTE (`NULL` when there are no terms, and `NULL` again when `numnode` is 0, so a query of stop words falls back to substring), a `LATERAL` document of `setweight(to_tsvector(...))` for title (A), summary (B), symptoms (C) and `concat_ws(' ', applies_to, cause, resolution, note)` (D), a `full_text` flag (`coalesce(doc @@ query, false)`), `WHERE published AND category AND (full_text OR title ILIKE OR summary ILIKE)`, and `ORDER BY full_text DESC, ts_rank (full-text rows only) DESC, views DESC, id`. Without `q` every bound value is `NULL` and the order is views, then id, as before. `InMemoryKbRepository::articles` ranks a row by `2 × title hits + summary hits` when every term starts a title or summary word, and puts substring-only rows after. Two title hits (such as `KB0000001` and `KB0000014` for "coffee human") are ordered by Postgres's `ts_rank`, which the tests don't pin. No index, no migration, no web change.

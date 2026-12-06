@@ -119,8 +119,11 @@ impl From<sqlx::Error> for RepoError {
 
 /// Storage seam for the Knowledge Base. Both implementations pass the same contract tests (AC-001-19).
 pub trait KbRepository: Send + Sync + 'static {
-    /// Published articles matching `filter` (title or summary contains `q`, ignoring case; category equals
-    /// the slug), ordered by views descending, then by id.
+    /// Published articles matching `filter`, category equal to the slug. Without `q`, ordered by views descending,
+    /// then by id. With `q` (AC-001-69, AC-001-70), an article matches by full text (every `match_terms` term of `q`
+    /// in its live content, after stemming) or by substring (title or summary contains `q`, ignoring case); full-text
+    /// matches come first, best rank first, then substring-only matches, each by views descending, then by id.
+    /// `q` is never stored or logged.
     fn articles(&self, filter: &ArticleFilter) -> impl Future<Output = Result<Vec<Article>, RepoError>> + Send;
 
     /// The categories in display order, each with its count of published articles.
@@ -211,21 +214,44 @@ impl InMemoryKbRepository {
 
 #[cfg(test)]
 impl KbRepository for InMemoryKbRepository {
+    /// A stand-in for full-text search (AC-001-19): every term must start a title or summary word, and title hits
+    /// rank above summary hits. Stemming, the body sections, stop words and ranking are checked against Postgres.
     async fn articles(&self, filter: &ArticleFilter) -> Result<Vec<Article>, RepoError> {
         let needle = filter.q.as_deref().map(str::to_lowercase);
-        let mut found: Vec<Article> = self
+        let terms = filter.q.as_deref().map(match_terms).unwrap_or_default();
+        // `Some(rank)` for a full-text match, `None` for a substring-only match.
+        let full_text = |a: &Article| -> Option<usize> {
+            if terms.is_empty() {
+                return None;
+            }
+            let (title, summary) = (match_terms(&a.title), match_terms(&a.summary));
+            let starts = |words: &[String], t: &str| words.iter().any(|w| w.starts_with(t));
+            let mut rank = 0;
+            for t in &terms {
+                let (in_title, in_summary) = (starts(&title, t), starts(&summary, t));
+                if !in_title && !in_summary {
+                    return None;
+                }
+                rank += 2 * usize::from(in_title) + usize::from(in_summary);
+            }
+            Some(rank)
+        };
+        let mut found: Vec<(Option<usize>, Article)> = self
             .snapshot()
             .into_iter()
             .filter(|a| a.published)
             .filter(|a| filter.category.as_deref().is_none_or(|slug| a.category == slug))
-            .filter(|a| {
-                needle.as_deref().is_none_or(|n| {
-                    a.title.to_lowercase().contains(n) || a.summary.to_lowercase().contains(n)
-                })
+            .filter_map(|a| match needle.as_deref() {
+                None => Some((None, a)),
+                Some(n) => {
+                    let rank = full_text(&a);
+                    let substring = a.title.to_lowercase().contains(n) || a.summary.to_lowercase().contains(n);
+                    (rank.is_some() || substring).then_some((rank, a))
+                }
             })
             .collect();
-        found.sort_by(|a, b| b.views.cmp(&a.views).then(a.id.cmp(&b.id)));
-        Ok(found)
+        found.sort_by(|(ra, a), (rb, b)| rb.cmp(ra).then(b.views.cmp(&a.views)).then(a.id.cmp(&b.id)));
+        Ok(found.into_iter().map(|(_, a)| a).collect())
     }
 
     async fn categories(&self) -> Result<Vec<Category>, RepoError> {
@@ -347,17 +373,37 @@ fn article_from_row((id, title, category, summary, views, published): ArticleRow
 }
 
 impl KbRepository for PgKbRepository {
+    /// One query over the live content of published articles (AC-001-46, AC-001-69, AC-001-70). Full text uses
+    /// `match_terms`' letters-and-digits terms, joined by spaces so `websearch_to_tsquery` ANDs them, as one bound
+    /// parameter; it never raises a syntax error. A query with no lexemes (no terms, or only stop words) is `NULL`,
+    /// so only the substring rule applies. Substring uses `like_contains`' escaped pattern, bound too.
     async fn articles(&self, filter: &ArticleFilter) -> Result<Vec<Article>, RepoError> {
+        let terms = filter.q.as_deref().map(match_terms).filter(|t| !t.is_empty()).map(|t| t.join(" "));
         let rows: Vec<ArticleRow> = sqlx::query_as(
-            r"SELECT id, title, category, summary, views, published
-              FROM kb_article
-              WHERE published
-                AND ($1::text IS NULL OR category = $1)
-                AND ($2::text IS NULL OR title ILIKE $2 ESCAPE '\' OR summary ILIKE $2 ESCAPE '\')
-              ORDER BY views DESC, id",
+            r"WITH parsed AS (SELECT websearch_to_tsquery('english', $3::text) AS query),
+                   q AS (SELECT CASE WHEN numnode(query) > 0 THEN query END AS query FROM parsed)
+              SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+              FROM kb_article a
+              CROSS JOIN q
+              CROSS JOIN LATERAL (
+                  SELECT setweight(to_tsvector('english', a.title), 'A')
+                      || setweight(to_tsvector('english', a.summary), 'B')
+                      || setweight(to_tsvector('english', a.symptoms), 'C')
+                      || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D')
+                      AS doc
+              ) d
+              CROSS JOIN LATERAL (SELECT coalesce(d.doc @@ q.query, false) AS full_text) m
+              WHERE a.published
+                AND ($1::text IS NULL OR a.category = $1)
+                AND ($2::text IS NULL OR m.full_text OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
+              ORDER BY m.full_text DESC,
+                       CASE WHEN m.full_text THEN ts_rank(d.doc, q.query) ELSE 0 END DESC,
+                       a.views DESC,
+                       a.id",
         )
         .bind(filter.category.as_deref())
         .bind(filter.q.as_deref().map(like_contains))
+        .bind(terms)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(article_from_row).collect()
@@ -1042,7 +1088,19 @@ mod tests {
             assert!(q("\\").await.is_empty(), "backslash is not an escape");
             assert!(q("'; DROP TABLE kb_article; --").await.is_empty());
             assert!(q("zzzz-nothing").await.is_empty());
+            // AC-001-69: words in any order, found by full text (Postgres) or its prefix stand-in (in memory).
+            let mut both = q("coffee human").await;
+            both.sort();
+            assert_eq!(both, [1, 14], "every word, any order (the order of two title hits is Postgres's rank)");
+            assert_eq!(q("COFFEE office").await, [14], "every word must match");
+            assert_eq!(q("coffee").await, [1, 14], "draft excluded from full text too");
+            assert_eq!(by_category(&repo, "door badge", "access-and-badges").await, [9], "full text and category combine");
+            assert!(by_category(&repo, "door badge", "peripherals").await.is_empty());
             assert_eq!(repo.articles(&ArticleFilter::default()).await.unwrap().len(), 14, "still there");
+        }
+
+        async fn by_category<R: KbRepository>(repo: &Arc<R>, q: &str, category: &str) -> Vec<u32> {
+            ids(&repo.articles(&filter(Some(q), Some(category))).await.unwrap())
         }
 
         pub async fn category_filter<R: KbRepository>(repo: Arc<R>) {
@@ -1641,6 +1699,23 @@ mod tests {
         }
 
         contract_tests!(run);
+
+        #[tokio::test]
+        async fn ac_001_69_in_memory_search_matches_word_prefixes() {
+            let search = |q: &'static str| async move {
+                let (status, body) = get_json(seeded_app(), &format!("/api/kb/articles?q={q}")).await;
+                assert_eq!(status, 200, "{q}");
+                numbers(&body)
+            };
+            // Every term must start a title or summary word, in any order; title hits rank first.
+            assert_eq!(search("coffee%20human").await, ["KB0000001", "KB0000014"]);
+            assert_eq!(search("hum%20coff").await, ["KB0000001", "KB0000014"], "prefixes");
+            assert_eq!(search("snack").await, ["KB0000002"]);
+            assert!(search("coffee%20zzzqx").await.is_empty(), "every term must match");
+            // Full-text hits come before substring-only hits: "room" is a word in KB0000012 only.
+            assert_eq!(search("eeting%20roo").await, ["KB0000012"], "substring still matches");
+            assert_eq!(search("it%20is").await, ["KB0000012"], "short words fall back to substring");
+        }
     }
 
     /// Postgres tests. Each runs in its own schema and fails, never skips, without `DATABASE_URL`.
@@ -2052,6 +2127,276 @@ mod tests {
             .await
         }
 
+        /// Percent-encodes every byte that isn't an ASCII letter or digit.
+        fn enc(q: &str) -> String {
+            q.bytes()
+                .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
+                .collect()
+        }
+
+        async fn search(app: &Router, q: &str) -> Vec<String> {
+            let (status, body) = get_json(app.clone(), &format!("/api/kb/articles?q={}", enc(q))).await;
+            assert_eq!(status, 200, "{q:?}: {body}");
+            numbers(&body)
+        }
+
+        /// An article with every body section: `(article, applies_to, symptoms, cause, resolution, note)`.
+        type Full = (Article, &'static str, &'static str, &'static str, &'static str, Option<&'static str>);
+
+        /// Replaces the seed with `articles`, setting every body section.
+        async fn full_pg<F, Fut>(articles: Vec<Full>, test: F)
+        where
+            F: FnOnce(Router) -> Fut + Send + 'static,
+            Fut: std::future::Future<Output = ()> + Send + 'static,
+        {
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let rows: Vec<Article> = articles.iter().map(|f| f.0.clone()).collect();
+                    let pool = pool_with(&url, &rows).await;
+                    for (a, applies_to, symptoms, cause, resolution, note) in &articles {
+                        sqlx::query(
+                            "UPDATE kb_article SET applies_to = $1, symptoms = $2, cause = $3, resolution = $4, note = $5 \
+                             WHERE id = $6",
+                        )
+                        .bind(applies_to)
+                        .bind(symptoms)
+                        .bind(cause)
+                        .bind(resolution)
+                        .bind(note)
+                        .bind(a.id as i32)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    }
+                    test(router(Arc::new(PgKbRepository::new(pool)))).await
+                })
+                .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_q_matches_words_in_the_body_sections() {
+            seeded_pg(|app, _| async move {
+                assert_eq!(search(&app, "caffeine").await, ["KB0000001"], "a word only in KB0000001's Cause");
+                assert_eq!(search(&app, "Decaf").await, ["KB0000001"], "a word only in KB0000001's Note");
+            })
+            .await;
+            let articles: Vec<Full> = vec![
+                (art(1, "peripherals", 10, "One", "First."), "", "", "", "Reboot the flugelhorn.", None),
+                (art(2, "peripherals", 20, "Two", "Second."), "Every quasar.", "", "", "", None),
+                (art(3, "peripherals", 30, "Three", "Third."), "", "", "", "", Some("Bring a marmoset.")),
+                (art(4, "peripherals", 40, "Four", "Fourth."), "", "The wombat hums.", "", "", None),
+            ];
+            full_pg(articles, |app| async move {
+                assert_eq!(search(&app, "flugelhorn").await, ["KB0000001"], "Resolution");
+                assert_eq!(search(&app, "quasars").await, ["KB0000002"], "Applies to");
+                assert_eq!(search(&app, "marmoset").await, ["KB0000003"], "Note");
+                assert_eq!(search(&app, "wombat").await, ["KB0000004"], "Symptoms");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_stemming_and_word_order() {
+            seeded_pg(|app, _| async move {
+                for q in ["booting", "Boots", "booted"] {
+                    assert_eq!(search(&app, q).await, ["KB0000001"], "{q}");
+                }
+                for q in ["coffee human", "human coffee", "COFFEE   Humans"] {
+                    let mut found = search(&app, q).await;
+                    found.sort();
+                    assert_eq!(found, ["KB0000001", "KB0000014"], "{q}");
+                }
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_every_term_must_match() {
+            seeded_pg(|app, _| async move {
+                assert!(search(&app, "coffee zzzqx").await.is_empty());
+                assert_eq!(search(&app, "caffeine decaf").await, ["KB0000001"]);
+                assert!(search(&app, "caffeine monitors").await.is_empty());
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_substring_still_matches() {
+            seeded_pg(|app, _| async move {
+                assert_eq!(search(&app, "eeting roo").await, ["KB0000012"], "a partial word");
+                assert_eq!(search(&app, "3%").await, ["KB0000002"], "% literally");
+                assert!(search(&app, "_").await.is_empty(), "_ literally");
+                assert!(search(&app, "\\").await.is_empty(), "backslash literally");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_short_or_stop_words_fall_back_to_substring() {
+            seeded_pg(|app, _| async move {
+                assert_eq!(search(&app, "It is").await, ["KB0000012"], "only short words");
+                assert_eq!(search(&app, "before it").await, ["KB0000010"], "a stop word and a short word");
+                assert!(search(&app, "the and").await.is_empty(), "stop words that aren't a substring");
+                assert!(search(&app, "PC").await.is_empty());
+                assert_eq!(search(&app, "P1").await, ["KB0000014"], "a short word as a substring");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_combines_with_category() {
+            seeded_pg(|app, _| async move {
+                let (_, body) = get_json(app.clone(), "/api/kb/articles?q=caffeine&category=power-and-caffeine").await;
+                assert_eq!(numbers(&body), ["KB0000001"]);
+                let (_, body) = get_json(app.clone(), "/api/kb/articles?q=caffeine&category=peripherals").await;
+                assert!(numbers(&body).is_empty());
+                let (_, body) = get_json(app, "/api/kb/articles?q=human&category=peripherals").await;
+                let mut found = numbers(&body);
+                found.sort();
+                assert_eq!(found, ["KB0000012", "KB0000013"]);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_operator_and_quote_characters_in_q_are_ignored() {
+            seeded_pg(|app, pool| async move {
+                for q in [
+                    "coffee & !boot", "coffee | tea", "(coffee)", "coffee:*", "'coffee'", "\"coffee\"", "coffee <-> boot",
+                    "-- coffee", "coffee\\boot", "or or or", "coffee or", "or coffee", "'; DROP TABLE kb_article; --",
+                    "!!!", "&|!():*'\"<->--\\", "-coffee", "coffee OR -boot", "\"", "'", "(", "<->",
+                ] {
+                    search(&app, q).await;
+                }
+                assert_eq!(search(&app, "coffee & !boot").await, ["KB0000001"], "operators are ignored: both words");
+                assert_eq!(search(&app, "-coffee").await.first().map(String::as_str), Some("KB0000001"), "no negation");
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_article").fetch_one(&pool).await.unwrap();
+                assert_eq!(count, 14);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_uses_at_most_12_terms() {
+            seeded_pg(|app, _| async move {
+                let twelve = "human will not boot before coffee symptoms response greetings resolution apply wait";
+                assert_eq!(match_terms(twelve).len(), 12);
+                let q = format!("{twelve} zzzqx");
+                assert!(q.chars().count() <= MAX_QUERY_CHARS);
+                assert_eq!(search(&app, &q).await, ["KB0000001"], "the 13th term is dropped");
+                assert!(search(&app, &format!("zzzqx {twelve}")).await.is_empty(), "the 1st term is kept");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_search_reads_only_published_live_content() {
+            seeded_pg(|app, pool| async move {
+                // An unpublished article with a unique word in its live content.
+                pool.execute("UPDATE kb_article SET published = false, cause = 'Quetzalcoatlus.' WHERE id = 3").await.unwrap();
+                // A pending and a held revision of KB0000002, and a draft of KB0000004, each with a unique word.
+                for (article, revision, status, word) in
+                    [(2, Some(2), "pending", "xylophonic"), (2, Some(3), "held", "zeppelinish"), (4, None, "draft", "bandicoot")]
+                {
+                    sqlx::query(
+                        "INSERT INTO kb_revision (article_id, revision, author_subject, author_name, title, category, summary, \
+                                                  applies_to, symptoms, cause, resolution, status) \
+                         SELECT id, $2, 'test:author', 'Author', title, category, summary, applies_to, symptoms, $4, \
+                                resolution, $3 FROM kb_article WHERE id = $1",
+                    )
+                    .bind(article)
+                    .bind(revision)
+                    .bind(status)
+                    .bind(word)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                }
+                for q in ["Quetzalcoatlus", "xylophonic", "zeppelinish", "bandicoot", "Human stuck"] {
+                    assert!(search(&app, q).await.is_empty(), "{q}");
+                }
+                // Approval (as moderation does) makes the pending text live, and only that text.
+                pool.execute(
+                    "UPDATE kb_article a SET cause = r.cause, live_revision_id = r.id \
+                     FROM kb_revision r WHERE r.status = 'pending' AND a.id = r.article_id",
+                )
+                .await
+                .unwrap();
+                assert_eq!(search(&app, "xylophonic").await, ["KB0000002"]);
+                assert!(search(&app, "digestion").await.is_empty(), "the replaced Cause no longer matches");
+                assert!(search(&app, "zeppelinish").await.is_empty());
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_69_a_search_is_not_a_view() {
+            seeded_pg(|app, pool| async move {
+                let views = "SELECT sum(views)::bigint FROM kb_article";
+                let before: i64 = sqlx::query_scalar(views).fetch_one(&pool).await.unwrap();
+                for q in ["caffeine", "coffee human", "eeting roo"] {
+                    assert!(!search(&app, q).await.is_empty(), "{q}");
+                }
+                let after: i64 = sqlx::query_scalar(views).fetch_one(&pool).await.unwrap();
+                assert_eq!(before, after);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_70_title_outranks_summary_outranks_body() {
+            let articles: Vec<Full> = vec![
+                (art(1, "peripherals", 10, "Gadget outage", "Nothing here."), "", "Nothing.", "", "", None),
+                (art(2, "peripherals", 20, "Something else", "The gadget broke."), "", "Nothing.", "", "", None),
+                (art(3, "peripherals", 30, "Another thing", "Nothing here either."), "", "The gadget hums.", "", "", None),
+                (art(4, "peripherals", 40, "Yet another", "Still nothing."), "", "", "", "Unplug the gadget.", None),
+                (art(5, "peripherals", 50, "Unrelated", "Unrelated."), "", "Unrelated.", "", "", None),
+            ];
+            full_pg(articles, |app| async move {
+                assert_eq!(search(&app, "gadgets").await, ["KB0000001", "KB0000002", "KB0000003", "KB0000004"]);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_70_full_text_matches_come_before_substring_only_matches() {
+            let articles: Vec<Full> = vec![
+                (art(1, "peripherals", 999, "The Megadgetron", "A substring hit only."), "", "", "", "", None),
+                (art(2, "peripherals", 1, "Plain", "Plain."), "", "", "", "", Some("A gadget, once.")),
+                (art(3, "peripherals", 500, "Supergadget", "Another substring hit."), "", "", "", "", None),
+            ];
+            full_pg(articles, |app| async move {
+                assert_eq!(search(&app, "gadget").await, ["KB0000002", "KB0000001", "KB0000003"]);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_70_ties_order_by_views_then_id() {
+            let same = |id, views| (art(id, "peripherals", views, "Widget fault", "Same."), "", "", "", "", None);
+            let articles: Vec<Full> = vec![same(1, 5), same(2, 9), same(3, 9), same(4, 1)];
+            full_pg(articles, |app| async move {
+                assert_eq!(search(&app, "widget").await, ["KB0000002", "KB0000003", "KB0000001", "KB0000004"]);
+                assert_eq!(search(&app, "dget fa").await, ["KB0000002", "KB0000003", "KB0000001", "KB0000004"], "substring");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_70_without_q_the_order_is_unchanged() {
+            seeded_pg(|app, _| async move {
+                let mut expected = seed();
+                expected.sort_by(|a, b| b.views.cmp(&a.views).then(a.id.cmp(&b.id)));
+                let expected: Vec<String> = expected.iter().map(Article::number).collect();
+                let (_, body) = get_json(app.clone(), "/api/kb/articles").await;
+                assert_eq!(numbers(&body), expected);
+                let (_, body) = get_json(app, "/api/kb/articles?q=%20%20").await;
+                assert_eq!(numbers(&body), expected, "a blank q is no q");
+            })
+            .await
+        }
+
         #[derive(Clone, Default)]
         struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
 
@@ -2107,6 +2452,43 @@ mod tests {
                 .await;
             let log = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
             assert!(!log.contains(marker), "the match text was logged: {log}");
+        }
+
+        #[tokio::test(flavor = "current_thread")]
+        async fn ac_001_69_search_text_is_never_logged() {
+            use tracing_subscriber::fmt::format::FmtSpan;
+            let capture = Capture::default();
+            let writer = capture.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_span_events(FmtSpan::FULL)
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || writer.clone())
+                .finish();
+            let _guard = tracing::subscriber::set_default(subscriber);
+            let marker = "zebraquokkasearch";
+            TestDb::create()
+                .await
+                .run(|url| async move {
+                    let pool = connect_and_migrate(&url).await.unwrap();
+                    let app = router(Arc::new(PgKbRepository::new(pool.clone())));
+                    for q in [format!("{marker} coffee"), format!("coffee {marker}"), marker.to_owned()] {
+                        let (status, body) = get_json(app.clone(), &format!("/api/kb/articles?q={}", enc(&q))).await;
+                        assert_eq!(status, 200);
+                        assert!(numbers(&body).is_empty());
+                    }
+                    let (status, body) = get_json(app.clone(), &format!("/api/kb/articles?q={}", marker.repeat(6))).await;
+                    assert_eq!(status, 400);
+                    assert!(!body.to_string().contains(marker));
+                    // A failing query: the error log line names the failure, never the text.
+                    pool.close().await;
+                    let (status, body) = get_json(app, &format!("/api/kb/articles?q={marker}")).await;
+                    assert_eq!(status, 500, "{body}");
+                    assert!(!body.to_string().contains(marker));
+                })
+                .await;
+            let log = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
+            assert!(!log.contains(marker), "the search text was logged: {log}");
         }
 
         #[tokio::test]
