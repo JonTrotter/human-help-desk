@@ -24,6 +24,24 @@ fn moderation(col: &str, key: &str) -> String {
     )
 }
 
+/// `moderatorEdit` for an item (AC-003-41 as modified by CHG-061): the reason, time, kept original and restore
+/// time, never the Moderator's name or note. `null` when there's no edit.
+fn moderator_edit(kind: &str, col: &str, key: &str, appeal_open: &str) -> String {
+    let del = crate::moderation::retention::edit_original_deleted_sql("e", appeal_open);
+    let original = if kind == "ticket" {
+        "json_build_object('summary', e.original_summary, 'description', e.original_description)"
+    } else {
+        "json_build_object('body', e.original_body)"
+    };
+    format!(
+        "(SELECT json_build_object('reason', e.reason, 'editedAt', {c}, \
+                 'original', CASE WHEN {del} THEN NULL ELSE {original} END, 'restoredAt', {r}) \
+          FROM moderation_edit e WHERE e.item_kind = '{kind}' AND e.{col} = {key})",
+        c = t("e.created_at"),
+        r = t("e.restored_at"),
+    )
+}
+
 fn deleted(alias: &str, status: &str, appeal: bool) -> String {
     crate::moderation::retention::content_deleted_sql(&format!("{alias}.{status}"), appeal)
 }
@@ -52,7 +70,7 @@ fn sql() -> String {
            'affectedRole', {ar}, 'affectedTenureYears', t.affected_tenure_years, 'impact', t.impact, \
            'urgency', t.urgency, 'priority', t.priority, 'state', t.state, 'moderationStatus', t.moderation_status, \
            'isPublic', t.is_public, 'contentDeleted', {td}, 'createdAt', {c}, 'moderationDecidedAt', {md}, \
-           'moderation', {m}) ORDER BY t.created_at, t.number), '[]') FROM ticket t WHERE t.author_subject = $1",
+           'moderation', {m}, 'moderatorEdit', {me}) ORDER BY t.created_at, t.number), '[]') FROM ticket t WHERE t.author_subject = $1",
         s = text("t", "summary", &td),
         d = text("t", "description", &td),
         an = text("t", "affected_name", &td),
@@ -60,19 +78,21 @@ fn sql() -> String {
         c = t("t.created_at"),
         md = t("t.moderation_decided_at"),
         m = moderation("ticket_number", "t.number"),
+        me = moderator_edit("ticket", "ticket_number", "t.number", "t.appeal_open"),
     );
     let replies = format!(
         "SELECT coalesce(json_agg(json_build_object('id', r.id::text, 'ticketNumber', r.ticket_number, 'body', {b}, \
            'authorRole', r.author_role, 'moderationStatus', r.moderation_status, 'isPublic', r.is_public, 'internal', r.internal, \
-           'contentDeleted', {rd}, 'createdAt', {c}, 'moderation', {m}) ORDER BY r.created_at, r.id), '[]') \
+           'contentDeleted', {rd}, 'createdAt', {c}, 'moderation', {m}, 'moderatorEdit', {me}) ORDER BY r.created_at, r.id), '[]') \
          FROM ticket_reply r WHERE r.author_subject = $1",
         b = text("r", "body", &rd),
         c = t("r.created_at"),
         m = moderation("reply_id", "r.id"),
+        me = moderator_edit("reply", "reply_id", "r.id", "r.appeal_open"),
     );
     let appeals = format!(
         "SELECT coalesce(json_agg(json_build_object('itemKind', a.item_kind, 'ticketNumber', a.ticket_number, \
-           'replyId', a.reply_id::text, 'reason', a.reason, 'status', a.status, 'createdAt', {c}, 'decidedAt', {d}) \
+           'replyId', a.reply_id::text, 'reason', a.reason, 'status', a.status, 'on', a.appeal_on, 'createdAt', {c}, 'decidedAt', {d}) \
            ORDER BY a.created_at, a.id), '[]') FROM moderation_appeal a WHERE a.author_subject = $1",
         c = t("a.created_at"),
         d = t("a.decided_at"),

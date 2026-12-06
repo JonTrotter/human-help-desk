@@ -183,7 +183,7 @@ async fn ac_009_40_sexual_minors_rejections_are_not_appealable() {
         assert_eq!(b["code"], "not_appealable");
         assert_eq!(b["error"], ap::NOT_APPEALABLE);
         assert_eq!(h.count("moderation_appeal").await, 0);
-        assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "decidedAt": null }));
+        assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "on": "rejection", "decidedAt": null }));
     })
     .await
 }
@@ -238,7 +238,7 @@ async fn ac_009_40_hold_band_minors_rejected_by_a_moderator_is_not_appealable() 
         let (s, _, b) = h.appeal(&u, "ticket", &n, "Please.").await;
         assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("not_appealable")));
         assert_eq!(h.count("moderation_appeal").await, 0);
-        assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "decidedAt": null }));
+        assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], json!({ "status": "not_appealable", "on": "rejection", "decidedAt": null }));
     })
     .await
 }
@@ -1083,7 +1083,7 @@ async fn ac_009_48_author_sees_each_appeal_status() {
         let n = h.rejected_by_worker(&u).await;
         let r = h.reply(&u, &published, "spicy-reject").await;
         h.run().await;
-        let a = |status: &str| json!({ "status": status, "decidedAt": null });
+        let a = |status: &str| json!({ "status": status, "on": "rejection", "decidedAt": null });
         assert_eq!(h.ticket_detail(Some(&u), &n).await["appeal"], a("available"));
         let b = h.ticket_detail(Some(&u), &published).await;
         let reply = b["replies"].as_array().unwrap().iter().find(|x| x["id"] == r).unwrap().clone();

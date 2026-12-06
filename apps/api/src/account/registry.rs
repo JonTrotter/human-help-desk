@@ -28,7 +28,7 @@ const fn col(table: &'static str, column: &'static str, exported: bool, erase: E
     SubjectColumn { table, column, exported, erase }
 }
 
-pub const SUBJECT_COLUMNS: [SubjectColumn; 24] = [
+pub const SUBJECT_COLUMNS: [SubjectColumn; 25] = [
     col("auth_session", "subject", true, Erase::Delete),
     col("account_type", "subject", true, Erase::Delete),
     col("account_type_change", "subject", true, Erase::Keep),
@@ -38,6 +38,7 @@ pub const SUBJECT_COLUMNS: [SubjectColumn; 24] = [
     col("ticket_reply", "author_subject", true, Erase::Anonymize),
     col("moderation_appeal", "author_subject", true, Erase::Anonymize),
     col("moderation_decision", "moderator_subject", true, Erase::Anonymize),
+    col("moderation_edit", "moderator_subject", true, Erase::Anonymize),
     col("kb_revision", "author_subject", true, Erase::Anonymize),
     col("kb_article", "created_by_subject", true, Erase::Nullify),
     col("chat_conversation", "owner_sub", true, Erase::Delete),

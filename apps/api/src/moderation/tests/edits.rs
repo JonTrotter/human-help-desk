@@ -1,0 +1,509 @@
+//! CHG-061: Moderation edits (AC-009-71 to AC-009-79, and the modified AC-009-5, -11, -13, -28, AC-003-41,
+//! AC-003-45 and AC-014-2). Tests write verdict rows and move times straight in the test database.
+
+use super::*;
+use crate::moderation::{edits as ed, retention as rt};
+
+const MIGRATION: &str = include_str!("../../../migrations/20261226000001_moderation_edits.sql");
+const DESC: &str = "Stares at the monitor. spicy-hold Call me on 555-0100";
+const REDACTED: &str = "Stares at the monitor. spicy-hold Call me on [removed]";
+
+impl H {
+    async fn edit(&self, cookie: &str, kind: &str, id: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
+        self.post(cookie, &format!("/api/moderation/items/{kind}/{id}/edit"), body).await
+    }
+
+    /// A held ticket whose description holds a phone number.
+    async fn held_phone(&self, author: &str) -> String {
+        let n = self.file(author, "spicy-hold Call me on 555-0100").await;
+        self.run().await;
+        assert_eq!(self.ticket_status(&n).await, "held");
+        n
+    }
+
+    async fn edit_ticket(&self, m: &str, n: &str) -> (StatusCode, HeaderMap, Value) {
+        let body = json!({ "summary": "Human unresponsive after 3pm", "description": REDACTED, "reason": "personal_data" });
+        self.edit(m, "ticket", n, &body).await
+    }
+
+    async fn exec(&self, sql: &str, id: &str) {
+        sqlx::query(sql).bind(id).execute(&self.pool).await.unwrap();
+    }
+
+    async fn n(&self, sql: &str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
+    }
+
+    async fn file_edit_appeal(&self, cookie: &str, n: &str) -> (StatusCode, HeaderMap, Value) {
+        self.post(cookie, &format!("/api/moderation/items/ticket/{n}/appeal"), &json!({ "reason": "Restore it, please." })).await
+    }
+
+    async fn edit_appeal_id(&self, n: &str) -> String {
+        let id: i64 = sqlx::query_scalar("SELECT id FROM moderation_appeal WHERE ticket_number = $1")
+            .bind(n)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+        id.to_string()
+    }
+}
+
+async fn three(h: &H) -> (String, String, String) {
+    (
+        h.session("u1", "Ada", &["user"]).await,
+        h.session("m1", "Mod", &["moderator"]).await,
+        h.session("m2", "Mod Two", &["moderator"]).await,
+    )
+}
+
+// ---- AC-009-71 to AC-009-74: the route ----
+
+#[tokio::test]
+async fn ac_009_74_edit_writes_one_decision_and_one_edit_row() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        let (s, headers, b) = h.edit_ticket(&m, &n).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_private(&headers);
+        assert_eq!(b, json!({ "kind": "ticket", "id": n, "moderation": "published", "isPublic": true, "edited": true }));
+        // AC-009-5: held -> published by an edit, with the edited text in place.
+        let (status, desc, public, edited): (String, String, bool, bool) = sqlx::query_as(
+            "SELECT moderation_status, description, is_public, moderator_edited_at IS NOT NULL FROM ticket WHERE number = $1",
+        )
+        .bind(&n)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!((status.as_str(), desc.as_str(), public, edited), ("published", REDACTED, true, true));
+        // AC-009-13: one edit_approve row, hashing the original text.
+        let (decision, hash, subject, name): (String, String, String, String) = sqlx::query_as(
+            "SELECT decision, content_sha256, moderator_subject, moderator_name FROM moderation_decision WHERE ticket_number = $1",
+        )
+        .bind(&n)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        let original = ticket_text("Human unresponsive after 3pm", DESC, "Dave", "Senior Engineer");
+        assert_eq!((decision.as_str(), subject.as_str(), name.as_str()), ("edit_approve", "m1", "Mod"));
+        assert_eq!(hash, sha256_hex(&original));
+        assert_eq!(h.count("moderation_edit").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_75_original_and_edited_hashes_are_stored() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        let (os, eh, oh, reason): (String, String, String, String) = sqlx::query_as(
+            "SELECT original_description, edited_sha256, original_sha256, reason FROM moderation_edit WHERE ticket_number = $1",
+        )
+        .bind(&n)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(os, DESC);
+        assert_eq!(reason, "personal_data");
+        assert_eq!(oh, sha256_hex(&ticket_text("Human unresponsive after 3pm", DESC, "Dave", "Senior Engineer")));
+        assert_eq!(eh, sha256_hex(&ticket_text("Human unresponsive after 3pm", REDACTED, "Dave", "Senior Engineer")));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_75_migration_replays_and_checks_hold() {
+    with_h(|h| async move {
+        sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
+        sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        // The original is empty only once purged.
+        let r = sqlx::query("UPDATE moderation_edit SET original_description = '' WHERE ticket_number = $1").bind(&n).execute(&h.pool).await;
+        assert!(r.is_err());
+        // An item is edited once.
+        let r = sqlx::query(
+            "INSERT INTO moderation_edit (item_kind, ticket_number, decision_id, moderator_subject, moderator_name, reason, \
+             original_summary, original_description, original_sha256, edited_sha256, retain_from) \
+             SELECT item_kind, ticket_number, decision_id, 'x', 'x', reason, 'a', 'b', original_sha256, edited_sha256, now() \
+             FROM moderation_edit WHERE ticket_number = $1",
+        )
+        .bind(&n)
+        .execute(&h.pool)
+        .await;
+        assert!(r.is_err());
+        // AC-009-75: an appeal can be open on an edited, published item, but not an unedited one.
+        h.exec("UPDATE ticket SET appeal_open = true WHERE number = $1", &n).await;
+        let other = held(&h, &u).await;
+        h.decide(&m, "ticket", &other, &json!({ "decision": "approve" })).await;
+        let r = sqlx::query("UPDATE ticket SET appeal_open = true WHERE number = $1").bind(&other).execute(&h.pool).await;
+        assert!(r.is_err());
+        let r = sqlx::query("UPDATE moderation_decision SET decision = 'appeal_keep' WHERE ticket_number = $1").bind(&n).execute(&h.pool).await;
+        assert!(r.is_ok());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_73_checks_run_in_order_and_the_first_failure_wins() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let e = h.session("e1", "E", &["employee"]).await;
+        let n = h.held_phone(&u).await;
+        let path = format!("/api/moderation/items/ticket/{n}/edit");
+        let good = serde_json::to_vec(&json!({ "summary": "Human unresponsive after 3pm", "description": REDACTED, "reason": "personal_data" })).unwrap();
+        assert_eq!(h.post_raw(Some("http://evil.test"), None, &path, good.clone()).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.post_raw(None, Some(&m), &path, good.clone()).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.post_raw(Some(ORIGIN), None, &path, good.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(h.post_raw(Some(ORIGIN), Some(&e), &path, good.clone()).await.0, StatusCode::FORBIDDEN);
+        for bad in ["/api/moderation/items/kb_revision/1/edit", "/api/moderation/items/ticket/INC1/edit", "/api/moderation/items/reply/0/edit", "/api/moderation/items/reply/999/edit"] {
+            assert_eq!(h.post_raw(Some(ORIGIN), Some(&m), bad, good.clone()).await.0, StatusCode::NOT_FOUND, "{bad}");
+        }
+        let (s, _, b) = h.post_raw(Some(ORIGIN), Some(&u), &path, good.clone()).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{b}");
+        let mod_user = h.session("u2", "Self", &["user", "moderator"]).await;
+        let own = h.held_phone(&mod_user).await;
+        let (s, _, b) = h.edit_ticket(&mod_user, &own).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::FORBIDDEN, Some(OWN_CONTENT)));
+        let big = vec![b' '; 33 * 1024];
+        assert_eq!(h.post_raw(Some(ORIGIN), Some(&m), &path, big).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        let (s, _, _) = h.edit(&m, "ticket", &n, &json!({ "summary": "x", "description": "y", "reason": "personal_data", "isPublic": true })).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": "Stares at the monitor. Call me", "reason": "personal_data" })).await;
+        assert_eq!((s, b["field"].as_str(), b["error"].as_str()), (StatusCode::BAD_REQUEST, Some("description"), Some(ed::NOT_REDACTION)));
+        let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": DESC, "reason": "personal_data" })).await;
+        assert_eq!((s, b["field"].as_str(), b["error"].as_str()), (StatusCode::BAD_REQUEST, Some("summary"), Some(ed::UNCHANGED)));
+        let (s, _, b) = h.edit(&m, "ticket", &n, &json!({ "summary": "Human unresponsive after 3pm", "description": REDACTED, "reason": "x" })).await;
+        assert_eq!((s, b["field"].as_str()), (StatusCode::BAD_REQUEST, Some("reason")));
+        assert_eq!(h.count("moderation_decision").await, 0);
+        // Step 10: not held.
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        let again = json!({ "summary": "Human unresponsive after 3pm", "description": "Stares at the monitor. [removed]", "reason": "personal_data" });
+        let (s, _, b) = h.edit(&m, "ticket", &n, &again).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::CONFLICT, Some(ALREADY_REVIEWED)));
+        assert_eq!(h.count("moderation_decision").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_73_minors_signal_is_409_not_editable() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        sqlx::query(
+            "INSERT INTO moderation_verdict (item_kind, ticket_number, content_sha256, backend, model, rubric_version, scores, \
+             thresholds_version, outcome, reasons, latency_ms) \
+             VALUES ('ticket', $1, repeat('a', 64), 'test', 'm', 'r', jsonb_build_object('categories', \
+             jsonb_build_object('sexual/minors', 0.4::float8)), 't', 'hold', '[]', 1)",
+        )
+        .bind(&n)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        let (s, _, b) = h.edit_ticket(&m, &n).await;
+        assert_eq!((s, b["code"].as_str(), b["error"].as_str()), (StatusCode::CONFLICT, Some("not_editable"), Some(ed::NOT_EDITABLE)));
+        // AC-009-11: the queue says so too.
+        let (_, _, q) = h.get(Some(&m), "/api/moderation/queue").await;
+        assert_eq!(q["items"][0]["editable"], json!(false));
+        assert_eq!(h.ticket_status(&n).await, "held");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_81_queue_items_carry_editable() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        held(&h, &u).await;
+        let (_, _, q) = h.get(Some(&m), "/api/moderation/queue").await;
+        assert_eq!(q["items"][0]["editable"], json!(true));
+        let other = h.session("u1x", "x", &["user", "moderator"]).await;
+        let (_, _, q) = h.get(Some(&other), "/api/moderation/queue").await;
+        assert_eq!(q["items"][0]["editable"], json!(true));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_73_rate_limit_is_30_an_hour_with_retry_after() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        // 30 earlier edits by m1, the oldest 10 minutes ago.
+        for i in 0..30 {
+            let other = h.held_phone(&u).await;
+            assert_eq!(h.edit_ticket(&m, &other).await.0, StatusCode::OK);
+            sqlx::query("UPDATE moderation_edit SET created_at = now() - make_interval(mins => 10) + make_interval(secs => $2) WHERE ticket_number = $1")
+                .bind(&other)
+                .bind(i as f64)
+                .execute(&h.pool)
+                .await
+                .unwrap();
+        }
+        let (s, headers, b) = h.edit_ticket(&m, &n).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some(ed::RATE_LIMITED)));
+        let retry: i64 = headers[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+        assert!((3000..=3001).contains(&retry), "{retry}");
+        assert_eq!(h.ticket_status(&n).await, "held");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_74_concurrent_edit_and_approve_give_one_200_and_one_409() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        let approve = json!({ "decision": "approve" });
+        let (a, b) = tokio::join!(h.edit_ticket(&m, &n), h.decide(&m2, "ticket", &n, &approve));
+        let mut statuses = [a.0, b.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+        assert_eq!(h.count("moderation_decision").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_71_notes_are_editable_and_stay_private() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let agent = h.session("a1", "Agent", &["employee"]).await;
+        let n = held(&h, &u).await;
+        h.decide(&m, "ticket", &n, &json!({ "decision": "approve" })).await;
+        let r = h.reply(&u, &n, "spicy-hold my address is 1 Main St").await;
+        let note: i64 = {
+            let (s, _, b) = h.post(&agent, &format!("/api/tickets/{n}/notes"), &json!({ "body": "spicy-hold note with 1 Main St" })).await;
+            if s == StatusCode::CREATED { b["id"].as_i64().unwrap() } else { 0 }
+        };
+        h.run().await;
+        let (s, _, b) = h.edit(&m, "reply", &r.to_string(), &json!({ "body": "spicy-hold my address is [removed]", "reason": "personal_data", "note": "Address." })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b["isPublic"], json!(true));
+        if note > 0 {
+            let (s, _, b) = h.edit(&m, "reply", &note.to_string(), &json!({ "body": "spicy-hold note with [removed]", "reason": "content_policy" })).await;
+            assert_eq!(s, StatusCode::OK, "{b}");
+            assert_eq!(b["isPublic"], json!(false));
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_74_edit_logs_never_include_text() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
+    let _guard = crate::test_tracing::set_default(subscriber);
+    let db = TestDb::create().await;
+    let h = H::new(&db.url).await;
+    let (u, m, _) = three(&h).await;
+    let n = h.held_phone(&u).await;
+    assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+    h.pool.close().await;
+    drop(_guard);
+    let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    // Callsites may be filtered by a parallel test's subscriber; whatever is captured never carries text or subjects.
+    assert!(!log.contains("555-0100") && !log.contains("[removed]") && !log.contains("\"m1\""), "{log}");
+}
+
+// ---- AC-009-77: what readers get ----
+
+#[tokio::test]
+async fn ac_009_77_who_gets_the_reason_and_original() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let e = h.session("e1", "E", &["employee"]).await;
+        let admin = h.session("ad1", "Admin", &["admin"]).await;
+        let n = held(&h, &u).await;
+        let unedited = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(unedited["moderatorEdit"], Value::Null);
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        for who in [&u, &m, &admin] {
+            let t = h.ticket_detail_any(Some(who), &n).await;
+            assert_eq!(t["moderatorEdit"]["reason"], json!("personal_data"));
+            assert_eq!(t["moderatorEdit"]["original"]["description"], json!(DESC));
+            assert!(t["moderatorEdit"]["editedAt"].is_string());
+            assert!(!t.to_string().contains("Mod\""), "never names the moderator");
+        }
+        for who in [Some(e.as_str()), None] {
+            let t = h.ticket_detail_any(who, &n).await;
+            assert_eq!(t["moderatorEdit"]["reason"], Value::Null);
+            assert_eq!(t["moderatorEdit"]["original"], Value::Null);
+            assert!(!t.to_string().contains("555-0100"));
+        }
+    })
+    .await
+}
+
+impl H {
+    async fn ticket_detail_any(&self, cookie: Option<&str>, number: &str) -> Value {
+        let (s, _, b) = self.get(cookie, &format!("/api/tickets/{number}")).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        b
+    }
+}
+
+// ---- AC-009-79: appeals of edits ----
+
+#[tokio::test]
+async fn ac_009_79_appeal_restore_and_the_editing_moderator() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "available", "on": "edit", "decidedAt": null }));
+        let (s, _, b) = h.file_edit_appeal(&u, &n).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CONFLICT);
+        let on: String = sqlx::query_scalar("SELECT appeal_on FROM moderation_appeal WHERE ticket_number = $1").bind(&n).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(on, "edit");
+        // The list carries the edit and the original.
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        let item = &list["items"][0];
+        assert_eq!(item["appealOn"], json!("edit"));
+        assert_eq!(item["original"]["decision"], json!("edit_approve"));
+        assert_eq!(item["original"]["edit"]["original"]["description"], json!(DESC));
+        assert_eq!(item["content"]["description"], json!(REDACTED));
+        // Take Down waits for the appeal.
+        let (s, _, b) = h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::CONFLICT, Some(OPEN_APPEAL)));
+        // The editing Moderator can't decide it.
+        let appeal = h.edit_appeal_id(&n).await;
+        let (s, _, _) = h.post(&m, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b["moderation"], json!("published"));
+        let t = h.ticket_detail_any(None, &n).await;
+        assert_eq!(t["description"], json!(DESC));
+        assert_eq!(t["moderatorEdit"], Value::Null);
+        let (purged, restored): (bool, bool) = sqlx::query_as(
+            "SELECT original_purged_at IS NOT NULL, restored_at IS NOT NULL FROM moderation_edit WHERE ticket_number = $1",
+        )
+        .bind(&n)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert!(purged && restored);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision = 'appeal_restore'").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_keep_leaves_the_edit_and_restarts_the_30_days() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        h.exec("UPDATE moderation_edit SET retain_from = now() - make_interval(days => 29) WHERE ticket_number = $1", &n).await;
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        let appeal = h.edit_appeal_id(&n).await;
+        let (s, _, b) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "uphold" })).await;
+        assert_eq!((s, b["moderation"].as_str()), (StatusCode::OK, Some("published")));
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["description"], json!(REDACTED));
+        assert_eq!(t["appeal"]["status"], json!("upheld"));
+        assert_eq!(t["appeal"]["on"], json!("edit"));
+        let fresh = h.n("SELECT count(*) FROM moderation_edit WHERE retain_from > now() - interval '1 minute'").await;
+        assert_eq!(fresh, 1);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision = 'appeal_keep'").await, 1);
+    })
+    .await
+}
+
+// ---- AC-009-76: keeping the original ----
+
+#[tokio::test]
+async fn ac_009_76_reads_mask_then_the_purge_clears_due_originals() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        let kept = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &kept).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &kept).await.0, StatusCode::CREATED);
+        h.exec("UPDATE moderation_edit SET retain_from = now() - make_interval(days => 30)", "").await;
+        // Masked before the purge runs; the one under appeal isn't.
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["moderatorEdit"]["original"], Value::Null);
+        assert_eq!(t["appeal"]["status"], json!("closed"));
+        assert_eq!(h.ticket_detail_any(Some(&u), &kept).await["moderatorEdit"]["original"]["description"], json!(DESC));
+        let counts = rt::purge_rejected(&h.pool).await.unwrap();
+        assert_eq!(counts.edits, 1);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_edit WHERE original_purged_at IS NOT NULL AND original_description = ''").await, 1);
+        // An upheld appeal's reason goes with the original.
+        let appeal = h.edit_appeal_id(&kept).await;
+        h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "uphold" })).await;
+        h.exec("UPDATE moderation_edit SET retain_from = now() - make_interval(days => 31)", "").await;
+        let counts = rt::purge_rejected(&h.pool).await.unwrap();
+        assert_eq!((counts.edits, counts.appeals), (1, 1));
+        assert_eq!(h.n("SELECT count(*) FROM moderation_appeal WHERE reason = ''").await, 1);
+    })
+    .await
+}
+
+// ---- AC-003-41, AC-003-45: export and erasure ----
+
+#[tokio::test]
+async fn ac_003_45_erasure_clears_edit_originals_and_anonymizes_a_moderators_edits() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        let mut tx = h.pool.begin().await.unwrap();
+        crate::account::erase::erase(&mut tx, "u1").await.unwrap();
+        crate::account::erase::erase(&mut tx, "m1").await.unwrap();
+        tx.commit().await.unwrap();
+        let (desc, purged, subject): (Option<String>, bool, String) = sqlx::query_as(
+            "SELECT original_description, original_purged_at IS NOT NULL, moderator_subject FROM moderation_edit",
+        )
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!((desc.as_deref(), purged, subject.as_str()), (Some(""), true, "system:deleted"));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_41_export_carries_moderator_edit_and_appeal_on() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        let user = CurrentUser { subject: "u1".into(), name: "Ada".into(), roles: vec!["user".into()], ..Default::default() };
+        let doc = crate::account::export::build(&h.pool, &user, b"x").await.unwrap();
+        let ticket = doc.to_string();
+        assert!(ticket.contains("\"moderatorEdit\""), "{ticket}");
+        let t = doc.pointer("/tickets").and_then(|t| t.as_array()).cloned().or_else(|| doc.pointer("/data/tickets").and_then(|t| t.as_array()).cloned());
+        let t = t.unwrap_or_default();
+        let edit = t.iter().find(|x| x["number"] == json!(n)).map(|x| x["moderatorEdit"].clone()).unwrap_or(Value::Null);
+        assert_eq!(edit["reason"], json!("personal_data"));
+        assert_eq!(edit["original"]["description"], json!(DESC));
+        assert!(!ticket.contains("\"Mod\""), "never the editing moderator's name");
+        assert!(ticket.contains("\"on\":\"edit\"") || ticket.contains("\"on\": \"edit\""));
+    })
+    .await
+}
+
+// ---- AC-014-2: the feed ----
+
+#[tokio::test]
+async fn ac_014_2_edit_decisions_are_stored_for_the_feed() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision = 'edit_approve' AND item_kind = 'ticket'").await, 1);
+    })
+    .await
+}

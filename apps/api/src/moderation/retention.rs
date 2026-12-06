@@ -23,6 +23,8 @@ pub struct PurgeCounts {
     pub kb_articles: u64,
     /// Appeal reasons deleted with their item's text (AC-009-47).
     pub appeals: u64,
+    /// Moderation edits whose original text was deleted (AC-009-76).
+    pub edits: u64,
 }
 
 /// Whether an item's text counts as deleted (AC-009-37): purged already, or rejected 30 or more days ago. Every
@@ -38,6 +40,35 @@ pub fn content_deleted_sql(status_col: &str, has_appeal_open: bool) -> String {
     format!(
         "coalesce({prefix}content_purged_at IS NOT NULL OR ({status_col} = 'rejected' AND {prefix}moderation_decided_at <= \
          now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}){appeal}), false)"
+    )
+}
+
+/// Whether an edit's original text counts as deleted (AC-009-76): purged or restored already, or 30 or more days
+/// past `retain_from` while its item has no open appeal. Every read of the original uses this one expression.
+/// `edit` is the `moderation_edit` alias; `appeal_open` an expression for its item's `appeal_open`.
+pub fn edit_original_deleted_sql(edit: &str, appeal_open: &str) -> String {
+    format!(
+        "coalesce({edit}.original_purged_at IS NOT NULL OR ({edit}.retain_from <= \
+         now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}) AND NOT {appeal_open}), false)"
+    )
+}
+
+/// The edit purge's batch (AC-009-76): due originals, oldest `retain_from` first, never while the item's appeal is
+/// open.
+fn edit_batch_sql() -> String {
+    let due = format!(
+        "e.original_purged_at IS NULL AND e.retain_from <= now() - make_interval(days => {REJECTED_TEXT_RETENTION_DAYS}) \
+         AND NOT EXISTS (SELECT 1 FROM ticket t WHERE e.item_kind = 'ticket' AND t.number = e.ticket_number AND t.appeal_open) \
+         AND NOT EXISTS (SELECT 1 FROM ticket_reply r WHERE e.item_kind = 'reply' AND r.id = e.reply_id AND r.appeal_open)"
+    );
+    format!(
+        "UPDATE moderation_edit SET \
+           original_summary = CASE WHEN item_kind = 'ticket' THEN '' END, \
+           original_description = CASE WHEN item_kind = 'ticket' THEN '' END, \
+           original_body = CASE WHEN item_kind = 'reply' THEN '' END, original_purged_at = now() \
+         WHERE id IN (SELECT e.id FROM moderation_edit e WHERE {due} \
+                      ORDER BY e.retain_from, e.id LIMIT {PURGE_BATCH} FOR UPDATE SKIP LOCKED) \
+           AND original_purged_at IS NULL"
     )
 }
 
@@ -116,6 +147,7 @@ pub async fn purge_rejected(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     .execute(pool)
     .await?
     .rows_affected();
+    let edits = purge_table(pool, &edit_batch_sql()).await?;
     // An appeal's reason goes with its item's text (AC-009-47). An overturned item is published, so never purged,
     // and its reason stays.
     let appeals = sqlx::query(
@@ -129,12 +161,24 @@ pub async fn purge_rejected(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
     .execute(pool)
     .await?
     .rows_affected();
+    // An upheld appeal of an edit loses its reason with the original; a restored one keeps it (AC-009-76).
+    let edit_appeals = sqlx::query(
+        "UPDATE moderation_appeal a SET reason = '', reason_purged_at = now() \
+         WHERE a.reason_purged_at IS NULL AND a.appeal_on = 'edit' AND a.status = 'upheld' \
+           AND EXISTS (SELECT 1 FROM moderation_edit e WHERE e.restored_at IS NULL AND e.original_purged_at IS NOT NULL \
+                       AND ((a.item_kind = 'ticket' AND e.item_kind = 'ticket' AND e.ticket_number = a.ticket_number) \
+                         OR (a.item_kind = 'reply' AND e.item_kind = 'reply' AND e.reply_id = a.reply_id)))",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
     Ok(PurgeCounts {
+        edits,
         tickets,
         replies,
         kb_revisions,
         kb_articles,
-        appeals,
+        appeals: appeals + edit_appeals,
     })
 }
 
@@ -150,6 +194,7 @@ pub async fn run_and_log(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
             kb_revisions = c.kb_revisions,
             kb_articles = c.kb_articles,
             appeals = c.appeals,
+            edits = c.edits,
             "rejected text purge"
         ),
         Err(e) => tracing::error!(error = %e, "rejected text purge failed"),

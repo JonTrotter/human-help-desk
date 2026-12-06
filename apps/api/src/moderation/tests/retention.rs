@@ -130,6 +130,7 @@ fn counts(tickets: u64, replies: u64, kb_revisions: u64, kb_articles: u64) -> rt
         kb_revisions,
         kb_articles,
         appeals: 0,
+        edits: 0,
     }
 }
 

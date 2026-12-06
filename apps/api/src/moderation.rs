@@ -22,6 +22,7 @@ use crate::{auth::Auth, tickets::is_ticket_number};
 
 pub mod appeals;
 pub mod classifier;
+pub mod edits;
 pub mod jev;
 pub mod policy;
 pub mod retention;
@@ -45,6 +46,8 @@ pub const ALREADY_REVIEWED: &str = "This item was already reviewed.";
 /// The `409` for a `make_public` or `take_down` on an item in the wrong state (AC-009-28).
 /// `make_public` on an internal note (AC-006-101, AC-009-28).
 pub const NOTE_NOT_PUBLIC: &str = "Internal notes can't be made public.";
+/// `take_down` while an appeal is open on the item (AC-009-28, AC-009-79).
+pub const OPEN_APPEAL: &str = "This item has an open appeal. Decide the appeal first.";
 pub const CHANGED: &str = "This item changed since the page loaded. Reload the page and try again.";
 pub const STALE_KB: &str =
     "A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.";
@@ -116,6 +119,9 @@ pub(crate) struct HeldRow {
     backend: Option<String>,
     scores: Option<sqlx::types::Json<Scores>>,
     classified_at: Option<String>,
+    /// The highest `sexual/minors` score on any verdict, for `editable` (AC-009-71). Absent from the Appeals list.
+    #[sqlx(default)]
+    minors: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -188,6 +194,8 @@ struct QueueItem {
     /// A held internal note (AC-009-11, AC-009-15).
     internal: bool,
     is_own: bool,
+    /// Whether the Moderator can edit it, by `edits::editability` (AC-009-11, AC-009-81).
+    editable: bool,
     author_name: Option<String>,
     created_at: String,
     content: Content,
@@ -233,7 +241,10 @@ async fn fetch_queue(pool: &PgPool, page: u32, subject: &str) -> Result<QueuePag
          SELECT h.kind, h.id, h.ticket_number, h.reply_id AS item_id, h.internal, h.author_subject, h.author_name, \
                 to_char(h.created_at AT TIME ZONE 'UTC', {ISO}) AS created_at, h.ticket_type, h.summary, \
                 h.description, h.affected_name, h.affected_role, h.affected_tenure_years, h.body, \
-                v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at \
+                v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at, \
+                (SELECT max((mv.scores -> 'categories' ->> 'sexual/minors')::float8) FROM moderation_verdict mv \
+                 WHERE (h.kind = 'ticket' AND mv.ticket_number = h.ticket_number) \
+                    OR (h.kind = 'reply' AND mv.reply_id = h.reply_id)) AS minors \
          FROM held h \
          LEFT JOIN LATERAL ( \
            SELECT backend, scores, created_at FROM moderation_verdict mv \
@@ -380,7 +391,11 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
     if is_kb {
         reasons.push(Reason { code: KB_REVIEW, category: None, score: None, threshold: None });
     }
+    let kind = Kind::parse(&r.kind).unwrap_or(Kind::KbRevision);
+    let editable =
+        edits::editability(kind, "held", r.author_subject == subject, r.minors) == edits::Editability::Editable;
     QueueItem {
+        editable,
         // Marks what `decide_item` refuses, so it uses the same plain equality (issue #91).
         is_own: r.author_subject == subject,
         internal: r.internal,
@@ -576,11 +591,26 @@ async fn decide_item(
             tracing::info!(kind = kind.as_str(), id, decision, "moderation decision");
             no_store(Json(DecisionResult { kind: kind.as_str(), id, moderation: status, is_public }).into_response())
         }
-        Ok(Written::NotHeld) if matches!(decision, "make_public" | "take_down") => error(StatusCode::CONFLICT, CHANGED),
+        Ok(Written::NotHeld) if decision == "take_down" => match appeal_open(pool, kind, ticket.as_deref(), reply).await {
+            Ok(true) => error(StatusCode::CONFLICT, OPEN_APPEAL),
+            Ok(false) => error(StatusCode::CONFLICT, CHANGED),
+            Err(e) => unavailable(e),
+        },
+        Ok(Written::NotHeld) if decision == "make_public" => error(StatusCode::CONFLICT, CHANGED),
         Ok(Written::NotHeld) => error(StatusCode::CONFLICT, ALREADY_REVIEWED),
         Ok(Written::Stale) => error(StatusCode::CONFLICT, STALE_KB),
         Err(e) => unavailable(e),
     }
+}
+
+/// Whether a ticket or reply has an open appeal, for `take_down`'s `409` (AC-009-79).
+async fn appeal_open(pool: &PgPool, kind: Kind, ticket: Option<&str>, reply: Option<i64>) -> Result<bool, sqlx::Error> {
+    let sql = if kind == Kind::Ticket {
+        "SELECT appeal_open FROM ticket WHERE number = $1 AND $2::bigint IS NULL"
+    } else {
+        "SELECT appeal_open FROM ticket_reply WHERE id = $2 AND $1::text IS NULL"
+    };
+    Ok(sqlx::query_scalar(sql).bind(ticket).bind(reply).fetch_optional(pool).await?.unwrap_or(false))
 }
 
 /// What a decision write did.
@@ -623,7 +653,7 @@ async fn write_decision(
             let public_sql = if kind == Kind::Ticket { "$3" } else { "($3 AND NOT internal)" };
             let guard = match decision {
                 "make_public" => "moderation_status = 'published' AND NOT is_public",
-                "take_down" => "moderation_status = 'published'",
+                "take_down" => "moderation_status = 'published' AND NOT appeal_open",
                 _ => "moderation_status = 'held'",
             };
             let public = status == "published";
@@ -742,6 +772,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
     Router::new()
         .route("/api/moderation/queue", get(queue))
         .route("/api/moderation/items/{kind}/{id}/decision", post(decide_item))
+        .route("/api/moderation/items/{kind}/{id}/edit", post(edits::edit_item))
         .route("/api/moderation/items/{kind}/{id}/appeal", post(appeals::file_appeal))
         .route("/api/moderation/appeals", get(appeals::list_appeals))
         .route("/api/moderation/appeals/{appeal_id}/decision", post(appeals::decide_appeal))
