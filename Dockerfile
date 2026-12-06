@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # ECR registry for the keycloak target (release.yml); unused by the other targets.
 ARG REGISTRY=local
 # One container: the Axum API serves /api/* and the built SPA (Q8, Q66, Q67).

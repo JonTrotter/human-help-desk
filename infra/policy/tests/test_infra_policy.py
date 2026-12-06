@@ -159,6 +159,9 @@ def test_ac_012_15_images_are_pinned_by_digest():
 def test_ac_012_15_every_base_image_is_pinned_by_digest():
     # release signs and deploys runtime, checker and keycloak on merge; every layer under them is pinned by digest.
     docker = (ROOT / "Dockerfile").read_text()
+    # the BuildKit frontend runs above every FROM and parses the whole file, so a `# syntax=` line is pinned too.
+    for ref in re.findall(r"^#\s*syntax\s*=\s*(\S+)", docker, re.M | re.I):
+        assert re.search(r"@sha256:[0-9a-f]{64}$", ref), f"syntax frontend {ref} isn't pinned by digest"
     stages = set(re.findall(r"^FROM .* AS (\S+)$", docker, re.M))
     for ref in re.findall(r"^FROM (\S+)", docker, re.M):
         if ref in stages:
