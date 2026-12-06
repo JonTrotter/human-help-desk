@@ -9,6 +9,7 @@ mod kb;
 mod llm;
 mod moderation;
 mod notifications;
+mod security_headers;
 mod spa;
 mod status;
 #[cfg(test)]
@@ -117,12 +118,15 @@ async fn catch_panic(req: Request, next: Next) -> Response {
     }
 }
 
-/// The router's middleware, innermost first: the request timeout, the panic handler, then the trace (AC-002-19).
+/// The router's middleware, innermost first: the request timeout, the panic handler, the trace (AC-002-19), then the
+/// security headers, outermost so every response gets them, the timeout's `408` and the panic's `500` included
+/// (AC-002-50).
 fn with_layers(router: Router, limit: Duration) -> Router {
     router
         .layer(middleware::from_fn_with_state(limit, timeout))
         .layer(middleware::from_fn(catch_panic))
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::map_response(security_headers::add))
 }
 
 /// Any `/api` path that matches no API route: a JSON `404`, never the SPA's `index.html` (AC-002-10). Known paths
@@ -631,6 +635,11 @@ mod tests {
             assert_eq!(res.headers()["cache-control"], "no-store", "{path}");
             assert_eq!(body, INDEX, "{path}");
             for (name, value) in res.headers() {
+                // AC-002-50's headers are fixed strings (the policy names `script-src`); check they're exactly that.
+                if let Some((_, fixed)) = security_headers::HEADERS.iter().find(|(n, _)| n == name) {
+                    assert_eq!(value, fixed, "{path}: {name}");
+                    continue;
+                }
                 let value = value.to_str().unwrap_or("").to_ascii_lowercase();
                 assert!(!value.contains("script") && !value.contains("set-cookie"), "{path}: {name}");
             }
@@ -702,6 +711,134 @@ mod tests {
         }
         let (res, _) = send(test_app(&dir), Request::get("/api/no-such-route").body(Body::empty()).unwrap()).await;
         assert_eq!(res.status(), 404);
+        assert_eq!(res.headers()["content-type"], "application/json");
+    }
+
+    /// Asserts `res` carries each AC-002-50 header once, with its exact value.
+    fn assert_security_headers(res: &Response, label: &str) {
+        let expected = [
+            ("content-security-policy", security_headers::CONTENT_SECURITY_POLICY),
+            ("x-frame-options", "DENY"),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "same-origin"),
+            ("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()"),
+            ("cross-origin-opener-policy", "same-origin"),
+            ("cross-origin-resource-policy", "same-origin"),
+        ];
+        for (name, value) in expected {
+            let all: Vec<_> = res.headers().get_all(name).iter().collect();
+            assert_eq!(all, [value], "{label}: {name}");
+        }
+        assert!(res.headers().get("strict-transport-security").is_none(), "{label}");
+    }
+
+    async fn slow() -> &'static str {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        "late"
+    }
+
+    async fn own_nosniff() -> Response {
+        let mut res = "mine".into_response();
+        res.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        res
+    }
+
+    /// The production router with routes that panic, set their own `nosniff`, and stream.
+    fn headers_app(dir: &str) -> Router {
+        app_with_extra_routes(
+            dir,
+            Arc::new(kb::InMemoryKbRepository::seeded()),
+            Arc::new(status::InMemoryStatusRepository::default()),
+            Arc::new(auth::Auth::disabled()),
+            None,
+            REQUEST_TIMEOUT,
+            Router::new()
+                .route("/api/test-panic", axum::routing::get(panics))
+                .route("/api/test-nosniff", axum::routing::get(own_nosniff)),
+        )
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_every_kind_of_response_carries_the_headers() {
+        let dir = static_dir("ac-002-50-kinds");
+        let cases: Vec<(Request<Body>, u16)> = vec![
+            (Request::get("/api/health").body(Body::empty()).unwrap(), 200),
+            (Request::get("/api/kb/articles").body(Body::empty()).unwrap(), 200),
+            (Request::get("/api/no-such-route").body(Body::empty()).unwrap(), 404),
+            (Request::post("/api/health").body(Body::empty()).unwrap(), 405),
+            (Request::get("/api/tickets/mine").body(Body::empty()).unwrap(), 0),
+            (Request::get("/api/auth/login").body(Body::empty()).unwrap(), 0),
+            (Request::get("/").body(Body::empty()).unwrap(), 200),
+            (Request::get("/kb").body(Body::empty()).unwrap(), 200),
+            (Request::get("/no-such-page").body(Body::empty()).unwrap(), 404),
+            (Request::get("/assets/app.js").body(Body::empty()).unwrap(), 200),
+            (Request::get("/assets/no-such-file.js").body(Body::empty()).unwrap(), 404),
+            (Request::get("/assets").body(Body::empty()).unwrap(), 0),
+            (Request::post("/kb").body(Body::empty()).unwrap(), 405),
+            (Request::head("/kb").body(Body::empty()).unwrap(), 200),
+        ];
+        for (req, status) in cases {
+            let label = format!("{} {}", req.method(), req.uri());
+            let (res, _) = send(headers_app(&dir), req).await;
+            if status != 0 {
+                assert_eq!(res.status().as_u16(), status, "{label}");
+            }
+            assert_security_headers(&res, &label);
+        }
+        // A static file's 304 carries them too.
+        let (first, _) = send(headers_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        let req = Request::get("/assets/app.js")
+            .header("if-modified-since", first.headers()["last-modified"].clone())
+            .body(Body::empty())
+            .unwrap();
+        let (res, _) = send(headers_app(&dir), req).await;
+        assert_eq!(res.status(), 304);
+        assert_security_headers(&res, "304");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_timeouts_and_panics_carry_the_headers() {
+        let (res, _) = send(headers_app("./static"), Request::get("/api/test-panic").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 500);
+        assert_security_headers(&res, "panic");
+        let app = with_layers(Router::new().route("/slow", axum::routing::get(slow)), std::time::Duration::from_millis(20));
+        let (res, _) = send(app, Request::get("/slow").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 408);
+        assert_security_headers(&res, "timeout");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_a_route_that_sets_nosniff_keeps_one() {
+        let (res, body) = send(headers_app("./static"), Request::get("/api/test-nosniff").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(body, "mine");
+        assert_eq!(res.headers().get_all(header::X_CONTENT_TYPE_OPTIONS).iter().count(), 1);
+        assert_security_headers(&res, "own nosniff");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_status_body_and_cache_headers_are_unchanged() {
+        let dir = static_dir("ac-002-50-unchanged");
+        let (res, body) = send(headers_app(&dir), Request::get("/api/health").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, r#"{"status":"ok"}"#));
+        assert_eq!(res.headers()["content-type"], "application/json");
+        let (res, body) = send(headers_app(&dir), Request::get("/api/no-such-route").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 404);
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        assert_eq!(body, r#"{"error":"No API route matches this path. Check the path."}"#);
+        let (res, body) = send(headers_app(&dir), Request::get("/kb").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, INDEX));
+        assert!(res.headers().get("last-modified").is_some());
+        assert_ne!(res.headers().get("cache-control").map(|v| v.as_bytes()), Some(&b"no-store"[..]));
+        let (res, body) = send(headers_app(&dir), Request::get("/no-such-page").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (404, INDEX));
+        assert_eq!(res.headers()["content-type"], "text/html; charset=utf-8");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let (res, body) = send(headers_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, "console.log(1)"));
+        assert!(res.headers()["content-type"].to_str().unwrap().contains("javascript"));
+        let (res, _) = send(headers_app(&dir), Request::get("/api/test-panic").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.headers()["cache-control"], "no-store");
         assert_eq!(res.headers()["content-type"], "application/json");
     }
 
