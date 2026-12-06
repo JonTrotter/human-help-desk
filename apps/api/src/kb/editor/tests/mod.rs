@@ -1235,8 +1235,7 @@ async fn ac_009_21_worker_logs_never_include_kb_content() {
         let captured = Captured::default();
         let writer = captured.clone();
         let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-        let guard = tracing::subscriber::set_default(subscriber);
-        tracing::callsite::rebuild_interest_cache();
+        let guard = crate::test_tracing::set_default(subscriber);
         run_once(&h.pool, Some(&spy), T).await;
         drop(guard);
         let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();

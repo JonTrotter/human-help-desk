@@ -159,7 +159,7 @@ fn capture() -> (Capture, tracing::subscriber::DefaultGuard) {
     let c = Capture::default();
     let w = c.clone();
     let sub = tracing_subscriber::fmt().json().with_writer(move || w.clone()).with_max_level(tracing::Level::INFO).finish();
-    (c, tracing::subscriber::set_default(sub))
+    (c, crate::test_tracing::set_default(sub))
 }
 
 #[tokio::test(flavor = "current_thread")]
