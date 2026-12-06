@@ -348,7 +348,8 @@ async fn write(pool: &PgPool, number: &str, user: &CurrentUser, cap: Capacity, b
     .bind(&at)
     .fetch_one(&mut *tx)
     .await?;
-    if on_ticket >= MAX_CHANGES_PER_TICKET {
+    // Only an Agent is held to the per-ticket cap, so Agents filling it can never stop the requester's "Reopen".
+    if cap == Capacity::Agent && on_ticket >= MAX_CHANGES_PER_TICKET {
         return Ok(Outcome::Status(StatusCode::CONFLICT, TICKET_LIMIT));
     }
     if by_actor >= MAX_CHANGES_PER_HOUR {

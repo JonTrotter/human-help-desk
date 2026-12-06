@@ -416,6 +416,21 @@ async fn ac_006_115_hundred_per_ticket_then_409() {
 }
 
 #[tokio::test]
+async fn ac_006_115_requester_can_reopen_a_ticket_agents_filled() {
+    with_h(|h| async move {
+        let (req, agent, number) = h.setup().await;
+        // Agents used up the ticket's 100 changes and left it resolved.
+        h.insert_changes(&number, "someone", 100, 600).await;
+        h.run_sql(&format!("UPDATE ticket SET state = 'resolved' WHERE number = '{number}'")).await;
+        assert_eq!(h.change(&agent, &number, "resolved", "reopened").await.2["error"], TICKET_LIMIT);
+        let (status, _, body) = h.change(&req, &number, "resolved", "reopened").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["stateChange"]["actorRole"], "requester");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_006_115_thirty_per_hour_then_429() {
     with_h(|h| async move {
         let (_, agent, number) = h.setup().await;
