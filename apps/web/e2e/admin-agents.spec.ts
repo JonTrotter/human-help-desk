@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import { themeColor } from './tokens'
 import { createFreshAccount, deleteAccount, signInFrom } from './keycloak-admin'
 
 // AC-003-63 (CHG-047): an Admin turns Agent off for a fresh account and back on, against `docker compose up`.
@@ -10,9 +11,33 @@ const USER = { username: 'user', password: 'user-password-local-only' }
 async function axeBothThemes(page: Page) {
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme })
+    // The theme must have applied before axe runs, or the contrast check proves nothing.
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe(themeColor(theme, 'background'))
+    // Switching theme on a live page starts color transitions. Let every finite animation settle so axe checks the
+    // colors at rest, not a mid-transition blend (the open dialog is client state, so a reload would lose it).
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    )
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
     expect(results.violations).toEqual([])
   }
+}
+
+/** The nav that's on screen: the sidebar on desktop, the opened drawer on mobile. */
+async function visibleNav(page: Page) {
+  const menuButton = page.getByRole('button', { name: 'Open menu' })
+  if (await menuButton.isVisible()) {
+    await menuButton.click()
+    return page.getByRole('dialog', { name: 'Menu' }).getByRole('navigation', { name: 'Main' })
+  }
+  return page.getByRole('complementary').getByRole('navigation', { name: 'Main' })
 }
 
 async function signedIn(browser: Browser, who: { username: string; password: string }) {
@@ -44,7 +69,7 @@ test('AC-003-63 an Admin turns Agent off and back on', async ({ browser }) => {
 
     // The Admin turns Agent off.
     const { page: admin } = await signedIn(browser, ADMIN)
-    await admin.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agent access' }).click()
+    await (await visibleNav(admin)).getByRole('link', { name: 'Agent access' }).click()
     await expect(admin.getByRole('heading', { level: 1, name: 'Agent access' })).toBeVisible()
     await admin.getByRole('searchbox', { name: 'Filter by name' }).fill(fresh.name)
     await admin.getByRole('button', { name: 'Filter' }).click()
@@ -62,8 +87,12 @@ test('AC-003-63 an Admin turns Agent off and back on', async ({ browser }) => {
     await expect(off).toHaveCount(0)
     await axeBothThemes(admin)
     await admin.getByRole('link', { name: 'Agent turned off' }).click()
+    // Wait for the tab to land: the box resets to the URL's empty q, which would wipe a filter typed too early.
+    await expect(admin).toHaveURL(/\/admin\/agents\?status=revoked$/)
+    await expect(admin.getByRole('searchbox', { name: 'Filter by name' })).toHaveValue('')
     await admin.getByRole('searchbox', { name: 'Filter by name' }).fill(fresh.name)
     await admin.getByRole('button', { name: 'Filter' }).click()
+    await expect(admin).toHaveURL(/[?&]q=/)
     await expect(admin.getByText('Spam notes in E2E')).toBeVisible()
     await expect(admin.getByText(/Turned off \d{4}-\d{2}-\d{2} by /)).toBeVisible()
     await axeBothThemes(admin)
@@ -82,7 +111,10 @@ test('AC-003-63 an Admin turns Agent off and back on', async ({ browser }) => {
 
     // A User sees no nav item, the non-Admin message, and a 403 from the API.
     const { page: user } = await signedIn(browser, USER)
-    await expect(user.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agent access' })).toHaveCount(0)
+    const userNav = await visibleNav(user)
+    await expect(userNav.getByRole('link', { name: 'Moderation' })).toHaveCount(0)
+    await expect(userNav.getByRole('link', { name: 'Ticket Queue' })).toBeVisible()
+    await expect(userNav.getByRole('link', { name: 'Agent access' })).toHaveCount(0)
     await user.goto('/admin/agents')
     await expect(user.getByText('Only Admins can see this page.')).toBeVisible()
     await axeBothThemes(user)
