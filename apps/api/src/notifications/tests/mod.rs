@@ -19,8 +19,8 @@ use crate::{
 };
 
 const ORIGIN: &str = "http://localhost:8080";
-const MIGRATION: &str = include_str!("../../migrations/20261222000001_notification_read.sql");
-const ASSIGNEE_MIGRATION: &str = include_str!("../../migrations/20261225000001_assignee_notifications.sql");
+const MIGRATION: &str = include_str!("../../../migrations/20261222000001_notification_read.sql");
+const ASSIGNEE_MIGRATION: &str = include_str!("../../../migrations/20261225000001_assignee_notifications.sql");
 const SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Clone)]
