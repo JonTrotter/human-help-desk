@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import { axe } from 'vitest-axe'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { EditForm } from './EditForm'
@@ -91,5 +92,95 @@ describe('EditForm', () => {
     const { onCancel } = setup()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onCancel).toHaveBeenCalled()
+  })
+
+  async function fillAndPublish() {
+    const user = userEvent.setup()
+    const d = screen.getByLabelText('Description')
+    await user.clear(d)
+    await user.type(d, 'Call me on [[removed]')
+    await user.click(screen.getByLabelText('To remove personal details'))
+    await user.click(screen.getByRole('button', { name: 'Publish Edit' }))
+    return d
+  }
+
+  it('AC-009-81 shows Publishing… with both buttons disabled while it sends', async () => {
+    let release!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (release = r))))
+    const { onDone } = setup()
+    await fillAndPublish()
+    expect(screen.getByRole('button', { name: 'Publishing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await act(async () => release(new Response('{}', { status: 200 })))
+    expect(onDone).toHaveBeenCalledWith({ kind: 'done', decision: 'edit' })
+  })
+
+  it('AC-009-81 already reviewed removes the card', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'This item was already reviewed.' }), { status: 409 })))
+    const { onDone } = setup()
+    await fillAndPublish()
+    expect(onDone).toHaveBeenCalledWith({ kind: 'already' })
+  })
+
+  it('AC-009-81 a 429 shows its message and a 400 lands on its field', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: "You've edited 30 items in the last hour. Try again later." }), { status: 429 })),
+    )
+    setup()
+    const d = await fillAndPublish()
+    expect(await screen.findByRole('alert')).toHaveTextContent("You've edited 30 items in the last hour. Try again later.")
+    expect(d).toHaveValue('Call me on [removed]')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'Enter a summary of 5 to 120 characters.', field: 'summary' }), { status: 400 })),
+    )
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish Edit' }))
+    const s = screen.getByLabelText('Summary')
+    expect(await screen.findByText('Enter a summary of 5 to 120 characters.')).toBeInTheDocument()
+    expect(s).toHaveAttribute('aria-invalid', 'true')
+    expect(s).toHaveFocus()
+  })
+
+  it('AC-009-81 signed out and other failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
+    setup()
+    await fillAndPublish()
+    expect(await screen.findByRole('alert')).toHaveTextContent("You're signed out. Sign in to continue.")
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish Edit' }))
+    expect(await screen.findByText("We couldn't save the edit. Check your connection and try again.")).toBeInTheDocument()
+  })
+
+  it('AC-009-81 a reply is one field, a note is labelled Internal note', () => {
+    const reply: HeldItem = { ...item, kind: 'reply', id: '7', internal: true, content: { body: 'My address is 1 Main St', ticketSummary: 'x' } }
+    render(
+      <MemoryRouter>
+        <EditForm item={reply} note="" setNote={() => {}} onDone={() => {}} onCancel={() => {}} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByLabelText('Internal note')).toHaveValue('My address is 1 Main St')
+    expect(screen.getByLabelText('Internal note')).toHaveFocus()
+    expect(screen.queryByLabelText('Summary')).toBeNull()
+  })
+
+  it('AC-009-81 has no axe violations', async () => {
+    for (const width of [375, 1280]) {
+      window.innerWidth = width
+      const { unmount, container } = render(
+        <MemoryRouter>
+          <EditForm item={item} note="" setNote={() => {}} onDone={() => {}} onCancel={() => {}} />
+        </MemoryRouter>,
+      )
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Publish Edit' }))
+      expect(screen.getByText('Remove something, or approve it as it is.')).toBeInTheDocument()
+      for (const theme of ['light', 'dark']) {
+        document.documentElement.classList.toggle('dark', theme === 'dark')
+        expect(await axe(container)).toHaveNoViolations()
+      }
+      unmount()
+    }
+    document.documentElement.classList.remove('dark')
   })
 })

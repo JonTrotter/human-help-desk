@@ -301,3 +301,69 @@ describe('AC-009-24: KB edit cards', () => {
     expect(await screen.findByText('KB0000015 v2 approved.')).toBeInTheDocument()
   })
 })
+
+describe('ModerationPage edits (CHG-061)', () => {
+  const editable: HeldItem = {
+    ...ticket,
+    editable: true,
+    content: { type: 'incident', summary: 'Human unresponsive', description: 'Call me on 555-0100', affectedHuman: 'Dave' },
+  }
+
+  it('AC-009-81 Edit shows only when editable', async () => {
+    stub(['moderator'], () => queue([editable, { ...reply, editable: false }]))
+    renderPage()
+    await screen.findByText('2 items waiting')
+    const [first, second] = screen.getAllByRole('article')
+    const buttons = within(first).getAllByRole('button').map((b) => b.textContent)
+    expect(buttons).toEqual(['Approve', 'Reject', 'Edit'])
+    expect(within(second).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('AC-009-81 Edit opens the form with the note carried over; Cancel restores the buttons and focus', async () => {
+    stub(['moderator'], () => queue([editable]))
+    renderPage()
+    const user = userEvent.setup()
+    await screen.findByText('1 item waiting')
+    await user.type(screen.getByLabelText('Note (optional)'), 'Phone.')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Summary')).toHaveFocus()
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('Phone.')
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus())
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('Phone.')
+  })
+
+  it('AC-009-81 publishing removes the card and announces', async () => {
+    const calls = stub(['moderator'], (_u, init) =>
+      init?.method === 'POST' ? json(200, { kind: 'ticket', id: 'INC0000123', moderation: 'published', isPublic: true, edited: true }) : queue([editable]),
+    )
+    renderPage()
+    const user = userEvent.setup()
+    await screen.findByText('1 item waiting')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const d = screen.getByLabelText('Description')
+    await user.clear(d)
+    await user.type(d, 'Call me on [[removed]')
+    await user.click(screen.getByLabelText('To remove personal details'))
+    await user.click(screen.getByRole('button', { name: 'Publish Edit' }))
+    expect(await screen.findByText('INC0000123 edited and published.')).toBeInTheDocument()
+    expect(screen.getByText('0 items waiting')).toBeInTheDocument()
+    expect(calls.find((c) => c.init?.method === 'POST')?.url).toBe('/api/moderation/items/ticket/INC0000123/edit')
+  })
+
+  it('AC-009-81 has no axe violations with the form open and an error showing', async () => {
+    stub(['moderator'], () => queue([editable]))
+    const { container } = renderPage()
+    const user = userEvent.setup()
+    await screen.findByText('1 item waiting')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(screen.getByRole('button', { name: 'Publish Edit' }))
+    expect(screen.getByText('Remove something, or approve it as it is.')).toBeInTheDocument()
+    for (const theme of ['light', 'dark']) {
+      document.documentElement.classList.toggle('dark', theme === 'dark')
+      expect(await axe(container)).toHaveNoViolations()
+    }
+    document.documentElement.classList.remove('dark')
+  })
+})

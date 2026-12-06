@@ -449,12 +449,17 @@ function Appeals() {
     const items = load.data.items.filter((i) => i !== item)
     setLoad({ status: 'ok', data: { ...load.data, items, total: Math.max(0, load.data.total - 1) } })
     const label = item.kind === 'ticket' ? item.ticketNumber : `Appeal on reply on ${item.ticketNumber}`
+    const subject = item.kind === 'ticket' ? item.ticketNumber : `Reply on ${item.ticketNumber}`
     setAnnouncement(
       outcome.kind === 'already'
         ? 'This appeal was already decided.'
-        : outcome.decision === 'overturn'
-          ? `${item.kind === 'ticket' ? item.ticketNumber : `Reply on ${item.ticketNumber}`} published on appeal.`
-          : `${item.kind === 'ticket' ? `Appeal on ${item.ticketNumber}` : label} upheld.`,
+        : item.appealOn === 'edit'
+          ? outcome.decision === 'overturn'
+            ? `${subject} restored on appeal.`
+            : `Edit on ${item.kind === 'ticket' ? item.ticketNumber : `reply on ${item.ticketNumber}`} kept.`
+          : outcome.decision === 'overturn'
+            ? `${subject} published on appeal.`
+            : `${item.kind === 'ticket' ? `Appeal on ${item.ticketNumber}` : label} upheld.`,
     )
     requestAnimationFrame(() => {
       const headings = listRef.current?.querySelectorAll<HTMLElement>('article h2')

@@ -44,6 +44,52 @@ describe('AppealForm', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('AC-009-80 edit appeal button, label and lines', async () => {
+    const edit = (status: Parameters<typeof AppealForm>[0]['appeal']['status'], kind: 'ticket' | 'reply' = 'ticket') =>
+      render(
+        <MemoryRouter>
+          <AppealForm kind={kind} id={kind === 'ticket' ? 'INC0000123' : '7'} appeal={{ status, on: 'edit', decidedAt: null }} />
+        </MemoryRouter>,
+      )
+    let r = edit('available')
+    await userEvent.click(screen.getByRole('button', { name: 'Appeal This Edit' }))
+    expect(screen.getByLabelText('Why should a moderator restore your original text?')).toHaveFocus()
+    expect(screen.getByText('Up to 280 characters. Only moderators and admins see this.')).toBeInTheDocument()
+    r.unmount()
+    r = edit('available', 'reply')
+    expect(screen.getByRole('button', { name: 'Appeal' })).toBeInTheDocument()
+    r.unmount()
+    r = edit('open')
+    expect(
+      screen.getByText("Appeal sent. A different moderator will review the edit. Your original text won't be deleted while the appeal is open."),
+    ).toBeInTheDocument()
+    r.unmount()
+    r = edit('upheld')
+    expect(
+      screen.getByText('Appeal reviewed. The edit stands. Your original text will be deleted 30 days after the appeal was decided.'),
+    ).toBeInTheDocument()
+    r.unmount()
+    for (const status of ['overturned', 'closed'] as const) {
+      r = edit(status)
+      expect(screen.queryByTestId('appeal-line')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      r.unmount()
+    }
+  })
+
+  it('AC-009-80 sending an edit appeal shows the edit open line', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(201, { status: 'open' })))
+    render(
+      <MemoryRouter>
+        <AppealForm kind="ticket" id="INC0000123" appeal={{ status: 'available', on: 'edit', decidedAt: null }} />
+      </MemoryRouter>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Appeal This Edit' }))
+    await userEvent.type(screen.getByLabelText('Why should a moderator restore your original text?'), 'It was my work number.')
+    await userEvent.click(screen.getByRole('button', { name: 'Send Appeal' }))
+    expect(await screen.findByText(/A different moderator will review the edit\./)).toBeInTheDocument()
+  })
+
   it('AC-009-49: the form sits inside the Not approved note', () => {
     render(
       <MemoryRouter>

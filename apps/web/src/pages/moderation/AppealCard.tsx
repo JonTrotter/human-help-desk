@@ -12,6 +12,7 @@ import {
   type AppealItem,
 } from '@/lib/moderation-api'
 import { isoDateTime, SignedOutError } from '@/lib/tickets-api'
+import { EditReasonLine } from '../ticket/ModeratorEditNote'
 
 const CONTROL =
   'w-full rounded-md border border-input bg-card px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
@@ -33,6 +34,11 @@ function AppealDecision({ item, onDone }: { item: AppealItem; onDone: (o: Appeal
   const [noteError, setNoteError] = useState<string>()
   const [busy, setBusy] = useState<'overturn' | 'uphold'>()
   const [failure, setFailure] = useState<string>()
+  // An appeal of an edit restores the original or keeps the edit (AC-009-80); the API decisions are the same.
+  const onEdit = item.appealOn === 'edit'
+  const labels = onEdit
+    ? { overturn: ['Restore Original', 'Restoring…'], uphold: ['Keep Edit', 'Keeping…'] }
+    : { overturn: ['Overturn and Publish', 'Overturning…'], uphold: ['Uphold Decision', 'Upholding…'] }
 
   async function submit(decision: 'overturn' | 'uphold') {
     if ([...note.trim()].length > NOTE_MAX) {
@@ -95,17 +101,46 @@ function AppealDecision({ item, onDone }: { item: AppealItem; onDone: (o: Appeal
       )}
       <div className="mt-2 flex flex-wrap gap-2">
         <Button disabled={!!busy} onClick={() => submit('overturn')}>
-          {busy === 'overturn' ? 'Overturning…' : 'Overturn and Publish'}
+          {labels.overturn[busy === 'overturn' ? 1 : 0]}
         </Button>
         <Button variant="secondary" disabled={!!busy} onClick={() => submit('uphold')}>
-          {busy === 'uphold' ? 'Upholding…' : 'Uphold Decision'}
+          {labels.uphold[busy === 'uphold' ? 1 : 0]}
         </Button>
       </div>
     </div>
   )
 }
 
-/** One open appeal as a card (AC-009-52). Every visitor-written string renders as React text only. */
+function Paragraphs({ text }: { text: string }) {
+  return paragraphs(text).map((p, i) => (
+    <p key={i} className="whitespace-pre-line text-body">
+      {p}
+    </p>
+  ))
+}
+
+/** The item's current text, as the held card shows it (AC-009-15). */
+function Content({ item }: { item: AppealItem }) {
+  const c = item.content
+  return 'summary' in c ? (
+    <>
+      {item.appealOn === 'edit' && <p className="text-body">{c.summary}</p>}
+      <p className="text-small">{c.type}</p>
+      <p className="text-small">Affected human: {c.affectedHuman}</p>
+      <Paragraphs text={c.description} />
+    </>
+  ) : (
+    <>
+      <p className="text-caption text-muted-foreground">{c.ticketSummary}</p>
+      <Paragraphs text={c.body} />
+    </>
+  )
+}
+
+/**
+ * One open appeal as a card (AC-009-52); an appeal of an edit shows both texts (AC-009-80). Every visitor-written
+ * string renders as React text only.
+ */
 export function AppealCard({ item, onDone }: { item: AppealItem; onDone: (o: AppealOutcome) => void }) {
   const titleId = useId()
   const c = item.content
@@ -156,8 +191,14 @@ export function AppealCard({ item, onDone }: { item: AppealItem; onDone: (o: App
       ) : (
         <>
           <p className="text-small">
-            {o.decision === 'take_down' ? 'Taken down by' : 'Rejected by'} {o.moderatorName}.{decidedAt}
+            {o.decision === 'take_down' ? 'Taken down by' : o.decision === 'edit_approve' ? 'Edited by' : 'Rejected by'}{' '}
+            {o.moderatorName}.{decidedAt}
           </p>
+          {o.edit?.reason && (
+            <p className="text-small">
+              <EditReasonLine reason={o.edit.reason} />
+            </p>
+          )}
           {o.note && <p className="text-small">Note: {o.note}</p>}
         </>
       )}
@@ -167,28 +208,33 @@ export function AppealCard({ item, onDone }: { item: AppealItem; onDone: (o: App
           {p}
         </p>
       ))}
-      <div className="mt-3 flex flex-col gap-2 border-t pt-3">
-        {'summary' in c ? (
-          <>
-            <p className="text-small">{c.type}</p>
-            <p className="text-small">Affected human: {c.affectedHuman}</p>
-            {paragraphs(c.description).map((p, i) => (
-              <p key={i} className="whitespace-pre-line text-body">
-                {p}
-              </p>
-            ))}
-          </>
-        ) : (
-          <>
-            <p className="text-caption text-muted-foreground">{c.ticketSummary}</p>
-            {paragraphs(c.body).map((p, i) => (
-              <p key={i} className="whitespace-pre-line text-body">
-                {p}
-              </p>
-            ))}
-          </>
-        )}
-      </div>
+      {o.edit ? (
+        <>
+          <h3 className="mt-3 border-t pt-3 text-label">Edited text</h3>
+          <div className="mt-1 flex flex-col gap-2">
+            <Content item={item} />
+          </div>
+          <h3 className="mt-3 text-label">Original text</h3>
+          <div className="mt-1 flex flex-col gap-2">
+            {o.edit.original ? (
+              'body' in o.edit.original ? (
+                <Paragraphs text={o.edit.original.body} />
+              ) : (
+                <>
+                  <p className="text-body">{o.edit.original.summary}</p>
+                  <Paragraphs text={o.edit.original.description} />
+                </>
+              )
+            ) : (
+              <p className="text-small text-muted-foreground">The original text was deleted 30 days after the edit.</p>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2 border-t pt-3">
+          <Content item={item} />
+        </div>
+      )}
       {item.isOwn ? (
         <p className="mt-4 text-small">You wrote this. Another moderator needs to review it.</p>
       ) : item.isOwnDecision ? (
