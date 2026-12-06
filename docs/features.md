@@ -52,6 +52,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
 | [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -620,6 +621,19 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 - **Data:** `apps/api/migrations/20261221000001_ticket_state_change.sql`: `ticket_state_change` and `ticket_state_check`
 - **Tests:** `tickets/state.rs` (AC-006-113), `tickets/script.rs` (AC-006-117), `tickets/tests/state.rs` (AC-006-112, AC-006-114 to AC-006-117), `pages/ticket/StateActions.test.tsx` (AC-006-120), `e2e/ticket-state.spec.ts` (AC-006-121), `auth/tests/mod.rs` (AC-006-112), `auth/tests/account.rs` (AC-003-41, -45, -46); `pages/ticket/StateActions.test.tsx` (AC-006-120), `TicketActivity.test.tsx` (AC-006-118), `SlaMeter.test.tsx` (AC-006-119), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-state.spec.ts` (AC-006-121)
 - **Decisions:** Q89, Q204, Q115, Q258, Q266, Q371, Q378, Q464, Q481, Q498 (this change next), Q499 (who), Q500 (which transitions), Q501 (no note; how it's recorded and shown), Q502 (script, SLA, reopen, moderation), Q503 (what readers see), Q504 (abuse limits), Q505 (tests), Q506 (what's left out)
+
+## CHG-051: In-app notifications
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, mail provider or Keycloak change. The build starts after CHG-050's build (PR #153) merges, since the feed reads `ticket_state_change`.
+
+- **Spec:** SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-051-notifications/`
+- **API (planned):** `GET /api/notifications` (`items`, `unread`), `GET /api/notifications/count`, `POST /api/notifications/read` (`{ ids }`), `POST /api/notifications/read-all`
+- **Backend (planned):** `notifications.rs` (the computed feed and the routes), `main.rs` (merges its router), `account/export.rs` and `account/erase.rs` (read marks)
+- **Frontend (planned):** `components/app/NotificationBell.tsx` (the bell and its polling), `components/app/AppShell.tsx`, `pages/NotificationsPage.tsx` (`/notifications`), `lib/notifications-api.ts`, `App.tsx`, `lib/legal-content.ts`
+- **Data (planned):** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
+- **Tests (planned):** `notifications/tests.rs` (AC-014-1 to AC-014-6), `auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10)
+- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 (this change next), Q508 (triggers and recipients), Q509 (computed feed, read marks, 30 days), Q510 (the bell and the page), Q511 (polling), Q512 (what an item reveals; export, erasure and policy), Q513 (abuse limits), Q514 (tests), Q515 (what's left out)
 
 ## How to keep this current
 
