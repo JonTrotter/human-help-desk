@@ -11,6 +11,7 @@ import {
   editItem,
   isRedaction,
   NOTE_MAX,
+  trimLikeApi,
   type EditReason,
   type HeldItem,
   type ReplyContent,
@@ -22,7 +23,7 @@ const CONTROL =
   'min-h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
 
 type Field = 'summary' | 'description' | 'body' | 'reason' | 'note'
-const count = (s: string) => [...s.trim()].length
+const count = (s: string) => [...trimLikeApi(s)].length
 
 /** The edit form (AC-009-81): redaction only, checked here first and decided by the API. */
 export function EditForm({
@@ -70,7 +71,7 @@ export function EditForm({
           ['description', ticket.description, description],
         ]
       : [['body', (item.content as ReplyContent).body, body]]
-    if (texts.every(([, o, e]) => o.trim() === e.trim())) {
+    if (texts.every(([, o, e]) => trimLikeApi(o) === trimLikeApi(e))) {
       fail(texts[0][0], EDIT_MESSAGES.unchanged)
       return false
     }

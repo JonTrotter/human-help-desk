@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRedaction } from './moderation-api'
+import { isRedaction, trimLikeApi } from './moderation-api'
 
 describe('isRedaction', () => {
   it('AC-009-72 isRedaction matches the API\'s table', () => {
@@ -21,5 +21,14 @@ describe('isRedaction', () => {
       ['ab', 'a[removed]b', false],
     ]
     for (const [orig, edited, want] of cases) expect([orig, edited, isRedaction(orig, edited)]).toEqual([orig, edited, want])
+  })
+})
+
+describe('trimLikeApi', () => {
+  it("AC-009-72 trims as the API's str::trim does, keeping a byte order mark", () => {
+    expect(trimLikeApi(' \n\u00a0a b\u3000\t')).toBe('a b')
+    expect(trimLikeApi('\ufeffa b\ufeff')).toBe('\ufeffa b\ufeff')
+    expect(isRedaction('\ufeffsecret here', 'secret [removed]')).toBe(false)
+    expect(isRedaction('\ufeffsecret here', '\ufeffsecret [removed]')).toBe(true)
   })
 })

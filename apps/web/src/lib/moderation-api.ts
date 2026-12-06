@@ -251,12 +251,18 @@ export const EDIT_MESSAGES = {
   failed: "We couldn't save the edit. Check your connection and try again.",
 } as const
 
+/**
+ * Trims the way Rust's `str::trim` does: Unicode `White_Space` only. JavaScript's `trim()` also strips U+FEFF,
+ * so it would let the form pass text the API refuses.
+ */
+export const trimLikeApi = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+
 /** The same rule as the API's `is_redaction` (AC-009-72): trimmed text, Unicode scalars, leftmost-first. */
 export function isRedaction(original: string, edited: string): boolean {
-  const o = Array.from(original.trim())
-  const e = edited.trim()
+  const o = Array.from(trimLikeApi(original))
+  const e = trimLikeApi(edited)
   const segments = e.split(REMOVED).map((s) => Array.from(s))
-  if (segments.length === 1) return e === original.trim()
+  if (segments.length === 1) return e === trimLikeApi(original)
   const eq = (at: number, seg: string[]) => seg.every((c, i) => o[at + i] === c)
   const first = segments[0]
   const last = segments[segments.length - 1]
