@@ -390,7 +390,7 @@ async fn fetch_appeals(pool: &PgPool, page: u32, subject: &str) -> Result<Appeal
                 to_char(coalesce(d.created_at, CASE WHEN a.item_kind = 'ticket' THEN t.moderation_decided_at \
                                                     ELSE r.moderation_decided_at END) AT TIME ZONE 'UTC', {ISO}) AS original_at, \
                 a.item_kind AS kind, coalesce(a.ticket_number, a.reply_id::text) AS id, t.number AS ticket_number, \
-                a.reply_id AS item_id, a.author_subject, a.author_name, \
+                a.reply_id AS item_id, coalesce(r.internal, false) AS internal, a.author_subject, a.author_name, \
                 to_char(a.created_at AT TIME ZONE 'UTC', {ISO}) AS created_at, \
                 CASE WHEN a.item_kind = 'ticket' THEN t.type END AS ticket_type, t.summary, \
                 CASE WHEN a.item_kind = 'ticket' THEN t.description END AS description, \
@@ -568,7 +568,7 @@ pub async fn decide_appeal(
     let kind = if kind == "ticket" { Kind::Ticket } else { Kind::Reply };
     let outcome = if overturn { "overturned" } else { "upheld" };
     match write_appeal_decision(pool, appeal, kind, ticket.as_deref(), reply, &user, overturn, note.as_deref()).await {
-        Ok(Written::Done) => {
+        Ok(Written::Done(is_public)) => {
             let id = ticket.unwrap_or_else(|| reply.unwrap_or_default().to_string());
             tracing::info!(appeal_id = appeal, kind = kind.as_str(), id, outcome, "moderation appeal decided");
             no_store(
@@ -578,7 +578,7 @@ pub async fn decide_appeal(
                     kind: kind.as_str(),
                     id,
                     moderation: if overturn { "published" } else { "rejected" },
-                    is_public: overturn,
+                    is_public,
                 })
                 .into_response(),
             )
@@ -592,7 +592,8 @@ pub async fn decide_appeal(
 /// What `write_appeal_decision` did. Nothing is written unless it's `Done`.
 #[derive(Debug, PartialEq, Eq)]
 enum Written {
-    Done,
+    /// Whether the item is public after the decision. An overturned note stays private (AC-006-101).
+    Done(bool),
     /// A guard matched nothing: the appeal was already decided, or the item moved on.
     Gone,
     /// An overturn of an item with a `sexual/minors` signal on any verdict.
@@ -623,23 +624,25 @@ async fn write_appeal_decision(
         return Ok(Written::Refused);
     }
     let (table, key) = item_table(kind);
-    let set = if overturn {
+    // An overturn never makes an internal note public (AC-006-101).
+    let set = if overturn && kind == Kind::Reply {
+        "moderation_status = 'published', is_public = NOT internal, appeal_open = false, moderation_decided_at = now()"
+    } else if overturn {
         "moderation_status = 'published', is_public = true, appeal_open = false, moderation_decided_at = now()"
     } else {
         "appeal_open = false, moderation_decided_at = now()"
     };
-    let moved = sqlx::query(&format!(
-        "UPDATE {table} SET {set} WHERE {key} AND moderation_status = 'rejected' AND appeal_open"
+    let moved: Option<bool> = sqlx::query_scalar(&format!(
+        "UPDATE {table} SET {set} WHERE {key} AND moderation_status = 'rejected' AND appeal_open RETURNING is_public"
     ))
     .bind(ticket)
     .bind(reply)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if moved == 0 {
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(is_public) = moved else {
         tx.rollback().await?;
         return Ok(Written::Gone);
-    }
+    };
     let decision = if overturn { "appeal_overturn" } else { "appeal_uphold" };
     let decision_id = insert_decision(&mut tx, kind, ticket, reply, &item.text, user, decision, note).await?;
     let updated = sqlx::query(
@@ -656,7 +659,7 @@ async fn write_appeal_decision(
         return Ok(Written::Gone);
     }
     tx.commit().await?;
-    Ok(Written::Done)
+    Ok(Written::Done(is_public))
 }
 
 // ---- What the author sees (AC-009-48) ----

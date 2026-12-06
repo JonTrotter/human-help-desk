@@ -168,6 +168,28 @@ async fn ac_003_41_ac_003_42_export_holds_the_account_rows_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn ac_003_41_export_marks_internal_notes() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000001", "other-1", "Bob Other", "published", "Their printer")).await;
+        h.exec(&reply_sql("INC0000001", "user-1", "Ada User", "published", "my reply")).await;
+        h.exec(&reply_sql("INC0000001", "user-1", "Ada User", "published", "my note")).await;
+        h.exec("UPDATE ticket_reply SET internal = true WHERE body = 'my note'").await;
+        // A note about the account by someone else isn't exported, as other people's replies aren't (AC-003-42).
+        h.exec(&reply_sql("INC0000001", "other-1", "Bob Other", "published", "their note")).await;
+        h.exec("UPDATE ticket_reply SET internal = true WHERE body = 'their note'").await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        let replies = doc["replies"].as_array().unwrap();
+        let flags: Vec<(&str, bool)> =
+            replies.iter().map(|r| (r["body"].as_str().unwrap(), r["internal"].as_bool().unwrap())).collect();
+        assert_eq!(flags, [("my reply", false), ("my note", true)]);
+        assert!(!doc.to_string().contains("their note"));
+    })
+    .await
+}
+
+#[tokio::test]
 async fn ac_003_43_reauth_login_asks_for_credentials_again() {
     with_harness(ORIGIN, |h| async move {
         let res = h.send(Request::get("/api/auth/login?reauth=1").body(Body::empty()).unwrap()).await;
