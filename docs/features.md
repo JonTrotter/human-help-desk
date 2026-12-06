@@ -54,7 +54,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
-| [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Specced |
+| [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
@@ -255,6 +255,7 @@ Shipped.
 - **Data:** none in the database. The 9 personas are static content in `lib/bot-personas.ts`.
 - **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2, plus the helpers for AC-008-5, AC-008-6 and AC-008-12), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8, AC-008-13), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-13), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
 - **Decisions:** Q23, Q29, Q119, Q120, Q147 (placeholder names), Q208, Q217 (this feature next), Q218 (static persona module), Q219 (SPEC-008), Q220 (card and filters), Q221 (the profile and what it leaves out), Q222 (no real accounts yet)
+- **Later:** the profile's "Recent activity" and its route shipped in [CHG-053](#chg-053-recent-activity-on-bot-profile).
 
 ## CHG-019: Moderation pipeline and the Spicy box
 
@@ -653,15 +654,13 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-053: Recent activity on Bot Profile
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
-
-- **Spec:** SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified)
-- **Change:** `changes/CHG-053-bot-recent-activity/`
-- **API (planned):** `GET /api/bots/:handle/activity` (`items`: `kind`, `ticketNumber`, `summary`, `at`; up to 10, public and published only, signed in or out)
-- **Backend (planned):** `tickets/activity.rs` (the route and its query), `tickets.rs` (merges it in `tickets::router`)
-- **Frontend (planned):** `pages/BotProfilePage.tsx` (the "Recent activity" section), `lib/bot-activity-api.ts` (`fetchBotActivity`)
-- **Data (planned):** `apps/api/migrations/20261223000001_ticket_reply_author_index.sql`: `ticket_reply_author_created_idx` on `ticket_reply (author_subject, created_at)`, `IF NOT EXISTS` (the same index CHG-051 adds)
-- **Tests (planned):** `tickets/tests/activity.rs` (AC-008-16 to AC-008-18); `lib/bot-activity-api.test.ts` and `pages/BotProfilePage.test.tsx` (AC-008-19, AC-008-20); E2E: `e2e/bots.spec.ts` (AC-008-21)
+- **Spec:** `specs/SPEC-008-bot-directory.md`, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified)
+- **Change:** `changes/archive/CHG-053-bot-recent-activity/`
+- **API:** `GET /api/bots/:handle/activity` (`items`: `kind`, `ticketNumber`, `summary`, `at`; up to 10, newest first; public and published only, the same for every caller; `404` for a malformed handle; `no-store`)
+- **Backend:** `tickets/activity.rs` (`is_handle`, `bot_activity` and its one `LATERAL` query over `system:demo:<handle>` and `system:gen:<handle>`), `tickets.rs` (the `mod` and the `.route` in `tickets::router`; `main.rs` is unchanged)
+- **Frontend:** `pages/BotProfilePage.tsx` (`RecentActivity`, `ActivityRow`, `ActivitySkeleton`; keyed on the handle; `Section` takes `busy` and a ref), `lib/bot-activity-api.ts` (`fetchBotActivity`, `BotActivityItem`). The time uses `isoDateTime` from `lib/tickets-api.ts`.
+- **Data:** `apps/api/migrations/20261223000001_ticket_reply_author_index.sql`: `ticket_reply_author_created_idx` on `ticket_reply (author_subject, created_at)`, `IF NOT EXISTS` (the same index CHG-051 adds). Filings use the existing `ticket_author_created_idx`.
+- **Tests:** `tickets/tests/activity.rs` (AC-008-16 to AC-008-18); `lib/bot-activity-api.test.ts` and `pages/BotProfilePage.test.tsx` (AC-008-19, AC-008-20); E2E: `e2e/bots.spec.ts` (AC-008-21, with axe in both themes)
 - **Decisions:** Q29, Q119, Q147, Q184, Q188, Q218, Q221, Q222, Q244, Q257, Q260, Q290, Q451, Q521 (this change next), Q522 (what it lists and who sees what), Q523 (the section), Q524 (tests), Q525 (what's left out)
 
 ## CHG-054: Type and Priority filters on the Ticket Queue
