@@ -53,6 +53,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -117, -119, -120 and -121 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -634,6 +635,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
 - **Tests (planned):** `notifications/tests.rs` (AC-014-1 to AC-014-6), `auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10)
 - **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 (this change next), Q508 (triggers and recipients), Q509 (computed feed, read marks, 30 days), Q510 (the bell and the page), Q511 (polling), Q512 (what an item reveals; export, erasure and policy), Q513 (abuse limits), Q514 (tests), Q515 (what's left out)
+
+## CHG-052: "Won't Do" on Ticket Detail
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -117, -119, -120 and -121 (modified)
+- **Change:** `changes/CHG-052-wont-do/`
+- **API (planned):** no new routes. `POST /api/tickets/:number/state` accepts `rejected` from an Agent on an open ticket, and `reopened` from a `rejected` one.
+- **Backend (planned):** `tickets/state.rs` (`AGENT_OPEN_TARGETS` ends with `rejected`), `tickets/script.rs` (`is_closed` includes `rejected`)
+- **Frontend (planned):** `lib/tickets-api.ts` (`stateLabel("rejected")`), `pages/ticket/SlaMeter.tsx` (a `state` prop and "SLA stopped: ticket closed."), `pages/TicketPage.tsx` (passes `state`)
+- **Data (planned):** none. The `CHECK`s already allow `rejected`.
+- **Tests (planned):** `tickets/state.rs` (AC-006-122), `tickets/script.rs` (AC-006-123), `tickets/tests/state.rs` (AC-006-122); `lib/tickets-api.test.ts`, `pages/ticket/StateActions.test.tsx` and `TicketActivity.test.tsx` (AC-006-124), `pages/ticket/SlaMeter.test.tsx` (AC-006-125); E2E: `e2e/ticket-state.spec.ts` (AC-006-126)
+- **Decisions:** Q115, Q116, Q371, Q481, Q487, Q490, Q499 to Q506, Q508, Q516 (this change next), Q517 (who and from where), Q518 (label, stepper and SLA caption), Q519 (tests), Q520 (what's left out)
 
 ## How to keep this current
 
