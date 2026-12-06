@@ -64,6 +64,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Shipped |
 | [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Specced |
 | [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Shipped |
+| [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -767,7 +768,19 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 - **Frontend:** `apps/web/src/lib/page-title.ts` (`SITE_NAME`, `ERROR_PAGE_NAME`, `NOT_FOUND_PAGE_NAME`, `KB_NUMBER`, `TICKET_NUMBER`, `documentTitle`, `fixedTitle`, `articleTitle`, `revisionTitle`, `ticketTitle`, `botTitle`), `apps/web/src/App.tsx` (a `title` on each `ROUTES` entry; `AppRoutes` passes `pageName` to the shell, "Page Not Found" when nothing matches; each route's element is keyed by its path, so two routes with the same component remount), `apps/web/src/components/app/AppShell.tsx` (`usePageChange`: `document.title` in a layout effect; on a path change, `scrollTo(0, 0)` on `PUSH`/`REPLACE` without a hash, the `page-announcement` polite region, focus to `main` with `preventScroll` when it was on `<body>`; `main` has `tabIndex={-1}` and `focus:outline-none`), `apps/web/src/pages/ServerErrorPage.tsx` (sets "Something Went Wrong" on mount)
 - **Data:** none; nothing is stored
 - **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-33, AC-002-34), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-33 to AC-002-36), `apps/web/src/pages/ServerErrorPage.test.tsx` (AC-002-34); E2E: `apps/web/e2e/page-changes.spec.ts` (AC-002-37, with axe in both themes). `src/test/setup.ts` stubs jsdom's missing `window.scrollTo` and resets `document.title` after each test
-- **Decisions:** Q108, Q132, Q209, Q277, Q451, Q494, Q573 (this change next), Q574 (what titles say and where they come from), Q575 (focus, scroll and the announcement), Q576 (tests), Q577 (what's left out), Q578 (the build's two calls)
+- **Decisions:** Q108, Q132, Q209, Q277, Q451, Q494, Q573 (this change next), Q574 (what titles say and where they come from), Q575 (focus, scroll and the announcement), Q576 (tests), Q577 (what's left out), Q584 (the build's two calls)
+
+## CHG-063: The "Contacting the human…" loading line
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency. Its build starts only after the CHG-061 build (issue #200) merges: both edit `TicketPage.tsx`, `ModerationPage.tsx` and `NotificationsPage.tsx`. It shares no file with the CHG-062 build.
+
+- **Spec:** SPEC-002, AC-002-38 to AC-002-42
+- **Change:** `changes/CHG-063-loading-line/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/components/app/LoadingLine.tsx` (`LoadingLine`, the two lines, the 1 s and 5 s thresholds, the wait clock keyed by `location.key`); `<LoadingLine />` in the waiting states of `KnowledgeBasePage.tsx`, `KbArticlePage.tsx`, `KbEditorPage.tsx`, `KbRevisionPage.tsx`, `KbComparePage.tsx`, `StatusPage.tsx`, `TicketQueuePage.tsx`, `NewTicketPage.tsx`, `TicketPage.tsx`, `ModerationPage.tsx`, `AdminAgentsPage.tsx`, `NotificationsPage.tsx`, `AccountPages.tsx` (`SignedIn`) and `AccountTypePage.tsx`; a visually hidden `role="status"` line in the Moderation, KB editor, revision and compare waiting states
+- **Data:** none; nothing is stored
+- **Tests (planned):** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
+- **Decisions:** Q108, Q130, Q132, Q451, Q573, Q578 (this change next), Q579 (which waiting states get the line), Q580 (what it says and when), Q581 (screen readers, the status lines and motion), Q582 (tests), Q583 (what's left out)
 
 ## How to keep this current
 
