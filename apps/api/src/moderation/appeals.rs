@@ -80,6 +80,8 @@ struct Facts {
     is_public: bool,
     /// For a reply, its ticket's author, status and visibility (AC-009-41 step 3).
     parent: Option<sqlx::types::Json<(String, String, bool)>>,
+    /// Whether a reply is an internal note (AC-006-97). Always false for a ticket.
+    internal: bool,
     content_deleted: bool,
     has_appeal: bool,
     minors: Option<f64>,
@@ -88,7 +90,7 @@ struct Facts {
 
 /// One item's facts, optionally locking its row (AC-009-42). Every value is bound.
 fn facts_sql(kind: Kind, lock: bool) -> String {
-    let (table, alias, key, appeal_match, verdict_match, parent, text, join) = match kind {
+    let (table, alias, key, appeal_match, verdict_match, parent, internal, text, join) = match kind {
         Kind::Ticket => (
             "ticket",
             "t",
@@ -96,6 +98,7 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
             "a.item_kind = 'ticket' AND a.ticket_number = t.number",
             "mv.ticket_number = t.number",
             "NULL::jsonb",
+            "false",
             "jsonb_build_array(t.summary, t.description, t.affected_name, t.affected_role)::text",
             "",
         ),
@@ -106,6 +109,7 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
             "a.item_kind = 'reply' AND a.reply_id = r.id",
             "mv.reply_id = r.id",
             "jsonb_build_array(p.author_subject, p.moderation_status, p.is_public)",
+            "r.internal",
             "r.body",
             "JOIN ticket p ON p.number = r.ticket_number",
         ),
@@ -113,7 +117,7 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
     let deleted = retention::content_deleted_sql(&format!("{alias}.moderation_status"), true);
     format!(
         "SELECT {alias}.author_subject, {alias}.moderation_status, {alias}.is_public, \
-                {parent} AS parent, {deleted} AS content_deleted, \
+                {parent} AS parent, {internal} AS internal, {deleted} AS content_deleted, \
                 EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match}) AS has_appeal, \
                 (SELECT max((mv.scores -> 'categories' ->> '{NOT_APPEALABLE_CATEGORY}')::float8) \
                  FROM moderation_verdict mv WHERE {verdict_match}) AS minors, \
@@ -143,9 +147,14 @@ async fn facts<'e, E: sqlx::PgExecutor<'e>>(
 }
 
 impl Facts {
+    /// The read rule for this item. A note also needs `reads_notes` on its ticket or the caller to have written it,
+    /// so a requester probing ids gets the same `404` as for a reply that doesn't exist (AC-006-99, issue #125).
     fn readable_by(&self, user: &CurrentUser) -> bool {
         can_read(Some(user), &self.author_subject, &self.moderation_status, self.is_public)
             && self.parent.as_ref().is_none_or(|p| can_read(Some(user), &p.0 .0, &p.0 .1, p.0 .2))
+            && (!self.internal
+                || user.is_author(&self.author_subject)
+                || self.parent.as_ref().is_some_and(|p| user.reads_notes(&p.0 .0)))
     }
 
     fn appealability(&self, kind: Kind) -> Appealability {
