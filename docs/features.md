@@ -55,6 +55,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Specced |
+| [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -662,6 +663,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `apps/api/migrations/20261223000001_ticket_reply_author_index.sql`: `ticket_reply_author_created_idx` on `ticket_reply (author_subject, created_at)`, `IF NOT EXISTS` (the same index CHG-051 adds)
 - **Tests (planned):** `tickets/tests/activity.rs` (AC-008-16 to AC-008-18); `lib/bot-activity-api.test.ts` and `pages/BotProfilePage.test.tsx` (AC-008-19, AC-008-20); E2E: `e2e/bots.spec.ts` (AC-008-21)
 - **Decisions:** Q29, Q119, Q147, Q184, Q188, Q218, Q221, Q222, Q244, Q257, Q260, Q290, Q451, Q521 (this change next), Q522 (what it lists and who sees what), Q523 (the section), Q524 (tests), Q525 (what's left out)
+
+## CHG-054: Type and Priority filters on the Ticket Queue
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified)
+- **Change:** `changes/CHG-054-queue-type-and-priority-filters/`
+- **API (planned):** `GET /api/tickets` takes `type` (`incident`, `request`, `problem`, `change`) and `priority` (`P1` to `P4`); each narrows the rows, `total` and counts within the reader's scope
+- **Backend (planned):** `tickets.rs` (`ListQuery`, `parse_list_query`, `list_where`, `fetch_queue`)
+- **Frontend (planned):** `pages/TicketQueuePage.tsx` (the "Type" and "Priority" menus in the menu row above the filter input; `type` and `priority` in the URL), `lib/tickets-api.ts` (`QUEUE_TYPES`, `QUEUE_PRIORITIES`, `fetchTicketQueue`)
+- **Data:** none new
+- **Tests (planned):** `tickets/tests/mod.rs` and `tickets/tests/public.rs` (AC-006-127, AC-006-128); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-129, AC-006-130); E2E: `e2e/ticket-queue.spec.ts` (AC-006-131)
+- **Decisions:** Q113, Q114, Q116, Q191, Q229, Q290, Q430, Q431, Q433, Q437, Q476, Q477, Q479, Q526 (this change next), Q527 (the filters and the API), Q528 (the menus), Q529 (tests), Q530 (what's left out)
 
 ## How to keep this current
 
