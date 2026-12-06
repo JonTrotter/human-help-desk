@@ -152,14 +152,15 @@ pub async fn run_and_log(pool: &PgPool) -> Result<PurgeCounts, sqlx::Error> {
         ),
         Err(e) => tracing::error!(error = %e, "rejected text purge failed"),
     }
-    // Notification read marks past 30 days, off the request path (AC-014-6).
-    match crate::notifications::prune_read(pool).await {
-        Ok(deleted) => tracing::info!(deleted, "notification read prune"),
-        Err(e) => tracing::error!(error = %e, "notification read prune failed"),
-    }
     // Open account deletions waiting more than 7 days (AC-003-48).
     if let Err(e) = crate::account::warn_waiting(pool).await {
         tracing::error!(error = %e, "account deletion check failed");
+    }
+    // Notification read marks past 30 days, off the request path (AC-014-6). Last, so a
+    // large backlog after an outage never delays the deletion check.
+    match crate::notifications::prune_read(pool).await {
+        Ok(deleted) => tracing::info!(deleted, "notification read prune"),
+        Err(e) => tracing::error!(error = %e, "notification read prune failed"),
     }
     result
 }
