@@ -603,7 +603,8 @@ async fn ac_014_4_erased_meanwhile_writes_nothing() {
     .await
 }
 
-/// Captures this thread's log output while the test runs (the test runtime is single-threaded).
+/// Captures this thread's log output while the test runs (the test runtime is single-threaded). `test_tracing` keeps
+/// a parallel test that logs the same callsite with no subscriber from caching it as "never" (#167).
 fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
     let buf = Arc::new(Mutex::new(Vec::new()));
     let writer = buf.clone();
@@ -612,7 +613,7 @@ fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_ansi(false)
         .with_max_level(tracing::Level::INFO)
         .finish();
-    (buf, tracing::subscriber::set_default(sub))
+    (buf, crate::test_tracing::set_default(sub))
 }
 
 struct LogWriter(Arc<Mutex<Vec<u8>>>);
@@ -737,7 +738,8 @@ async fn ac_014_6_migration_replays() {
     with_h(|h| async move {
         sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
         sqlx::raw_sql(MIGRATION).execute(&h.pool).await.unwrap();
-        assert_eq!(h.n_of("SELECT count(*) FROM pg_indexes WHERE indexname IN ('notification_read_read_at_idx', 'ticket_reply_author_created_idx')").await, 2);
+        assert_eq!(h.n_of("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+                    AND indexname IN ('notification_read_read_at_idx', 'ticket_reply_author_created_idx')").await, 2);
     })
     .await
 }
@@ -765,11 +767,92 @@ async fn ac_014_6_prune_deletes_marks_older_than_30_days() {
         let (req, _) = setup(&h).await;
         h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES \
                ('other', 'state', 1, now() - interval '31 days'), ('other', 'state', 2, now() - interval '29 days')").await;
+        // A mark writes only the caller's rows: the old one waits for the hourly run.
         assert_eq!(h.read(&req, &["state:3"]).await.0, StatusCode::OK);
-        assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 1);
-        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES ('x', 'reply', 1, now() - interval '31 days')").await;
         assert_eq!(h.read_all(&req).await.0, StatusCode::OK);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 2);
+        assert_eq!(prune_read(&h.pool).await.unwrap(), 1);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read WHERE read_at < now() - interval '30 days'").await, 0);
         assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 1);
+        // The hourly retention run (AC-009-35) is what calls it.
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES ('x', 'reply', 1, now() - interval '31 days')").await;
+        crate::moderation::retention::run_and_log(&h.pool).await.unwrap();
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 1);
+        assert_eq!(prune_read(&h.pool).await.unwrap(), 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_6_prune_logs_the_count_only() {
+    with_h(|h| async move {
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id, read_at) VALUES \
+               ('secret-subject', 'state', 987654, now() - interval '31 days')").await;
+        let (buf, _guard) = capture_logs();
+        crate::moderation::retention::run_and_log(&h.pool).await.unwrap();
+        let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains("notification read prune"), "{logs}");
+        assert!(logs.contains("deleted=1"), "{logs}");
+        for secret in ["secret-subject", "987654", "state:"] {
+            assert!(!logs.contains(secret), "{secret} in {logs}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_6_prune_works_in_batches_and_concurrent_prunes_delete_each_row_once() {
+    with_h(|h| async move {
+        let n = PRUNE_BATCH * 2 + 7;
+        h.run(&format!(
+            "INSERT INTO notification_read (subject, item_kind, item_id, read_at) \
+              SELECT 'acct-' || (g % 9), 'state', g, now() - interval '31 days' FROM generate_series(1, {n}) g"
+        ))
+        .await;
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id) VALUES ('acct-1', 'reply', 1)").await;
+        let (a, b) = tokio::join!(prune_read(&h.pool), prune_read(&h.pool));
+        assert_eq!(a.unwrap() + b.unwrap(), n as u64);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 1, "only the fresh mark is left");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_6_concurrent_marks_all_succeed_and_old_rows_are_still_pruned() {
+    with_h(|h| async move {
+        let (req, _) = setup(&h).await;
+        let other = h.session("req-2", &["user"]).await;
+        h.ticket("INC0000002", "req-2").await;
+        let mut mine = Vec::new();
+        let mut theirs = Vec::new();
+        for m in 1..=20 {
+            mine.push(format!("state:{}", h.state("INC0000001", "agent-1", m).await));
+            theirs.push(format!("state:{}", h.state("INC0000002", "agent-1", m).await));
+        }
+        // Old marks of many accounts, the rows the old in-request prune made every mark fight over.
+        h.run(
+            "INSERT INTO notification_read (subject, item_kind, item_id, read_at) \
+              SELECT 'old-' || (g % 50), 'reply', g, now() - interval '31 days' FROM generate_series(1, 2000) g",
+        )
+        .await;
+        let mut tasks = Vec::new();
+        for i in 0..20 {
+            let (h2, cookie, id) = if i % 2 == 0 { (h.clone(), req.clone(), mine[i].clone()) } else { (h.clone(), other.clone(), theirs[i].clone()) };
+            tasks.push(tokio::spawn(async move {
+                if i % 4 == 3 { h2.read_all(&cookie).await } else { h2.read(&cookie, &[&id]).await }
+            }));
+        }
+        // A prune running at the same moment doesn't make a mark fail either.
+        let pruned = prune_read(&h.pool).await.unwrap();
+        for t in tasks {
+            let (status, _, body) = t.await.unwrap();
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        let pruned = pruned + prune_read(&h.pool).await.unwrap();
+        assert_eq!(pruned, 2000);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read WHERE read_at < now() - interval '30 days'").await, 0);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read WHERE subject = 'req-1'").await, 10);
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read WHERE subject = 'req-2'").await, 20, "read-all marked all of theirs");
     })
     .await
 }
