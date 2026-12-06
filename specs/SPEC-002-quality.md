@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,8 +13,8 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, per-page document titles, and focus, scroll and an announcement when the page changes, and fixes for real violations axe finds.
-- Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), and offline caching or queued changes.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, per-page document titles, and focus, scroll and an announcement when the page changes, security headers on every response (CHG-066), and fixes for real violations axe finds.
+- Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), offline caching or queued changes, and `Strict-Transport-Security` (the TLS edge's), CSP violation reports and Trusted Types (CHG-066).
 
 ## Acceptance criteria (EARS)
 - **AC-002-1**: The E2E suite shall run against the app at `BASE_URL` (default `http://localhost:8080`). `npm run e2e` in `apps/web` runs it once in Chromium and exits, with a non-zero status if anything fails.
@@ -197,6 +197,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-062 (archived in `changes/archive/CHG-062-page-titles-and-navigation/`): added AC-002-33 to AC-002-37, page titles and page changes, and moved per-page document titles from Scope "Out" to "In".
 - CHG-064 (archived in `changes/archive/CHG-064-unknown-page-status/`): added AC-002-43 to AC-002-46, modified AC-002-10 and AC-002-11, and moved the server-side `404` for unknown SPA paths into the scope.
 - CHG-065 (archived in `changes/archive/CHG-065-search-palette-ticket-badges/`): added AC-002-47 to AC-002-49, the priority chip and the one badge on the palette's ticket options, and modified AC-002-23 and AC-002-25.
+- CHG-066 (archived in `changes/archive/CHG-066-security-headers/`): added AC-002-50 to AC-002-52, security headers on every response, and modified AC-002-45.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -396,8 +397,8 @@ Archived in `changes/archive/CHG-064-unknown-page-status/`. Every path that isn'
 
 **The response (Q588)**
 - **AC-002-45**: When a `GET` or `HEAD` request's path is not `/api`, not under `/api/`, and names no file in the static directory, the server shall answer with the static directory's `index.html` as the body, and:
-  - if the path matches the list (AC-002-44): `200`, with the same headers as before (AC-002-4)
-  - otherwise: `404`, `Content-Type: text/html; charset=utf-8` and `Cache-Control: no-store`, with no `ETag` or `Last-Modified`, and conditional headers (`If-None-Match`, `If-Modified-Since`) ignored, so a `404` is never a `304`
+  - if the path matches the list (AC-002-44): `200`, with the same headers as before CHG-064 (AC-002-4) and AC-002-50's (modified by CHG-066)
+  - otherwise: `404`, `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store` and AC-002-50's headers (modified by CHG-066), with no `ETag` or `Last-Modified`, and conditional headers (`If-None-Match`, `If-Modified-Since`) ignored, so a `404` is never a `304`
 
   The body is the same bytes in both cases, so the SPA starts and shows the Not Found page (AC-002-8) on a `404` exactly as on a `200`. Nothing in a response repeats the request's path or query. `HEAD` answers as `GET` with no body. Real files keep `ServeDir`'s answer, including its redirect for a directory without a trailing slash. Other methods keep their answer (`405` from `ServeDir`). `/api` paths keep AC-002-10's JSON `404`. If `index.html` can't be read, the answer is `ServeFile`'s `404`, for both cases.
 
@@ -492,3 +493,92 @@ flowchart LR
 | AC-002-23, AC-002-25 | `SearchPalette.test.tsx`: CHG-049's `AC-002-23 shows up to 5 per group in order with See all`, `AC-002-23 a deleted ticket shows Ticket text deleted` and `AC-002-25 has no axe violations`, unchanged and passing; `e2e/global-search.spec.ts`: `AC-002-27 signed in, find your own ticket by keyboard`, unchanged and passing |
 
 **Implementation (CHG-065):** `apps/web/src/components/app/SearchPalette.tsx`'s `Option` gains an optional `ticket` (the `QueueItem`), set for each ticket option in place of the old `"<number> · <state>"` detail. A ticket option's second line is `TicketDetail`: a `flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground` row of the number, `PriorityChip` and `StateWithBadge` (imported from `pages/ticket/TicketBadge.tsx`) with `badge={roles !== undefined}`. `PriorityChip` is the queue's, copied, with an `isPriority` guard (an own key of `PRIORITY_LABELS`, so `constructor` or `p3` shows nothing). Its classes are joined as a plain string, not through `cn`: tailwind-merge reads `text-caption` and `text-priority-*` as one `text-*` group and drops the size, which the unit test caught. The queue's own `PriorityChip` in `TicketQueuePage.tsx` has the same `cn` call and so renders without `text-caption` today; it's left for the change that moves both chips into one shared component (Q595), since CHG-063's build edits that file. Tests: `components/app/SearchPalette.test.tsx` (10 new), `e2e/search-palette-badges.spec.ts`.
+
+## Security headers on every response (CHG-066)
+
+Archived in `changes/archive/CHG-066-security-headers/`. The server sent no security headers at all: any site could frame the app, nothing backed React's escaping if a renderer slipped, and the app's origin or full URL could leak in `Referer`. One layer now adds seven fixed headers to every response.
+
+**The headers (Q597)**
+- **AC-002-50**: The server shall send these headers, with exactly these values, on every response it answers, whatever the path, method or status: API JSON (`2xx`, the `401`, `403`, `404`, `405`, `409`, `413`, `415` and `429` errors, AC-001-34's `408` and AC-002-19's panic `500`), the chat's event stream, the data export, redirects (`/api/auth/login`, `/api/auth/callback`), `index.html` with `200` or `404` (AC-002-45), static files (with `200` or `304`), a missing asset's `404`, and `ServeDir`'s `405`:
+
+  | Header | Value |
+  |---|---|
+  | `Content-Security-Policy` | AC-002-51's policy |
+  | `X-Frame-Options` | `DENY` |
+  | `X-Content-Type-Options` | `nosniff` |
+  | `Referrer-Policy` | `same-origin` |
+  | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()` |
+  | `Cross-Origin-Opener-Policy` | `same-origin` |
+  | `Cross-Origin-Resource-Policy` | `same-origin` |
+
+  Each value is a fixed string in the API's code, the same for every request; nothing from the request goes into a header. If a route already set one of these headers, its value is kept and the header isn't repeated (the export's own `X-Content-Type-Options: nosniff`, AC-003-40, stays one header). No other part of any response changes: status, body and every other header stay as they are, and a streamed body isn't buffered. The server sends no `Strict-Transport-Security`: it can't tell whether it's behind TLS, and the TLS edge (PR #72) owns it.
+
+**The policy (Q598)**
+- **AC-002-51**: The `Content-Security-Policy` value shall be exactly:
+
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+
+  It has no `'unsafe-inline'`, no `'unsafe-eval'`, no `data:`, `blob:` or `*` source, no host and no nonce or hash, and no reporting directive. The built SPA shall run under it with no violation: `index.html` keeps no inline script, style or event handler (AC-002-29 already checks the scripts); no code uses `eval` or `new Function`, or loads a script, style, image, font or `fetch` from a `data:` or `blob:` URL or from another origin; inline styles are set only through React's `style` prop, which sets them through the CSSOM and so isn't blocked by `style-src`. Following a link, the sign-in redirect to Keycloak and the sign-out redirect are navigations, and the data export's download (`AccountPages.tsx` makes a `blob:` URL with `URL.createObjectURL` and clicks an `<a download>` to it) is a download; the policy restricts neither (no browser implements `navigate-to`), so it needs no `blob:` source. A later change that needs another source (a third-party script, an image host) widens this value in `security_headers.rs` and says why in its own proposal.
+
+**The suite (Q599)**
+- **AC-002-52** (E2E): The Playwright suite (`e2e/security-headers.spec.ts`), at both viewports, shall:
+  - with `request`, `GET` `/`, `/kb`, `/no-such-page`, the page's own JS bundle (read from `/`'s `<script type="module" src>`), `/theme-init.js`, `/api/health` and `/api/no-such-route`, and see each AC-002-50 header with its exact value on every one, and exactly one `X-Content-Type-Options`
+  - record every `securitypolicyviolation` event on every page (a `page.addInitScript` listener that keeps them in an array the test reads), and see none after:
+    - signed out: loading `/`, `/kb`, `/kb/KB0000001`, `/status`, `/tickets`, the demo ticket found from `/tickets`, `/bots`, a bot's profile from `/bots`, `/legal/privacy`, `/sign-in` and `/no-such-page`; on `/`, opening the search palette and typing "coffee"; switching the theme with the top bar's toggle
+    - signed in as `user`: `/tickets/new`, `/account`, `/settings`, `/notifications`, `/account-type`, and opening "Ask an Agent" and sending one message, waiting for the streamed reply to finish
+    - signed in as `moderator`: `/moderation`, `/kb/new`, `/kb/KB0000001/edit` and `/kb/KB0000001/compare`
+    - signed in as `admin`: `/admin/agents`
+  - serve a page from another origin (`page.route` on `http://framer.test/`) that holds `<iframe src="<BASE_URL>/kb">`, load it, and see that the frame never shows the app: no element of the app's (the Knowledge Base H1, `#root`) is ever found in it
+
+  It adds no axe run: no page changes. The rest of the suite, unchanged, runs under the headers too, so every flow it covers (filing a ticket, replies, the export download, deleting an account, signing in and out) is checked under them. The build runs `e2e/account.spec.ts`'s export-download test under the headers and keeps it passing: it's the check that the `blob:` download still works.
+
+### Delta (MODIFIED)
+- **AC-002-45** (modified): the `200` answer has the same headers as before CHG-064 (AC-002-4) and AC-002-50's; the `404` answer has `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store` and AC-002-50's headers. The rest is unchanged.
+
+### Design
+
+```mermaid
+flowchart LR
+  R[request] --> H[map_response<br/>security_headers::add<br/>outermost]
+  H --> T[TraceLayer]
+  T --> P[catch_panic]
+  P --> O[timeout]
+  O --> X{route}
+  X -- /api --> J[API handler or JSON 404]
+  X -- other --> S[spa::service<br/>file, or index.html 200/404]
+  J -.response.-> H
+  S -.response.-> H
+  H --> C[client: + 7 headers<br/>if not already set]
+```
+
+- **One layer, outermost (Q597).** `with_layers` adds `middleware::map_response(security_headers::add)` after `TraceLayer`, so it sees every response: the routes', `ServeDir`'s, the timeout's `408` and the panic layer's `500`. `map_response` changes only the response's head, so a streamed body (the chat) goes through untouched. Setting a header only when it's missing keeps a route's own value (the export's `nosniff`) and lets a later route set a stricter policy for itself without fighting the layer.
+- **One fixed set for every response.** JSON never renders as a page (`nosniff` and `application/json`), so the HTML policy on it is harmless, and one set is simpler to test and to reason about than a split by path. The values are `const` strings, so no request input reaches a header.
+- **The policy is `'self'` and nothing else (Q598).** The bundle loads only from its own origin, fonts included (`@fontsource` files under `/assets`). `default-src 'none'` closes the directives the app doesn't use (frames, workers, objects, media). `base-uri 'none'` stops an injected `<base>` from moving relative URLs. `form-action 'self'` is safe because every form is handled in JavaScript (`onSubmit` with `preventDefault`) and sign-in starts from a link, not a form. React's `style` prop (the SLA meter's and the bot profile's bars) sets `element.style`, which CSP doesn't restrict. No report endpoint: that would be a new public `POST` route storing browser input, and the E2E sweep is the check instead.
+- **`Referrer-Policy: same-origin`, never `no-referrer`.** State-changing requests must carry `Origin` equal to the app's public URL (ADR 0002, `is_same_origin`). Under `no-referrer`, browsers send `Origin: null` on a `POST`, and every state change would fail with `403`. `same-origin` keeps the full `Referer` and the real `Origin` on the app's own requests and sends nothing to other sites.
+- **`COOP` and `CORP` `same-origin`.** Sign-in is a full-page redirect, not a popup, and no other origin loads the app's files, so isolation costs nothing. They keep another site's window from holding a reference to the app's, and its responses from being read cross-origin.
+- **No HSTS.** The server listens on plain HTTP behind whatever terminates TLS; locally there is no TLS. HSTS belongs at that edge, with PR #72.
+
+### Security
+
+`trust-boundary: false`. No route, field, input, query, session read or stored data is added, and the headers are the same for every request. The change is a set of browser-side controls, so the table covers what each one stops and the risk the change itself adds:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing, Elevation of privilege | Another site frames a signed-in page and tricks a click on "Delete my account", "Make public" or a moderation decision (clickjacking) | `frame-ancestors 'none'` and `X-Frame-Options: DENY` on every response (AC-002-50, AC-002-51) | `main.rs`: `ac_002_50_every_kind_of_response_carries_the_headers`; `security-headers.spec.ts`: `AC-002-52 another site can't frame the app` |
+| Tampering | Text someone wrote, slipping through a renderer, runs as script; an injected `<base>` or form sends data elsewhere | `script-src 'self'` with no `unsafe-inline` or `unsafe-eval`, `base-uri 'none'`, `form-action 'self'`, `object-src` closed by `default-src 'none'` (AC-002-51) | `security_headers.rs`: `ac_002_51_the_policy_is_exactly_the_spec`, `ac_002_51_the_policy_allows_nothing_inline_eval_data_or_foreign` |
+| Information disclosure | A ticket or account URL leaks in `Referer` to a linked site; a browser sniffs a JSON or text response as HTML; another origin reads the app's responses or window | `Referrer-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy` and `Cross-Origin-Opener-Policy` `same-origin` (AC-002-50) | `main.rs`: `ac_002_50_every_kind_of_response_carries_the_headers`; `security-headers.spec.ts`: `AC-002-52 every response carries the headers` |
+| Denial of service | The policy blocks the app's own code, or `Referrer-Policy` strips `Origin` and every state change fails `403` | The policy allows exactly what the bundle loads, checked by a violation sweep across every page and role and by the whole E2E suite running under it; `same-origin`, not `no-referrer` (Design) | `security-headers.spec.ts`: `AC-002-52 no page or flow trips the policy, signed out`, `… as user`, `… as moderator`, `… as admin`; every existing E2E test, unchanged and passing |
+| Repudiation | None: nothing is written or logged differently | No change | None needed |
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-002-50 | `security_headers.rs`: `ac_002_50_add_sets_every_header_on_a_bare_response`, `ac_002_50_add_keeps_a_value_already_set_and_does_not_repeat_it`, `ac_002_50_add_changes_nothing_else`; `main.rs`: `ac_002_50_every_kind_of_response_carries_the_headers`, `ac_002_50_timeouts_and_panics_carry_the_headers`, `ac_002_50_a_route_that_sets_nosniff_keeps_one`, `ac_002_50_status_body_and_cache_headers_are_unchanged` |
+| AC-002-51 | `security_headers.rs`: `ac_002_51_the_policy_is_exactly_the_spec`, `ac_002_51_the_policy_allows_nothing_inline_eval_data_or_foreign`; `theme-init.test.ts`: `AC-002-29 index.html loads it as a classic script before the module`, unchanged and passing; `e2e/account.spec.ts`: `AC-003-53 AC-003-54: /account downloads the account’s data and nobody else’s` (the `blob:` download), unchanged and passing under the headers |
+| AC-002-52 | `e2e/security-headers.spec.ts`: `AC-002-52 every response carries the headers`, `AC-002-52 no page or flow trips the policy, signed out`, `AC-002-52 no page or flow trips the policy, as user`, `AC-002-52 no page or flow trips the policy, as moderator`, `AC-002-52 no page or flow trips the policy, as admin`, `AC-002-52 another site can't frame the app`, at both viewports |
+| AC-002-45 | `main.rs`: `ac_002_45_every_route_gets_index_with_200` and `ac_002_45_unknown_paths_get_index_with_404_and_no_store`, unchanged and passing, and `ac_002_50_every_kind_of_response_carries_the_headers` (both answers) |
+
+`main.rs`'s `ac_002_45_unknown_paths_get_index_with_404_and_no_store` checks that no header echoes the request (no value contains `script` or `set-cookie`); the policy's own `script-src` would trip that, so the test now checks each AC-002-50 header equals its fixed value and applies the echo check to every other header.
+
+**Implementation (CHG-066):** `apps/api/src/security_headers.rs` has `CONTENT_SECURITY_POLICY`, `PERMISSIONS_POLICY`, `HEADERS` (the seven names and fixed values) and `add`, an `axum::middleware::map_response` function that inserts each header the response doesn't already carry. `main.rs`'s `with_layers` adds `middleware::map_response(security_headers::add)` after `TraceLayer`, so it's outermost. `e2e/security-headers.spec.ts` turns off Chromium's `LocalNetworkAccessChecks` for its file: without that, Chromium refuses to let the `http://framer.test/` page frame `localhost` before the request is sent, and the framing test would pass without the headers; with it off, the app answers and the browser blocks the frame with `ERR_BLOCKED_BY_RESPONSE`, which the test checks. Tests: `security_headers.rs` (5), `main.rs` (4 new), `e2e/security-headers.spec.ts` (6 per viewport).
