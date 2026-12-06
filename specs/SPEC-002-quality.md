@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q585, Q586, Q587, Q588, Q589, Q590]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,8 +13,8 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, and fixes for real violations axe finds.
-- Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), a server-side `404` status for unknown SPA paths, per-page document titles, and offline caching or queued changes.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, and fixes for real violations axe finds.
+- Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), per-page document titles, and offline caching or queued changes.
 
 ## Acceptance criteria (EARS)
 - **AC-002-1**: The E2E suite shall run against the app at `BASE_URL` (default `http://localhost:8080`). `npm run e2e` in `apps/web` runs it once in Chromium and exits, with a non-zero status if anything fails.
@@ -58,12 +58,12 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 - **AC-002-18**: When an `online` event fires after the banner was shown, the app shell shall replace the banner's text with "You're back online." for 5 seconds, then empty the region. A further `offline` event in those 5 seconds shows the offline text again and cancels the timer. The listeners and timer are removed when the shell unmounts.
 
 **API**
-- **AC-002-10**: If a request's path is `/api` or starts with `/api/` and matches no API route, then the API shall return `404` with the JSON error body `{ "error": "No API route matches this path. Check the path." }` and `Cache-Control: no-store`, instead of the SPA's `index.html`. Every other unknown path still gets `index.html` with `200` (AC-002-4), and the SPA shows the Not Found page.
+- **AC-002-10**: If a request's path is `/api` or starts with `/api/` and matches no API route, then the API shall return `404` with the JSON error body `{ "error": "No API route matches this path. Check the path." }` and `Cache-Control: no-store`, instead of the SPA's `index.html`. Every other path that isn't a file gets `index.html`: with `200` when it matches a route in `config/spa-routes.json` (AC-002-4, AC-002-44), and with `404` otherwise (AC-002-45); the SPA shows the Not Found page for the second. (Modified by CHG-064.)
 - **AC-002-19**: If a handler panics while handling a request, then the API shall return `500` with the JSON error body `{ "error": "Something went wrong on our side. Try again in a minute." }` and `Cache-Control: no-store`, and log the panic as an error with the request's method and path. The response never includes the panic's message or a backtrace. The server keeps serving: the next request on the same router succeeds. A panic after a streamed response has started (chat's SSE) can't change its status and is out of scope.
 
 **End to end and accessibility**
 - **AC-002-11** (E2E): The Playwright suite shall, at both viewports:
-  - load `/built-by-bots` and `/no-such-page/at-all` directly, get `200` from the server, and see the H1 "Page not found" with no nav item marked current
+  - load `/built-by-bots` and `/no-such-page/at-all` directly, get `404` from the server (modified by CHG-064), and see the H1 "Page not found" with no nav item marked current
   - follow "Back to Home" and land on Home
   - check that the nav (the sidebar on desktop, the opened drawer on mobile) has a Bot Directory link and no Built by Bots link
   - request `GET /api/no-such-route` and get `404` with a JSON body that has an `error` string
@@ -194,6 +194,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-049 (archived in `changes/archive/CHG-049-global-search/`): added AC-002-22 to AC-002-27, and the top bar's global search to the scope.
 - CHG-055 (archived in `changes/archive/CHG-055-theme-toggle/`): added AC-002-28 to AC-002-32, the theme toggle.
 - CHG-057 (archived in `changes/archive/CHG-057-account-menu-and-settings/`): modified AC-002-28 (`themeChoice` and `setThemeChoice`, the Settings page's three-way choice).
+- CHG-064 (archived in `changes/archive/CHG-064-unknown-page-status/`): added AC-002-43 to AC-002-46, modified AC-002-10 and AC-002-11, and moved the server-side `404` for unknown SPA paths into the scope.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -255,3 +256,50 @@ Archived in `changes/archive/CHG-057-account-menu-and-settings/`.
   `setTheme`, the toggle's switch, is unchanged: choosing the system's own theme there still clears the choice, so pressing the toggle on a pinned "Light" that matches the system makes it follow the system again, which the Settings page then shows as "Match my device". The stored values, the key, the literal-only `data-theme`, the storage-failure handling, the `storage` event and the pre-paint script are unchanged. The Privacy Policy's bullet ("…until you switch back to your device's setting") stays true, so AC-011-5 is unchanged.
 
 Tests: `lib/theme.test.ts`: the existing AC-002-28 tests, unchanged, plus `AC-002-28 themeChoice is system with no choice and the choice otherwise`, `AC-002-28 themeChoice ignores any other stored value`, `AC-002-28 setThemeChoice system clears the key and data-theme`, `AC-002-28 setThemeChoice pins a theme that matches the system`, `AC-002-28 setThemeChoice writes only the two literals`, `AC-002-28 setThemeChoice with storage that throws still applies for the visit`, `AC-002-28 setThemeChoice notifies subscribers`. The Settings page uses them (AC-003-67).
+
+## A real 404 for unknown pages (CHG-064)
+
+Archived in `changes/archive/CHG-064-unknown-page-status/`. Every path that isn't an API route or a file used to get `index.html` with `200`, a "soft 404" that crawlers, link checkers and monitors read as a real page. The server now knows the SPA's route patterns and answers `404` for the rest, with the same body.
+
+**The route list (Q586)**
+- **AC-002-43**: The SPA's route patterns shall live in `config/spa-routes.json`, a JSON object `{ "routes": [ … ] }` whose array holds every `path` in `App.tsx`'s `ROUTES` table, once each, written exactly as in `ROUTES` (`/kb/:number/revisions/:rev`), and nothing else (not the `path="*"` Not Found route). The API embeds the file at compile time (`include_str!`, as `config/llm.json` and `config/status-services.json` are) and checks it when the router is built: a pattern that doesn't start with `/`, holds an empty segment, a `*`, a `?` or a segment that is only `:`, or appears twice, fails startup with a message naming the pattern. A web unit test reads both files and fails, naming the missing or extra patterns, unless the JSON's set of patterns equals the set of `path: '…'` strings in `App.tsx`'s `ROUTES`. Adding a page means adding its pattern to both, or the build fails.
+
+**Matching (Q587)**
+- **AC-002-44**: A request path shall match the list exactly when React Router 7's `matchRoutes` (with no basename) would match it to a `ROUTES` entry, which is when it would not render the Not Found page:
+  - the query string and fragment are ignored
+  - any number of trailing slashes is ignored (`/kb/` and `/kb//` are `/kb`; `/` and `//` are Home)
+  - the path is split on `/` and each segment is percent-decoded (`%6Bb` is `kb`); if any segment isn't valid percent-encoded UTF-8, every segment is matched undecoded, as React Router does
+  - a static segment matches ignoring ASCII case (`/KB`, `/Tickets/New`)
+  - a parameter (`:number`, `:rev`, `:handle`) matches any one non-empty segment; its value is never checked against a format, a list or the database
+  - an empty segment inside the path (`/kb//edit`) or a segment count that differs from every pattern matches nothing
+
+  So `/kb/not-a-number`, `/tickets/INC123` and `/bots/no-such-bot` match (the page shows its own "not found" card, with `200`), and `/kb/KB0000001/history`, `/ticket`, `/built-by-bots` and `/assets/index-old.js` don't.
+
+**The response (Q588)**
+- **AC-002-45**: When a `GET` or `HEAD` request's path is not `/api`, not under `/api/`, and names no file in the static directory, the server shall answer with the static directory's `index.html` as the body, and:
+  - if the path matches the list (AC-002-44): `200`, with the same headers as before (AC-002-4)
+  - otherwise: `404`, `Content-Type: text/html; charset=utf-8` and `Cache-Control: no-store`, with no `ETag` or `Last-Modified`, and conditional headers (`If-None-Match`, `If-Modified-Since`) ignored, so a `404` is never a `304`
+
+  The body is the same bytes in both cases, so the SPA starts and shows the Not Found page (AC-002-8) on a `404` exactly as on a `200`. Nothing in a response repeats the request's path or query. `HEAD` answers as `GET` with no body. Real files keep `ServeDir`'s answer, including its redirect for a directory without a trailing slash. Other methods keep their answer (`405` from `ServeDir`). `/api` paths keep AC-002-10's JSON `404`. If `index.html` can't be read, the answer is `ServeFile`'s `404`, for both cases.
+
+**The suite (Q589)**
+- **AC-002-46** (E2E): The Playwright suite (`e2e/unknown-page-status.spec.ts`), at both viewports, shall load each path below with `page.goto` and check the status, and that the H1 "Page not found" shows exactly when the status is `404`:
+  - `200` and no "Page not found": `/`, `/kb`, `/kb/KB0000001`, `/status`, `/tickets`, `/bots`, `/bots/no-such-bot` ("Bot not found"), `/kb/not-a-number` ("Article not found"), `/legal/privacy`, `/sign-in`, `/KB` and `/kb/` (case and trailing slash)
+  - `404` and "Page not found": `/no-such-page/at-all`, `/kb/KB0000001/history`, `/ticket`, `/kb//edit`
+  - and, with `request`: `GET /no-such-page` has `Cache-Control: no-store` and a `text/html` body that is the same as `GET /`'s; `HEAD /no-such-page` is `404` and `HEAD /kb` is `200`; `GET /assets/no-such-file.js` is `404`; `GET /api/no-such-route` is still AC-002-10's JSON `404`
+
+  It adds no axe run: the page is unchanged, and AC-002-12 already runs axe on `/no-such-page/at-all`, which now arrives with a `404`.
+
+**Design notes:** one list in `config/` (already copied into the API's Docker build and test stages), kept equal to `App.tsx` by a web unit test that reads `App.tsx` as text. The matcher mirrors React Router rather than guessing, because a `404` on a page the SPA renders would make a crawler drop it; the web test runs React Router's own `matchRoutes` over the same case table as the Rust tests (`apps/api/src/spa_cases.json`). Parameters are never looked up, so the status never reveals whether a private ticket exists (Q587). Out (Q590): checking parameter formats, `404` for content that doesn't exist, `410 Gone`, a plain-text body for missing assets, canonical redirects, `noindex`/`robots.txt`/sitemap, generating the list at build time, SSR, and the Vite dev server (it keeps answering `200`).
+
+**Security:** `trust-boundary: false`. The path is attacker-controlled but only picks a status: the body is the static `index.html` and no header carries the path (`ac_002_45_unknown_paths_get_index_with_404_and_no_store`); parameters are never checked, so nothing is disclosed (`ac_002_44_parameter_values_are_never_checked`); matching is linear in the path's segments with no regex, and `404`s are `no-store` (`ac_002_44_empty_inner_segments_and_extra_segments_match_nothing`).
+
+| AC | Tests |
+|---|---|
+| AC-002-43 | `spa.rs`: `ac_002_43_the_route_list_loads_with_no_duplicates_or_bad_patterns`, `ac_002_43_a_bad_pattern_is_refused_with_its_name`, `ac_002_43_the_committed_list_builds_the_service`; `spa-routes.test.ts`: `AC-002-43 config/spa-routes.json lists exactly the paths in App.tsx's ROUTES`, `AC-002-43 the App.tsx reader finds at least 20 paths` |
+| AC-002-44 | `spa.rs`: `ac_002_44_query_and_fragment_are_ignored`, `ac_002_44_static_segments_ignore_ascii_case`, `ac_002_44_trailing_slashes_are_ignored`, `ac_002_44_a_parameter_is_one_non_empty_segment`, `ac_002_44_segments_are_percent_decoded_like_react_router`, `ac_002_44_bad_encoding_matches_undecoded`, `ac_002_44_parameter_values_are_never_checked`, `ac_002_44_empty_inner_segments_and_extra_segments_match_nothing`, `ac_002_44_percent_decode_follows_decode_uri_component`; `spa-routes.test.ts`: `AC-002-44 React Router matches the same cases as the API` |
+| AC-002-45 | `main.rs`: `ac_002_45_every_route_gets_index_with_200`, `ac_002_45_unknown_paths_get_index_with_404_and_no_store`, `ac_002_45_a_conditional_get_on_an_unknown_path_is_still_404`, `ac_002_45_head_answers_like_get`, `ac_002_45_static_files_are_unchanged_and_missing_ones_are_404`, `ac_002_45_other_methods_are_unchanged`; `spa_deep_links_return_index_with_200`, unchanged |
+| AC-002-46 | `e2e/unknown-page-status.spec.ts`: `AC-002-46 pages and their own not-found cards answer 200`, `AC-002-46 unknown paths answer 404 and show Page not found`, `AC-002-46 the 404 is no-store and has the same body as Home`, `AC-002-46 HEAD, a missing asset and an unknown API path`, at both viewports |
+| AC-002-10, AC-002-11 | `main.rs`: `ac_002_10_other_unknown_paths_get_index_not_json` (reworked from `ac_002_10_other_unknown_paths_still_get_index_with_200`), the other `ac_002_10_*` tests unchanged; `e2e/not-found.spec.ts`: `AC-002-11: ${path} loads with 404 and shows the Not Found page with no nav item current` |
+
+**Implementation (CHG-064):** `apps/api/src/spa.rs` has `ROUTES_JSON` (`include_str!` of `config/spa-routes.json`), `Routes::load` (checks each pattern and names a bad one), `Routes::matches` (strips the query, fragment and trailing slashes, splits, decodes every segment as `decodeURIComponent` does or none, then compares each pattern of the same length: a parameter is any non-empty segment, a static one ignores ASCII case) and `service(static_dir)`: `ServeDir` with an axum `Router` fallback that serves `index.html` through `ServeFile` behind a `set_status` middleware. For a path that doesn't match, the middleware drops the conditional and `Range` headers before `ServeFile` sees them, then turns a `200` into a `404` with `no-store`, `text/html; charset=utf-8` and no `ETag`, `Last-Modified` or `Accept-Ranges`; any other answer (no `index.html`) passes through. `main` loads the list before binding the port, and logs and exits on a bad pattern. `apps/web/src/test/spa-routes.test.ts` checks the list against `App.tsx` and React Router.
