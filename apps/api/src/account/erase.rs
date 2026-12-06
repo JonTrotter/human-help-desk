@@ -35,7 +35,12 @@ const STEPS: &[(&str, &str)] = &[
     ("moderation_appeal.purged",
      "UPDATE moderation_appeal SET reason = '', reason_purged_at = now() \
       WHERE author_subject = $1 AND reason_purged_at IS NULL"),
+    // Unpublished tickets and replies go, with what cascades from them.
+    ("ticket_reply.deleted", "DELETE FROM ticket_reply WHERE author_subject = $1 AND moderation_status IN ('pending', 'held')"),
+    ("ticket.deleted", "DELETE FROM ticket WHERE author_subject = $1 AND moderation_status IN ('pending', 'held')"),
     // The original text of Moderator edits of the account's content goes at once (AC-003-45 as modified by CHG-061).
+    // It runs after the deletes: an edit that commits while they run has published its item, so the delete skips it
+    // and this step, reading a fresh snapshot, still sees and clears its original. Before the author is anonymized.
     ("moderation_edit.purged",
      "UPDATE moderation_edit e SET original_purged_at = now(), \
         original_summary = CASE WHEN e.item_kind = 'ticket' THEN '' END, \
@@ -44,9 +49,6 @@ const STEPS: &[(&str, &str)] = &[
       WHERE e.original_purged_at IS NULL AND \
       ((e.item_kind = 'ticket' AND EXISTS (SELECT 1 FROM ticket t WHERE t.number = e.ticket_number AND t.author_subject = $1)) \
        OR (e.item_kind = 'reply' AND EXISTS (SELECT 1 FROM ticket_reply r WHERE r.id = e.reply_id AND r.author_subject = $1)))"),
-    // Unpublished tickets and replies go, with what cascades from them.
-    ("ticket_reply.deleted", "DELETE FROM ticket_reply WHERE author_subject = $1 AND moderation_status IN ('pending', 'held')"),
-    ("ticket.deleted", "DELETE FROM ticket WHERE author_subject = $1 AND moderation_status IN ('pending', 'held')"),
     // Rejected text is purged now, whatever its age, exactly as CHG-026's purge does (AC-009-36).
     ("ticket.purged",
      "UPDATE ticket SET summary = '', description = '', affected_name = '', affected_role = '', \

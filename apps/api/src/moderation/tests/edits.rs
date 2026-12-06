@@ -411,6 +411,32 @@ async fn ac_009_77_who_gets_the_reason_and_original() {
     .await
 }
 
+#[tokio::test]
+async fn ac_009_77_a_ticket_author_gets_no_reason_or_original_for_someone_elses_reply() {
+    with_h(|h| async move {
+        let (u, m, _) = three(&h).await;
+        let agent = h.session("a1", "Agent", &["employee"]).await;
+        let n = held(&h, &u).await;
+        h.decide(&m, "ticket", &n, &json!({ "decision": "approve" })).await;
+        let r = h.reply(&agent, &n, "spicy-hold ring me on 555-0100").await;
+        h.run().await;
+        let (s, _, b) = h.edit(&m, "reply", &r.to_string(), &json!({ "body": "spicy-hold ring me on [removed]", "reason": "personal_data" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let edit_for = |t: &Value| t["replies"].as_array().unwrap().iter().find(|x| x["id"] == json!(r)).unwrap()["moderatorEdit"].clone();
+        // The ticket's author isn't the reply's author: the edit's time only.
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        let e = edit_for(&t);
+        assert!(e["editedAt"].is_string());
+        assert_eq!((e["reason"].clone(), e["original"].clone()), (Value::Null, Value::Null));
+        assert!(!t.to_string().contains("555-0100"), "{t}");
+        // The reply's author gets the reason and the original.
+        let e = edit_for(&h.ticket_detail_any(Some(&agent), &n).await);
+        assert_eq!(e["reason"], json!("personal_data"));
+        assert_eq!(e["original"]["body"], json!("spicy-hold ring me on 555-0100"));
+    })
+    .await
+}
+
 impl H {
     async fn ticket_detail_any(&self, cookie: Option<&str>, number: &str) -> Value {
         let (s, _, b) = self.get(cookie, &format!("/api/tickets/{number}")).await;
