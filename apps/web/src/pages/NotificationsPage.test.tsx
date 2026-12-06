@@ -11,8 +11,11 @@ const json = (body: unknown, status = 200) =>
 const ME = { name: 'Ada', email: 'ada@hhd.local', roles: ['user'] }
 const AT = '2026-12-06T10:30:00Z'
 
-const STATE: NotificationItem = { id: 'state:2', kind: 'state', ticketNumber: 'INC0000123', at: AT, unread: true, toState: 'in_progress' }
-const REPLY: NotificationItem = { id: 'reply:5', kind: 'reply', ticketNumber: 'INC0000123', at: AT, unread: false }
+const STATE: NotificationItem = { id: 'state:2', kind: 'state', ticketNumber: 'INC0000123', at: AT, unread: true, toState: 'in_progress', assigned: false }
+const REPLY: NotificationItem = { id: 'reply:5', kind: 'reply', ticketNumber: 'INC0000123', at: AT, unread: false, assigned: false }
+const HELD_STATE: NotificationItem = { ...STATE, id: 'state:7', ticketNumber: 'INC0000456', assigned: true, by: 'requester', toState: 'resolved' }
+const HELD_REPLY: NotificationItem = { ...REPLY, id: 'reply:8', ticketNumber: 'INC0000456', unread: true, assigned: true, by: 'requester' }
+const TAKE_OVER: NotificationItem = { id: 'assignment:9', kind: 'assignment', ticketNumber: 'INC0000789', at: AT, unread: true, assigned: false }
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>
 
@@ -84,6 +87,7 @@ describe('NotificationsPage', () => {
       unread: false,
       decision,
       itemKind,
+      assigned: false,
     })
     stub(() =>
       list([
@@ -282,9 +286,83 @@ describe('NotificationsPage', () => {
     window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, changed)
   })
 
+  it('AC-014-15 every assignee and assignment sentence', async () => {
+    stub(() =>
+      list([
+        HELD_STATE,
+        { ...HELD_STATE, id: 'state:10', by: 'agent', toState: 'in_progress' },
+        HELD_REPLY,
+        { ...HELD_REPLY, id: 'reply:11', by: 'agent' },
+        TAKE_OVER,
+      ]),
+    )
+    renderPage()
+    const ul = await screen.findByRole('list', { name: 'Notifications' })
+    expect(within(ul).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'The requester changed INC0000456 to Resolved. It’s assigned to you.',
+      'Another Agent changed INC0000456 to In Progress. It’s assigned to you.',
+      'The requester replied to INC0000456. It’s assigned to you.',
+      'Another Agent replied to INC0000456. It’s assigned to you.',
+      'Another Agent took over INC0000789 from you.',
+    ])
+    expect(within(ul).getByText('INC0000789')).toHaveClass('text-mono')
+    expect(within(ul).getAllByRole('link')[4]).toHaveAttribute('href', '/tickets/INC0000789')
+  })
+
+  it('AC-014-15 the assignment icon', async () => {
+    stub(() => list([TAKE_OVER, HELD_REPLY]))
+    renderPage()
+    const items = within(await screen.findByRole('list', { name: 'Notifications' })).getAllByRole('listitem')
+    const take = items[0].querySelector('svg')
+    expect(take).toHaveClass('lucide-user-minus')
+    expect(take).toHaveAttribute('aria-hidden')
+    expect(items[1].querySelector('svg')).toHaveClass('lucide-message-square')
+  })
+
+  it('AC-014-15 an unknown kind falls back', async () => {
+    const odd = [
+      { ...TAKE_OVER, id: 'escalation:1', kind: 'escalation' },
+      { ...HELD_REPLY, id: 'reply:12', by: 'robot' },
+    ] as unknown as NotificationItem[]
+    stub(() => list(odd))
+    renderPage()
+    const ul = await screen.findByRole('list', { name: 'Notifications' })
+    expect(within(ul).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'Something happened on INC0000789.',
+      'Something happened on INC0000456.',
+    ])
+    for (const li of within(ul).getAllByRole('listitem')) expect(li.querySelector('svg')).toHaveClass('lucide-bell')
+  })
+
+  it('AC-014-15 the empty state mentions assigned tickets', async () => {
+    stub(() => list([]))
+    renderPage()
+    expect(
+      await screen.findByText(
+        'When an Agent replies to your ticket or changes its state, a Moderator decides on something you wrote, or something happens on a ticket assigned to you, it shows up here.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('AC-014-15 has no axe violations with assignee items', async () => {
+    for (const dark of [false, true]) {
+      for (const width of [390, 1440]) {
+        document.documentElement.classList.toggle('dark', dark)
+        vi.stubGlobal('innerWidth', width)
+        stub(() => list([HELD_REPLY, HELD_STATE, TAKE_OVER, REPLY]))
+        const view = renderPage()
+        await screen.findByRole('list', { name: 'Notifications' })
+        expect(await axe(view.container), `dark=${dark} width=${width}`).toHaveNoViolations()
+        view.unmount()
+      }
+    }
+    document.documentElement.classList.remove('dark')
+  })
+
   it('AC-014-9 has no axe violations', async () => {
     const cases: [string, Handler][] = [
       ['unread and read', () => list([STATE, REPLY])],
+      ['assignee items', () => list([HELD_REPLY, HELD_STATE, TAKE_OVER])],
       ['empty', () => list([])],
       ['error', () => json({ error: 'x' }, 500)],
     ]

@@ -495,3 +495,8 @@ flowchart LR
 - **AC-003-41** (modified): the export adds `ticketAssignmentChanges`, the assignment changes the account made (`ticketNumber`, `action`, `at`), and `assignedTickets`, the numbers of the tickets assigned to it now. `notIncluded`'s line becomes "Other people's replies, edits, state changes and assignee changes, even on your own tickets and articles. Read them on the site."
 - **AC-003-45** (modified): erasure, in order: locks the tickets assigned to the account (`SELECT … FOR UPDATE`, by number, so a concurrent take that wins a row lock first is seen and that ticket is skipped); inserts a `release` change with actor `system:deleted`, name `''` and time `greatest(clock_timestamp(), <that ticket's latest assignment change time>)` on every ticket assigned to the account; clears those tickets' assignee; and sets `actor_subject` to `system:deleted` and `actor_name` to `''` on the account's assignment changes. Each ticket's history keeps its shape and ends unassigned.
 - **AC-003-46** (modified): an assignment change's `actorName` is `null` for a `system:deleted` actor, for every reader.
+
+## Modified by CHG-058
+
+- **AC-003-41** (modified): `notIncluded`'s notifications line becomes "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site." `ticketAssignmentChanges` stays the changes the account made, without `from_subject`: who held a ticket before you took it over is someone else's data.
+- **AC-003-45** (modified): erasure also sets `from_subject` to `system:deleted` wherever it's the account's subject, after the CHG-056 steps. Each row keeps its shape, and the erased account's `assignment` items go with its feed.

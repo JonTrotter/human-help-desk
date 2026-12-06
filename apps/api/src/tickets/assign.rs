@@ -301,8 +301,8 @@ async fn write(pool: &PgPool, number: &str, user: &CurrentUser, body: &AssignBod
         .execute(&mut *tx)
         .await?;
     let change = sqlx::query_as::<_, AssignmentChangeDto>(
-        "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at) \
-         VALUES ($1, $2, $3, $4, $5::timestamptz) \
+        "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at, from_subject) \
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6) \
          RETURNING id, action, actor_name, \
                    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS at",
     )
@@ -311,6 +311,9 @@ async fn write(pool: &PgPool, number: &str, user: &CurrentUser, body: &AssignBod
     .bind(&user.subject)
     .bind(&user.name)
     .bind(&at)
+    // AC-006-134 as modified by CHG-058: a take stores who held the ticket, read under the row lock; a release
+    // stores no one.
+    .bind(if body.action == "take" { t.assignee_subject.as_deref() } else { None })
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;

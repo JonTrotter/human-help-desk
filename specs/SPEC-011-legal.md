@@ -260,3 +260,13 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
   - in the deletion statement: "Tickets assigned to you are unassigned at once."
 
   The `updated` date moves to the build's date.
+
+## Modified by CHG-058
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in the notifications statement, after its first sentence: "If a ticket is assigned to you, you also see when the requester or another Agent replies to it or changes its state, and when another Agent takes it over from you."
+  - in CHG-056's assignment visibility statement, at its end: "If you take over a ticket from another Agent, they're told that an Agent took it over, never who."
+  - in "We also store what you write and when": CHG-056's "…and when you assign a ticket to yourself or unassign it" gains "(if you take one over, we also store which account held it before)"
+  - in the deletion statement, after CHG-056's sentence: "Records of tickets taken over from you no longer point to your account."
+
+  "Notifications: only you. They say what happened and to which ticket, never who did it." stays true and unchanged. The `updated` date moves to the build's date.

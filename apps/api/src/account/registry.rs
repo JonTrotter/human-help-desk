@@ -28,7 +28,7 @@ const fn col(table: &'static str, column: &'static str, exported: bool, erase: E
     SubjectColumn { table, column, exported, erase }
 }
 
-pub const SUBJECT_COLUMNS: [SubjectColumn; 23] = [
+pub const SUBJECT_COLUMNS: [SubjectColumn; 24] = [
     col("auth_session", "subject", true, Erase::Delete),
     col("account_type", "subject", true, Erase::Delete),
     col("account_type_change", "subject", true, Erase::Keep),
@@ -58,4 +58,7 @@ pub const SUBJECT_COLUMNS: [SubjectColumn; 23] = [
     // erasure releases the tickets and anonymizes the changes.
     col("ticket", "assignee_subject", true, Erase::Nullify),
     col("ticket_assignment_change", "actor_subject", true, Erase::Anonymize),
+    // CHG-058 (AC-003-41, AC-003-45 as modified): who held a ticket before it was taken over isn't exported (it's
+    // the taker's record) and is anonymized on erasure.
+    col("ticket_assignment_change", "from_subject", false, Erase::Anonymize),
 ];
