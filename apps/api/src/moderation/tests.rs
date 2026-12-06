@@ -444,6 +444,10 @@ async fn ac_009_5_status_never_changes_ticket_fields() {
             v.as_object_mut().unwrap().remove("moderation");
             // Approval also makes it public (AC-009-27); no other field changes.
             v.as_object_mut().unwrap().remove("isPublic");
+            // The SLA clock ticks on its own between the two reads (#147); moderation can't change it.
+            if let Some(sla) = v.get_mut("sla").and_then(|s| s.as_object_mut()) {
+                sla.remove("elapsedSeconds");
+            }
         }
         assert_eq!(before, after);
     })
