@@ -152,6 +152,31 @@ pub struct Auth {
     provider: RwLock<Option<Arc<Provider>>>,
 }
 
+// The two session lookups (#241). Each is a whole `&'static str` literal, so nothing can be interpolated into
+// either and both read the same at review time. They differ only in the statement: the first refreshes
+// `last_seen_at` (every request), the second reads without touching it (the unread count, AC-002-58). The `WHERE`
+// predicate (the session's hash, then the absolute and idle limits, AC-003-6) and the column list are copied, not
+// shared, and `ac_002_58_session_lookups_share_one_predicate_and_column_list` fails if the copies drift. Binds: $1
+// the ID's hash, $2 the absolute limit, $3 the idle limit, $4 the recent sign-in window.
+const SESSION_LOOKUP_TOUCH: &str = "UPDATE auth_session s SET last_seen_at = now() \
+    WHERE s.id_hash = $1 \
+    AND s.created_at > now() - make_interval(secs => $2) \
+    AND s.last_seen_at > now() - make_interval(secs => $3) \
+    RETURNING s.subject, s.name, s.email, s.roles, \
+    (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+    EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
+    coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
+    to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
+const SESSION_LOOKUP_READ: &str = "SELECT s.subject, s.name, s.email, s.roles, \
+    (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+    EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
+    coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
+    to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') \
+    FROM auth_session s \
+    WHERE s.id_hash = $1 \
+    AND s.created_at > now() - make_interval(secs => $2) \
+    AND s.last_seen_at > now() - make_interval(secs => $3)";
+
 impl Auth {
     pub fn new(settings: Option<OidcSettings>, pool: PgPool) -> Self {
         Self::build(settings, Some(pool))
@@ -242,20 +267,8 @@ impl Auth {
         // (AC-003-30).
         // So is the revocation (AC-003-56).
         type Row = (String, String, String, Vec<String>, Option<String>, bool, bool, Option<String>);
-        const COLUMNS: &str = "s.subject, s.name, s.email, s.roles, \
-                       (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
-                       EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
-                       coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
-                       to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
-        const LIVE: &str = "s.id_hash = $1 \
-               AND s.created_at > now() - make_interval(secs => $2) \
-               AND s.last_seen_at > now() - make_interval(secs => $3)";
-        let sql = if touch {
-            format!("UPDATE auth_session s SET last_seen_at = now() WHERE {LIVE} RETURNING {COLUMNS}")
-        } else {
-            format!("SELECT {COLUMNS} FROM auth_session s WHERE {LIVE}")
-        };
-        let row: Option<Row> = sqlx::query_as(&sql)
+        let sql = if touch { SESSION_LOOKUP_TOUCH } else { SESSION_LOOKUP_READ };
+        let row: Option<Row> = sqlx::query_as(sql)
             .bind(hash(session_id))
             .bind(SESSION_ABSOLUTE_SECS as f64)
             .bind(SESSION_IDLE_SECS as f64)
