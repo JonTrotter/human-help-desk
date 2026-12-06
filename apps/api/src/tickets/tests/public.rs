@@ -452,7 +452,7 @@ async fn ac_006_85_visibility_filters_rows_total_and_counts() {
         );
         assert_eq!(
             h.list(Some(&ada), "?visibility=public&visibility=public").await.2["error"],
-            "Send each of tab, q, page, mine and visibility at most once."
+            "Send each of tab, q, page, mine, visibility and sort at most once."
         );
     })
     .await
@@ -893,6 +893,233 @@ async fn ac_006_94_signed_out_items_are_all_published() {
             }
         }
         assert!(seen > 0);
+    })
+    .await
+}
+
+// ---- AC-006-105, AC-006-106 (CHG-046) ----
+
+impl H {
+    async fn set_priority(&self, number: &str, priority: &str) {
+        sqlx::query("UPDATE ticket SET priority = $2 WHERE number = $1")
+            .bind(number)
+            .bind(priority)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn set_created(&self, number: &str, minutes_ago: i32) {
+        sqlx::query("UPDATE ticket SET created_at = date_trunc('minute', now()) - make_interval(mins => $2) WHERE number = $1")
+            .bind(number)
+            .bind(minutes_ago)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn ac_006_105_each_sort_orders_rows_with_number_breaking_ties() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let moderator = h.session("m1", "Mod", &["moderator"]).await;
+        // (priority, minutes ago). b and c share a created time, and c and d share a priority.
+        let a = h.file(&ada, "Ticket a", "new", 0).await;
+        let b = h.file(&ada, "Ticket b", "new", 0).await;
+        let c = h.file(&ada, "Ticket c", "new", 0).await;
+        let d = h.file(&ada, "Ticket d", "new", 0).await;
+        for (n, p, m) in [(&a, "P4", 40), (&b, "P2", 30), (&c, "P1", 30), (&d, "P1", 10)] {
+            h.set_priority(n, p).await;
+            h.set_created(n, m).await;
+        }
+        // Numbers are increasing in filing order, so b < c breaks the created-time tie.
+        assert!(b < c);
+        for cookie in [&ada, &moderator] {
+            for (query, expected) in [
+                ("?tab=all", vec![&d, &c, &b, &a]),
+                ("?tab=all&sort=newest", vec![&d, &c, &b, &a]),
+                ("?tab=all&sort=oldest", vec![&a, &b, &c, &d]),
+                ("?tab=all&sort=priority", vec![&d, &c, &b, &a]),
+            ] {
+                let (status, headers, body) = h.list(Some(cookie), query).await;
+                assert_eq!(status, StatusCode::OK, "{query}: {body}");
+                assert_private(&headers);
+                let expected: Vec<String> = expected.into_iter().cloned().collect();
+                assert_eq!(numbers(&body), expected, "{query}");
+                assert_eq!(body["pageSize"], PAGE_SIZE, "{query}");
+            }
+        }
+        // Priority puts P1 first, newest first within it, then number. c and d now tie on both.
+        h.set_created(&d, 30).await;
+        let (_, _, body) = h.list(Some(&moderator), "?tab=all&sort=priority").await;
+        assert_eq!(numbers(&body), [d.clone(), c.clone(), b.clone(), a.clone()], "a P1 tie is broken by number, descending");
+        h.set_priority(&a, "P1").await;
+        h.set_created(&a, 5).await;
+        let (_, _, body) = h.list(Some(&moderator), "?tab=all&sort=priority").await;
+        assert_eq!(numbers(&body), [a.clone(), d.clone(), c.clone(), b.clone()]);
+        let (_, _, body) = h.list(Some(&moderator), "?tab=all&sort=oldest").await;
+        assert_eq!(numbers(&body), [b.clone(), c.clone(), d.clone(), a.clone()], "an oldest tie is broken by number, ascending");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_105_sql_in_sort_is_400_before_any_query() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let mine = h.file(&ada, "Still here", "new", 5).await;
+        for query in [
+            "?sort=created_at",
+            "?sort=priority%20DESC",
+            "?sort=number%3B%20DROP%20TABLE%20ticket%20--",
+            "?sort=(SELECT%201)",
+            "?sort=",
+            "?sort=Oldest",
+        ] {
+            for cookie in [Some(ada.as_str()), None] {
+                let (status, headers, body) = h.list(cookie, query).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+                assert_private(&headers);
+                assert_eq!(body["error"], "Sort by newest, oldest or priority, or leave it out.", "{query}");
+            }
+        }
+        let (status, _, body) = h.list(Some(&ada), "?sort=oldest&sort=oldest").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "Send each of tab, q, page, mine, visibility and sort at most once.");
+        // Signed out, mine is still 401 first.
+        assert_eq!(h.list(None, "?mine=true&sort=bogus").await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(numbers(&h.list(Some(&ada), "?tab=all").await.2), [mine], "the table is untouched");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_105_signed_out_sort_orders_the_public_queue() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let old_p3 = h.file(&ada, "Old P3", "new", 50).await;
+        let hidden_p1 = h.file(&ada, "Hidden P1", "new", 40).await;
+        let mid_p1 = h.file(&ada, "Mid P1", "resolved", 30).await;
+        let new_p2 = h.file(&ada, "New P2", "new", 10).await;
+        for (n, p) in [(&old_p3, "P3"), (&hidden_p1, "P1"), (&mid_p1, "P1"), (&new_p2, "P2")] {
+            h.set_priority(n, p).await;
+        }
+        for n in [&old_p3, &mid_p1, &new_p2] {
+            h.make_public(n).await;
+        }
+        let (status, headers, body) = h.list(None, "?tab=all&sort=priority").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_private(&headers);
+        assert_eq!(numbers(&body), [mid_p1.clone(), new_p2.clone(), old_p3.clone()]);
+        assert_eq!(body["counts"], json!({ "open": 2, "resolved": 1, "all": 3 }));
+        assert_eq!(numbers(&h.list(None, "?tab=all&sort=oldest").await.2), [old_p3.clone(), mid_p1.clone(), new_p2.clone()]);
+        assert_eq!(numbers(&h.list(None, "?tab=all").await.2), [new_p2.clone(), mid_p1.clone(), old_p3.clone()]);
+        assert_eq!(numbers(&h.list(None, "?sort=priority").await.2), [new_p2, old_p3], "the open tab");
+        // Same validation signed in and out.
+        let (out, _, out_body) = h.list(None, "?sort=bogus").await;
+        let (signed_in, _, in_body) = h.list(Some(&ada), "?sort=bogus").await;
+        assert_eq!((out, out_body), (signed_in, in_body));
+    })
+    .await
+}
+
+/// Pages 1 to 3 of a queue: the numbers in order, each page's size, and the first page's total and counts.
+async fn all_pages(
+    pool: &PgPool,
+    scope: Scope<'_>,
+    tab: &str,
+    extra: &[(&str, &str)],
+    sort: Option<&str>,
+) -> (Vec<String>, Vec<usize>, (i64, i64, i64, i64)) {
+    let (mut seen, mut sizes, mut first) = (Vec::new(), Vec::new(), None);
+    for page in ["1", "2", "3"] {
+        let mut pairs = vec![("tab", tab), ("page", page)];
+        pairs.extend(extra.iter().copied());
+        pairs.extend(sort.map(|s| ("sort", s)));
+        let p = fetch_queue(pool, scope, &list_query(&pairs).unwrap()).await.unwrap();
+        sizes.push(p.tickets.len());
+        seen.extend(p.tickets.iter().map(|t| t.number.clone()));
+        first.get_or_insert((p.total, p.counts.open, p.counts.resolved, p.counts.all));
+    }
+    (seen, sizes, first.unwrap())
+}
+
+#[tokio::test]
+async fn ac_006_106_sort_never_changes_rows_total_or_counts() {
+    with_h(|h| async move {
+        let ada = h.session("s1", "Ada Bot", &["user"]).await;
+        let bob = h.session("u2", "Bob Bot", &["user"]).await;
+        let priorities = ["P1", "P2", "P3", "P4"];
+        let mut i = 0;
+        for (cookie, who) in [(&ada, "Ada"), (&bob, "Bob")] {
+            for state in ["new", "resolved"] {
+                for kind in ["published", "public", "pending"] {
+                    for _ in 0..4 {
+                        let n = h.file(cookie, &format!("{who} {kind} printer {i}"), state, (i % 7) as i32).await;
+                        h.set_priority(&n, priorities[i % 4]).await;
+                        match kind {
+                            "public" => h.make_public(&n).await,
+                            "pending" => h.set_moderation(&n, "pending").await,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                }
+            }
+        }
+        let scopes = [Scope::Public, Scope::OwnOrPublic("s1"), Scope::Own("s1"), Scope::OwnOrPublished("s1"), Scope::All];
+        for scope in scopes {
+            for tab in ["open", "resolved", "all"] {
+                for extra in [vec![], vec![("visibility", "public")], vec![("visibility", "private")], vec![("q", "printer")], vec![("q", "Ada")]] {
+                    let (base, base_sizes, base_counts) = all_pages(&h.pool, scope, tab, &extra, None).await;
+                    let mut sorted_base = base.clone();
+                    sorted_base.sort();
+                    for sort in ["newest", "oldest", "priority"] {
+                        let (rows, sizes, counts) = all_pages(&h.pool, scope, tab, &extra, Some(sort)).await;
+                        let mut sorted = rows.clone();
+                        sorted.sort();
+                        let label = format!("{scope:?} {tab} {extra:?} {sort}");
+                        assert_eq!(sorted, sorted_base, "{label}: the same tickets");
+                        assert_eq!(sizes, base_sizes, "{label}: the same page sizes");
+                        assert_eq!(counts, base_counts, "{label}: the same total and counts");
+                        if sort == "newest" {
+                            assert_eq!(rows, base, "{label}: newest is the default order");
+                        }
+                    }
+                }
+            }
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_106_walking_the_pages_lists_each_ticket_once() {
+    with_h(|h| async move {
+        let ada = h.session("u1", "Ada Bot", &["user"]).await;
+        let mut filed = Vec::new();
+        // 45 tickets over 3 created times and 4 priorities, so every order has long ties for number to break.
+        for i in 0..45 {
+            let n = h.file(&ada, &format!("Ticket {i}"), "new", 0).await;
+            h.set_created(&n, (i % 3) as i32 * 10).await;
+            h.set_priority(&n, ["P1", "P2", "P3", "P4"][i % 4]).await;
+            filed.push(n);
+        }
+        filed.sort();
+        for sort in ["newest", "oldest", "priority"] {
+            let mut seen = Vec::new();
+            for page in 1..=3 {
+                let (_, _, body) = h.list(Some(&ada), &format!("?tab=all&sort={sort}&page={page}")).await;
+                assert_eq!(body["total"], 45);
+                seen.extend(numbers(&body));
+            }
+            let mut sorted = seen.clone();
+            sorted.sort();
+            sorted.dedup();
+            assert_eq!(seen.len(), 45, "{sort}");
+            assert_eq!(sorted, filed, "{sort}: each ticket exactly once");
+        }
     })
     .await
 }

@@ -13,6 +13,7 @@ import {
   QUEUE_MAX_QUERY,
   QUEUE_PAGE_SIZE,
   QUEUE_SHOWS,
+  QUEUE_SORTS,
   QUEUE_TABS,
   SignedOutError,
   showParams,
@@ -20,6 +21,7 @@ import {
   type QueueItem,
   type QueuePage,
   type QueueShow,
+  type QueueSort,
   type QueueTab,
 } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
@@ -48,8 +50,8 @@ type View = { key: string; pages: number; items: QueueItem[]; total: number; cou
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'signed-out' } | { status: 'ok'; view: View }
 
 /**
- * The URL is untrusted: unknown tabs fall back to Open, unknown shows to All tickets (AC-006-89), bad pages to 1,
- * and `q` is cleaned like the KB's.
+ * The URL is untrusted: unknown tabs fall back to Open, unknown shows to All tickets (AC-006-89), unknown sorts to
+ * Newest first (AC-006-107), bad pages to 1, and `q` is cleaned like the KB's.
  */
 function readParams(params: URLSearchParams) {
   const rawTab = params.get('tab')
@@ -59,15 +61,18 @@ function readParams(params: URLSearchParams) {
   const page = /^\d{1,6}$/.test(rawPage) && Number(rawPage) >= 1 ? Math.min(Number(rawPage), MAX_PAGE) : 1
   const rawShow = params.get('show')
   const show: QueueShow = QUEUE_SHOWS.some((s) => s.value === rawShow) ? (rawShow as QueueShow) : 'all'
-  return { tab, q, page, show }
+  const rawSort = params.get('sort')
+  const sort: QueueSort = QUEUE_SORTS.some((s) => s.value === rawSort) ? (rawSort as QueueSort) : 'newest'
+  return { tab, q, page, show, sort }
 }
 
 /** A link that restores the view (AC-006-16). Defaults stay out of the URL. */
-function queueHref({ tab, q, show, page }: { tab: QueueTab; q: string; show: QueueShow; page: number }) {
+function queueHref({ tab, q, show, sort, page }: { tab: QueueTab; q: string; show: QueueShow; sort: QueueSort; page: number }) {
   const params = new URLSearchParams()
   if (tab !== 'open') params.set('tab', tab)
   if (q) params.set('q', q)
   if (show !== 'all') params.set('show', show)
+  if (sort !== 'newest') params.set('sort', sort)
   if (page > 1) params.set('page', String(page))
   const search = params.toString()
   return search ? `/tickets?${search}` : '/tickets'
@@ -255,9 +260,10 @@ export function TicketQueuePage() {
   const me = useMe()
   const filterId = useId()
   const showId = useId()
+  const sortId = useId()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
-  const { tab, q, page, show } = readParams(params)
+  const { tab, q, page, show, sort } = readParams(params)
   const desktop = useIsDesktop()
   const [input, setInput] = useState(q)
   const [shownQuery, setShownQuery] = useState(q)
@@ -266,13 +272,13 @@ export function TicketQueuePage() {
     setShownQuery(q)
     setInput(q)
   }
-  // The filter and Show menu the page last asked for. React Router commits a navigation in a transition, so a
+  // The filter, Show and Sort menus the page last asked for. React Router commits a navigation in a transition, so a
   // handler that runs before it lands (clear the filter, then pick a Show option) would otherwise rebuild the
   // URL from this render's stale `q` or `show` and undo the change.
-  const wanted = useRef({ q, show })
+  const wanted = useRef({ q, show, sort })
   useEffect(() => {
-    wanted.current = { q, show }
-  }, [q, show])
+    wanted.current = { q, show, sort }
+  }, [q, show, sort])
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -282,7 +288,7 @@ export function TicketQueuePage() {
   const privateGate = show !== 'private' ? 'fetch' : me === undefined ? 'wait' : me === null ? 'empty' : 'fetch'
 
   useEffect(() => {
-    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${reload}|${privateGate}`
+    const key = `${desktop ? 'pages' : 'more'}|${tab}|${q}|${show}|${sort}|${reload}|${privateGate}`
     if (privateGate !== 'fetch') {
       setLoadingMore(false)
       const view: View = { key, pages: page, items: [], total: 0, counts: { open: 0, resolved: 0, all: 0 } }
@@ -306,7 +312,7 @@ export function TicketQueuePage() {
       let last: QueuePage | undefined
       // Mobile opens `?page=N` by loading pages 1 to N, in order.
       for (let p = from; p <= page; p++) {
-        last = await fetchTicketQueue({ tab, q: q || undefined, page: p, ...showParams(show) }, ctrl.signal)
+        last = await fetchTicketQueue({ tab, q: q || undefined, page: p, ...showParams(show), sort }, ctrl.signal)
         items = [...items, ...last.tickets]
         if (items.length >= last.total) break
       }
@@ -328,17 +334,24 @@ export function TicketQueuePage() {
       setLoad({ status: e instanceof SignedOutError ? 'signed-out' : 'error' })
     })
     return () => ctrl.abort()
-  }, [desktop, tab, q, show, page, reload, privateGate])
+  }, [desktop, tab, q, show, sort, page, reload, privateGate])
 
   function setFilter(next: string, options?: { replace?: boolean }) {
     wanted.current = { ...wanted.current, q: next }
-    setParams(new URLSearchParams(queueHref({ tab, q: next, show: wanted.current.show, page: 1 }).split('?')[1] ?? ''), options)
+    const { show: wantedShow, sort: wantedSort } = wanted.current
+    setParams(new URLSearchParams(queueHref({ tab, q: next, show: wantedShow, sort: wantedSort, page: 1 }).split('?')[1] ?? ''), options)
   }
 
   /** Applies on change: it only reloads the list, and focus stays on the menu (AC-006-89, WCAG 3.2.2). */
   function setShow(next: QueueShow) {
     wanted.current = { ...wanted.current, show: next }
-    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: next, page: 1 }).split('?')[1] ?? ''))
+    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: next, sort: wanted.current.sort, page: 1 }).split('?')[1] ?? ''))
+  }
+
+  /** Applies on change like the Show menu: it only reorders the list, and focus stays on the menu (AC-006-107). */
+  function setSort(next: QueueSort) {
+    wanted.current = { ...wanted.current, sort: next }
+    setParams(new URLSearchParams(queueHref({ tab, q: wanted.current.q, show: wanted.current.show, sort: next, page: 1 }).split('?')[1] ?? ''))
   }
 
   function submit(e: FormEvent) {
@@ -393,7 +406,7 @@ export function TicketQueuePage() {
             return (
               <li key={t.value}>
                 <Link
-                  to={queueHref({ tab: t.value, q, show, page: 1 })}
+                  to={queueHref({ tab: t.value, q, show, sort, page: 1 })}
                   aria-current={current ? 'page' : undefined}
                   className={cn(
                     '-mb-px inline-flex border-b-2 px-3 py-2 text-label',
@@ -429,6 +442,24 @@ export function TicketQueuePage() {
             </select>
           </div>
         )}
+        {/* Signed in and out (AC-006-107): ordering public rows by public columns is safe. */}
+        <div className="flex items-center gap-2">
+          <label htmlFor={sortId} className="text-label">
+            Sort
+          </label>
+          <select
+            id={sortId}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as QueueSort)}
+            className="h-[var(--layout-control-height)] rounded-md border border-input bg-card px-3 text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {QUEUE_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="flex flex-1 gap-2">
           <label htmlFor={filterId} className="sr-only">
             Filter tickets
@@ -494,7 +525,7 @@ export function TicketQueuePage() {
         ) : view && desktop ? (
           <>
             <TicketTable items={view.items} badge={!!me} />
-            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, show, page: p })} />
+            <Pagination current={page} last={lastPage} href={(p) => queueHref({ tab, q, show, sort, page: p })} />
           </>
         ) : view ? (
           <>
@@ -504,7 +535,7 @@ export function TicketQueuePage() {
                 <Button
                   variant="secondary"
                   disabled={loadingMore}
-                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, show, page: view.pages + 1 }).split('?')[1]), { replace: true })}
+                  onClick={() => setParams(new URLSearchParams(queueHref({ tab, q, show, sort, page: view.pages + 1 }).split('?')[1]), { replace: true })}
                 >
                   {loadingMore ? 'Loading…' : 'Load more'}
                 </Button>

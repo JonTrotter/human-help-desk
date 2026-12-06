@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,8 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: the queue's Show menu and "Public" badge (CHG-037), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -315,6 +315,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-037 (2026-12-05): added AC-006-85 to AC-006-92 (the queue's Show menu, `visibility` and `isPublic`, and the "Public" badge). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17, and AC-004-10 in SPEC-004. Archived in `changes/archive/CHG-037-queue-show-filter/`.
 - CHG-038 (2026-12-05): added AC-006-93 to AC-006-96 (the queue's `moderation` field and moderation badges). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-90. Archived in `changes/archive/CHG-038-queue-moderation-badges/`.
 - CHG-044 (2026-12-06): added AC-006-97 to AC-006-104 (internal notes on tickets). Modified AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46; SPEC-009's AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46; SPEC-003's AC-003-41; SPEC-011's AC-011-5. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
+- CHG-046 (2026-12-06): added AC-006-105 to AC-006-108 (the queue's Sort menu and `sort` on `GET /api/tickets`). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 
 
@@ -911,3 +912,89 @@ Repudiation: unchanged; the author comes from the session and every decision kee
 | AC-009-26, -27, -28, -29, -46 | the AC-006-101 tests; the existing tests for each, unchanged |
 | AC-003-41 | `auth/tests/account.rs`: `ac_003_41_export_marks_internal_notes` |
 | AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says who reads internal notes` |
+
+## Queue sort menu (CHG-046)
+
+Decisions: Q475 to Q479. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**The API (Q476)**
+- **AC-006-105**: `GET /api/tickets` shall accept `sort`, one of:
+  - `newest` (the default, and what no `sort` means): `ORDER BY created_at DESC, number DESC`, as today
+  - `oldest`: `ORDER BY created_at ASC, number ASC`
+  - `priority`: `ORDER BY priority ASC, created_at DESC, number DESC` (`P1` first, since `priority` is one of `P1` to `P4` by its `CHECK`; newest first within a priority)
+
+  The `ORDER BY` clause shall come from a `match` on a Rust `Sort` enum that returns one of those three string constants; the request's text never reaches the SQL, and `sort` is not a bind parameter. Any other value is `400` with "Sort by newest, oldest or priority, or leave it out."; a repeated `sort` is `400` with "Send each of tab, q, page, mine, visibility and sort at most once.", which also becomes the message for every other repeated parameter. Signed out, `sort` is accepted and applied like any other parameter, and the check order is unchanged.
+- **AC-006-106**: `sort` shall only order the list. For every scope and every combination of `tab`, `q`, `mine`, `visibility` and `page`, the tickets listed across all pages, `total` and every tab count shall be the same as without `sort` (the counts query has no `ORDER BY` and ignores it), and each page holds the same number of rows. Each order ends with `number`, which is unique, so the order is total: with no writes between requests, walking the pages lists every ticket exactly once.
+
+**The page (Q477)**
+- **AC-006-107**: `/tickets` shall show a "Sort" menu, a native `select` with the visible label "Sort", signed in and signed out, in the filter row after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input on desktop, and on its own line above the filter on mobile, with these options in this order:
+  - "Newest first": no `sort` in the URL; sends no `sort`
+  - "Oldest first": `sort=oldest`; sends `sort=oldest`
+  - "Highest priority": `sort=priority`; sends `sort=priority`
+
+  Choosing an option shall update the URL at once (keeping `tab`, `q` and `show`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more", the filter and the Show menu keep `sort`. Any other `sort` value is treated as "Newest first", never sent and never displayed. On mobile, "Load more" appends the next page in the same order, and opening `?page=N` loads pages 1 to N in that order. The empty state and its lines (AC-006-17, AC-006-91) don't change: a sort never empties a list.
+
+**The suite (Q478)**
+- **AC-006-108** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - signed out, on `/tickets?tab=all`, see the "Sort" menu showing "Newest first"; choose "Highest priority": the URL has `sort=priority`, the queue request carries `sort=priority`, and the priority chips on the page never go from a higher number to a lower one (`P1` before `P4`), with the demo ticket "Human will not boot before coffee, again" (a P1) listed
+  - choose "Oldest first": the URL has `sort=oldest` and the rows' created times never decrease; reload and see the same order and "Oldest first" in the menu
+  - as `user`, on `/tickets?tab=all&show=public&sort=priority`, see both menus keep their values, choose "My tickets" and see `sort=priority` kept in the URL
+  - open `/tickets?sort=bogus` and see "Newest first", with no `sort` in the queue request
+  - run axe on signed-out and signed-in `/tickets?tab=all&sort=priority` (the menu shown) in both themes
+
+### Modified (CHG-046)
+- **AC-006-12** (modified): the page of tickets comes in the order `sort` asks for (AC-006-105), newest first by default.
+- **AC-006-13** (modified): the list also accepts `sort` (AC-006-105), and the repeated-parameter message names it.
+- **AC-006-85** (modified): the repeated-parameter message is AC-006-105's, naming `sort`.
+- **AC-006-15** (modified): the page also shows the Sort menu (AC-006-107), signed in and signed out.
+- **AC-006-16** (modified): `sort` also lives in the URL, so a link restores the view.
+
+### Design (CHG-046)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&sort&page"] --> page[TicketQueuePage]
+  page -- "sort=oldest|priority (newest: none)" --> api["GET /api/tickets"]
+  api --> parse["parse_list_query: Sort enum or 400"]
+  parse --> scope["scope_for(user, mine)"]
+  scope --> where["WHERE scope AND q AND visibility (bound)"]
+  where --> order["ORDER BY Sort::order_by() (fixed constant)"]
+  order --> rows["rows; total and counts unchanged"]
+  rows --> page
+```
+
+- **A menu, not clickable column headers.** The design spec names a sort menu, and mobile shows Ticket Cards with no header to click. One native `select` works the same at 360 px and on desktop, is keyboard and screen-reader operable without custom code, and matches the Show menu beside it. It applies on change for the same reason the Show menu does: it only reorders the list on the same page with focus unchanged, which isn't a change of context (WCAG 3.2.2).
+- **Three orders, on columns every row shows.** Newest, oldest and priority are the orders a help desk is worked in, and each uses a column already in every row (`priority`, `createdAt`), so a sort can't reveal anything the rows don't. Sorting by state, type or summary was left out (Q479): the tabs split by state, and alphabetical summaries aren't how anyone works a queue.
+- **A fixed `ORDER BY`, not a bound value.** SQL can't bind a column name or direction, so the clause is chosen by `match` on a parsed enum from three constants; the request's text is used only to pick the enum and is otherwise discarded. A unit test pins each constant, and a database test checks that a hostile `sort` is `400` before any query.
+- **`number` breaks every tie.** Tickets can share a `created_at` (the demo seed sets times by age), and many tickets share a priority; ending each order with the unique `number` keeps pages stable, so desktop pages and mobile "Load more" never repeat or skip a ticket.
+- **No index.** Newest and oldest read `ticket_created_idx`, `ticket_public_created_idx` or `ticket_author_created_idx` forwards or backwards. Priority sorts the scope's rows in memory before `LIMIT`, which at the expected few thousand tickets is a small sort; a `(priority, created_at)` index is left for when the queue grows (Q479), as CHG-043 left its `GIN` index.
+- **Signed out too.** The public queue lists every public ticket, and ordering public rows by public columns is safe, so unlike the Show menu (which has nothing to choose signed out) the Sort menu is always shown.
+- **Not remembered.** The choice lives in the URL only, like the tab, `q` and Show; nothing is stored on the device or the account, so the Privacy Policy doesn't change.
+
+**Implementation (CHG-046):** `apps/api/src/tickets.rs`: `ListQuery.sort` is a `Sort` enum (`Newest` by default, `Oldest`, `Priority`); `parse_list_query` maps `sort` to it or returns the `400`; `Sort::order_by` returns one of three `&'static str` clauses, interpolated into `fetch_queue`'s rows query in place of the old fixed `ORDER BY`. The counts query is unchanged. On the web, `QUEUE_SORTS` and `QueueSort` in `lib/tickets-api.ts`, and `fetchTicketQueue` sets `sort` only when it isn't `newest`. `TicketQueuePage.tsx`'s `readParams` falls back to `newest` for any unknown value, `queueHref` writes `sort` after `show` (and leaves `newest` out), `setSort` mirrors `setShow` through the same `wanted` ref, and the mobile view key includes `sort`, so a new order starts again from page 1.
+
+### Security (CHG-046)
+`trust-boundary: true`. One parameter is added to an existing read; no field, route or storage is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | SQL injection through `sort` (it chooses an `ORDER BY`, which can't be a bind parameter) | `parse_list_query` maps `sort` to a `Sort` enum or returns `400`; `Sort::order_by` returns one of three string constants; the request's text never reaches `format!` or the query (AC-006-105) | `tickets/tests/mod.rs`: `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, `ac_006_105_order_by_is_a_fixed_clause_per_sort`; `tickets/tests/public.rs`: `ac_006_105_sql_in_sort_is_400_before_any_query` |
+| Information disclosure | A sort reveals tickets, or facts about tickets, outside the reader's scope, or held content an Agent can't read (Q229) | The order is applied after the same `WHERE` (scope, `q`, `visibility`, tab), the counts query ignores it, and it orders only by `priority`, `created_at` and `number`, which every listed row already shows (AC-006-106) | `tickets/tests/public.rs`: `ac_006_106_sort_never_changes_rows_total_or_counts` (every `Scope`, every sort, with and without `mine`, `visibility` and `q`) |
+| Tampering | The URL's `sort` puts an unexpected value into the request or the page | The page sends `sort` only for a value in `QUEUE_SORTS`; any other value is "Newest first", never sent and never displayed (AC-006-107) | `TicketQueuePage.test.tsx`: `AC-006-107 an unknown sort is Newest first and isn't sent` |
+| Denial of service | **Accepted risk.** Repeated `sort=priority` requests on a staff scope make Postgres sort the whole scope before `LIMIT` | Each response is still 20 rows; at the expected few thousand tickets the sort is small; a `(priority, created_at)` index is the upgrade (Q479). The queue read was never rate limited at the edge (Q290 limits `POST`), and this adds no new kind of request | `tickets/tests/public.rs`: `ac_006_105_each_sort_orders_rows_with_number_breaking_ties` (the query and its page size) |
+
+Spoofing, repudiation and elevation of privilege: unchanged. The session check, `401` signed out for `mine=true`, `scope_for`, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and `sort` is checked after the session as every other parameter is.
+
+### Test map (CHG-046)
+
+| AC | Tests |
+|---|---|
+| AC-006-105 | `tickets/tests/mod.rs`: `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, `ac_006_105_order_by_is_a_fixed_clause_per_sort`; `tickets/tests/public.rs`: `ac_006_105_each_sort_orders_rows_with_number_breaking_ties`, `ac_006_105_sql_in_sort_is_400_before_any_query`, `ac_006_105_signed_out_sort_orders_the_public_queue` |
+| AC-006-106 | `tickets/tests/public.rs`: `ac_006_106_sort_never_changes_rows_total_or_counts`, `ac_006_106_walking_the_pages_lists_each_ticket_once` |
+| AC-006-107 | `TicketQueuePage.test.tsx`: `AC-006-107 the Sort menu has three options in order, signed in and out`, `AC-006-107 each sort sends its parameter`, `AC-006-107 choosing a sort updates the URL, resets the page and keeps focus`, `AC-006-107 choosing a sort is a new history entry, and Show and Sort keep each other`, `AC-006-107 tab links, pagination, the filter and Show keep sort`, `AC-006-107 an unknown sort is Newest first and isn't sent`, `AC-006-107 Load more appends pages in the chosen order`, `AC-006-107 has no axe violations with the menu shown` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-107 fetchTicketQueue sends sort only when it isn't newest` |
+| AC-006-108 | `e2e/ticket-queue.spec.ts`: `AC-006-108 sort the queue by priority and oldest first`, `AC-006-108 /tickets with the Sort menu has no WCAG 2.2 AA axe violations in the light theme` and `… in the dark theme` (both viewports) |
+| AC-006-12 | the existing `ac_006_12_*` tests, unchanged (no `sort` is newest first); `ac_006_105_each_sort_orders_rows_with_number_breaking_ties` |
+| AC-006-13, AC-006-85 | the existing `ac_006_13_list_query_defaults_and_validation` and `ac_006_85_visibility_accepts_only_public_or_private_once`, updated to the new repeated-parameter message |
+| AC-006-15, AC-006-16 | the existing `AC-006-15 *` and `AC-006-16 *` tests in `TicketQueuePage.test.tsx`, unchanged; the AC-006-107 tests |

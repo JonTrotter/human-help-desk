@@ -521,6 +521,29 @@ pub struct ListQuery {
     pub mine: bool,
     /// `visibility`: only public or only non-public tickets, within the scope (AC-006-85).
     pub visibility: Option<Visibility>,
+    /// `sort`: the order of the rows only, never which rows (AC-006-105, AC-006-106).
+    pub sort: Sort,
+}
+
+/// The queue's order (AC-006-105). Each value maps to a fixed `ORDER BY` constant, so the request's text never
+/// reaches the SQL. Every order ends with the unique `number`, so paging never repeats or skips a ticket.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Newest,
+    Oldest,
+    Priority,
+}
+
+impl Sort {
+    /// The `ORDER BY` clause for this order. `priority` is `P1` to `P4` by its `CHECK`, so `ASC` is `P1` first.
+    pub fn order_by(self) -> &'static str {
+        match self {
+            Self::Newest => "created_at DESC, number DESC",
+            Self::Oldest => "created_at ASC, number ASC",
+            Self::Priority => "priority ASC, created_at DESC, number DESC",
+        }
+    }
 }
 
 /// The queue's `visibility` filter (AC-006-85). It only narrows the scope `scope_for` chose.
@@ -539,9 +562,9 @@ impl Visibility {
     }
 }
 
-/// Parses `tab`, `q`, `page`, `mine` and `visibility`. A repeated or invalid value is an error. Other parameters are ignored.
+/// Parses `tab`, `q`, `page`, `mine`, `visibility` and `sort`. A repeated or invalid value is an error. Other parameters are ignored.
 pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
-    let (mut tab, mut q, mut page, mut mine, mut visibility) = (None, None, None, None, None);
+    let (mut tab, mut q, mut page, mut mine, mut visibility, mut sort) = (None, None, None, None, None, None);
     for (key, value) in pairs {
         let slot = match key.as_str() {
             "tab" => &mut tab,
@@ -549,10 +572,11 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
             "page" => &mut page,
             "mine" => &mut mine,
             "visibility" => &mut visibility,
+            "sort" => &mut sort,
             _ => continue,
         };
         if slot.replace(value).is_some() {
-            return Err("Send each of tab, q, page, mine and visibility at most once.");
+            return Err("Send each of tab, q, page, mine, visibility and sort at most once.");
         }
     }
     let tab = match tab.as_deref() {
@@ -592,7 +616,13 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
         Some("private") => Some(Visibility::Private),
         Some(_) => return Err("Set visibility to public or private, or leave it out."),
     };
-    Ok(ListQuery { tab, q, page, mine, visibility })
+    let sort = match sort.as_deref() {
+        None | Some("newest") => Sort::Newest,
+        Some("oldest") => Sort::Oldest,
+        Some("priority") => Sort::Priority,
+        Some(_) => return Err("Sort by newest, oldest or priority, or leave it out."),
+    };
+    Ok(ListQuery { tab, q, page, mine, visibility, sort })
 }
 
 /// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
@@ -807,9 +837,11 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "{} \
          FROM ticket WHERE {} AND {TAB_WHERE} \
-         ORDER BY created_at DESC, number DESC LIMIT $8 OFFSET $9",
+         ORDER BY {} LIMIT $8 OFFSET $9",
         queue_columns(),
-        list_where()
+        list_where(),
+        // A fixed constant chosen by the parsed enum, never the request's text (AC-006-105).
+        query.sort.order_by()
     ))
     .bind(all)
     .bind(author)
