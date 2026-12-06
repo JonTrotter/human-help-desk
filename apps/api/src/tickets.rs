@@ -397,6 +397,20 @@ struct TicketDto {
     assignment_changes: Vec<assign::AssignmentChangeDto>,
 }
 
+/// What a reader learns about a ticket's assignee (AC-006-133, AC-006-141): `"you"`, `"agent"` or `None`, and the
+/// name only where `shows_author_name` allows it. Ticket Detail and the queue both call this, so they never disagree.
+fn assignee_view(
+    viewer: Option<&CurrentUser>,
+    assignee_subject: Option<&str>,
+    assignee_name: Option<String>,
+) -> (Option<&'static str>, Option<String>) {
+    match assignee_subject {
+        None => (None, None),
+        Some(a) if assign::is_assignee(viewer, Some(a)) => (Some("you"), assignee_name),
+        Some(a) => (Some("agent"), assignee_name.filter(|_| shows_author_name(viewer, a))),
+    }
+}
+
 /// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
 /// Admins, and for Employees once it's `published` (AC-009-30). Everyone else, signed in or not, gets the same `404`
 /// as a ticket that doesn't exist.
@@ -459,11 +473,7 @@ async fn get_ticket(
     let assignment_id = latest_assignment_id(&assignment_changes);
     let assign_targets =
         assign::targets_for(viewer, &row.author_subject, &row.moderation_status, row.assignee_subject.as_deref());
-    let (assignee, assignee_name) = match row.assignee_subject.as_deref() {
-        None => (None, None),
-        Some(a) if assign::is_assignee(viewer, Some(a)) => (Some("you"), row.assignee_name),
-        Some(a) => (Some("agent"), row.assignee_name.filter(|_| shows_author_name(viewer, a))),
-    };
+    let (assignee, assignee_name) = assignee_view(viewer, row.assignee_subject.as_deref(), row.assignee_name);
     // Deleted text is blanked here too, so it's masked from day 30 even before the purge runs (AC-009-37).
     let deleted = row.content_deleted;
     let blank = |t: String| if deleted { String::new() } else { t };
@@ -833,6 +843,8 @@ struct QueueRow {
     content_deleted: bool,
     is_public: bool,
     moderation_status: String,
+    assignee_subject: Option<String>,
+    assignee_name: Option<String>,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -843,7 +855,7 @@ struct QueueRow {
 fn queue_columns() -> String {
     format!(
         "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
-        priority, state, {} AS content_deleted, is_public, moderation_status, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        priority, state, {} AS content_deleted, is_public, moderation_status, assignee_subject, assignee_name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch",
         retention::content_deleted_sql("moderation_status", true)
@@ -869,6 +881,10 @@ struct QueueItem {
     /// The moderation status, as Ticket Detail's `moderation` (AC-006-93), from the same row. The scope only lists
     /// rows whose status the reader may already read, so it tells them nothing new (AC-006-94).
     moderation: String,
+    /// `"you"`, `"agent"` or `null`, as Ticket Detail's `assignee` for the same reader (AC-006-141).
+    assignee: Option<&'static str>,
+    /// The assignee's name where Ticket Detail shows it, else `null` (AC-006-141). No subject is ever sent.
+    assignee_name: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -920,8 +936,7 @@ async fn list_tickets(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
     };
-    let me = user.as_ref().map(|u| u.subject.as_str());
-    match fetch_queue(pool, scope_for(user.as_ref(), query.mine), me, &query).await {
+    match fetch_queue(pool, scope_for(user.as_ref(), query.mine), user.as_ref(), &query).await {
         Ok(page) => no_store(Json(page).into_response()),
         Err(e) => unavailable(e),
     }
@@ -930,9 +945,10 @@ async fn list_tickets(
 async fn fetch_queue(
     pool: &PgPool,
     scope: Scope<'_>,
-    me: Option<&str>,
+    viewer: Option<&CurrentUser>,
     query: &ListQuery,
 ) -> Result<QueuePage, sqlx::Error> {
+    let me = viewer.map(|u| u.subject.as_str());
     // Only the session's own subject, and only for `assignee=me` (AC-006-136).
     let assignee_bind = me.filter(|_| query.assignee == Some(AssigneeFilter::Me));
     let pattern = query.q.as_deref().map(like_pattern);
@@ -988,7 +1004,9 @@ async fn fetch_queue(
     .await?;
     let tickets = rows
         .into_iter()
-        .map(|r| QueueItem {
+        .map(|r| {
+            let (assignee, assignee_name) = assignee_view(viewer, r.assignee_subject.as_deref(), r.assignee_name);
+            QueueItem {
             // The scripted state (AC-006-34). Tabs, counts and `q` still filter on the stored column.
             state: script::effective_state(&r.state, &script::script(&r.number, &r.priority, r.created_epoch), r.now_epoch)
                 .to_owned(),
@@ -1005,7 +1023,9 @@ async fn fetch_queue(
             moderation: r.moderation_status,
             priority: r.priority,
             created_at: r.created_at,
-        })
+            assignee,
+            assignee_name,
+        }})
         .collect();
     Ok(QueuePage { tickets, total, page: query.page, page_size: PAGE_SIZE, counts })
 }

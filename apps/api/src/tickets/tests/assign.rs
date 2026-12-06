@@ -688,7 +688,10 @@ async fn ac_006_136_filters_limit_rows_total_and_counts() {
         assert_eq!(numbers(&me), [a.clone()]);
         let (_, _, none) = h.list(Some(&agent), "?assignee=none&tab=resolved").await;
         assert_eq!((none["total"].as_i64(), none["counts"].clone()), (Some(1), json!({ "open": 0, "resolved": 1, "all": 1 })));
-        assert!(me["tickets"][0].get("assignee").is_none(), "no field is added to a row");
+        // The filter adds no field; AC-006-141 adds the assignee to every row, with or without it (CHG-059).
+        let (_, _, all) = h.list(Some(&agent), "?tab=all").await;
+        let keys = |t: &Value| t.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&me["tickets"][0]), keys(&all["tickets"][0]), "the filter adds no field to a row");
     })
     .await
 }

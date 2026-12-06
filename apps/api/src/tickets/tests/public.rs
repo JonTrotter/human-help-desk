@@ -601,8 +601,8 @@ async fn ac_006_87_items_carry_is_public_and_nothing_else() {
         let public = h.file(&ada, "Public ticket", "new", 5).await;
         h.make_public(&public).await;
         let keys = [
-            "affectedHuman", "contentDeleted", "createdAt", "isPublic", "moderation", "number", "priority", "state", "summary",
-            "type",
+            "affectedHuman", "assignee", "assigneeName", "contentDeleted", "createdAt", "isPublic", "moderation", "number",
+            "priority", "state", "summary", "type",
         ];
         let moderator = h.session("m1", "Mod", &["moderator"]).await;
         for cookie in [None, Some(ada.as_str()), Some(moderator.as_str())] {
