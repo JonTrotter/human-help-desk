@@ -4,6 +4,7 @@ import { Link, MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { NotificationBell, POLL_MS } from '@/components/app/NotificationBell'
+import { ME_CHANGED_EVENT } from '@/lib/auth-api'
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
 
 const json = (body: unknown, status = 200) =>
@@ -154,6 +155,27 @@ describe('NotificationBell', () => {
     const n = calls.length
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3))
     expect(calls).toHaveLength(n)
+  })
+
+  it("AC-014-7 signing out forgets the count, so the next sign-in doesn't show it", async () => {
+    let signedIn = true
+    let release: (r: Response) => void = () => {}
+    let hold = false
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/me') return signedIn ? json(ME) : json({ error: 'x' }, 401)
+      return hold ? new Promise<Response>((r) => (release = r)) : json({ unread: 5 })
+    })
+    renderBell()
+    await screen.findByRole('link', { name: 'Notifications, 5 unread' })
+    signedIn = false
+    act(() => void window.dispatchEvent(new Event(ME_CHANGED_EVENT)))
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Notifications/ })).toBeNull())
+    signedIn = true
+    hold = true
+    act(() => void window.dispatchEvent(new Event(ME_CHANGED_EVENT)))
+    expect(await screen.findByRole('link', { name: 'Notifications' })).not.toHaveAttribute('aria-label', /unread/)
+    await act(async () => release(json({ unread: 2 })))
+    await screen.findByRole('link', { name: 'Notifications, 2 unread' })
   })
 
   it('AC-014-7 writes nothing to storage', async () => {

@@ -49,9 +49,12 @@ export function NotificationBell() {
       })
   }
 
-  // Sign-in and every route change.
+  // Sign-in and every route change. Signing out forgets the count, so the next account never sees it.
   useEffect(() => {
-    if (!signedIn) return
+    if (!signedIn) {
+      setUnread(0)
+      return
+    }
     setStopped(false)
     refresh.current()
   }, [signedIn, pathname])
