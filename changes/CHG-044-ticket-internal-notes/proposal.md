@@ -48,7 +48,7 @@ It's chosen over the other candidates (Q463). An Admin page for Agent grants (Q3
   - as `user`, file a ticket with a unique summary
   - as `employee`, open it, choose "Internal note", add a note with unique text, and see it with "Internal note"; then send a reply
   - as `user`, reload the ticket and see the reply but not the note's text or "Internal note"
-  - as `moderator`, see the note with "Internal note" and no "Make Public" on it; make the ticket public
+  - as `moderator`, see the note with "Internal note" and no "Make Public" on it; make the ticket and the reply public (the local fake classifier never makes anything public, AC-009-26, and making a ticket public doesn't make its replies public, Q262)
   - signed out, open the ticket and see the reply but not the note
   - run axe on the ticket with a note and the form set to "Internal note", in both themes
 
