@@ -1,0 +1,40 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchUnreadCount, markAllRead, markRead } from '@/lib/notifications-api'
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('notifications-api', () => {
+  it('AC-014-7 fetchUnreadCount maps 200 and 401', async () => {
+    const fetchMock = vi.fn(async () => json({ unread: 7 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await fetchUnreadCount()).toEqual({ ok: true, value: 7 })
+    expect(fetchMock).toHaveBeenCalledWith('/api/notifications/count', expect.objectContaining({ credentials: 'same-origin' }))
+    vi.stubGlobal('fetch', async () => json({ error: 'x' }, 401))
+    expect(await fetchUnreadCount()).toEqual({ ok: false, status: 401 })
+  })
+
+  it('AC-014-9 markRead and markAllRead send same-origin JSON and map each status', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ marked: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await markRead(['state:1'])).toEqual({ ok: true, value: 1 })
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/notifications/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"ids":["state:1"]}',
+    })
+    expect(await markAllRead()).toEqual({ ok: true, value: 1 })
+    expect(fetchMock.mock.lastCall?.[0]).toBe('/api/notifications/read-all')
+    for (const status of [401, 403, 413, 500]) {
+      vi.stubGlobal('fetch', async () => json({ error: 'x' }, status))
+      expect(await markRead(['state:1'])).toEqual({ ok: false, status })
+      expect(await markAllRead()).toEqual({ ok: false, status })
+    }
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('offline')
+    })
+    expect(await markAllRead()).toEqual({ ok: false, status: 0 })
+  })
+})

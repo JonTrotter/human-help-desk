@@ -52,7 +52,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
 | [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
 | [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Specced |
@@ -60,7 +60,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
-Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area, search palette and footer in `components/app/AppShell.tsx` (the nav items are `nav-items.ts`, the palette `SearchPalette.tsx` and the footer `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
+Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area, search palette, notifications bell and footer in `components/app/AppShell.tsx` (the nav items are `nav-items.ts`, the palette `SearchPalette.tsx`, the bell `NotificationBell.tsx` and the footer `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
 
 ## CHG-001: Knowledge Base list
 
@@ -629,16 +629,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-051: In-app notifications
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, mail provider or Keycloak change. The build starts after CHG-050's build (PR #153) merges, since the feed reads `ticket_state_change`.
-
 - **Spec:** SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
-- **Change:** `changes/CHG-051-notifications/`
-- **API (planned):** `GET /api/notifications` (`items`, `unread`), `GET /api/notifications/count`, `POST /api/notifications/read` (`{ ids }`), `POST /api/notifications/read-all`
-- **Backend (planned):** `notifications.rs` (the computed feed and the routes), `main.rs` (merges its router), `account/export.rs` and `account/erase.rs` (read marks)
-- **Frontend (planned):** `components/app/NotificationBell.tsx` (the bell and its polling), `components/app/AppShell.tsx`, `pages/NotificationsPage.tsx` (`/notifications`), `lib/notifications-api.ts`, `App.tsx`, `lib/legal-content.ts`
-- **Data (planned):** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
-- **Tests (planned):** `notifications/tests.rs` (AC-014-1 to AC-014-6), `auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10)
-- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 (this change next), Q508 (triggers and recipients), Q509 (computed feed, read marks, 30 days), Q510 (the bell and the page), Q511 (polling), Q512 (what an item reveals; export, erasure and policy), Q513 (abuse limits), Q514 (tests), Q515 (what's left out)
+- **Change:** `changes/archive/CHG-051-notifications/`
+- **API:** `GET /api/notifications` (`items`, `unread`), `GET /api/notifications/count`, `POST /api/notifications/read` (`{ ids }`), `POST /api/notifications/read-all`
+- **Backend:** `apps/api/src/notifications.rs` (the computed `FEED` query and the four routes), `main.rs` (merges its router), `account/export.rs` (`notificationReads`, a `notIncluded` line), `account/erase.rs` (`notification_read.deleted`), `account/registry.rs` (`notification_read.subject`)
+- **Frontend:** `components/app/NotificationBell.tsx` (the bell and its polling), `components/app/AppShell.tsx` (renders it before the account area), `pages/NotificationsPage.tsx` (`/notifications`), `lib/notifications-api.ts` (client, `NOTIFICATIONS_CHANGED_EVENT`, `bellName`), `App.tsx` (the route, no nav), `lib/legal-content.ts` (Privacy Policy)
+- **Data:** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` (`subject`, `item_kind`, `item_id`, `read_at`) and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
+- **Tests:** `apps/api/src/notifications/tests.rs` (AC-014-1 to AC-014-6), `apps/api/src/auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10) and `/notifications` in `e2e/a11y.spec.ts`
+- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 to Q515
 
 ## CHG-052: "Won't Do" on Ticket Detail
 

@@ -342,3 +342,18 @@ describe('CHG-050 state changes in the legal text', () => {
     )
   })
 })
+
+describe('Privacy Policy notifications (CHG-051)', () => {
+  it('AC-011-5 the policy says what notifications are, who sees them and how long read marks are kept', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const section = (id: string) => JSON.stringify(doc.sections.find((s) => s.id === id))
+    expect(section('what-we-store')).toContain(
+      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. We don’t store notifications',
+    )
+    expect(section('what-we-store')).toContain('we store which ones you’ve read, and when.')
+    expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
+    expect(section('retention')).toContain('Which notifications you’ve read: 30 days.')
+    expect(section('your-choices')).toContain('chat usage records, and which notifications you’ve read')
+    expect(section('your-choices')).toContain('the record of which notifications you’ve read')
+  })
+})
