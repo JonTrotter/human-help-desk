@@ -8,7 +8,7 @@ import { AccountTypePage } from '@/pages/AccountTypePage'
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-type MeBody = { roles: string[]; accountType: 'user' | 'employee' | null; accountTypeLocked: boolean }
+type MeBody = { roles: string[]; accountType: 'user' | 'employee' | null; accountTypeLocked: boolean; agentRevoked?: boolean }
 const meBody = (m: MeBody) => ({ name: 'Ada', email: 'a@hhd.local', ...m })
 const NONE: MeBody = { roles: ['user'], accountType: null, accountTypeLocked: false }
 const USER: MeBody = { roles: ['user'], accountType: 'user', accountTypeLocked: false }
@@ -213,6 +213,39 @@ describe('AccountTypePage', () => {
       stub(me)
       const { container, unmount } = renderAt('/account-type')
       await screen.findByRole('group', { name: 'Account type' })
+      expect((await axe(container)).violations).toEqual([])
+      document.documentElement.classList.add('dark')
+      expect((await axe(container)).violations).toEqual([])
+      document.documentElement.classList.remove('dark')
+      unmount()
+    }
+  })
+
+  it('AC-003-61 the turned-off state replaces the form', async () => {
+    stub({ ...USER, agentRevoked: true })
+    renderAt('/account-type')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your account type' })).toBeInTheDocument()
+    expect(screen.getByText("An administrator turned off Agent for your account, so you're a User.")).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Account type' })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-61 a 409 on save shows the message', async () => {
+    stub(USER, () => json(409, { error: 'An administrator turned off Agent for your account.' }))
+    const u = userEvent.setup()
+    renderAt('/account-type')
+    await u.click(await screen.findByRole('radio', { name: /^Agent/ }))
+    await u.click(screen.getByRole('button', { name: /Save|Continue/ }))
+    expect(await screen.findByText('An administrator turned off Agent for your account.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Your account type' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Account type' })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-62 the turned-off state has no axe violations', async () => {
+    for (const desktop of [true, false]) {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: desktop, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+      stub({ ...USER, agentRevoked: true })
+      const { container, unmount } = renderAt('/account-type')
+      await screen.findByRole('heading', { level: 1, name: 'Your account type' })
       expect((await axe(container)).violations).toEqual([])
       document.documentElement.classList.add('dark')
       expect((await axe(container)).violations).toEqual([])

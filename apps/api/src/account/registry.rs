@@ -28,7 +28,7 @@ const fn col(table: &'static str, column: &'static str, exported: bool, erase: E
     SubjectColumn { table, column, exported, erase }
 }
 
-pub const SUBJECT_COLUMNS: [SubjectColumn; 15] = [
+pub const SUBJECT_COLUMNS: [SubjectColumn; 19] = [
     col("auth_session", "subject", true, Erase::Delete),
     col("account_type", "subject", true, Erase::Delete),
     col("account_type_change", "subject", true, Erase::Keep),
@@ -44,4 +44,10 @@ pub const SUBJECT_COLUMNS: [SubjectColumn; 15] = [
     col("chat_message", "owner_sub", true, Erase::Delete),
     col("chat_cleared_send", "owner_sub", true, Erase::Delete),
     col("llm_usage", "owner_sub", true, Erase::Nullify),
+    // CHG-047 (AC-003-39 as modified): the revocation goes; a revocation the account made as an Admin keeps no
+    // trace of it; the 90-day change record is kept by its trigger.
+    col("agent_revocation", "subject", true, Erase::Delete),
+    col("agent_revocation", "revoked_by_subject", false, Erase::Anonymize),
+    col("agent_access_change", "subject", true, Erase::Keep),
+    col("agent_access_change", "admin_subject", true, Erase::Keep),
 ];

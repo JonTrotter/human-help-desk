@@ -105,3 +105,7 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 - CHG-016 (archived in `changes/archive/CHG-016-not-found-and-nav/`): added AC-002-8 to AC-002-12, and the nav list, Not Found route and `/api` fallback to the scope.
 - CHG-018 (archived in `changes/archive/CHG-018-bot-directory/`): modified AC-002-9 (Bot Directory back in the nav) and AC-002-11 (`/bots` is a page, and the nav has its link).
 - CHG-025 (archived in `changes/archive/CHG-025-error-and-offline-states/`): added AC-002-13 to AC-002-21, and the Something went wrong page, the offline banner and the API panic handler to the scope.
+
+## Modified by CHG-047 (Agent access for Admins)
+
+- **AC-002-9** (modified by CHG-047): for an Admin the nav also lists "Agent access" (`/admin/agents`, right after Moderation; SPEC-003, AC-003-60), a routed page. Test: `AppShell.test.tsx`, `AC-003-60 Agent access shows only for admin, after Moderation`.
