@@ -13,11 +13,13 @@ import {
   articleTitle,
   botTitle,
   documentTitle,
+  ERROR_PAGE_NAME,
   KB_NUMBER,
   revisionTitle,
   SITE_NAME,
   TICKET_NUMBER,
   ticketTitle,
+  unreadPrefix,
 } from '@/lib/page-title'
 
 const persona = BOT_PERSONAS[0]
@@ -131,5 +133,32 @@ describe('page titles', () => {
     expect(kbArticleSource).toContain(`const NUMBER = ${KB_NUMBER.toString()}`)
     expect(kbCompareSource).toContain(`const NUMBER_RE = ${KB_NUMBER.toString()}`)
     expect(ticketSource).toContain(`const NUMBER = ${TICKET_NUMBER.toString()}`)
+  })
+})
+
+describe('the unread count in the title (CHG-071)', () => {
+  it('AC-002-57 the prefix is (n) up to 99 and (99+) from 100', () => {
+    expect(unreadPrefix(1)).toBe('(1) ')
+    expect(unreadPrefix(2)).toBe('(2) ')
+    expect(unreadPrefix(99)).toBe('(99) ')
+    expect(unreadPrefix(100)).toBe('(99+) ')
+    expect(unreadPrefix(1000)).toBe('(99+) ')
+  })
+
+  it('AC-002-57 no prefix for 0, negatives, fractions, NaN and infinity', () => {
+    for (const n of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(unreadPrefix(n), String(n)).toBe('')
+      expect(documentTitle('Ticket Queue', n), String(n)).toBe('Ticket Queue · Human Help Desk')
+    }
+  })
+
+  it("AC-002-57 documentTitle puts the count before every page's title, Home included", () => {
+    expect(documentTitle('Home', 1)).toBe('(1) Human Help Desk')
+    expect(documentTitle('Ticket Queue', 3)).toBe('(3) Ticket Queue · Human Help Desk')
+    expect(documentTitle('Notifications', 100)).toBe('(99+) Notifications · Human Help Desk')
+    expect(documentTitle('Ticket INC0001234', 3)).toBe('(3) Ticket INC0001234 · Human Help Desk')
+    // Without a count, today's titles, and the error page's title never has a prefix.
+    expect(documentTitle('Home')).toBe('Human Help Desk')
+    expect(documentTitle(ERROR_PAGE_NAME)).toBe('Something Went Wrong · Human Help Desk')
   })
 })
