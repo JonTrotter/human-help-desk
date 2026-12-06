@@ -297,9 +297,9 @@ describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)',
       'Not public',
     ])
     expect(menu).toHaveValue('all')
-    // It comes before the filter input in the filter row.
-    const filter = screen.getByLabelText('Filter tickets')
-    expect(menu.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // First in the menu row above the filter input (AC-006-129).
+    expect(within(screen.getByTestId('queue-menus')).getAllByRole('combobox')[0]).toBe(menu)
+    expect(screen.getByTestId('queue-menus')).not.toContainElement(screen.getByLabelText('Filter tickets'))
   })
 
   it.each([
@@ -584,9 +584,8 @@ describe('Ticket Queue: the Sort menu (SPEC-006, CHG-046)', () => {
       'Highest priority',
     ])
     expect(menu).toHaveValue('newest')
-    // After the Show menu (when there is one), before the filter input.
-    const filter = screen.getByLabelText('Filter tickets')
-    expect(menu.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Last in the menu row, after the Priority menu (AC-006-129).
+    expect(within(screen.getByTestId('queue-menus')).getAllByRole('combobox').at(-1)).toBe(menu)
     const show = screen.queryByRole('combobox', { name: 'Show' })
     if (signedIn) {
       expect(show!.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -722,3 +721,221 @@ describe('Ticket Queue: the Sort menu (SPEC-006, CHG-046)', () => {
     }
   })
 })
+
+describe('Ticket Queue: the Type and Priority menus (SPEC-006, CHG-054)', () => {
+  const typeMenu = () => screen.findByRole('combobox', { name: 'Type' })
+  const priorityMenu = () => screen.findByRole('combobox', { name: 'Priority' })
+
+  it.each([true, false])(
+    'AC-006-129 the Type and Priority menus have their options in order, signed in and out (signed in %s)',
+    async (signedIn) => {
+      if (!signedIn) me = null
+      renderAt('/tickets')
+      await screen.findByRole('table')
+      const type = await typeMenu()
+      const priority = await priorityMenu()
+      expect(type.tagName).toBe('SELECT')
+      expect(priority.tagName).toBe('SELECT')
+      expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'All types',
+        'Incident',
+        'Service Request',
+        'Problem',
+        'Change',
+      ])
+      expect(within(priority).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'All priorities',
+        'P1 · Critical',
+        'P2 · High',
+        'P3 · Moderate',
+        'P4 · Low',
+      ])
+      expect(type).toHaveValue('')
+      expect(priority).toHaveValue('')
+      const call = listCalls().at(-1)!
+      expect(call.searchParams.has('type') || call.searchParams.has('priority')).toBe(false)
+    },
+  )
+
+  it.each([true, false])('AC-006-129 the menus come in order above the filter input (signed in %s)', async (signedIn) => {
+    if (!signedIn) me = null
+    renderAt('/tickets')
+    await screen.findByRole('table')
+    await typeMenu()
+    const row = screen.getByTestId('queue-menus')
+    const names = within(row)
+      .getAllByRole('combobox')
+      .map((c) => c.getAttribute('id') && document.querySelector(`label[for="${c.id}"]`)?.textContent)
+    expect(names).toEqual(signedIn ? ['Show', 'Type', 'Priority', 'Sort'] : ['Type', 'Priority', 'Sort'])
+    expect(row.className).toContain('flex-wrap')
+    const filter = screen.getByLabelText('Filter tickets')
+    expect(row).not.toContainElement(filter)
+    expect(row.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    ['', null, null, '', ''],
+    ['&type=incident', 'incident', null, 'incident', ''],
+    ['&type=request', 'request', null, 'request', ''],
+    ['&type=problem', 'problem', null, 'problem', ''],
+    ['&type=change', 'change', null, 'change', ''],
+    ['&priority=P1', null, 'P1', '', 'P1'],
+    ['&priority=P2', null, 'P2', '', 'P2'],
+    ['&priority=P3', null, 'P3', '', 'P3'],
+    ['&priority=P4', null, 'P4', '', 'P4'],
+    ['&type=change&priority=P1', 'change', 'P1', 'change', 'P1'],
+  ])('AC-006-129 each option sends its parameter (%s)', async (query, type, priority, shownType, shownPriority) => {
+    renderAt(`/tickets?tab=all${query}`)
+    await screen.findByRole('table')
+    const call = listCalls().at(-1)!
+    expect(call.searchParams.get('type')).toBe(type)
+    expect(call.searchParams.get('priority')).toBe(priority)
+    expect(await typeMenu()).toHaveValue(shownType)
+    expect(await priorityMenu()).toHaveValue(shownPriority)
+  })
+
+  it('AC-006-129 choosing a type or priority updates the URL, resets the page and keeps focus', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?tab=all&q=coffee&show=public&sort=oldest&page=2')
+    await screen.findByRole('table')
+    await user.selectOptions(await typeMenu(), 'Change')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&sort=oldest'))
+    await waitFor(() =>
+      expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public&sort=oldest&type=change'),
+    )
+    expect(screen.getByRole('combobox', { name: 'Type' })).toHaveFocus()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P1 · Critical')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&priority=P1&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('priority')).toBe('P1'))
+    expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveFocus()
+    // A new history entry each time.
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&sort=oldest'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue(''))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'All types')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public&sort=oldest'))
+  })
+
+  it('AC-006-129 tab links, pagination, the filter, Show and Sort keep type and priority', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?type=problem&priority=P2')
+    await screen.findByRole('table')
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute(
+      'href',
+      '/tickets?tab=resolved&type=problem&priority=P2',
+    )
+    const nav = screen.getByRole('navigation', { name: 'Pagination' })
+    expect(within(nav).getByRole('link', { name: 'Page 2' })).toHaveAttribute('href', '/tickets?type=problem&priority=P2&page=2')
+    await user.type(screen.getByLabelText('Filter tickets'), 'coffee')
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(location).toBe('/tickets?q=coffee&type=problem&priority=P2'))
+    await user.clear(screen.getByLabelText('Filter tickets'))
+    await waitFor(() => expect(location).toBe('/tickets?type=problem&priority=P2'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'My tickets')
+    await waitFor(() => expect(location).toBe('/tickets?show=mine&type=problem&priority=P2'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Highest priority')
+    await waitFor(() => expect(location).toBe('/tickets?show=mine&type=problem&priority=P2&sort=priority'))
+    await waitFor(() =>
+      expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&mine=true&sort=priority&type=problem&priority=P2'),
+    )
+  })
+
+  it("AC-006-129 unknown type and priority are All and aren't sent", async () => {
+    renderAt('/tickets?type=bogus&priority=p1')
+    await screen.findByRole('table')
+    expect(await typeMenu()).toHaveValue('')
+    expect(await priorityMenu()).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('type') && !u.searchParams.has('priority'))).toBe(true)
+    expect(screen.queryByText('bogus')).not.toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved')
+  })
+
+  it('AC-006-129 Load more appends pages with the filters', async () => {
+    const user = userEvent.setup()
+    desktop = false
+    total = 45
+    renderAt('/tickets?type=change&priority=P1&page=2')
+    const list = await screen.findByRole('list', { name: 'Tickets' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(40))
+    const sent = () => listCalls().map((u) => [u.searchParams.get('page'), u.searchParams.get('type'), u.searchParams.get('priority')])
+    expect(sent()).toEqual([
+      ['1', 'change', 'P1'],
+      ['2', 'change', 'P1'],
+    ])
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(45))
+    expect(location).toBe('/tickets?type=change&priority=P1&page=3')
+    expect(sent().at(-1)).toEqual(['3', 'change', 'P1'])
+    // A new filter starts again from page 1.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P2 · High')
+    await waitFor(() => expect(location).toBe('/tickets?type=change&priority=P2'))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Tickets' })).getAllByRole('listitem')).toHaveLength(20))
+    expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&type=change&priority=P2')
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-129 has no axe violations with every menu shown (desktop %s, %s)', async (wide, theme) => {
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container, unmount } = renderAt('/tickets?tab=all&type=change&priority=P1')
+      await screen.findByRole('combobox', { name: 'Show' })
+      await typeMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(container)).toHaveNoViolations()
+      unmount()
+      me = null
+      const out = renderAt('/tickets?tab=all&type=change&priority=P1')
+      await priorityMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(out.container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+
+  it.each(['', '&show=mine'])(
+    'AC-006-130 signed in, an empty filtered view says no tickets match these filters (%s)',
+    async (show) => {
+      total = 0
+      const { unmount } = renderAt(`/tickets?type=change${show}`)
+      expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
+      expect(screen.getByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+      expect(screen.queryByText(/match “/)).not.toBeInTheDocument()
+      unmount()
+      renderAt(`/tickets?priority=P4${show}`)
+      expect(await screen.findByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+    },
+  )
+
+  it('AC-006-130 with q the existing line wins', async () => {
+    total = 0
+    renderAt('/tickets?type=change&priority=P1&q=coffee')
+    expect(await screen.findByText('Nothing in this tab matches “coffee”.')).toBeInTheDocument()
+    expect(screen.queryByText('No tickets in this tab match these filters.')).not.toBeInTheDocument()
+  })
+
+  it('AC-006-130 signed out, an empty filtered view says no matching public tickets', async () => {
+    me = null
+    total = 0
+    const { container } = renderAt('/tickets?tab=all&type=incident&q=coffee')
+    expect(await screen.findByText('No matching public tickets.')).toBeInTheDocument()
+    expect(screen.getByText('No public tickets in this tab match these filters.')).toBeInTheDocument()
+    expect(screen.queryByText('No public tickets yet.')).not.toBeInTheDocument()
+    expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
+    expect(await axe(container)).toHaveNoViolations()
+  })
+})
+

@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530]
 ---
 
 # SPEC-006: Tickets
@@ -15,7 +15,8 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 ## Scope
 - In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
 - In (CHG-050): state changes by Agents and requesters (`POST /api/tickets/:number/state`).
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, and assignment, the public queue, filters beyond the tabs, `q` and the Show menu (CHG-037), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In (CHG-054): the queue's Type and Priority menus, and `type` and `priority` on `GET /api/tickets`.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, and assignment, the public queue, filters beyond the tabs, `q`, the Show menu and the Type and Priority menus (CHG-037, CHG-054), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -653,7 +654,7 @@ Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-f
 - **AC-006-88**: For a signed-in account without a staff role, `visibility=private` shall return only that account's own tickets that aren't public. No combination of `visibility`, `mine`, `tab`, `q` and `page` shall reveal the existence, count or content of another account's ticket that isn't public (AC-006-14 still holds), and for an Agent, no other account's ticket that isn't `published`.
 
 **The page (Q430, Q431)**
-- **AC-006-89**: While the visitor is signed in, `/tickets` shall show a "Show" menu, a native `select` with the visible label "Show", in the filter row before the filter input on desktop and on its own line above the filter on mobile, with these options in this order:
+- **AC-006-89**: While the visitor is signed in, `/tickets` shall show a "Show" menu, a native `select` with the visible label "Show", in the filter row before the filter input on desktop and on its own line above the filter on mobile, with these options in this order: *(Modified by CHG-054: the menu row above the filter input, AC-006-129.)*
   - "All tickets": no `show` in the URL; sends neither `mine` nor `visibility`
   - "My tickets": `show=mine`; sends `mine=true`
   - "Public": `show=public`; sends `visibility=public`
@@ -930,7 +931,7 @@ Decisions: Q475 to Q479. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
 - **AC-006-106**: `sort` shall only order the list. For every scope and every combination of `tab`, `q`, `mine`, `visibility` and `page`, the tickets listed across all pages, `total` and every tab count shall be the same as without `sort` (the counts query has no `ORDER BY` and ignores it), and each page holds the same number of rows. Each order ends with `number`, which is unique, so the order is total: with no writes between requests, walking the pages lists every ticket exactly once.
 
 **The page (Q477)**
-- **AC-006-107**: `/tickets` shall show a "Sort" menu, a native `select` with the visible label "Sort", signed in and signed out, in the filter row after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input on desktop, and on its own line above the filter on mobile, with these options in this order:
+- **AC-006-107**: `/tickets` shall show a "Sort" menu, a native `select` with the visible label "Sort", signed in and signed out, in the filter row after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input on desktop, and on its own line above the filter on mobile, with these options in this order: *(Modified by CHG-054: the menu row above the filter input, AC-006-129.)*
   - "Newest first": no `sort` in the URL; sends no `sort`
   - "Oldest first": `sort=oldest`; sends `sort=oldest`
   - "Highest priority": `sort=priority`; sends `sort=priority`
@@ -1295,3 +1296,109 @@ Change: `changes/archive/CHG-052-wont-do/`. Decisions Q516 to Q520.
 | AC-006-124 | `lib/tickets-api.test.ts`: `AC-006-124 rejected has its label`, `AC-006-124 stateSteps still has no stepper for rejected`; `StateActions.test.tsx`: `AC-006-124 an Agent's select ends with Won't Do`, `AC-006-124 a rejected ticket gets Reopen`; `TicketActivity.test.tsx`: `AC-006-124 a change to rejected shows its label` |
 | AC-006-125 | `SlaMeter.test.tsx`: `AC-006-125 a stopped rejected meter says ticket closed`, `AC-006-125 a stopped resolved meter still says ticket resolved`, `AC-006-125 has no axe violations` |
 | AC-006-126 | `e2e/ticket-state.spec.ts`: `AC-006-126 an Agent closes a ticket as Won't Do and the requester reopens it` |
+
+## Queue type and priority filters (CHG-054)
+
+Two native `select` menus, Type and Priority, filter the Ticket Queue, signed in and out. `GET /api/tickets` gains `type` and `priority`, each an exact match on a column every row already shows, ANDed after the scope like `visibility`. No migration, route, field or index.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**API (Q527)**
+- **AC-006-127**: `GET /api/tickets` shall accept:
+  - `type`: one of `incident`, `request`, `problem` or `change` (the `ticket.type` `CHECK`'s values, matched exactly and case-sensitively). Any other value is `400` with "Set type to incident, request, problem or change, or leave it out."
+  - `priority`: one of `P1`, `P2`, `P3` or `P4` (the `ticket.priority` `CHECK`'s values, matched exactly, so `p1` is refused). Any other value is `400` with "Set priority to P1, P2, P3 or P4, or leave it out."
+
+  Each parsed value shall be a `&'static str` taken from the API's own table (`TYPES` for `type`, a four-entry constant for `priority`), never the request's text, and is sent to Postgres only as a bind parameter cast to `text` at every use. Neither is ever formatted into the SQL. A repeated `type` or `priority` is `400` with "Send each of tab, q, page, mine, visibility, sort, type and priority at most once.", which also becomes the message for every other repeated parameter. Signed out, both are accepted and applied like any other parameter, and the check order is unchanged (`mine` signed out is still `401` first, AC-006-86).
+- **AC-006-128**: `type` and `priority` shall only narrow. Each is ANDed into the same SQL `WHERE` as the scope, `q` and `visibility` (`list_where`), so it limits the rows, `total` and every tab count. For every scope and every combination of `tab`, `q`, `mine`, `visibility`, `sort` and `page`:
+  - the tickets listed with `type=X` are exactly the ones listed without `type` whose `type` is `X`, and the four types' lists together are the list without `type`
+  - the same holds for `priority` and its four values, and for both together
+  - no response holds a ticket, a count or a page that the same request without `type` and `priority` couldn't show
+
+  The filters read the stored `type` and `priority`, which a ticket never changes (unlike `state`, which the script can show differently from the stored column, AC-006-34). No field is added to any item. No index is added: each filter is an equality on a column of rows the scope already selects.
+
+**Page (Q528)**
+- **AC-006-129**: `/tickets` shall show two more native `select` menus, signed in and signed out:
+  - "Type": "All types" (no `type` in the URL; sends no `type`), then "Incident", "Service Request", "Problem" and "Change" (the names and order of `TICKET_TYPES`; `type=incident` and so on; sends the same `type`)
+  - "Priority": "All priorities" (no `priority` in the URL; sends no `priority`), then "P1 · Critical", "P2 · High", "P3 · Moderate" and "P4 · Low" (`PRIORITY_LABELS`; `priority=P1` and so on; sends the same `priority`)
+
+  The menus shall sit in one row, in this order: Show (signed in only, AC-006-89), Type, Priority, Sort (AC-006-107). The row wraps when it doesn't fit. The filter input and its "Filter" button go on their own line below it, full width, at every width. At 390 px each menu is on its own line, and the page has no horizontal scroll at 390 px or at 1024 px. Choosing an option shall update the URL at once (keeping `tab`, `q`, `show` and `sort`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more", the filter, Show and Sort keep `type` and `priority`, and a change to either keeps the others. Any other `type` or `priority` value in the URL is treated as "All types" or "All priorities", never sent and never displayed. On mobile, "Load more" appends the next page with the same filters, and opening `?page=N` loads pages 1 to N with them.
+- **AC-006-130**: When the list is empty and `type` or `priority` is set:
+  - signed in, with no `q`: the empty state's line shall be "No tickets in this tab match these filters." It takes the place of AC-006-91's line, with or without a `show`. With `q`, "Nothing in this tab matches “<q>”." still wins.
+  - signed out: AC-006-44's panel keeps its mascot and "Submit a Ticket" button, but its heading shall be "No matching public tickets." and its line "No public tickets in this tab match these filters." Without `type` or `priority`, AC-006-44's text is unchanged, filtered by `q` or not (AC-006-47).
+
+**Suite (Q529)**
+- **AC-006-131** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - signed out, on `/tickets?tab=all`, see "Type" showing "All types" and "Priority" showing "All priorities"; choose "Change": the URL has `type=change`, the queue request carries `type=change`, and every row or card's type is "Change"
+  - choose "P1 · Critical": the URL has `type=change` and `priority=P1`, the request carries both, and every priority chip reads `P1`; filter by "coffee machine" and see the demo ticket "Emergency change: restore the floor 3 coffee machine" (a P1 Change) listed; reload and see the same menu values and rows
+  - as `user`, open `/tickets?tab=all&show=public&type=change&priority=P1&sort=oldest`, see all four menus keep their values, choose "My tickets", and see `type=change`, `priority=P1` and `sort=oldest` kept in the URL
+  - open `/tickets?type=bogus&priority=p1` and see "All types" and "All priorities", with neither parameter in the queue request
+  - at 390 px, see no horizontal scroll with every menu shown, signed in
+  - run axe on signed-out and signed-in `/tickets?tab=all&type=change&priority=P1` (every menu shown) in both themes
+
+### Modified (CHG-054)
+
+- **AC-006-13** (modified): the list also accepts `type` and `priority` (AC-006-127), and the repeated-parameter message names them.
+- **AC-006-85** (modified): the repeated-parameter message is AC-006-127's, naming `type` and `priority`.
+- **AC-006-105** (modified): the repeated-parameter message is AC-006-127's. The sort rules are unchanged.
+- **AC-006-15** (modified): the page also shows the Type and Priority menus (AC-006-129), signed in and signed out.
+- **AC-006-16** (modified): `type` and `priority` also live in the URL, so a link restores the view.
+- **AC-006-17** (modified): the empty states also have AC-006-130's lines.
+- **AC-006-89** (modified): the Show menu is first in the menu row above the filter input (AC-006-129), not in the same row as the filter input; tab links, pagination, "Load more" and the filter also keep `type` and `priority`. Its options and behavior are unchanged.
+- **AC-006-91** (modified): with `type` or `priority` set, AC-006-130's line takes its place.
+- **AC-006-107** (modified): the Sort menu comes after the Priority menu, last in the menu row (AC-006-129), not "after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input". Its options and behavior are unchanged, and it also keeps `type` and `priority`.
+
+### Design (CHG-054)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&type&priority&sort&page"] --> page[TicketQueuePage]
+  page -- "type, priority (All: none)" --> api["GET /api/tickets"]
+  api --> parse["parse_list_query: TYPES slug, P1 to P4, or 400"]
+  parse --> scope["scope_for(user, mine)"]
+  scope --> where["list_where: scope AND q AND visibility AND type AND priority (all bound)"]
+  where --> counts["counts and total (narrowed)"]
+  where --> order["ORDER BY Sort::order_by()"]
+  order --> rows["rows"]
+  counts --> page
+  rows --> page
+```
+
+- **Two menus, single choice each.** The design spec names "filter … menus", and the Show and Sort menus beside them are native `select`s. Two more keep the row one pattern, keyboard and screen-reader operable with no custom widget, and the same at 390 px. A multi-select ("P1 and P2") needs a checkbox popover that works on mobile and a list-valued parameter. Single values cover "show me the P1s" and "show me the Changes", and the tabs already give the open and resolved split. Choosing applies at once, as Show and Sort do: it only narrows the list on the same page with focus unchanged, which isn't a change of context (WCAG 3.2.2, Q430).
+- **Type and priority, not state, author or moderation status.** Type and priority are fixed when a ticket is filed (AC-006-1) and every row shows them, so a filter can't disagree with what the row says or reveal anything new. **State** is left out: the tabs already split open from resolved, and the queue shows the scripted state (AC-006-34) while SQL can filter only the stored column, so a "Triaged" filter would list rows whose badge says "In Progress". **Author** would put a name or subject into the query surface of a trust-boundary read, and "My tickets" already covers the one author most readers want. **Moderation status** stays out as Q437 left it: it matters only to staff, and the badges already mark it.
+- **Values from the API's own table.** The parsed value is the API's `&'static str` (the `TYPES` slug or a `P1` to `P4` constant), bound and cast to `text`, as `visibility` is. The request's text only picks the entry. A unit test pins every use of each bind to `::text`, as `ac_006_85_every_use_of_the_visibility_bind_is_cast_to_text` does for `visibility`.
+- **Narrowing counts too.** `visibility` and `q` narrow the tab counts (AC-006-85), so these do as well. "Open (3)" under "Change" and "P1" then means three open P1 Changes, and the counts, `total` and pages can't disagree.
+- **The menus above the filter input.** Four menus and a filter don't fit one line in the content column at 1024 px. Moving the filter input to its own full-width line keeps it wide enough to read, keeps the menus together in their reading order (what to show, then how to order it), and needs no breakpoint-specific order. A collapsible "Filters" disclosure was the alternative: it hides the current filters behind a click, and the URL would then hold filters the page doesn't show.
+- **Priority option labels.** "P1 · Critical" pairs the code every chip shows with the style guide's label (Q114), separated by the middle dot the style guide uses for pairs. The type names are `TICKET_TYPES`'s, so "Service Request", not "Request", as on Submit a Ticket.
+- **A true empty line.** "No tickets in this tab match these filters." is plain and true for any combination of the two menus (and Show). Signed out, "No public tickets yet." would be false under a filter, so the heading changes too, while the mascot and button stay.
+- **Signed out too.** Like Sort and unlike Show, both menus filter public rows by public columns, so they're always shown.
+- **Not remembered.** The choice lives in the URL only, like the tab, `q`, Show and Sort. Nothing is stored on the device or the account, so the Privacy Policy doesn't change.
+- **No index.** Each filter is an equality on a column of the scope's rows. Newest and oldest still read the creation-time indexes, and the extra conditions are applied as they're read. At the expected few thousand tickets that's cheap. A `(type, priority, created_at)` index waits until the queue grows, as CHG-046 left its `(priority, created_at)` index (Q479).
+
+### Security (CHG-054)
+
+`trust-boundary: true`. Two parameters are added to an existing read; no field, route or storage is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | SQL injection through `type` or `priority` | `parse_list_query` maps each to the API's own `&'static str` or returns `400`; the value is bound and cast to `text` at every use, never formatted into the SQL (AC-006-127) | `tickets/tests/mod.rs`: `ac_006_127_type_and_priority_accept_only_known_values_once`, `ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_127_sql_in_type_or_priority_is_400_before_any_query` |
+| Information disclosure | A filter reveals tickets, counts or facts outside the reader's scope, or held content an Agent can't read (Q229), for example by counting another account's P1 tickets | The filters are ANDed after the scope in the same `WHERE`, so they only narrow it; they match columns every listed row already shows; the counts come from the same `WHERE` (AC-006-128) | `tickets/tests/public.rs`: `ac_006_128_type_and_priority_only_narrow_every_scope` (every `Scope`, every value, with and without `mine`, `visibility` and `q`), `ac_006_128_a_user_never_counts_another_accounts_private_tickets` |
+| Tampering | The URL's `type` or `priority` puts an unexpected value into the request or the page | The page sends each only for a value in `QUEUE_TYPES` or `QUEUE_PRIORITIES`; any other value is "All", never sent and never displayed (AC-006-129) | `TicketQueuePage.test.tsx`: `AC-006-129 unknown type and priority are All and aren't sent` |
+| Denial of service | **Accepted risk.** A filter that matches few rows makes Postgres read more of the creation-time index to fill a page | Each response is still at most 20 rows, and the worst case is reading the scope's rows, which the counts query already does on every request; the queue read was never rate limited at the edge (Q290 limits `POST`), and this adds no new kind of request. An index is the upgrade (Q530) | `tickets/tests/public.rs`: `ac_006_128_filters_limit_rows_total_and_counts` (the query and its page size) |
+
+Spoofing, repudiation and elevation of privilege: unchanged. The session check, `401` signed out for `mine=true`, `scope_for`, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and `type` and `priority` are checked after the session as every other parameter is.
+
+### Test map (CHG-054)
+
+| AC | Tests |
+|---|---|
+| AC-006-127 | `tickets/tests/mod.rs`: `ac_006_127_type_and_priority_accept_only_known_values_once`, `ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_127_sql_in_type_or_priority_is_400_before_any_query`, `ac_006_127_signed_out_filters_the_public_queue`, `ac_006_127_signed_out_mine_is_still_401_first` |
+| AC-006-128 | `tickets/tests/public.rs`: `ac_006_128_type_and_priority_only_narrow_every_scope`, `ac_006_128_the_four_values_partition_the_list`, `ac_006_128_filters_limit_rows_total_and_counts`, `ac_006_128_filters_combine_with_tab_q_mine_visibility_sort_and_page`, `ac_006_128_a_user_never_counts_another_accounts_private_tickets` |
+| AC-006-129 | `TicketQueuePage.test.tsx`: `AC-006-129 the Type and Priority menus have their options in order, signed in and out`, `AC-006-129 each option sends its parameter`, `AC-006-129 the menus come in order above the filter input`, `AC-006-129 choosing a type or priority updates the URL, resets the page and keeps focus`, `AC-006-129 tab links, pagination, the filter, Show and Sort keep type and priority`, `AC-006-129 unknown type and priority are All and aren't sent`, `AC-006-129 Load more appends pages with the filters`, `AC-006-129 has no axe violations with every menu shown` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-129 fetchTicketQueue sends type and priority only when set` |
+| AC-006-130 | `TicketQueuePage.test.tsx`: `AC-006-130 signed in, an empty filtered view says no tickets match these filters`, `AC-006-130 with q the existing line wins`, `AC-006-130 signed out, an empty filtered view says no matching public tickets` |
+| AC-006-131 | `e2e/ticket-queue.spec.ts`: `AC-006-131 filter the queue by type and priority` (with the 390 px overflow check), `AC-006-131 /tickets with every menu shown has no WCAG 2.2 AA axe violations in the light theme` and `… dark theme` |
+| AC-006-13, -85, -105 | the existing `ac_006_13_list_query_defaults_and_validation`, `ac_006_85_visibility_accepts_only_public_or_private_once` and `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, updated to the new repeated-parameter message |
+| AC-006-15, -16, -17, -89, -91, -107 | the existing `AC-006-15 *`, `AC-006-16 *`, `AC-006-89 *`, `AC-006-91 *` and `AC-006-107 *` tests in `TicketQueuePage.test.tsx`, with the Show and Sort placement assertions updated to the menu row; the AC-006-129 and AC-006-130 tests |
+
+### Left out (Q530)
+
+Filters by state, author, requester, Agent or moderation status; multi-select filters ("P1 and P2"); a "Filters" disclosure, chips for active filters, or a "Clear filters" button; filter counts beside each option; saved or default views, or remembering the filters on the device or the account; filters on Home, the search palette, the Knowledge Base list, the Bot Directory or the moderation queue; a `(type, priority, created_at)` or any other index; changing the tabs; filtering by SLA, age or impact and urgency. Each is its own change.
