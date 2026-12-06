@@ -1155,8 +1155,7 @@ async fn ac_003_34_each_change_is_recorded_and_logged_without_personal_data() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let h = Harness::new(&db.url, "http://localhost:8080").await;
     let cookie = h.sign_in().await;

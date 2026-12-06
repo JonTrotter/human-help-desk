@@ -987,7 +987,7 @@ async fn ac_010_16_reply_logs_never_include_text_prompt_or_identity() {
     let capture = Capture::default();
     let writer = capture.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).with_max_level(tracing::Level::INFO).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::test_tracing::set_default(subscriber);
     let secret = "zebra-quokka-secret-text";
     TestDb::create()
         .await

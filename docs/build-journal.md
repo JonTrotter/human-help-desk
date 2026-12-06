@@ -992,6 +992,13 @@ The top bar's search field had been inert since CHG-003. It now opens a "Search"
 - **Tests:** 923 Rust tests green against Postgres (one existing moderation test, `ac_009_5_status_never_changes_ticket_fields`, flaked once on the SLA's per-second clock under load and passed on rerun). The web suites for Ticket Detail are green. The new E2E spec (`e2e/ticket-state.spec.ts`) typechecks but wasn't run in this session; CI runs it.
 - **Still open:** Q498 to Q506 for Jon to override, especially Q499 (who), Q500 (the table), Q501 (no note) and Q504 (demo tickets locked, 30 an hour, 100 per ticket).
 
+## 2026-12-06 · Log-capture tests no longer lose lines to tracing's interest cache
+
+`ac_010_31_402_is_unavailable_and_logged_as_error` failed in CI on a web-only PR: no `llm vendor call` line was captured. tracing-core 0.1.36 caches each callsite's interest for the whole process. While only one dispatcher is alive, it works out a new callsite's interest from the registering thread's own default. A parallel test with no subscriber (here `ac_010_31_each_status_maps_to_its_error`, which hits the same `error!` line) gets "never" from the no-op global dispatcher, and the line is then skipped on every thread, including the one capturing it. Calling `rebuild_interest_cache()` after `set_default`, as seven tests did, can't help with a callsite registered later.
+
+- **Fix:** every test that captures logs now calls `crate::test_tracing::set_default`. It first installs, once, a global subscriber that answers "sometimes" for every callsite and enables nothing. That subscriber never dies, so a cached interest can't be "never", and each event asks the current thread's own subscriber. Test-only; no assertion changed.
+- **Verified:** looping the `llm::` tests in the `api-test` image, 4 of 240 runs failed before the change (each failure I inspected was a capture test missing its line) and 0 of 500 after. The full suite (875 + 5 + 7 tests) passed against Postgres 17.
+
 ## 2026-12-06 · CHG-052: "Won't Do" on Ticket Detail
 
 The last state label in the style guide is now reachable. An Agent on someone else's open ticket gets "Won't Do · Lovingly" as the last option in "New state"; the ticket closes, the SLA freezes with "SLA stopped: ticket closed.", it moves to the Resolved tab, and the requester (or an Agent) can "Reopen" it. Two lines of API (`rejected` appended to the Agent's open targets, and `is_closed` including it) and one label and one caption in the web app. No route, migration or new file.
