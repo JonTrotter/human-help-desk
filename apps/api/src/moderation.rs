@@ -46,8 +46,6 @@ pub const ALREADY_REVIEWED: &str = "This item was already reviewed.";
 /// The `409` for a `make_public` or `take_down` on an item in the wrong state (AC-009-28).
 /// `make_public` on an internal note (AC-006-101, AC-009-28).
 pub const NOTE_NOT_PUBLIC: &str = "Internal notes can't be made public.";
-/// `take_down` while an appeal is open on the item (AC-009-28, AC-009-79).
-pub const OPEN_APPEAL: &str = "This item has an open appeal. Decide the appeal first.";
 pub const CHANGED: &str = "This item changed since the page loaded. Reload the page and try again.";
 pub const STALE_KB: &str =
     "A newer version of this article was published after this change was submitted. Reject it, and its author can submit again.";
@@ -591,26 +589,11 @@ async fn decide_item(
             tracing::info!(kind = kind.as_str(), id, decision, "moderation decision");
             no_store(Json(DecisionResult { kind: kind.as_str(), id, moderation: status, is_public }).into_response())
         }
-        Ok(Written::NotHeld) if decision == "take_down" => match appeal_open(pool, kind, ticket.as_deref(), reply).await {
-            Ok(true) => error(StatusCode::CONFLICT, OPEN_APPEAL),
-            Ok(false) => error(StatusCode::CONFLICT, CHANGED),
-            Err(e) => unavailable(e),
-        },
-        Ok(Written::NotHeld) if decision == "make_public" => error(StatusCode::CONFLICT, CHANGED),
+        Ok(Written::NotHeld) if matches!(decision, "make_public" | "take_down") => error(StatusCode::CONFLICT, CHANGED),
         Ok(Written::NotHeld) => error(StatusCode::CONFLICT, ALREADY_REVIEWED),
         Ok(Written::Stale) => error(StatusCode::CONFLICT, STALE_KB),
         Err(e) => unavailable(e),
     }
-}
-
-/// Whether a ticket or reply has an open appeal, for `take_down`'s `409` (AC-009-79).
-async fn appeal_open(pool: &PgPool, kind: Kind, ticket: Option<&str>, reply: Option<i64>) -> Result<bool, sqlx::Error> {
-    let sql = if kind == Kind::Ticket {
-        "SELECT appeal_open FROM ticket WHERE number = $1 AND $2::bigint IS NULL"
-    } else {
-        "SELECT appeal_open FROM ticket_reply WHERE id = $2 AND $1::text IS NULL"
-    };
-    Ok(sqlx::query_scalar(sql).bind(ticket).bind(reply).fetch_optional(pool).await?.unwrap_or(false))
 }
 
 /// What a decision write did.
@@ -651,16 +634,25 @@ async fn write_decision(
             // approve and make_public set it, reject and take_down clear it. Never on a note (AC-006-101).
             let table = if kind == Kind::Ticket { "ticket" } else { "ticket_reply" };
             let public_sql = if kind == Kind::Ticket { "$3" } else { "($3 AND NOT internal)" };
+            let key = if kind == Kind::Ticket { "number = $1" } else { "id = $1" };
             let guard = match decision {
                 "make_public" => "moderation_status = 'published' AND NOT is_public",
-                "take_down" => "moderation_status = 'published' AND NOT appeal_open",
+                "take_down" => "moderation_status = 'published'",
                 _ => "moderation_status = 'held'",
             };
+            // An appeal never blocks a safety action (AC-009-79). Take Down locks the row first, so a filing either
+            // committed before it, and its appeal is closed below, or waits and then finds the item rejected.
+            if decision == "take_down" {
+                let lock = format!("SELECT 1 FROM {table} WHERE {key} FOR UPDATE");
+                let q = sqlx::query(&lock);
+                let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
+                q.execute(&mut *tx).await?;
+            }
+            let clear_appeal = if decision == "take_down" { ", appeal_open = false" } else { "" };
             let public = status == "published";
             let sql = format!(
-                "UPDATE {table} SET moderation_status = $2, is_public = {public_sql}, moderation_decided_at = now() \
-                 WHERE {} AND {guard}",
-                if kind == Kind::Ticket { "number = $1" } else { "id = $1" }
+                "UPDATE {table} SET moderation_status = $2, is_public = {public_sql}, moderation_decided_at = now(){clear_appeal} \
+                 WHERE {key} AND {guard}"
             );
             let q = sqlx::query(&sql);
             let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
@@ -675,9 +667,40 @@ async fn write_decision(
         tx.rollback().await?;
         return Ok(Written::NotHeld);
     }
-    insert_decision(&mut tx, kind, ticket, reply, text, user, decision, note).await?;
+    let decision_id = insert_decision(&mut tx, kind, ticket, reply, text, user, decision, note).await?;
+    if decision == "take_down" {
+        close_edit_appeal(&mut tx, kind, ticket, reply, decision_id).await?;
+    }
     tx.commit().await?;
     Ok(Written::Moved)
+}
+
+/// Closes an open appeal of an edit when its item is taken down, in Take Down's transaction (AC-009-79): `upheld`,
+/// since the original isn't restored, decided now, with the take-down as its decision. The take-down's decision row
+/// is what tells the author (AC-014-2), as every appeal outcome's row does. A closed appeal doesn't use up the item's
+/// appeal (AC-009-40), so the take-down itself can still be appealed under the rejection rules.
+async fn close_edit_appeal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+    decision_id: i64,
+) -> Result<(), sqlx::Error> {
+    let closed: Option<i64> = sqlx::query_scalar(
+        "UPDATE moderation_appeal SET status = 'upheld', decided_at = now(), decision_id = $3 \
+         WHERE appeal_on = 'edit' AND status = 'open' \
+           AND ((item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2)) \
+         RETURNING id",
+    )
+    .bind(if kind == Kind::Ticket { ticket } else { None })
+    .bind(if kind == Kind::Reply { reply } else { None })
+    .bind(decision_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(appeal_id) = closed {
+        tracing::info!(appeal_id, kind = kind.as_str(), "moderation appeal of an edit closed by a take-down");
+    }
+    Ok(())
 }
 
 /// One `moderation_decision` row (AC-009-13): the item, its content hash, its latest verdict, the decider from the

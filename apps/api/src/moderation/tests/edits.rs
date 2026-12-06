@@ -467,9 +467,6 @@ async fn ac_009_79_appeal_restore_and_the_editing_moderator() {
         assert_eq!(item["original"]["decision"], json!("edit_approve"));
         assert_eq!(item["original"]["edit"]["original"]["description"], json!(DESC));
         assert_eq!(item["content"]["description"], json!(REDACTED));
-        // Take Down waits for the appeal.
-        let (s, _, b) = h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await;
-        assert_eq!((s, b["error"].as_str()), (StatusCode::CONFLICT, Some(OPEN_APPEAL)));
         // The editing Moderator can't decide it.
         let appeal = h.edit_appeal_id(&n).await;
         let (s, _, _) = h.post(&m, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
@@ -489,6 +486,143 @@ async fn ac_009_79_appeal_restore_and_the_editing_moderator() {
         .unwrap();
         assert!(purged && restored);
         assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision = 'appeal_restore'").await, 1);
+    })
+    .await
+}
+
+impl H {
+    /// The item's appeals, oldest first: `(status, appeal_on, decided, decision_id, appealed_decision_id)`.
+    async fn appeals_on(&self, id: &str) -> Vec<(String, String, bool, Option<i64>, Option<i64>)> {
+        sqlx::query_as(
+            "SELECT status, appeal_on, decided_at IS NOT NULL, decision_id, appealed_decision_id FROM moderation_appeal \
+             WHERE (item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id::text = $1) \
+             ORDER BY id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap()
+    }
+
+    /// The item's `take_down` decision row.
+    async fn take_down_id(&self, id: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT id FROM moderation_decision WHERE decision = 'take_down' \
+               AND (ticket_number = $1 OR reply_id::text = $1)",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn ac_009_79_take_down_closes_an_open_edit_appeal() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        // An appeal never blocks a safety action: even the editing Moderator, who can't decide the appeal, takes the
+        // item down at once.
+        let (s, _, b) = h.decide(&m, "ticket", &n, &json!({ "decision": "take_down", "note": "Harmful after all." })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b, json!({ "kind": "ticket", "id": n, "moderation": "rejected", "isPublic": false }));
+        let (status, public, open): (String, bool, bool) =
+            sqlx::query_as("SELECT moderation_status, is_public, appeal_open FROM ticket WHERE number = $1")
+                .bind(&n)
+                .fetch_one(&h.pool)
+                .await
+                .unwrap();
+        assert_eq!((status.as_str(), public, open), ("rejected", false, false));
+        assert!(h.get(None, &format!("/api/tickets/{n}")).await.0 != StatusCode::OK, "no longer public");
+        // The appeal is closed in the same transaction, decided now, with the take-down as its decision.
+        let take_down = h.take_down_id(&n).await;
+        let appeals = h.appeals_on(&n).await;
+        assert_eq!(appeals.len(), 1);
+        let (a_status, on, decided, decision_id, _) = &appeals[0];
+        assert_eq!((a_status.as_str(), on.as_str(), *decided, *decision_id), ("upheld", "edit", true, Some(take_down)));
+        // It leaves the Appeals view, and the take-down's own decision row is what reaches the author (AC-014-2).
+        let (_, _, list) = h.get(Some(&m2), "/api/moderation/appeals").await;
+        assert_eq!((list["total"].clone(), list["items"].clone()), (json!(0), json!([])));
+        assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision LIKE 'appeal_%'").await, 0);
+        // A second take-down finds nothing to take down and writes no row.
+        let (s, _, b) = h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await;
+        assert_eq!((s, b["error"].as_str()), (StatusCode::CONFLICT, Some(CHANGED)));
+        assert_eq!(h.n("SELECT count(*) FROM moderation_decision WHERE decision = 'take_down'").await, 1);
+        // The closed appeal doesn't use up the item's appeal: the take-down is appealable under the rejection rules.
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "available", "on": "rejection", "decidedAt": null }));
+        // A later appeal decision on the closed appeal finds it already decided.
+        let appeal = h.edit_appeal_id(&n).await;
+        let (s, _, _) = h.post(&m2, &format!("/api/moderation/appeals/{appeal}/decision"), &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_the_take_down_can_be_appealed_after_it_closes_an_edit_appeal() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let n = h.held_phone(&u).await;
+        assert_eq!(h.edit_ticket(&m, &n).await.0, StatusCode::OK);
+        assert_eq!(h.file_edit_appeal(&u, &n).await.0, StatusCode::CREATED);
+        assert_eq!(h.decide(&m2, "ticket", &n, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        let take_down = h.take_down_id(&n).await;
+        // The author appeals the take-down: a rejection appeal of the take-down decision.
+        let (s, _, b) = h.post(&u, &format!("/api/moderation/items/ticket/{n}/appeal"), &json!({ "reason": "It's fine." })).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let appeals = h.appeals_on(&n).await;
+        assert_eq!(appeals.len(), 2);
+        let (a_status, on, decided, _, appealed) = &appeals[1];
+        assert_eq!((a_status.as_str(), on.as_str(), *decided, *appealed), ("open", "rejection", false, Some(take_down)));
+        assert_eq!(h.n("SELECT count(*) FROM ticket WHERE appeal_open").await, 1);
+        let t = h.ticket_detail_any(Some(&u), &n).await;
+        assert_eq!(t["appeal"], json!({ "status": "open", "on": "rejection", "decidedAt": null }));
+        // Still once: a second filing is refused.
+        let (s, _, b) = h.post(&u, &format!("/api/moderation/items/ticket/{n}/appeal"), &json!({ "reason": "Again." })).await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("already_appealed")));
+        // The take-down's Moderator can't decide it; the editing Moderator, a different one, can.
+        let (_, _, list) = h.get(Some(&m), "/api/moderation/appeals").await;
+        let appeal = list["items"][0]["appealId"].as_str().unwrap().to_owned();
+        assert_eq!(list["items"][0]["appealOn"], json!("rejection"));
+        assert_eq!(list["items"][0]["original"]["decision"], json!("take_down"));
+        let path = format!("/api/moderation/appeals/{appeal}/decision");
+        assert_eq!(h.post(&m2, &path, &json!({ "decision": "overturn" })).await.0, StatusCode::FORBIDDEN);
+        let (s, _, b) = h.post(&m, &path, &json!({ "decision": "overturn" })).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(b["moderation"], json!("published"));
+        // Back to the edited, published item; with its appeal used, the edit can't be appealed again.
+        let (s, _, b) = h.file_edit_appeal(&u, &n).await;
+        assert_eq!((s, b["code"].clone()), (StatusCode::CONFLICT, json!("already_appealed")));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_009_79_take_down_closes_an_open_edit_appeal_on_a_reply() {
+    with_h(|h| async move {
+        let (u, m, m2) = three(&h).await;
+        let agent = h.session("a1", "Agent", &["employee"]).await;
+        let n = held(&h, &u).await;
+        h.decide(&m, "ticket", &n, &json!({ "decision": "approve" })).await;
+        let r = h.reply(&agent, &n, "spicy-hold ring me on 555-0100").await;
+        h.run().await;
+        let id = r.to_string();
+        let body = json!({ "body": "spicy-hold ring me on [removed]", "reason": "personal_data" });
+        assert_eq!(h.edit(&m, "reply", &id, &body).await.0, StatusCode::OK);
+        let path = format!("/api/moderation/items/reply/{id}/appeal");
+        assert_eq!(h.post(&agent, &path, &json!({ "reason": "Restore it." })).await.0, StatusCode::CREATED);
+        assert_eq!(h.decide(&m2, "reply", &id, &json!({ "decision": "take_down" })).await.0, StatusCode::OK);
+        assert_eq!(h.reply_status(r).await, "rejected");
+        assert_eq!(h.n("SELECT count(*) FROM ticket_reply WHERE appeal_open").await, 0);
+        let take_down = h.take_down_id(&id).await;
+        let appeals = h.appeals_on(&id).await;
+        assert_eq!(appeals.len(), 1);
+        assert_eq!((appeals[0].0.as_str(), appeals[0].3), ("upheld", Some(take_down)));
+        assert_eq!(h.post(&agent, &path, &json!({ "reason": "Please." })).await.0, StatusCode::CREATED);
     })
     .await
 }

@@ -117,6 +117,11 @@ struct Facts {
     edit_original_deleted: bool,
 }
 
+/// Whether appeal `a` uses up its item's one appeal (AC-009-40): every appeal does, except one of an edit that a
+/// take-down closed (AC-009-79), which was never decided on its merits.
+const COUNTS: &str = "NOT (a.appeal_on = 'edit' AND EXISTS (SELECT 1 FROM moderation_decision cd \
+                      WHERE cd.id = a.decision_id AND cd.decision = 'take_down'))";
+
 /// One item's facts, optionally locking its row (AC-009-42). Every value is bound.
 fn facts_sql(kind: Kind, lock: bool) -> String {
     let (table, alias, key, appeal_match, verdict_match, parent, internal, text, join) = match kind {
@@ -149,7 +154,7 @@ fn facts_sql(kind: Kind, lock: bool) -> String {
     format!(
         "SELECT {alias}.author_subject, {alias}.moderation_status, {alias}.is_public, \
                 {parent} AS parent, {internal} AS internal, {deleted} AS content_deleted, \
-                EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match}) AS has_appeal, \
+                EXISTS (SELECT 1 FROM moderation_appeal a WHERE {appeal_match} AND {COUNTS}) AS has_appeal, \
                 (SELECT max((mv.scores -> 'categories' ->> '{NOT_APPEALABLE_CATEGORY}')::float8) \
                  FROM moderation_verdict mv WHERE {verdict_match}) AS minors, \
                 {text} AS text, {alias}.moderator_edited_at IS NOT NULL AS edited, \
@@ -864,8 +869,10 @@ pub async fn author_appeal(
     reply: Option<i64>,
 ) -> Result<Option<AuthorAppeal>, sqlx::Error> {
     let row: Option<(String, Option<String>, String)> = sqlx::query_as(&format!(
-        "SELECT status, to_char(decided_at AT TIME ZONE 'UTC', {ISO}), appeal_on FROM moderation_appeal \
-         WHERE (item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2)"
+        "SELECT a.status, to_char(a.decided_at AT TIME ZONE 'UTC', {ISO}), a.appeal_on FROM moderation_appeal a \
+         WHERE ((a.item_kind = 'ticket' AND a.ticket_number = $1) OR (a.item_kind = 'reply' AND a.reply_id = $2)) \
+           AND {COUNTS} \
+         ORDER BY a.created_at DESC, a.id DESC LIMIT 1"
     ))
     .bind(if kind == Kind::Ticket { ticket } else { None })
     .bind(if kind == Kind::Reply { reply } else { None })
