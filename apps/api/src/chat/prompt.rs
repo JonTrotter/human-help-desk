@@ -70,18 +70,38 @@ const FORMAT_CHARS: &[(char, char)] = &[
     ('\u{E0020}', '\u{E007F}'),
 ];
 
+/// Other scalars that draw as nothing or as a blank but aren't `Cf` or whitespace: the combining grapheme joiner,
+/// Khmer's inherent vowels, Mongolian's variation selectors, the Hangul fillers, the blank braille pattern and the
+/// variation selectors, which can also carry hidden bytes ("emoji smuggling"). Review of #240.
+const INVISIBLE_CHARS: &[(char, char)] = &[
+    ('\u{034F}', '\u{034F}'),
+    ('\u{115F}', '\u{1160}'),
+    ('\u{17B4}', '\u{17B5}'),
+    ('\u{180B}', '\u{180D}'),
+    ('\u{180F}', '\u{180F}'),
+    ('\u{2800}', '\u{2800}'),
+    ('\u{3164}', '\u{3164}'),
+    ('\u{FE00}', '\u{FE0F}'),
+    ('\u{FFA0}', '\u{FFA0}'),
+    ('\u{E0100}', '\u{E01EF}'),
+];
+
 fn is_format(c: char) -> bool {
     FORMAT_CHARS.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
 }
 
-/// One line: format characters (`Cf`) are dropped, so text can't be hidden or reordered from a reader; every run of
-/// whitespace and control characters becomes one space, the ends are trimmed, and a field over `max` scalars is cut
-/// to `max - 1` and ends in "…", so an article can't add a line, a heading or a rule.
+fn is_invisible(c: char) -> bool {
+    is_format(c) || INVISIBLE_CHARS.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
+}
+
+/// One line: format characters (`Cf`) and the other invisible scalars are dropped, so the model gets no text a
+/// reader can't see; every run of whitespace and control characters becomes one space, the ends are trimmed, and a
+/// field over `max` scalars is cut to `max - 1` and ends in "…", so an article can't add a line, a heading or a rule.
 fn fold(text: &str, max: usize) -> String {
     let mut out = String::with_capacity(text.len());
     let mut gap = false;
     for c in text.chars() {
-        if is_format(c) {
+        if is_invisible(c) {
             continue;
         }
         if c.is_whitespace() || c.is_control() {
@@ -426,6 +446,15 @@ mod tests {
         }
         for c in ['\u{200A}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{205F}'] {
             assert!(!is_format(c), "{c:?}");
+        }
+        // Invisible scalars outside `Cf` go too: a variation selector can't smuggle bytes, a filler can't pose as a gap.
+        for &(lo, hi) in INVISIBLE_CHARS {
+            assert!(!is_format(lo) && !lo.is_whitespace(), "{lo:?}");
+            assert_eq!(fold(&format!("x{lo}{hi}y"), 50), "xy", "{lo:?}..={hi:?}");
+        }
+        assert_eq!(fold("Reboot\u{E0169}\u{E0167}\u{E016E} now\u{FE0F}", 50), "Reboot now");
+        for c in ['\u{034E}', '\u{17B3}', '\u{17B6}', '\u{2801}', '\u{FE10}', '\u{E01F0}'] {
+            assert!(!is_invisible(c), "{c:?}");
         }
         let r = reference(3, "Re\u{200B}boot", "\u{202E}Swap", "Wait\u{2066} 7\u{2069}");
         assert!(references_block(&[r]).ends_with("\nKB0000003 · Reboot · Swap · Resolution: Wait 7"));
