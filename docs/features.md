@@ -73,6 +73,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Shipped |
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Specced |
 | [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Specced |
+| [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy; the build waits for PR #203 | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -887,6 +888,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none. Nothing is stored in the browser.
 - **Tests (planned):** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; one AC-014-7 test renamed), `components/app/AppShell.test.tsx` (AC-002-57); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59)
 - **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
+
+## CHG-072: The "/" shortcut for search, with an off switch
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field or migration. **Its build waits for PR #203 (CHG-061, gated) to merge**, because the off switch is a value stored in the browser and the Privacy Policy lists every such value in `legal-content.ts`, which #203 edits (with its test and SPEC-011). It also edits `AppShell.tsx`, which PR #236 (CHG-071's build) edits; #236 will almost certainly have merged first.
+
+- **Spec:** SPEC-002, AC-002-60 to AC-002-63; modifies AC-002-22, -23, -26 and -53 to -55; SPEC-003, AC-003-69; modifies AC-003-67; SPEC-011, modifies AC-011-5
+- **Change:** `changes/CHG-072-slash-search-shortcut/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/lib/slash-shortcut.ts` (new: `SLASH_SHORTCUT_KEY`, `slashShortcutOn`, `setSlashShortcut`, `useSlashShortcut`, `isTypingTarget`), `components/app/AppShell.tsx` (the "/" branch in the key listener, `aria-keyshortcuts` on both triggers), `lib/site-search.ts` (the third action), `components/app/SearchPalette.tsx` (running it), `pages/SettingsPage.tsx` (the "Keyboard shortcuts" section), `lib/legal-content.ts` (one Privacy Policy bullet)
+- **Data:** `localStorage["hhd.shortcut.slash"]`, `"off"` while the shortcut is off, no key otherwise. Nothing is sent to the server.
+- **Tests (planned):** `apps/web/src/lib/slash-shortcut.test.ts` (AC-002-60, AC-002-61), `components/app/AppShell.test.tsx` (AC-002-60, AC-002-62), `lib/site-search.test.ts` and `components/app/SearchPalette.test.tsx` (AC-002-62; reworked: two AC-002-53 tests in `site-search.test.ts`, and the AC-002-23 empty-query and AC-002-53 one-character tests in `SearchPalette.test.tsx`), `pages/SettingsPage.test.tsx` (AC-003-69), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/slash-shortcut.spec.ts` (AC-002-63, with axe in both themes)
+- **Decisions:** Q108, Q266, Q451, Q494, Q546, Q596, Q612 to Q616, Q633 (this change next, and why it needs a stored off switch), Q634 (when "/" fires, and the chat panel), Q635 (the off switch: default, storage, the palette and Settings, the Privacy Policy), Q636 (screen readers and the hint), Q637 (how it's tested), Q638 (what's left out)
 
 ## How to keep this current
 
