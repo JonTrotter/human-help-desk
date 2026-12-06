@@ -471,8 +471,7 @@ async fn ac_009_42_logs_never_include_the_reason() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let h = H::new(&db.url).await;
     let u = h.session("u1", "Ada", &["user"]).await;

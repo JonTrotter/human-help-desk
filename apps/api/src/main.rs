@@ -10,6 +10,8 @@ mod llm;
 mod moderation;
 mod notifications;
 mod status;
+#[cfg(test)]
+mod test_tracing;
 mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
@@ -481,7 +483,7 @@ mod tests {
             .with_ansi(false)
             .with_max_level(tracing::Level::ERROR)
             .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let _guard = crate::test_tracing::set_default(subscriber);
         assert_panic_500(get(panicking_router(), "/boom?q=1").await).await;
         let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
         assert!(text.contains("ERROR"), "{text}");
