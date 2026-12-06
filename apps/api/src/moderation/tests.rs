@@ -570,9 +570,7 @@ async fn ac_009_6_worker_logs_never_include_content() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    // Other tests may have cached these callsites as uninteresting before this subscriber existed.
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let pool = db::connect_and_migrate(&db.url).await.unwrap();
     let h = H { app: router(Arc::new(Auth::disabled())), pool: pool.clone() };

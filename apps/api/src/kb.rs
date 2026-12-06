@@ -2486,7 +2486,7 @@ mod tests {
                 .with_max_level(tracing::Level::TRACE)
                 .with_writer(move || writer.clone())
                 .finish();
-            let _guard = tracing::subscriber::set_default(subscriber);
+            let _guard = crate::test_tracing::set_default(subscriber);
             let marker = "zebraquokkamarker";
             TestDb::create()
                 .await
@@ -2530,7 +2530,7 @@ mod tests {
                 .with_max_level(tracing::Level::TRACE)
                 .with_writer(move || writer.clone())
                 .finish();
-            let _guard = tracing::subscriber::set_default(subscriber);
+            let _guard = crate::test_tracing::set_default(subscriber);
             let marker = "zebraquokkasearch";
             TestDb::create()
                 .await

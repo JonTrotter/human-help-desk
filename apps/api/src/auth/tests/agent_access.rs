@@ -76,7 +76,7 @@ fn capture_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_ansi(false)
         .with_max_level(tracing::Level::INFO)
         .finish();
-    (buf, tracing::subscriber::set_default(sub))
+    (buf, crate::test_tracing::set_default(sub))
 }
 
 struct LogWriter(Arc<Mutex<Vec<u8>>>);
