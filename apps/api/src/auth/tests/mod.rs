@@ -304,6 +304,29 @@ where
     TestDb::create().await.run(|url| async move { test(Harness::new(&url, public_url).await).await }).await
 }
 
+// ---- The two session lookups (#241) ----
+
+/// Both lookups are static literals that must apply the same session checks and read the same columns (AC-003-6,
+/// AC-002-58): only the statement differs, so a change to one copy that misses the other fails here.
+#[test]
+fn ac_002_58_session_lookups_share_one_predicate_and_column_list() {
+    let predicate = "WHERE s.id_hash = $1 \
+                     AND s.created_at > now() - make_interval(secs => $2) \
+                     AND s.last_seen_at > now() - make_interval(secs => $3)";
+    let (touch_head, touch_rest) = SESSION_LOOKUP_TOUCH.split_once(" WHERE ").expect("touching lookup has a WHERE");
+    let (touch_where, touch_columns) = touch_rest.split_once(" RETURNING ").expect("touching lookup returns columns");
+    let (read_head, read_where) = SESSION_LOOKUP_READ.split_once(" FROM auth_session s ").expect("read lookup reads auth_session");
+    let read_columns = read_head.strip_prefix("SELECT ").expect("read lookup is a SELECT");
+
+    assert_eq!(format!("WHERE {touch_where}"), predicate);
+    assert_eq!(read_where, predicate);
+    assert!(SESSION_LOOKUP_TOUCH.contains(predicate) && SESSION_LOOKUP_READ.contains(predicate));
+    assert_eq!(touch_columns, read_columns);
+    assert_eq!(touch_head, "UPDATE auth_session s SET last_seen_at = now()");
+    // Only the touching lookup writes.
+    assert!(!SESSION_LOOKUP_READ.contains("UPDATE") && !SESSION_LOOKUP_READ.contains("SET "));
+}
+
 // ---- Configuration ----
 
 #[test]
