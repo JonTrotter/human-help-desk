@@ -56,7 +56,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
 | [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
 | [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
-| [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Specced |
+| [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -677,14 +677,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 ## CHG-055: A theme toggle in the top bar
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. It builds on CHG-051's top bar (PR #163, merged).
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 
 - **Spec:** SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified)
-- **Change:** `changes/CHG-055-theme-toggle/`
+- **Change:** `changes/archive/CHG-055-theme-toggle/`
 - **API:** none
-- **Frontend (planned):** `lib/theme.ts` (the choice, `hhd.theme` in `localStorage`, `setTheme`, `useTheme`), `apps/web/public/theme-init.js` (the pre-paint script) loaded by `apps/web/index.html`, `components/app/ThemeToggle.tsx` ("Dark theme", `aria-pressed`), `components/app/AppShell.tsx` (the top bar from 1280 px, the nav drawer below), `lib/legal-content.ts` (the `cookies` bullet)
+- **Frontend:** `lib/theme.ts` (`THEME_KEY` `hhd.theme`, `themeInEffect`, `setTheme`, `subscribeTheme`, `useTheme`), `apps/web/public/theme-init.js` (the pre-paint script) loaded by `apps/web/index.html`, `components/app/ThemeToggle.tsx` ("Dark theme", `aria-pressed`; `icon` and `drawer` variants), `components/app/AppShell.tsx` (the `icon` one after `NotificationBell` from 1280 px, the `drawer` one at the foot of `NavDrawer`), `lib/legal-content.ts` (the `cookies` bullet)
 - **Data:** none on the server. The browser keeps `hhd.theme` (`"light"` or `"dark"`) only while it differs from the system setting.
-- **Tests (planned):** `lib/theme.test.ts` (AC-002-28), `lib/theme-init.test.ts` (AC-002-29), `components/app/ThemeToggle.test.tsx` (AC-002-30), `components/app/AppShell.test.tsx` (AC-002-31), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/theme.spec.ts` (AC-002-32, with axe in both themes)
+- **Tests:** `lib/theme.test.ts` (AC-002-28), `lib/theme-init.test.ts` (AC-002-29), `components/app/ThemeToggle.test.tsx` (AC-002-30), `components/app/AppShell.test.tsx` (AC-002-31), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/theme.spec.ts` (AC-002-32, with axe in both themes)
 - **Decisions:** Q108, Q124, Q182, Q208, Q209, Q268, Q451, Q492 to Q496, Q507, Q510, Q531 (this change next), Q532 (the choice and its storage), Q533 (the toggle and where it sits), Q534 (tests), Q535 (what's left out)
 
 ## How to keep this current

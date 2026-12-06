@@ -12,6 +12,7 @@ import { SiteFooter } from '@/components/app/SiteFooter'
 import { navFor } from '@/components/app/nav-items'
 import { SearchPalette } from '@/components/app/SearchPalette'
 import { NotificationBell } from '@/components/app/NotificationBell'
+import { ThemeToggle } from '@/components/app/ThemeToggle'
 import { isDesktopWidth } from '@/lib/site-search'
 
 /** macOS, iOS and iPadOS show ⌘ K; everything else Ctrl K (AC-002-22). */
@@ -120,6 +121,10 @@ function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }
         <nav aria-label="Main">
           <NavList active={active} onNavigate={onClose} />
         </nav>
+        {/* Below 1280px the theme toggle lives here, at the foot of the panel and inside the focus trap (AC-002-31). */}
+        <div className="mt-auto pt-4">
+          <ThemeToggle variant="drawer" />
+        </div>
       </div>
     </div>
   )
@@ -316,6 +321,8 @@ export function AppShell({ active, children }: { active?: string; children: Reac
               Ask an Agent
             </Button>
             <NotificationBell />
+            {/* From 1280px only; below that it's in the drawer (AC-002-31). */}
+            <ThemeToggle variant="icon" className="hidden xl:inline-flex" />
             <Account />
           </div>
         </header>
