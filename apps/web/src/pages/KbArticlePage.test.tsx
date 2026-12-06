@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
 import type { KbArticle, KbArticleDetail, KbCategory } from '@/lib/kb-api'
+import { rememberAnswer } from '@/lib/kb-feedback'
 
 const COFFEE: KbArticleDetail = {
   number: 'KB0000001',
@@ -187,6 +188,16 @@ describe('KB article page (/kb/:number)', () => {
     await screen.findByText('Thanks for your feedback.')
     expect(JSON.parse(String((feedbackPosts()[0][1] as RequestInit).body))).toEqual({ helpful: false })
     expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe('no')
+  })
+
+  it('AC-001-28 an answer stored by This fixed it shows the thank-you line', async () => {
+    rememberAnswer('KB0000001', true)
+    renderAt('/kb/KB0000001')
+    await loaded()
+    expect(screen.getByText('Thanks for your feedback.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument()
+    expect(feedbackPosts()).toHaveLength(0)
   })
 
   it('AC-001-28: if sending fails, keeps the buttons, says so, and remembers nothing', async () => {
