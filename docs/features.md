@@ -59,6 +59,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Self-assignment: an Agent assigns a ticket to themself, takes it over or unassigns it from Details, and filters the queue by Assignee | SPEC-006, AC-006-132 to AC-006-140 (and modified criteria); SPEC-003, AC-003-41, -45, -46; SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Agents assign tickets to themselves: "Assign to Me" and "Unassign" on Ticket Detail, an "Assignee" row and Activity entries, and an "Assignee" menu on the queue for Agents | SPEC-006, AC-006-132 to AC-006-140, and AC-006-9, -13, -15, -16, -17, -35, -39, -85, -91, -105, -127, -129 and -130 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -701,6 +702,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data (planned):** `ticket.assignee_subject` and `ticket.assignee_name`, `ticket_assignment_change` (`20261224000001_ticket_assignment.sql`)
 - **Tests (planned):** `tickets/assign.rs` (AC-006-132), `tickets/tests/assign.rs` (AC-006-132 to AC-006-135), `tickets/tests/mod.rs` and `tickets/tests/public.rs` (AC-006-136), `auth/tests/account.rs` (AC-003-41, -45, -46), `pages/ticket/AssignmentControl.test.tsx` (AC-006-137), `TicketActivity.test.tsx` (AC-006-138), `TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-137, AC-006-139), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-assignment.spec.ts` (AC-006-140, with axe in both themes)
 - **Decisions:** Q89, Q116, Q204, Q221, Q229, Q266, Q371, Q451, Q464, Q469, Q499 to Q504, Q506, Q508, Q515, Q527 to Q529, Q537 (this change next), Q538 (who may assign and the route), Q539 (what readers see), Q540 (the queue filter), Q541 (storage, export, erasure and the policy), Q542 (tests), Q543 (what's left out)
+
+## CHG-057: The account menu and a Settings page
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Its build shares no code file with the CHG-056 build or PR #175.
+
+- **Spec:** SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified)
+- **Change:** `changes/CHG-057-account-menu-and-settings/`
+- **API:** none
+- **Frontend (planned):** `components/app/AccountMenu.tsx` (the avatar, `initials`, the disclosure panel), `components/app/AppShell.tsx` (`Account` renders it signed in), `pages/SettingsPage.tsx` (`/settings`: Theme and Account type), `App.tsx` (the route), `pages/AccountPages.tsx` (exports `SignedIn`), `lib/theme.ts` (`ThemeChoice`, `themeChoice`, `setThemeChoice`, `useThemeChoice`), `pages/AccountTypePage.tsx` (the intro line)
+- **Data:** none on the server. The browser keeps `hhd.theme` as before; a Settings choice of Light or Dark is kept even when it matches the system.
+- **Tests (planned):** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
+- **Decisions:** Q119, Q124, Q182, Q208, Q209, Q220, Q371, Q451, Q492 to Q496, Q510, Q531 to Q535, Q544 (this change next), Q545 (the menu), Q546 (Settings and the theme choice), Q547 (tests), Q548 (what's left out)
 
 ## How to keep this current
 
