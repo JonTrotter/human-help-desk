@@ -209,3 +209,91 @@ test('AC-006-96 moderation badges in the queue', async ({ page }, testInfo) => {
     await expect(tickets(page).getByText(label, { exact: true })).toHaveCount(0)
   }
 })
+
+// AC-006-108 (CHG-046): the Sort menu. Signed out, the queue is the public one, where the demo ticket (a P1) is.
+const sortMenu = (page: Page) => page.getByRole('combobox', { name: 'Sort', exact: true })
+const isQueueRequest = (sort: string | null) => (url: string) => {
+  const u = new URL(url)
+  return u.pathname === '/api/tickets' && u.searchParams.get('sort') === sort
+}
+/** The rows (desktop) or Ticket Cards (mobile), in order. */
+const rows = (page: Page) => tickets(page).locator('tbody tr, ul[aria-label="Tickets"] > li')
+
+async function prioritiesInOrder(page: Page) {
+  const texts = await rows(page).allInnerTexts()
+  return texts.map((t) => Number(/\bP([1-4])\b/.exec(t)?.[1]))
+}
+
+async function createdInOrder(page: Page) {
+  const texts = await rows(page).allInnerTexts()
+  return texts.map((t) => /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/.exec(t)?.[0] ?? '')
+}
+
+test('AC-006-108 sort the queue by priority and oldest first', async ({ page }) => {
+  await page.context().clearCookies()
+  await page.goto('/tickets?tab=all')
+  await expect(sortMenu(page)).toBeVisible()
+  await expect(sortMenu(page).locator('option:checked')).toHaveText('Newest first')
+  await expect(rows(page).first()).toBeVisible()
+
+  const byPriority = page.waitForRequest((r) => isQueueRequest('priority')(r.url()))
+  // selectOption doesn't move focus, so focus the menu as a user would, then check the reload keeps it there.
+  await sortMenu(page).focus()
+  await sortMenu(page).selectOption({ label: 'Highest priority' })
+  await byPriority
+  await expect(page).toHaveURL(/[?&]sort=priority/)
+  await expect(sortMenu(page)).toBeFocused()
+  await expect(page.getByRole('link', { name: DEMO, exact: true })).toBeVisible()
+  const priorities = await prioritiesInOrder(page)
+  expect(priorities.length).toBeGreaterThan(0)
+  expect(priorities.every((p) => p >= 1 && p <= 4)).toBe(true)
+  expect(priorities).toEqual([...priorities].sort((a, b) => a - b))
+
+  const byOldest = page.waitForRequest((r) => isQueueRequest('oldest')(r.url()))
+  await sortMenu(page).selectOption({ label: 'Oldest first' })
+  await byOldest
+  await expect(page).toHaveURL(/[?&]sort=oldest/)
+  await expect(rows(page).first()).toBeVisible()
+  const created = await createdInOrder(page)
+  expect(created.every(Boolean)).toBe(true)
+  expect(created).toEqual([...created].sort())
+  await page.reload()
+  await expect(sortMenu(page).locator('option:checked')).toHaveText('Oldest first')
+  await expect(rows(page).first()).toBeVisible()
+  expect(await createdInOrder(page)).toEqual(created)
+
+  // Signed in, both menus keep their values, and Show keeps sort.
+  await signInToQueue(page, USER)
+  await page.goto('/tickets?tab=all&show=public&sort=priority')
+  await expect(showMenu(page)).toHaveValue('public')
+  await expect(sortMenu(page)).toHaveValue('priority')
+  await showMenu(page).selectOption({ label: 'My tickets' })
+  await expect(page).toHaveURL(/[?&]show=mine/)
+  await expect(page).toHaveURL(/[?&]sort=priority/)
+  await expect(sortMenu(page)).toHaveValue('priority')
+
+  // An unknown sort is Newest first and isn't sent.
+  const unsorted = page.waitForRequest((r) => isQueueRequest(null)(r.url()))
+  await page.goto('/tickets?sort=bogus')
+  await unsorted
+  await expect(sortMenu(page).locator('option:checked')).toHaveText('Newest first')
+})
+
+for (const theme of THEMES) {
+  test(`AC-006-108 /tickets with the Sort menu has no WCAG 2.2 AA axe violations in the ${theme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.context().clearCookies()
+    await page.goto('/tickets?tab=all&sort=priority')
+    await expect(sortMenu(page)).toHaveValue('priority')
+    await expect(rows(page).first()).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+
+    await signInToQueue(page, USER)
+    await page.goto('/tickets?tab=all&sort=priority')
+    await expect(sortMenu(page)).toHaveValue('priority')
+    await expect(rows(page).first()).toBeVisible()
+    await expectNoAxeViolations(page, theme)
+  })
+}

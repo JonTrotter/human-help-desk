@@ -537,8 +537,8 @@ fn ac_006_13_list_query_defaults_and_validation() {
     for repeated in [[("tab", "open"), ("tab", "all")], [("q", "a"), ("q", "b")], [("page", "1"), ("page", "1")]] {
         assert_eq!(
             list_query(&repeated),
-            Err("Send each of tab, q, page, mine and visibility at most once."),
-            "the repeated-parameter message names visibility (AC-006-13)"
+            Err("Send each of tab, q, page, mine, visibility and sort at most once."),
+            "the repeated-parameter message names sort (AC-006-13)"
         );
     }
 }
@@ -834,9 +834,43 @@ fn ac_006_85_visibility_accepts_only_public_or_private_once() {
     }
     assert_eq!(
         list_query(&[("visibility", "public"), ("visibility", "public")]),
-        Err("Send each of tab, q, page, mine and visibility at most once."),
+        Err("Send each of tab, q, page, mine, visibility and sort at most once."),
         "a repeated visibility"
     );
+}
+
+// ---- AC-006-105 ----
+
+#[test]
+fn ac_006_105_sort_accepts_only_newest_oldest_or_priority_once() {
+    assert_eq!(list_query(&[]).unwrap().sort, Sort::Newest, "no sort is newest");
+    assert_eq!(list_query(&[("sort", "newest")]).unwrap().sort, Sort::Newest);
+    assert_eq!(list_query(&[("sort", "oldest")]).unwrap().sort, Sort::Oldest);
+    assert_eq!(list_query(&[("sort", "priority")]).unwrap().sort, Sort::Priority);
+    let q = list_query(&[("tab", "all"), ("mine", "true"), ("visibility", "public"), ("q", "x"), ("page", "3"), ("sort", "oldest")])
+        .unwrap();
+    assert_eq!(
+        (q.tab, q.mine, q.visibility, q.q.as_deref(), q.page, q.sort),
+        (Tab::All, true, Some(Visibility::Public), Some("x"), 3, Sort::Oldest),
+        "combines"
+    );
+    for bad in [
+        "", "Newest", "OLDEST", " priority", "priority ", "created_at", "priority DESC", "1", "number; DROP TABLE ticket --",
+        "created_at) --",
+    ] {
+        assert_eq!(list_query(&[("sort", bad)]), Err("Sort by newest, oldest or priority, or leave it out."), "sort={bad:?}");
+    }
+    for repeated in [[("sort", "oldest"), ("sort", "oldest")], [("sort", "newest"), ("sort", "priority")]] {
+        assert_eq!(list_query(&repeated), Err("Send each of tab, q, page, mine, visibility and sort at most once."));
+    }
+}
+
+#[test]
+fn ac_006_105_order_by_is_a_fixed_clause_per_sort() {
+    assert_eq!(Sort::Newest.order_by(), "created_at DESC, number DESC");
+    assert_eq!(Sort::Oldest.order_by(), "created_at ASC, number ASC");
+    assert_eq!(Sort::Priority.order_by(), "priority ASC, created_at DESC, number DESC");
+    assert_eq!(Sort::default(), Sort::Newest);
 }
 
 #[test]
