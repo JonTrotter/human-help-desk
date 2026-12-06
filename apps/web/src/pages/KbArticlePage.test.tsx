@@ -169,6 +169,7 @@ describe('KB article page (/kb/:number)', () => {
     const [url, init] = feedbackPosts()[0] as [string, RequestInit]
     expect(url).toBe('/api/kb/articles/KB0000001/feedback')
     expect(JSON.parse(String(init.body))).toEqual({ helpful: true })
+    expect(init.credentials).toBe('omit') // the vote is anonymous: no session cookie (AC-011-5)
     expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe('yes')
 
     unmount()

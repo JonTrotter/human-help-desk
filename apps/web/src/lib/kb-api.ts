@@ -73,15 +73,19 @@ export async function fetchArticle(number: string, signal?: AbortSignal) {
   return (await res.json()) as KbArticleDetail
 }
 
-/** `POST /api/kb/articles/:number/feedback` (AC-001-24). Resolves on `204`. */
+/**
+ * `POST /api/kb/articles/:number/feedback` (AC-001-24). Resolves on `204` only; any other answer is a failure
+ * (AC-001-73). Sends no cookie: the count is anonymous, so the vote never carries the session (AC-011-5).
+ */
 export async function sendFeedback(number: string, helpful: boolean) {
   const url = `/api/kb/articles/${encodeURIComponent(number)}/feedback`
   const res = await fetch(url, {
     method: 'POST',
+    credentials: 'omit',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ helpful }),
   })
-  if (!res.ok) throw new Error(`POST ${url} failed with ${res.status}`)
+  if (res.status !== 204) throw new Error(`POST ${url} failed with ${res.status}`)
 }
 
 /** Match requests start from 12 characters of trimmed summary (AC-001-61). */
