@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
-import { NotificationBell, POLL_MS } from '@/components/app/NotificationBell'
+import { HIDDEN_POLL_MS, NotificationBell, POLL_MS } from '@/components/app/NotificationBell'
 import { ME_CHANGED_EVENT } from '@/lib/auth-api'
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
 
@@ -22,10 +22,10 @@ function stub(count: () => Response | Promise<Response> = () => json({ unread: 3
   return calls
 }
 
-function renderBell(path = '/') {
+function renderBell(path = '/', onUnreadChange?: (unread: number) => void) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <NotificationBell />
+      <NotificationBell onUnreadChange={onUnreadChange} />
       <Link to="/elsewhere">Elsewhere</Link>
     </MemoryRouter>,
   )
@@ -96,7 +96,7 @@ describe('NotificationBell', () => {
     expect(calls.every((c) => c.url === '/api/notifications/count')).toBe(true)
   })
 
-  it('AC-014-7 polls every 60 s only while visible, one request at a time', async () => {
+  it('AC-014-7 polls every 60 s while visible, one request at a time', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let release: (r: Response) => void = () => {}
     const pending = new Promise<Response>((r) => (release = r))
@@ -227,5 +227,128 @@ describe('NotificationBell', () => {
       }
     }
     document.documentElement.classList.remove('dark')
+  })
+
+  it('AC-002-57 reports each count to onUnreadChange, 0 included', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let signedIn = true
+    let answer: Response | (() => Response) = () => json({ unread: 3 })
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/me') return signedIn ? json(ME) : json({ error: 'x' }, 401)
+      return typeof answer === 'function' ? answer() : answer
+    })
+    const seen: number[] = []
+    renderBell('/', (n) => seen.push(n))
+    await screen.findByRole('link', { name: 'Notifications, 3 unread' })
+    expect(seen.at(-1)).toBe(3)
+    answer = () => json({ unread: 0 })
+    act(() => void window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)))
+    await screen.findByRole('link', { name: 'Notifications' })
+    expect(seen.at(-1)).toBe(0)
+    answer = () => json({ unread: 7 })
+    act(() => void window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)))
+    await screen.findByRole('link', { name: 'Notifications, 7 unread' })
+    expect(seen.at(-1)).toBe(7)
+    // A 401 clears it to 0.
+    answer = () => json({ error: 'x' }, 401)
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    await screen.findByRole('link', { name: 'Notifications' })
+    expect(seen.at(-1)).toBe(0)
+    // Back to 5 on the next route change, then signing out reports 0 at once.
+    answer = () => json({ unread: 5 })
+    await userEvent.click(screen.getByRole('link', { name: 'Elsewhere' }))
+    await screen.findByRole('link', { name: 'Notifications, 5 unread' })
+    expect(seen.at(-1)).toBe(5)
+    signedIn = false
+    act(() => void window.dispatchEvent(new Event(ME_CHANGED_EVENT)))
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Notifications/ })).toBeNull())
+    expect(seen.at(-1)).toBe(0)
+  })
+
+  it('AC-002-58 polls every 5 min while hidden and every 60 s while visible', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = stub()
+    renderBell()
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(calls).toHaveLength(2)
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS - 1000))
+    expect(calls).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(calls).toHaveLength(3)
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS))
+    expect(calls).toHaveLength(4)
+    act(() => setVisibility('visible'))
+    await waitFor(() => expect(calls).toHaveLength(5))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(calls).toHaveLength(6)
+  })
+
+  it('AC-002-58 switching visibility sends no extra request when hidden and one when visible', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let release: (r: Response) => void = () => {}
+    let hold = false
+    const calls = stub(() => (hold ? new Promise<Response>((r) => (release = r)) : json({ unread: 3 })))
+    renderBell()
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(calls).toHaveLength(1)
+    hold = true
+    act(() => setVisibility('visible'))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    // One request at a time: the next one aborts the one in flight.
+    act(() => void window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)))
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[1].signal?.aborted).toBe(true)
+    release(json({ unread: 1 }))
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2))
+    expect(calls).toHaveLength(3)
+  })
+
+  it('AC-002-58 a 401 stops polling while hidden too', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let signedOut = false
+    const calls = stub(() => (signedOut ? json({ error: 'x' }, 401) : json({ unread: 4 })))
+    renderBell()
+    await screen.findByRole('link', { name: 'Notifications, 4 unread' })
+    act(() => setVisibility('hidden'))
+    signedOut = true
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS))
+    await screen.findByRole('link', { name: 'Notifications' })
+    const n = calls.length
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS * 3))
+    expect(calls).toHaveLength(n)
+    // Becoming visible doesn't restart it either; the next route change does.
+    act(() => setVisibility('visible'))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2))
+    expect(calls).toHaveLength(n)
+    signedOut = false
+    await userEvent.click(screen.getByRole('link', { name: 'Elsewhere' }))
+    await screen.findByRole('link', { name: 'Notifications, 4 unread' })
+  })
+
+  it('AC-002-58 sends nothing while hidden and offline', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = stub()
+    renderBell()
+    await screen.findByRole('link', { name: 'Notifications, 3 unread' })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS * 2))
+    expect(calls).toHaveLength(1)
+    vi.restoreAllMocks()
+  })
+
+  it('AC-002-58 signed out, nothing is fetched while hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = stub(undefined, false)
+    renderBell()
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS * 2))
+    expect(calls).toHaveLength(0)
   })
 })

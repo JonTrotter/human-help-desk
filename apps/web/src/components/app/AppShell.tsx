@@ -165,18 +165,29 @@ function SearchHost({ open, onClose, onAskAgent }: { open: boolean; onClose: () 
  * What the shell does when the page changes (AC-002-33, AC-002-35). The title follows the page name. When the path
  * changes (not on the first load, and not for a query or hash change): a new entry without a hash scrolls to the
  * top, the page's name is announced, and focus that was lost with the old page moves to `main`. `errorShown` is set
- * by the "Something went wrong" page while it shows, so its name is announced instead.
+ * by the "Something went wrong" page while it shows, so its name is announced instead. `unread` is the bell's count,
+ * which leads the title (AC-002-57) and is never announced.
  */
-function usePageChange(pageName: string, mainRef: RefObject<HTMLElement | null>, errorShown: RefObject<boolean>) {
+function usePageChange(
+  pageName: string,
+  unread: number,
+  mainRef: RefObject<HTMLElement | null>,
+  errorShown: RefObject<boolean>,
+) {
   const { pathname, hash, key } = useLocation()
   const navigationType = useNavigationType()
   const [announcement, setAnnouncement] = useState<Announcement>({ text: '', key: '' })
   const lastPath = useRef(pathname)
 
   // A layout effect, so a "Something went wrong" page's own title (a passive effect) wins in the same commit.
+  // The unread count leads the title (AC-002-57). While the "Something went wrong" page shows, a count change leaves
+  // its title alone; a path change sets the new path's title (the error page's flag is cleared only after this runs).
+  const titledPath = useRef<string | null>(null)
   useLayoutEffect(() => {
-    document.title = documentTitle(pageName)
-  }, [pageName, pathname])
+    const samePath = titledPath.current === pathname
+    titledPath.current = pathname
+    document.title = samePath && errorShown.current ? documentTitle(ERROR_PAGE_NAME) : documentTitle(pageName, unread)
+  }, [pageName, pathname, unread, errorShown])
 
   // The shell's effects run after the page's, so a page that focused something on mount has already moved focus,
   // and the "Something went wrong" page has already set `errorShown`.
@@ -211,7 +222,9 @@ export function AppShell({
 }) {
   const mainRef = useRef<HTMLElement>(null)
   const errorShown = useRef(false)
-  const announcement = usePageChange(pageName, mainRef, errorShown)
+  // The bell's count, for the title (AC-002-57). The bell is its one source.
+  const [unread, setUnread] = useState(0)
+  const announcement = usePageChange(pageName, unread, mainRef, errorShown)
   const [open, setOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   // The chat panel opens on every page (AC-010-18); focus returns to whichever button opened it.
@@ -350,7 +363,7 @@ export function AppShell({
             <Button className="hidden xl:inline-flex" aria-haspopup="dialog" onClick={(e) => chatApi.open(e.currentTarget)}>
               Ask an Agent
             </Button>
-            <NotificationBell />
+            <NotificationBell onUnreadChange={setUnread} />
             {/* From 1280px only; below that it's in the drawer (AC-002-31). */}
             <ThemeToggle variant="icon" className="hidden xl:inline-flex" />
             <Account />

@@ -226,30 +226,44 @@ impl Auth {
 
     /// The signed-in visitor for a session ID, if the session exists and hasn't expired. Touches `last_seen_at`.
     pub async fn session_user(&self, session_id: &str) -> Option<CurrentUser> {
+        self.lookup(session_id, true).await
+    }
+
+    /// The signed-in visitor for a request's session cookie, checking both session limits (AC-003-6) without
+    /// touching `last_seen_at`. Background polling (the unread count, AC-002-58) isn't activity, so it never keeps
+    /// an idle session alive.
+    pub async fn user_from_headers_untouched(&self, headers: &HeaderMap) -> Option<CurrentUser> {
+        self.lookup(cookie(headers, SESSION_COOKIE)?, false).await
+    }
+
+    async fn lookup(&self, session_id: &str, touch: bool) -> Option<CurrentUser> {
         let pool = self.pool.as_ref()?;
         // The account type is read in the same query, so a change applies to every session's next request
         // (AC-003-30).
         // So is the revocation (AC-003-56).
         type Row = (String, String, String, Vec<String>, Option<String>, bool, bool, Option<String>);
-        let row: Option<Row> = sqlx::query_as(
-            "UPDATE auth_session s SET last_seen_at = now() \
-             WHERE id_hash = $1 \
-               AND created_at > now() - make_interval(secs => $2) \
-               AND last_seen_at > now() - make_interval(secs => $3) \
-             RETURNING s.subject, s.name, s.email, s.roles, \
+        const COLUMNS: &str = "s.subject, s.name, s.email, s.roles, \
                        (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
                        EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
                        coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
-                       to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
-        )
-        .bind(hash(session_id))
-        .bind(SESSION_ABSOLUTE_SECS as f64)
-        .bind(SESSION_IDLE_SECS as f64)
-        .bind(RECENT_SIGN_IN_SECS as f64)
-        .fetch_optional(pool)
-        .await
-        .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
-        .ok()?;
+                       to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
+        const LIVE: &str = "s.id_hash = $1 \
+               AND s.created_at > now() - make_interval(secs => $2) \
+               AND s.last_seen_at > now() - make_interval(secs => $3)";
+        let sql = if touch {
+            format!("UPDATE auth_session s SET last_seen_at = now() WHERE {LIVE} RETURNING {COLUMNS}")
+        } else {
+            format!("SELECT {COLUMNS} FROM auth_session s WHERE {LIVE}")
+        };
+        let row: Option<Row> = sqlx::query_as(&sql)
+            .bind(hash(session_id))
+            .bind(SESSION_ABSOLUTE_SECS as f64)
+            .bind(SESSION_IDLE_SECS as f64)
+            .bind(RECENT_SIGN_IN_SECS as f64)
+            .fetch_optional(pool)
+            .await
+            .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
+            .ok()?;
         row.map(|(subject, name, email, token_roles, chosen, agent_revoked, signed_in_recently, authenticated_at)| CurrentUser {
             subject,
             name,

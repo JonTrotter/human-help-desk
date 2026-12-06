@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
 import { AppShell } from '@/components/app/AppShell'
 import { SiteFooter } from '@/components/app/SiteFooter'
+import { ErrorBoundary } from '@/components/app/ErrorBoundary'
+import { ME_CHANGED_EVENT } from '@/lib/auth-api'
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
+import { ServerErrorPage } from '@/pages/ServerErrorPage'
 
 function renderShell() {
   return render(
@@ -962,5 +966,150 @@ describe('AppShell page changes (CHG-062)', () => {
     expect(main()).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('button', { name: 'Page action' })).toHaveFocus()
+  })
+})
+
+describe('AppShell unread count in the title (CHG-071)', () => {
+  const ME = { name: 'Ada', email: 'ada@hhd.local', roles: ['user'] }
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+  /** Signed in (or not, or still loading) with the count from `count()`; every other request stays pending. */
+  function stub(opts: { me?: 'in' | 'out' | 'loading'; count?: () => Response } = {}) {
+    const { me = 'in', count = () => json({ unread: 3 }) } = opts
+    const state = { me, count }
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url)
+      if (url === '/api/me') {
+        if (state.me === 'loading') return new Promise<Response>(() => {})
+        return state.me === 'in' ? json(ME) : json({ error: 'x' }, 401)
+      }
+      if (url === '/api/notifications/count') return state.count()
+      return new Promise<Response>(() => {})
+    })
+    return { calls, state }
+  }
+
+  function Thrower(): never {
+    throw new Error('boom')
+  }
+
+  /** The shell with a page that throws on `/broken`, and links between pages. */
+  function Harness() {
+    const { pathname } = useLocation()
+    const navigate = useNavigate()
+    const names: Record<string, string> = { '/': 'Home', '/queue': 'Ticket Queue', '/broken': 'Broken Page' }
+    return (
+      <AppShell pageName={names[pathname] ?? 'Page Not Found'}>
+        <ErrorBoundary resetKey={pathname} fallback={<ServerErrorPage />}>
+          {pathname === '/broken' ? <Thrower /> : <p>{names[pathname]}</p>}
+        </ErrorBoundary>
+        <button type="button" onClick={() => navigate('/')}>
+          To home
+        </button>
+        <button type="button" onClick={() => navigate('/queue')}>
+          To queue
+        </button>
+      </AppShell>
+    )
+  }
+
+  function renderHarness(path = '/queue') {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Harness />
+      </MemoryRouter>,
+    )
+    return userEvent.setup()
+  }
+
+  beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('AC-002-57 signed in with unread items the title starts with the count', async () => {
+    stub()
+    render(
+      <MemoryRouter initialEntries={['/status']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(document.title).toBe('(3) System Status · Human Help Desk'))
+    expect(screen.getByRole('link', { name: 'Notifications, 3 unread' })).toBeInTheDocument()
+  })
+
+  it('AC-002-57 the title follows the count without a path change', async () => {
+    const { state } = stub()
+    const user = renderHarness('/queue')
+    await waitFor(() => expect(document.title).toBe('(3) Ticket Queue · Human Help Desk'))
+    state.count = () => json({ unread: 100 })
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+    await waitFor(() => expect(document.title).toBe('(99+) Ticket Queue · Human Help Desk'))
+    state.count = () => json({ unread: 0 })
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+    await waitFor(() => expect(document.title).toBe('Ticket Queue · Human Help Desk'))
+    await screen.findByRole('link', { name: 'Notifications' })
+    state.count = () => json({ unread: 1 })
+    await user.click(screen.getByRole('button', { name: 'To home' }))
+    await waitFor(() => expect(document.title).toBe('(1) Human Help Desk'))
+  })
+
+  it('AC-002-57 signed out or loading, no prefix and no count request', async () => {
+    for (const me of ['out', 'loading'] as const) {
+      const { calls } = stub({ me })
+      const view = render(
+        <MemoryRouter initialEntries={['/queue']}>
+          <Harness />
+        </MemoryRouter>,
+      )
+      await new Promise((r) => setTimeout(r, 20))
+      expect(document.title, me).toBe('Ticket Queue · Human Help Desk')
+      expect(calls, me).not.toContain('/api/notifications/count')
+      view.unmount()
+    }
+  })
+
+  it('AC-002-57 signing out drops the prefix at once', async () => {
+    const { state } = stub()
+    renderHarness('/queue')
+    await waitFor(() => expect(document.title).toBe('(3) Ticket Queue · Human Help Desk'))
+    state.me = 'out'
+    window.dispatchEvent(new Event(ME_CHANGED_EVENT))
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Notifications/ })).toBeNull())
+    expect(document.title).toBe('Ticket Queue · Human Help Desk')
+  })
+
+  it('AC-002-57 the Something went wrong page keeps its title', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { state } = stub()
+    const user = renderHarness('/broken')
+    await screen.findByRole('heading', { name: 'Something went wrong' })
+    await screen.findByRole('link', { name: 'Notifications, 3 unread' })
+    expect(document.title).toBe('Something Went Wrong · Human Help Desk')
+    state.count = () => json({ unread: 5 })
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+    await screen.findByRole('link', { name: 'Notifications, 5 unread' })
+    expect(document.title).toBe('Something Went Wrong · Human Help Desk')
+    // The next path change sets that path's title, with the prefix.
+    await user.click(screen.getByRole('button', { name: 'To queue' }))
+    await waitFor(() => expect(document.title).toBe('(5) Ticket Queue · Human Help Desk'))
+  })
+
+  it('AC-002-57 the page-change announcement never holds the count', async () => {
+    const { state } = stub()
+    const user = renderHarness('/queue')
+    await waitFor(() => expect(document.title).toBe('(3) Ticket Queue · Human Help Desk'))
+    const announcement = screen.getByTestId('page-announcement')
+    expect(announcement).toHaveTextContent('')
+    state.count = () => json({ unread: 4 })
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+    await waitFor(() => expect(document.title).toBe('(4) Ticket Queue · Human Help Desk'))
+    expect(announcement).toHaveTextContent('')
+    await user.click(screen.getByRole('button', { name: 'To home' }))
+    await waitFor(() => expect(document.title).toBe('(4) Human Help Desk'))
+    expect(announcement.textContent).toBe('Home')
   })
 })
