@@ -214,7 +214,7 @@ test('AC-009-82 an edited reply for other readers', async ({ page }) => {
   const stamp = Date.now()
   await signIn(page, author!)
   second = await fileIncident(page, `Reply host ${stamp}`, 'Stares at the monitor after 3pm. Coffee has no effect.')
-  await reloadUntil(page, `/tickets/${second}`, 'Public. Anyone can see this ticket.')
+  await reloadUntil(page, `/tickets/${second}`, 'Visible to its author and help desk staff.')
   const body = `Still yelling ${stamp}. spicy-hold`
   await page.getByRole('textbox', { name: 'Reply' }).fill(`${body} He is the worst human alive.`)
   await page.getByRole('button', { name: 'Send' }).click()

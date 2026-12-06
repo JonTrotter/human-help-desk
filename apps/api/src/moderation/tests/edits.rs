@@ -312,7 +312,10 @@ async fn ac_009_74_concurrent_edits_write_one_row() {
         let (a, b) = tokio::join!(h.edit_ticket(&m, &n), h.edit_ticket(&m2, &n));
         let mut statuses = [a.0, b.0];
         statuses.sort();
-        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+        // The loser is 409 if it read the held text before the winner committed. If it read the text after, its
+        // edit no longer changes anything, so AC-009-73 step 9 (checked before step 10) answers 400 first.
+        assert_eq!(statuses[0], StatusCode::OK, "{statuses:?}");
+        assert!(matches!(statuses[1], StatusCode::CONFLICT | StatusCode::BAD_REQUEST), "{statuses:?}");
         assert_eq!(h.count("moderation_edit").await, 1);
         assert_eq!(h.count("moderation_decision").await, 1);
     })
