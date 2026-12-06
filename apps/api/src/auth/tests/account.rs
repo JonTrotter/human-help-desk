@@ -667,7 +667,7 @@ async fn ac_003_41_export_lists_notification_reads() {
         assert!(reads[0]["readAt"].as_str().unwrap().ends_with('Z'));
         assert_eq!(reads[0].as_object().unwrap().len(), 2);
         assert!(doc["notIncluded"].as_array().unwrap().contains(&json!(
-            "Your notifications, which are worked out from your tickets and from other people's replies and changes. Read them on the site."
+            "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site."
         )));
     })
     .await
@@ -770,6 +770,71 @@ async fn ac_003_46_deleted_assignment_actor_has_no_name() {
             assert_eq!(changes.len(), 1);
             assert_eq!(changes[0].actor_name, None, "no reader sees a deleted actor's name");
         }
+    })
+    .await
+}
+
+// ---- CHG-058 (AC-003-41, AC-003-45 as modified) ----
+
+#[tokio::test]
+async fn ac_003_41_export_has_no_from_subject() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000002", "other-1", "Olly Other", "published", "Theirs")).await;
+        h.exec(&assignment_sql("INC0000002", "other-2", "Olga", "take")).await;
+        h.exec(
+            "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at, from_subject) \
+             VALUES ('INC0000002', 'take', 'user-1', 'Ada User', now(), 'other-2')",
+        )
+        .await;
+        let (status, _, doc) = h.export(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        let made = doc["ticketAssignmentChanges"].as_array().unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].as_object().unwrap().len(), 3);
+        assert!(!doc.to_string().contains("other-2"), "who held it before isn't exported");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_41_not_included_mentions_assigned_tickets() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        let (_, _, doc) = h.export(&cookie).await;
+        assert!(doc["notIncluded"].as_array().unwrap().contains(&json!(
+            "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site."
+        )));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_003_45_erasure_anonymizes_from_subject() {
+    with_harness(ORIGIN, |h| async move {
+        let cookie = h.sign_in_recent().await;
+        h.exec(&ticket_sql("INC0000002", "other-1", "Olly Other", "published", "Theirs")).await;
+        h.exec(&assignment_sql("INC0000002", "user-1", "Ada User", "take")).await;
+        h.exec(
+            "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at, from_subject) \
+             VALUES ('INC0000002', 'take', 'other-2', 'Olga', now(), 'user-1')",
+        )
+        .await;
+        h.exec(&assign_sql("INC0000002", "other-2", "Olga")).await;
+        let (status, _, _) = h.delete(&cookie).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.count("SELECT count(*) FROM ticket_assignment_change WHERE from_subject = 'user-1'").await, 0);
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT action, actor_subject, from_subject FROM ticket_assignment_change WHERE ticket_number = 'INC0000002' ORDER BY created_at, id",
+        )
+        .fetch_all(&h.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            [("take".into(), DELETED_SUBJECT.into(), None), ("take".into(), "other-2".into(), Some(DELETED_SUBJECT.into()))]
+        );
+        assert_eq!(h.count("SELECT count(*) FROM ticket WHERE assignee_subject = 'other-2'").await, 1);
     })
     .await
 }

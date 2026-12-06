@@ -20,6 +20,7 @@ use crate::{
 
 const ORIGIN: &str = "http://localhost:8080";
 const MIGRATION: &str = include_str!("../../migrations/20261222000001_notification_read.sql");
+const ASSIGNEE_MIGRATION: &str = include_str!("../../migrations/20261225000001_assignee_notifications.sql");
 const SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Clone)]
@@ -114,6 +115,27 @@ impl H {
         self.id_of(&format!(
             "INSERT INTO moderation_decision (item_kind, reply_id, content_sha256, moderator_subject, moderator_name, decision, created_at) \
              VALUES ('reply', {reply}, '{SHA}', 'mod-1', 'Moderator Name', '{decision}', now() - make_interval(mins => {mins})) RETURNING id"
+        ))
+        .await
+    }
+
+    /// A take of `number` by `actor`, `mins` minutes ago, from `from` (CHG-058). Sets the ticket's assignee.
+    async fn take(&self, number: &str, actor: &str, from: Option<&str>, mins: i64) -> i64 {
+        self.run(&format!("UPDATE ticket SET assignee_subject = '{actor}', assignee_name = 'Holder Name' WHERE number = '{number}'")).await;
+        let from = from.map_or("NULL".to_owned(), |f| format!("'{f}'"));
+        self.id_of(&format!(
+            "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at, from_subject) \
+             VALUES ('{number}', 'take', '{actor}', 'Taker Name', now() - make_interval(mins => {mins}), {from}) RETURNING id"
+        ))
+        .await
+    }
+
+    /// A release of `number` by `actor`, `mins` minutes ago (CHG-058). Leaves the ticket unassigned.
+    async fn release(&self, number: &str, actor: &str, mins: i64) -> i64 {
+        self.run(&format!("UPDATE ticket SET assignee_subject = NULL, assignee_name = NULL WHERE number = '{number}'")).await;
+        self.id_of(&format!(
+            "INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at) \
+             VALUES ('{number}', 'release', '{actor}', 'Taker Name', now() - make_interval(mins => {mins})) RETURNING id"
         ))
         .await
     }
@@ -351,15 +373,17 @@ async fn ac_014_2_fields_per_kind() {
         let at = |v: &Value| v["at"].as_str().unwrap().len() == 20 && v["at"].as_str().unwrap().ends_with('Z');
         assert_eq!(items[0]["id"], format!("decision:{d}"));
         assert_eq!((items[0]["kind"].as_str(), items[0]["decision"].as_str(), items[0]["itemKind"].as_str()), (Some("decision"), Some("appeal_overturn"), Some("reply")));
-        assert_eq!(items[0].as_object().unwrap().len(), 7);
+        assert_eq!(items[0].as_object().unwrap().len(), 8);
         assert_eq!(items[1]["id"], format!("reply:{r}"));
-        assert_eq!(items[1].as_object().unwrap().len(), 5);
+        assert_eq!(items[1].as_object().unwrap().len(), 6);
         assert_eq!(items[2]["id"], format!("state:{s}"));
         assert_eq!(items[2]["toState"], "in_progress");
-        assert_eq!(items[2].as_object().unwrap().len(), 6);
+        assert_eq!(items[2].as_object().unwrap().len(), 7);
         for i in items.as_array().unwrap() {
             assert_eq!(i["ticketNumber"], "INC0000001");
             assert_eq!(i["unread"], true);
+            assert_eq!(i["assigned"], false);
+            assert!(i.get("by").is_none());
             assert!(at(i), "{i}");
         }
     })
@@ -874,10 +898,421 @@ async fn ac_014_6_items_go_with_their_source_rows() {
 
 #[test]
 fn ac_014_4_id_pattern() {
-    for ok in ["state:1", "reply:9", "decision:1234567890123456789", "state:9999999999999999999"] {
+    for ok in ["state:1", "assignment:7", "reply:9", "decision:1234567890123456789", "state:9999999999999999999"] {
         assert!(is_item_id(ok), "{ok}");
     }
     for bad in ["state:0", "state:01", "state:", "x:1", "state:1a", "state:12345678901234567890", "state:-1", ":1", "state"] {
         assert!(!is_item_id(bad), "{bad}");
     }
+}
+
+#[test]
+fn ac_014_14_is_item_id_accepts_assignment() {
+    for ok in ["assignment:1", "assignment:1234567890123456789"] {
+        assert!(is_item_id(ok), "{ok}");
+    }
+    for bad in ["assignment:0", "assignment:", "Assignment:1", "assign:1", "assignments:1", "assignment:01"] {
+        assert!(!is_item_id(bad), "{bad}");
+    }
+    assert_eq!(parse_ids(br#"{"ids":["assignment:5"]}"#), Some(vec![("assignment".to_owned(), 5)]));
+}
+
+// ---- AC-014-11 to AC-014-14 (CHG-058) ----
+
+/// Requester `req-1` with INC0000001, held by Agent `agent-1` since 60 minutes ago. Returns (requester, agent).
+async fn held(h: &H) -> (String, String) {
+    let (req, agent) = setup(h).await;
+    h.take("INC0000001", "agent-1", None, 60).await;
+    (req, agent)
+}
+
+fn by_id(list: &Value, id: &str) -> Value {
+    list["items"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn ac_014_11_requester_reply_and_state_change_reach_the_assignee() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let s = h.state("INC0000001", "req-1", 5).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 4).await;
+        let list = h.list(&agent).await;
+        assert_eq!(h.ids(&agent).await, [format!("reply:{r}"), format!("state:{s}")]);
+        assert_eq!(by_id(&list, &format!("reply:{r}"))["by"], "requester");
+        assert_eq!(by_id(&list, &format!("state:{s}"))["assigned"], true);
+        assert_eq!(list["unread"], 2);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_another_agents_reply_and_state_change_reach_the_assignee() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let s = h.state("INC0000001", "agent-2", 5).await;
+        let r = h.reply("INC0000001", "agent-2", false, "published", 4).await;
+        let list = h.list(&agent).await;
+        assert_eq!(by_id(&list, &format!("reply:{r}"))["by"], "agent");
+        assert_eq!(by_id(&list, &format!("state:{s}"))["by"], "agent");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_by_is_requester_or_agent() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.state("INC0000001", "req-1", 5).await;
+        h.reply("INC0000001", "agent-2", false, "published", 4).await;
+        h.reply("INC0000001", "system:deleted", false, "published", 3).await;
+        for i in h.list(&agent).await["items"].as_array().unwrap() {
+            assert!(i["by"] == "requester" || i["by"] == "agent", "{i}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_a_moderator_or_admin_with_employee_is_by_agent() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.session("mod-1", &["moderator", "employee"]).await;
+        h.session("admin-1", &["admin", "employee"]).await;
+        let s = h.state("INC0000001", "mod-1", 5).await;
+        let r = h.reply("INC0000001", "admin-1", false, "published", 4).await;
+        let list = h.list(&agent).await;
+        assert_eq!(by_id(&list, &format!("state:{s}"))["by"], "agent");
+        assert_eq!(by_id(&list, &format!("reply:{r}"))["by"], "agent");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_take_over_reaches_the_previous_holder() {
+    with_h(|h| async move {
+        let (req, agent) = held(&h).await;
+        let other = h.session("agent-2", &["employee"]).await;
+        let a = h.take("INC0000001", "agent-2", Some("agent-1"), 5).await;
+        assert_eq!(h.ids(&agent).await, [format!("assignment:{a}")]);
+        // Not the taker, nor the requester (Q554).
+        assert!(h.ids(&other).await.is_empty());
+        assert!(h.ids(&req).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_only_the_current_assignee_gets_held_ticket_items() {
+    with_h(|h| async move {
+        let (_, _) = held(&h).await;
+        let other = h.session("agent-2", &["employee"]).await;
+        h.state("INC0000001", "req-1", 5).await;
+        h.reply("INC0000001", "req-1", false, "published", 4).await;
+        assert!(h.ids(&other).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_items_from_before_the_take_are_not_items() {
+    with_h(|h| async move {
+        let (_, agent) = setup(&h).await;
+        h.state("INC0000001", "req-1", 90).await;
+        h.reply("INC0000001", "req-1", false, "published", 80).await;
+        h.take("INC0000001", "agent-1", None, 60).await;
+        assert!(h.ids(&agent).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_an_event_at_the_take_time_is_not_an_item() {
+    with_h(|h| async move {
+        let (_, agent) = setup(&h).await;
+        let t = h.take("INC0000001", "agent-1", None, 60).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 10).await;
+        h.run(&format!("UPDATE ticket_reply SET created_at = (SELECT created_at FROM ticket_assignment_change WHERE id = {t}) WHERE id = {r}")).await;
+        assert!(h.ids(&agent).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_releasing_or_being_taken_over_drops_held_ticket_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.reply("INC0000001", "req-1", false, "published", 50).await;
+        assert_eq!(h.ids(&agent).await.len(), 1);
+        h.release("INC0000001", "agent-1", 40).await;
+        assert!(h.ids(&agent).await.is_empty());
+        // Taken again, then taken over: only the take-over is left.
+        h.take("INC0000001", "agent-1", None, 30).await;
+        h.reply("INC0000001", "req-1", false, "published", 20).await;
+        assert_eq!(h.ids(&agent).await.len(), 1);
+        let a = h.take("INC0000001", "agent-2", Some("agent-1"), 10).await;
+        assert_eq!(h.ids(&agent).await, [format!("assignment:{a}")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_internal_notes_held_replies_and_decisions_are_not_assignee_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.reply("INC0000001", "agent-2", true, "published", 5).await;
+        for status in ["pending", "held", "rejected"] {
+            h.reply("INC0000001", "req-1", false, status, 5).await;
+        }
+        h.decide_ticket("INC0000001", "take_down", 4).await;
+        let r = h.reply("INC0000001", "agent-2", false, "published", 30).await;
+        h.decide_reply(r, "take_down", 3).await;
+        assert_eq!(h.ids(&agent).await, [format!("reply:{r}")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_own_actions_releases_and_scripted_events_are_not_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.state("INC0000001", "agent-1", 5).await;
+        h.reply("INC0000001", "agent-1", false, "published", 4).await;
+        // A release (even erasure's) never notifies, and a take by yourself from yourself isn't a take-over.
+        h.release("INC0000001", "system:deleted", 3).await;
+        h.take("INC0000001", "agent-1", None, 2).await;
+        h.run("INSERT INTO ticket_assignment_change (ticket_number, action, actor_subject, actor_name, created_at, from_subject) \
+               VALUES ('INC0000001', 'take', 'agent-1', 'Taker Name', now() - interval '1 minute', 'agent-1')").await;
+        // Demo tickets can't be held, so their scripted events reach no assignee.
+        h.ticket("INC0000009", "system:demo:bot").await;
+        h.state("INC0000009", "system:demo:bot", 1).await;
+        assert!(h.ids(&agent).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_pulled_tickets_give_no_assignee_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.state("INC0000001", "req-1", 5).await;
+        h.reply("INC0000001", "req-1", false, "published", 4).await;
+        for status in ["held", "rejected", "pending"] {
+            h.run(&format!("UPDATE ticket SET moderation_status = '{status}' WHERE number = 'INC0000001'")).await;
+            assert!(h.ids(&agent).await.is_empty(), "{status}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_no_item_appears_twice() {
+    with_h(|h| async move {
+        let (req, agent) = held(&h).await;
+        let s = h.state("INC0000001", "agent-2", 5).await;
+        let r = h.reply("INC0000001", "agent-2", false, "published", 4).await;
+        // An assignee who is also the author gets nothing twice (AC-006-132 makes it impossible; the feed holds anyway).
+        h.run("UPDATE ticket SET assignee_subject = 'req-1' WHERE number = 'INC0000001'").await;
+        let ids = h.ids(&req).await;
+        assert_eq!(ids, [format!("reply:{r}"), format!("state:{s}")]);
+        assert!(h.list(&req).await["items"].as_array().unwrap().iter().all(|i| i["assigned"] == false));
+        assert!(h.ids(&agent).await.is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_older_than_30_days_drops_out() {
+    with_h(|h| async move {
+        let (_, agent) = setup(&h).await;
+        h.take("INC0000001", "agent-1", None, 60 * 24 * 40).await;
+        h.reply("INC0000001", "req-1", false, "published", 60 * 24 * 31).await;
+        let keep = h.reply("INC0000001", "req-1", false, "published", 60 * 24 * 29).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 60 * 24 * 40).await;
+        h.take("INC0000002", "agent-2", Some("agent-1"), 60 * 24 * 31).await;
+        assert_eq!(h.ids(&agent).await, [format!("reply:{keep}")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_11_turned_off_holder_still_hears_about_published_tickets() {
+    with_h(|h| async move {
+        let (_, _) = held(&h).await;
+        // Agent access turned off: the session no longer carries `employee`.
+        h.run("DELETE FROM auth_session WHERE subject = 'agent-1'").await;
+        let agent = h.session("agent-1", &["user"]).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 5).await;
+        assert_eq!(h.ids(&agent).await, [format!("reply:{r}")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_12_migration_replays_and_backfills() {
+    with_h(|h| async move {
+        h.session("req-1", &["user"]).await;
+        h.ticket("INC0000001", "req-1").await;
+        h.take("INC0000001", "agent-1", None, 50).await;
+        h.take("INC0000001", "agent-2", None, 40).await;
+        h.release("INC0000001", "agent-2", 30).await;
+        h.take("INC0000001", "agent-3", None, 20).await;
+        h.take("INC0000001", "agent-1", None, 10).await;
+        sqlx::raw_sql(ASSIGNEE_MIGRATION).execute(&h.pool).await.unwrap();
+        sqlx::raw_sql(ASSIGNEE_MIGRATION).execute(&h.pool).await.unwrap();
+        let froms: Vec<Option<String>> = sqlx::query_scalar("SELECT from_subject FROM ticket_assignment_change ORDER BY created_at, id")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(froms, [None, Some("agent-1".into()), None, None, Some("agent-3".into())]);
+        assert_eq!(h.n_of("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+                    AND indexname = 'ticket_assignment_change_from' AND indexdef LIKE '%WHERE (from_subject IS NOT NULL)%'").await, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_12_read_marks_accept_assignment_and_reject_unknown_kinds() {
+    with_h(|h| async move {
+        h.run("INSERT INTO notification_read (subject, item_kind, item_id) VALUES ('a', 'assignment', 1)").await;
+        for kind in ["ticket", "take", "Assignment"] {
+            let sql = format!("INSERT INTO notification_read (subject, item_kind, item_id) VALUES ('a', '{kind}', 1)");
+            assert!(sqlx::query(&sql).execute(&h.pool).await.is_err(), "{kind}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_13_fields_for_assignee_and_assignment_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let s = h.state("INC0000001", "req-1", 5).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 4).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 30).await;
+        let a = h.take("INC0000002", "agent-2", Some("agent-1"), 3).await;
+        let list = h.list(&agent).await;
+        let assignment = by_id(&list, &format!("assignment:{a}"));
+        assert_eq!(assignment["kind"], "assignment");
+        assert_eq!(assignment["ticketNumber"], "INC0000002");
+        assert_eq!(assignment["unread"], true);
+        assert_eq!(assignment["assigned"], false);
+        assert_eq!(assignment.as_object().unwrap().len(), 6, "{assignment}");
+        let reply = by_id(&list, &format!("reply:{r}"));
+        assert_eq!((reply["assigned"].clone(), reply["by"].clone()), (json!(true), json!("requester")));
+        assert_eq!(reply.as_object().unwrap().len(), 7, "{reply}");
+        let state = by_id(&list, &format!("state:{s}"));
+        assert_eq!(state["toState"], "in_progress");
+        assert_eq!(state.as_object().unwrap().len(), 8, "{state}");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_13_tie_order_ends_with_assignment() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let mine = h.reply("INC0000001", "agent-1", false, "published", 50).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 30).await;
+        let a = h.take("INC0000002", "agent-2", Some("agent-1"), 5).await;
+        let s = h.state("INC0000001", "req-1", 5).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 5).await;
+        let d = h.decide_reply(mine, "take_down", 5).await;
+        h.run("UPDATE ticket_state_change SET created_at = date_trunc('second', now()) - interval '5 minutes'").await;
+        h.run("UPDATE ticket_reply SET created_at = date_trunc('second', now()) - interval '5 minutes' WHERE author_subject = 'req-1'").await;
+        h.run("UPDATE moderation_decision SET created_at = date_trunc('second', now()) - interval '5 minutes'").await;
+        h.run(&format!("UPDATE ticket_assignment_change SET created_at = date_trunc('second', now()) - interval '5 minutes' WHERE id = {a}")).await;
+        assert_eq!(h.ids(&agent).await, [format!("decision:{d}"), format!("state:{s}"), format!("reply:{r}"), format!("assignment:{a}")]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_13_unread_counts_assignee_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let r = h.reply("INC0000001", "req-1", false, "published", 4).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 30).await;
+        h.take("INC0000002", "agent-2", Some("agent-1"), 3).await;
+        assert_eq!(h.list(&agent).await["unread"], 2);
+        let (_, _, count) = h.get("/api/notifications/count", Some(&agent)).await;
+        assert_eq!(count, json!({ "unread": 2 }));
+        h.read(&agent, &[&format!("reply:{r}")]).await;
+        let (_, _, count) = h.get("/api/notifications/count", Some(&agent)).await;
+        assert_eq!(count, json!({ "unread": 1 }));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_13_caps_hold_with_assignee_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.run("INSERT INTO ticket_reply (ticket_number, body, author_subject, author_name, author_role, moderation_status, internal, created_at) \
+               SELECT 'INC0000001', 'b', 'req-1', 'R', 'requester', 'published', false, now() - make_interval(secs => g) FROM generate_series(1, 120) g").await;
+        let list = h.list(&agent).await;
+        assert_eq!(list["items"].as_array().unwrap().len(), 50);
+        assert_eq!(list["unread"], 100);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_13_no_name_or_subject_in_assignee_or_assignment_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.state("INC0000001", "req-1", 5).await;
+        h.reply("INC0000001", "agent-2", false, "published", 4).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 30).await;
+        h.take("INC0000002", "agent-2", Some("agent-1"), 3).await;
+        let text = h.list(&agent).await.to_string();
+        for secret in ["req-1", "agent-2", "agent-1", "Name", "Secret", "@hhd.local"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_14_assignment_ids_are_accepted_and_marked() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        let a = h.take("INC0000001", "agent-2", Some("agent-1"), 3).await;
+        let id = format!("assignment:{a}");
+        let (status, _, res) = h.read(&agent, &[&id]).await;
+        assert_eq!((status, res), (StatusCode::OK, json!({ "marked": 1 })));
+        assert_eq!(by_id(&h.list(&agent).await, &id)["unread"], false);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_14_other_accounts_assignment_ids_are_skipped() {
+    with_h(|h| async move {
+        let (req, _) = held(&h).await;
+        let a = h.take("INC0000001", "agent-2", Some("agent-1"), 3).await;
+        let (status, _, res) = h.read(&req, &[&format!("assignment:{a}")]).await;
+        assert_eq!((status, res), (StatusCode::OK, json!({ "marked": 0 })));
+        assert_eq!(h.n_of("SELECT count(*) FROM notification_read").await, 0);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_014_14_read_all_marks_assignee_items() {
+    with_h(|h| async move {
+        let (_, agent) = held(&h).await;
+        h.reply("INC0000001", "req-1", false, "published", 4).await;
+        h.ticket("INC0000002", "req-1").await;
+        h.take("INC0000002", "agent-1", None, 30).await;
+        h.take("INC0000002", "agent-2", Some("agent-1"), 3).await;
+        let (status, _, res) = h.read_all(&agent).await;
+        assert_eq!((status, res), (StatusCode::OK, json!({ "marked": 2 })));
+        assert_eq!(h.list(&agent).await["unread"], 0);
+    })
+    .await
 }

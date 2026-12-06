@@ -692,3 +692,69 @@ async fn ac_006_136_filters_limit_rows_total_and_counts() {
     })
     .await
 }
+
+// ---- AC-006-134 as modified by CHG-058: the previous holder ----
+
+impl H {
+    async fn froms_a(&self, number: &str) -> Vec<(String, Option<String>)> {
+        sqlx::query_as("SELECT action, from_subject FROM ticket_assignment_change WHERE ticket_number = $1 ORDER BY created_at, id")
+            .bind(number)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn ac_006_134_take_over_stores_the_previous_holder() {
+    with_h(|h| async move {
+        let (_, agent, number) = h.setup_a().await;
+        let other = h.session("agent-2", "Olga Other", &["employee"]).await;
+        h.assign(&agent, &number, "take", None).await;
+        let from = h.latest_a(&other, &number).await;
+        let (status, _, b) = h.assign(&other, &number, "take", from).await;
+        assert_eq!(status, StatusCode::OK, "{b}");
+        assert!(!b.to_string().contains("agent-1"), "{b}");
+        assert_eq!(h.froms_a(&number).await, [("take".into(), None), ("take".into(), Some("agent-1".into()))]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_134_take_of_unassigned_and_release_store_no_previous_holder() {
+    with_h(|h| async move {
+        let (_, agent, number) = h.setup_a().await;
+        h.assign(&agent, &number, "take", None).await;
+        let from = h.latest_a(&agent, &number).await;
+        let (status, _, _) = h.assign(&agent, &number, "release", from).await;
+        assert_eq!(status, StatusCode::OK);
+        let from = h.latest_a(&agent, &number).await;
+        h.assign(&agent, &number, "take", from).await;
+        assert_eq!(h.froms_a(&number).await, [("take".into(), None), ("release".into(), None), ("take".into(), None)]);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn ac_006_134_concurrent_takes_store_the_holder_each_one_replaced() {
+    with_h(|h| async move {
+        let (_, agent, number) = h.setup_a().await;
+        let b2 = h.session("agent-2", "Olga Other", &["employee"]).await;
+        let c3 = h.session("agent-3", "Carl Third", &["employee"]).await;
+        h.assign(&agent, &number, "take", None).await;
+        let from = h.latest_a(&b2, &number).await;
+        let (x, y) = (spawn_assign(&h, &b2, &number, "take", from), spawn_assign(&h, &c3, &number, "take", from));
+        let (x, y) = (x.await.unwrap(), y.await.unwrap());
+        let wins = [x.0, y.0].iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(wins, 1, "{x:?} {y:?}");
+        let (winner, loser) = if x.0 == StatusCode::OK { ("agent-2", &c3) } else { ("agent-3", &b2) };
+        let from = h.latest_a(loser, &number).await;
+        let (status, _, _) = h.assign(loser, &number, "take", from).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            h.froms_a(&number).await,
+            [("take".into(), None), ("take".into(), Some("agent-1".into())), ("take".into(), Some(winner.into()))]
+        );
+    })
+    .await
+}
