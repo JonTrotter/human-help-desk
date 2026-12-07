@@ -229,7 +229,7 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(sectionText(doc, 'what-we-store')).toContain(
       'While you write a ticket, we send its summary to our own server to find matching Knowledge Base articles. We don’t keep it, log it, or send it to anyone else.',
     )
-    expect(doc.updated).toBe('2026-12-06')
+    expect(doc.updated).toBe('2026-12-07')
   })
 
   it('AC-011-5 the Privacy Policy says who reads internal notes', () => {
@@ -240,7 +240,7 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.')
     expect(text).toContain('Notes are never public.')
     expect(text).toContain('They’re checked, kept and deleted like replies.')
-    expect(doc.updated).toBe('2026-12-06')
+    expect(doc.updated).toBe('2026-12-07')
   })
 
   it('AC-011-6: the Terms say chat replies are written by an AI model', () => {
@@ -258,7 +258,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
     expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
-    expect(doc.updated).toBe('2026-12-06')
+    expect(doc.updated).toBe('2026-12-07')
   })
 })
 
@@ -282,7 +282,7 @@ describe('CHG-036 suggested fixes in the legal text', () => {
     expect(all).toContain('We don’t keep the summary or the suggestions')
     const others = sectionText(LEGAL_DOCUMENTS.privacy, 'other-companies')
     expect(others.indexOf('To suggest fixes')).toBeLessThan(others.indexOf('We don’t sell your information'))
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-07')
   })
 
   it('CHG-036 the Terms say suggested fixes are written by an AI model (AC-011-6)', () => {
@@ -296,7 +296,7 @@ describe('CHG-041 turning a chat into a ticket in the legal text', () => {
     expect(who).toContain(
       'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket.',
     )
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-07')
   })
 })
 
@@ -306,7 +306,7 @@ describe('Issue #111 the copied chat summary in the legal text', () => {
     expect(who).toContain(
       'Then they’re checked and shown like any other ticket. While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it.',
     )
-    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-06')
+    expect(LEGAL_DOCUMENTS.privacy.updated).toBe('2026-12-07')
   })
 })
 
@@ -371,6 +371,18 @@ describe('Privacy Policy theme choice (CHG-055)', () => {
     expect(JSON.stringify(cookies)).toContain('These are needed for the site to work, so there’s no cookie banner.')
   })
 
+  it('AC-011-5 the Privacy Policy says the / shortcut choice stays in the browser', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const cookies = doc.sections.find((s) => s.id === 'cookies')
+    const list = cookies?.blocks.find((b) => b.kind === 'ul')
+    const items = list && 'items' in list ? list.items : []
+    expect(items.at(-2)).toBe(
+      'If you turn off the / shortcut for search, your browser remembers that in its own storage, until you turn it back on. It isn’t sent to us.',
+    )
+    expect(items.at(-1)).toContain('light and dark themes')
+    expect(doc.updated).toBe('2026-12-07')
+  })
+
   it('AC-011-5 the policy mentions ticket assignments, who sees them, the download and deletion', () => {
     const privacy = LEGAL_DOCUMENTS.privacy
     const text = documentStrings(privacy).join(' ')
@@ -400,7 +412,7 @@ describe('Privacy Policy assignee notifications (CHG-058)', () => {
     expect(section('your-choices')).toContain(
       'Tickets assigned to you are unassigned at once. Records of tickets taken over from you no longer point to your account.',
     )
-    expect(privacy.updated).toBe('2026-12-06')
+    expect(privacy.updated).toBe('2026-12-07')
   })
 })
 
@@ -427,7 +439,7 @@ describe('Moderation edits in the legal text (CHG-061)', () => {
       'Rejected and taken-down content has its text deleted at once. Where a Moderator edited something you wrote, your original text is deleted at once too.',
     )
     expect(choices).toContain('If you were a Moderator, your decisions, edits, and notes stay, without your name.')
-    expect(privacy.updated).toBe('2026-12-06')
+    expect(privacy.updated).toBe('2026-12-07')
   })
 
   it('AC-011-6 the Terms mention edits', () => {
