@@ -57,7 +57,7 @@ run "ac_012_32_edge_blocks_other_auth_paths" {
   }
   assert {
     condition = alltrue([for part in [
-      "lower(http.host) eq \"aws-auth.humanhelpdesk.com\"",
+      "starts_with(lower(http.host), \"aws-auth.humanhelpdesk.com\")",
       "not (http.request.uri.path eq \"/realms/hhd\" or starts_with(http.request.uri.path, \"/realms/hhd/\") or http.request.uri.path eq \"/resources\" or starts_with(http.request.uri.path, \"/resources/\"))",
       "raw.http.request.uri.path contains \"..\"",
       "lower(raw.http.request.uri.path) contains \"%2e\"",
