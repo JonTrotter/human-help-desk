@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app/AppShell'
 import { SiteFooter } from '@/components/app/SiteFooter'
 import { ErrorBoundary } from '@/components/app/ErrorBoundary'
 import { ME_CHANGED_EVENT } from '@/lib/auth-api'
+import { setSlashShortcut } from '@/lib/slash-shortcut'
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
 
@@ -409,7 +410,7 @@ describe('AppShell search (CHG-049)', () => {
     expect(trigger.tagName).toBe('BUTTON')
     expect(trigger).toHaveAccessibleName('Search the help desk')
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
-    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K /')
     const fieldBox = container.querySelector('[data-search-field]')!
     expect(fieldBox).toContainElement(trigger)
     expect(fieldBox).toHaveClass('hidden', 'xl:flex', 'h-9', 'w-[460px]')
@@ -498,6 +499,191 @@ describe('AppShell search (CHG-049)', () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
     const { container } = renderShell()
     expect(container.querySelector('[data-search-field] kbd')).toHaveTextContent(hint)
+  })
+})
+
+describe('AppShell "/" shortcut (CHG-072)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 401 }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    act(() => setSlashShortcut(true))
+    localStorage.clear()
+  })
+
+  const palette = () => screen.queryByRole('dialog', { name: 'Search' })
+  const searchField = () => screen.getByRole('combobox', { name: 'Search tickets, articles and bots' })
+
+  function slash(target: EventTarget, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true, ...init })
+    act(() => {
+      target.dispatchEvent(event)
+    })
+    return event
+  }
+
+  function renderWithFields() {
+    return render(
+      <MemoryRouter>
+        <AppShell>
+          <a href="#x">A link</a>
+          <button type="button">Page action</button>
+          <input aria-label="Text field" />
+          <input type="checkbox" aria-label="A checkbox" />
+          <textarea aria-label="Text area" />
+          <select aria-label="A select">
+            <option>One</option>
+          </select>
+          <div data-testid="editable" contentEditable suppressContentEditableWarning>
+            <span data-testid="editable-child">Edit me</span>
+          </div>
+        </AppShell>
+      </MemoryRouter>,
+    )
+  }
+
+  it('AC-002-60 "/" opens the palette from the page and focus returns on Escape', async () => {
+    const user = userEvent.setup()
+    renderWithFields()
+    // From the body: focus returns to the trigger for this width.
+    const fromBody = slash(document.body)
+    expect(fromBody.defaultPrevented).toBe(true)
+    expect(palette()).toBeInTheDocument()
+    expect(searchField()).toHaveFocus()
+    expect(searchField()).toHaveValue('')
+    await user.keyboard('{Escape}')
+    expect(palette()).not.toBeInTheDocument()
+
+    for (const name of ['A link', 'Page action']) {
+      const el = name === 'A link' ? screen.getByRole('link', { name }) : screen.getByRole('button', { name })
+      el.focus()
+      await user.keyboard('/')
+      expect(palette(), name).toBeInTheDocument()
+      expect(searchField()).toHaveValue('')
+      await user.keyboard('{Escape}')
+      expect(palette()).not.toBeInTheDocument()
+      expect(el).toHaveFocus()
+    }
+  })
+
+  it('AC-002-60 "/" is typed, not caught, in inputs, textareas, selects and contenteditable', async () => {
+    const user = userEvent.setup()
+    renderWithFields()
+    const text = screen.getByRole('textbox', { name: 'Text field' })
+    await user.click(text)
+    await user.keyboard('a/b')
+    expect(text).toHaveValue('a/b')
+    expect(palette()).not.toBeInTheDocument()
+    const area = screen.getByRole('textbox', { name: 'Text area' })
+    await user.click(area)
+    await user.keyboard('/')
+    expect(area).toHaveValue('/')
+    expect(palette()).not.toBeInTheDocument()
+
+    for (const target of [screen.getByRole('checkbox', { name: 'A checkbox' }), screen.getByRole('combobox', { name: 'A select' })]) {
+      const event = slash(target)
+      expect(event.defaultPrevented).toBe(false)
+      expect(palette()).not.toBeInTheDocument()
+    }
+    for (const id of ['editable', 'editable-child']) {
+      const el = screen.getByTestId(id)
+      Object.defineProperty(el, 'isContentEditable', { value: true })
+      expect(slash(el).defaultPrevented).toBe(false)
+      expect(palette()).not.toBeInTheDocument()
+    }
+  })
+
+  it('AC-002-60 "/" does nothing while the palette, drawer, chat panel or another modal dialog is open', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    // The palette: "/" is typed into its field and never closes it.
+    slash(document.body)
+    expect(palette()).toBeInTheDocument()
+    const field = searchField()
+    await user.keyboard('/')
+    expect(field).toHaveValue('/')
+    expect(palette()).toBeInTheDocument()
+    expect(slash(screen.getByTestId('search-scrim')).defaultPrevented).toBe(false)
+    expect(palette()).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(slash(document.activeElement!).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    expect(screen.getByRole('dialog', { name: 'Ask an Agent' })).toBeInTheDocument()
+    expect(slash(document.body).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Ask an Agent' })).not.toBeInTheDocument()
+
+    const other = document.createElement('div')
+    other.setAttribute('role', 'dialog')
+    other.setAttribute('aria-modal', 'true')
+    document.body.append(other)
+    expect(slash(document.body).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+    other.remove()
+
+    const native = document.createElement('dialog')
+    native.setAttribute('open', '')
+    document.body.append(native)
+    expect(slash(document.body).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+    native.remove()
+
+    expect(slash(document.body).defaultPrevented).toBe(true)
+    expect(palette()).toBeInTheDocument()
+  })
+
+  it('AC-002-60 "/" does nothing with Ctrl, Meta or Alt, on repeat, while composing or when already handled', () => {
+    renderShell()
+    for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }, { isComposing: true }]) {
+      expect(slash(document.body, init).defaultPrevented, JSON.stringify(init)).toBe(false)
+      expect(palette()).not.toBeInTheDocument()
+    }
+    const handled = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    handled.preventDefault()
+    act(() => {
+      document.body.dispatchEvent(handled)
+    })
+    expect(palette()).not.toBeInTheDocument()
+    // Only the "/" key counts: the code for the slash key with another character does nothing.
+    expect(slash(document.body, { key: '?', code: 'Slash' }).defaultPrevented).toBe(false)
+    expect(slash(document.body, { key: 'Divide' }).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+  })
+
+  it('AC-002-60 Shift with a "/" key still opens it', () => {
+    renderShell()
+    expect(slash(document.body, { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(palette()).toBeInTheDocument()
+  })
+
+  it('AC-002-60 "/" does nothing while the shortcut is off', () => {
+    renderShell()
+    act(() => setSlashShortcut(false))
+    expect(slash(document.body).defaultPrevented).toBe(false)
+    expect(palette()).not.toBeInTheDocument()
+    act(() => setSlashShortcut(true))
+    expect(slash(document.body).defaultPrevented).toBe(true)
+    expect(palette()).toBeInTheDocument()
+  })
+
+  it("AC-002-62 both triggers name \"/\" in aria-keyshortcuts only while it's on", () => {
+    const { container } = renderShell()
+    const trigger = container.querySelector('[data-search-trigger]')!
+    const icon = container.querySelector('[data-search-icon]')!
+    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K /')
+    expect(icon).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K /')
+    act(() => setSlashShortcut(false))
+    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+    expect(icon).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+    expect(container.querySelector('[data-search-field] kbd')?.textContent).toMatch(/^(Ctrl|⌘) K$/)
   })
 })
 

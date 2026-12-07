@@ -15,6 +15,7 @@ import { SearchPalette } from '@/components/app/SearchPalette'
 import { NotificationBell } from '@/components/app/NotificationBell'
 import { ThemeToggle } from '@/components/app/ThemeToggle'
 import { isDesktopWidth } from '@/lib/site-search'
+import { isTypingTarget, useSlashShortcut } from '@/lib/slash-shortcut'
 import { documentTitle, ERROR_PAGE_NAME } from '@/lib/page-title'
 
 /** The live region's text, and the history entry it was set for (AC-002-35). */
@@ -272,17 +273,29 @@ export function AppShell({
   }
   const closeSearchRef = useRef(closeSearch)
   closeSearchRef.current = closeSearch
+  // The "/" shortcut (AC-002-60, AC-002-61): on unless this browser turned it off.
+  const slashOn = useSlashShortcut()
+  const keyShortcuts = slashOn ? 'Control+K Meta+K /' : 'Control+K Meta+K'
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
-      if (event.defaultPrevented || event.isComposing || open || chatOpen) return
+      if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (event.defaultPrevented || event.isComposing || open || chatOpen) return
+        event.preventDefault()
+        if (searchOpen) closeSearchRef.current()
+        else openSearch(document.activeElement)
+        return
+      }
+      // "/" never closes the palette, and stays out of text fields and dialogs. Shift is allowed for layouts that need it.
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.defaultPrevented || event.isComposing || event.repeat || !slashOn) return
+      if (open || chatOpen || searchOpen || isTypingTarget(event.target)) return
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return
       event.preventDefault()
-      if (searchOpen) closeSearchRef.current()
-      else openSearch(document.activeElement)
+      openSearch(document.activeElement)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, chatOpen, searchOpen])
+  }, [open, chatOpen, searchOpen, slashOn])
   return (
     <div className="min-h-dvh">
       <a
@@ -342,7 +355,7 @@ export function AppShell({
               data-search-trigger
               aria-label="Search the help desk"
               aria-haspopup="dialog"
-              aria-keyshortcuts="Control+K Meta+K"
+              aria-keyshortcuts={keyShortcuts}
               onClick={(e) => openSearch(e.currentTarget)}
               className="absolute inset-0 cursor-text rounded-md focus-visible:outline-2 focus-visible:outline-ring"
             />
@@ -356,6 +369,7 @@ export function AppShell({
               className="text-foreground xl:hidden"
               aria-label="Search the help desk"
               aria-haspopup="dialog"
+              aria-keyshortcuts={keyShortcuts}
               onClick={(e) => openSearch(e.currentTarget)}
             >
               <Search />
