@@ -89,9 +89,9 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-031 and CHG-033 h
 
 **Privacy Policy** (`privacy`), `retention`, new bullet after "Sessions: until they end, as described under Cookies.":
 
-"Server logs: 14 days. For each request, they record when it happened, which page or part of the site it was for, whether it worked, and how long it took. They don’t record your IP address, name, email address, or account ID, or anything you write. Some lines record the number or ID of the item involved, such as a ticket, a reply, a chat message, or a request to download your data. Those IDs name the item, not you, but our database links each item to the account that made it."
+"Server logs: 14 days. For each request, they record when it happened, which page or part of the site it was for, whether it worked, and how long it took. The site’s own server logs don’t record your IP address, name, email address, or account ID, or anything you write. Some lines record the number or ID of the item involved, such as a ticket, a reply, a chat message, or a request to download your data. Those IDs name the item, not you, but our database links each item to the account that made it."
 
-If CHG-031's bullet ("Sign-in records … and up to 14 days in our logs.") is already there, this bullet goes after it and both stay: the sign-in service's records are Keycloak's, which this change doesn't touch.
+If CHG-031's bullet ("Sign-in records … and up to 14 days in our logs.") is already there, this bullet goes after it and both stay: the sign-in service's records are Keycloak's, which this change doesn't touch. In that case the bullet ends with one more sentence, so the two can't be read as contradicting each other: "This doesn’t cover sign-in records, which can include your IP address and are described above." If CHG-031's bullet isn't there yet, CHG-031's build adds that sentence when it adds its own bullet. The "own server logs" scope is deliberate: the app's lines (AC-013-4) hold no IP address; the sign-in service's records do, and are disclosed in their own bullet. cloudflared's error lines (see Accepted, under Security) can name an origin URL, the site's own internal address, which is the "which page or part of the site" the bullet already discloses, not a visitor's.
 
 ## Design
 
@@ -145,7 +145,7 @@ flowchart LR
 - **API** (`apps/api/src/observe/tests.rs`, in `docker build --target api-test`): the real router through `tower::ServiceExt::oneshot`, with a `tracing` subscriber that writes the production JSON format into a buffer, so tests assert on the exact lines CloudWatch will see. Named `ac_013_<n>_…`.
 - **Checker** (`apps/checker/src/main.rs` tests): the probe line's shape, and that it's written when the insert fails.
 - **Infra** (`infra/aws/stack/tests/observability.tftest.hcl`, `base/tests/budget.tftest.hcl`, `bootstrap/tests/identity.tftest.hcl`): `tofu test`, plan only, mock providers, as CHG-030 runs them in `infra-checks`. The README section is checked by the policy tests.
-- **Web** (`lib/legal-content.test.ts`): the new retention bullet.
+- **Web** (`lib/legal-content.test.ts`): the new retention bullet, scoped to "The site’s own server logs"; and, when CHG-031's sign-in bullet is present, that it comes first and that the server-logs bullet ends with "This doesn’t cover sign-in records, which can include your IP address and are described above."
 
 | AC | Tests |
 |---|---|
