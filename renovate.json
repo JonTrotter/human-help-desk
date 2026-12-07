@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "enabledManagers": ["terraform", "github-actions", "dockerfile", "custom.regex"],
+  "packageRules": [
+    { "matchManagers": ["terraform"], "matchUpdateTypes": ["major"], "labels": ["needs-spec"] },
+    { "matchManagers": ["terraform", "github-actions", "custom.regex"], "labels": ["infra"] }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^infra/aws/images\\.lock\\.json$/"],
+      "matchStrings": ["\"upstream\": \"(?<depName>[^:\"]+):(?<currentValue>[^\"]+)\", \"digest\": \"(?<currentDigest>sha256:[0-9a-f]+)\""],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

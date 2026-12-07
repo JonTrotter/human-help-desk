@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-04
 decision-makers: Jon (human, approves with CHG-030's spec, Q73), Claude (author)
 ---

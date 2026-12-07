@@ -853,6 +853,23 @@ People can now download everything the site stores about them and delete their a
 - **Deviation:** the three pages share one file, `pages/AccountPages.tsx`, and the API calls live in `lib/auth-api.ts` next to `setAccountType`, instead of separate files.
 - **Still open:** the `account` Playwright suite (AC-003-54) isn't written yet, so the ac-trace gate should hold this PR for it. The runbook (`docs/account-deletion.md`) covers the Admin's side.
 
+## 2026-12-04 · CHG-030: the AWS stack, built
+
+The repo's first IaC: three OpenTofu root modules (bootstrap, base, stack), five modules, three workflows and a runbook, all for SPEC-012's 38 criteria. Nothing runs yet; costs start when Jon runs `start`.
+
+- **What worked:** `tofu test` with mock providers and `command = plan` covers the identity, network, host, services, tunnel, budget and backup criteria with no credentials (36 runs). OpenTofu's state encryption works under `tofu test` and `validate`, so CI needs no key. Putting every workload role action in one JSON file made "the boundary covers every role" a structural property with a test, not a hope. The backup script's restore guards (both empty or neither, newest dump wins, failed restore resets both) are tested with bats and stubbed `docker` and `aws`.
+- **What went wrong:** mock providers panic on `import` blocks, so the bootstrap's key import has a `for_each` the tests switch off. A map of differently shaped container lists has no common type, so containers pass to `ecs_services` as JSON strings. `DATABASE_URL` carries a password, so two more generated parameters (`db/app-url`, `db/checker-url`) joined the spec's list. The builder App can't push `.github/workflows/`, so the three workflows are staged in `infra/github-workflows/` for Jon to move.
+- **Still open:** Jon moves the workflows, then works through the runbook (domain, account, bootstrap, environments, tokens, keys). Infracost, TFLint, Checkov and Trivy run for the first time once `infra-checks.yml` is installed; their findings may need follow-up.
+
+## 2026-12-04 · CHG-030: answering the security review
+
+The reviewer's three medium findings on PR #72, the low ones, and three failing checks.
+
+- **What changed:** the app now connects to Postgres as `hhd_app`, a non-superuser that owns the `hhd` database and can't reach `keycloak` (Q394, checked against `postgres:17` by running every migration as that login). Every action in the three workflows is pinned by commit SHA, and syft and actionlint come from release tarballs checked against a pinned SHA-256, with a policy test for both. Keycloak trusts forwarded headers only from the Docker bridge. Compiled `.pyc` files were removed and ignored.
+- **Second round:** restores now connect as each database's owner, so a constraint planted in the app's database never runs as superuser; I checked it on `postgres:17` with a CHECK function that tries `RESET ROLE` and `ALTER ROLE ... SUPERUSER`. `--role` alone wouldn't do, because `RESET ROLE` returns to the superuser session. The auth hostname's path rule now holds at the edge too: URL normalization reaches the origin, and a WAF rule blocks other paths and encoded dot-segments, because cloudflared matches the decoded path but forwards the raw one.
+- **What we accepted:** `hhd-deploy` can still register any task definition, because IAM can't limit what one contains and Q69 keeps deploys automatic (Q393). Issue #73 holds two designs that remove the risk.
+- **What went wrong:** the factory's ac-trace gate doesn't read `*.tftest.hcl`, so 24 criteria proved by `tofu test` looked untested; a pytest file now lists each run block by AC ID and fails if the list and the HCL drift (SoftwareFactory#10). The test-integrity gate read the scripts' `sys.exit` calls as skipped `xit` tests. And a log-capture test in the chat adapter flaked on tracing's process-wide callsite cache, the same way earlier log tests did.
+
 ## 2026-12-05 · CHG-035: the scheduled seed generator
 
 The public queue can now grow on its own. With `SEED_GENERATOR=on`, the API claims each 6-hour UTC slot with a unique `seed_run` row, plans a ticket from the slot alone (type, levels, personas, topic, reply count and timing), asks the model only for prose, and checks the JSON it returns against fixed rules before inserting anything `pending`. The moderation pipeline then decides who sees it, exactly as for a visitor's ticket.

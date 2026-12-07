@@ -1,0 +1,19 @@
+{
+  "_comment": "Single source for workload role actions (AC-012-8, AC-012-19, AC-012-24, AC-012-36). The bootstrap's hhd-workload-boundary allows the union; stack's roles use these lists, so the boundary always covers them.",
+  "ecs_agent": [
+    "ec2:DescribeTags", "ecs:CreateCluster", "ecs:DeregisterContainerInstance", "ecs:DiscoverPollEndpoint",
+    "ecs:Poll", "ecs:RegisterContainerInstance", "ecs:StartTelemetrySession", "ecs:UpdateContainerInstancesState",
+    "ecs:Submit*", "ecs:TagResource", "logs:CreateLogStream", "logs:PutLogEvents"
+  ],
+  "ecr_pull": [
+    "ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"
+  ],
+  "ssm_core": [
+    "ssm:UpdateInstanceInformation", "ssm:ListInstanceAssociations", "ssm:DescribeAssociation", "ssm:GetDocument",
+    "ssm:DescribeDocument", "ssm:UpdateAssociationStatus", "ssm:UpdateInstanceAssociationStatus", "ssm:PutInventory",
+    "ssm:PutComplianceItems", "ssm:GetManifest", "ssmmessages:*", "ec2messages:*"
+  ],
+  "secrets": ["ssm:GetParameters", "kms:Decrypt"],
+  "backups": ["s3:PutObject", "s3:GetObject", "s3:ListBucket"],
+  "kill_switch": ["ec2:StopInstances", "ec2:DescribeInstanceStatus", "ssm:StartAutomationExecution", "ssm:GetAutomationExecution", "iam:PassRole"]
+}
