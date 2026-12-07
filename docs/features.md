@@ -82,7 +82,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
 | [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Shipped |
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
-| [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Specced |
+| [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -126,7 +126,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 - **Change:** `changes/archive/CHG-004-kb-article/`
 - **API:** `GET /api/kb/articles/{number}` (adds a view), `POST /api/kb/articles/{number}/feedback` (`{ "helpful": bool }`, `204`)
 - **Backend:** `kb.rs`: `parse_number`, `KbRepository::view_article`, `is_published`, `record_feedback`, `get_article`, `post_feedback`, `ArticleDetailDto`, `FEEDBACK_MAX_BYTES`
-- **Frontend:** `/kb/:number` route, `pages/KbArticlePage.tsx` (`Article`, `Feedback`, `RailCard`, `ArticleSkeleton`, `NotFound`, `ErrorState`), `lib/kb-api.ts` (`fetchArticle`, `sendFeedback`). The visitor's vote is kept in `localStorage` under `hhd.kb.feedback.<number>`. The rail width token is `layout.rail-width`.
+- **Frontend:** `/kb/:number` route, `pages/KbArticlePage.tsx` (`Article`, `Feedback`, `RailCard`, `ArticleSkeleton`, `NotFound`, `ErrorState`; "Copy Link" in the title row since [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles)), `lib/kb-api.ts` (`fetchArticle`, `sendFeedback`). The visitor's vote is kept in `localStorage` under `hhd.kb.feedback.<number>`. The rail width token is `layout.rail-width`.
 - **Data:** `apps/api/migrations/20261130000002_kb_article_body.sql`: body sections and `helpful_yes` and `helpful_no` on `kb_article`
 - **Tests:** `kb.rs` (`ac_001_21` to `ac_001_25`, `ac_001_31`), `pages/KbArticlePage.test.tsx` (AC-001-26 to AC-001-30). E2E: `e2e/kb-article.spec.ts`, and `e2e/a11y.spec.ts` (AC-002-7).
 - **Decisions:** Q150, Q182 (anonymous "Was this helpful?" counts, no deduplication), Q183 (bodies as structured plain-text sections)
@@ -1019,14 +1019,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-080: A "Copy Link" button on Knowledge Base articles
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file with the CHG-076 build (PR #268) or the CHG-079 build (issue #271).
+Shipped. On a loaded `/kb/:number`, every reader, signed in or not, gets a secondary "Copy Link" button in the title row, before "Edit Article". A press writes `window.location.origin + '/kb/' + number` to the clipboard (never the address's query or `#section`), then says "Link copied." in an always-rendered `role="status"` region, or, when `navigator.clipboard` is missing or `writeText` rejects, shows the link in Mono in a `role="alert"` to copy by hand. The loading, not-found and error states have no button. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26
-- **Change:** `changes/CHG-080-kb-copy-link/`
+- **Change:** `changes/archive/CHG-080-kb-copy-link/`
 - **API:** none; a press sends no request
-- **Frontend (planned):** `apps/web/src/pages/KbArticlePage.tsx` ("Copy Link" in the title row before "Edit Article"; `navigator.clipboard.writeText(window.location.origin + '/kb/' + number)`; "Link copied." in `role="status"`, or the link in `role="alert"` when the copy fails)
+- **Frontend:** `apps/web/src/pages/KbArticlePage.tsx`: `useCopyLink(number)` (builds the link, empties the result, then writes it), `CopyLinkButton` (the lucide `Link` icon, `aria-hidden`) in `Article`'s title row beside "Edit Article", and `CopyLinkResult` (the `role="status"` region `data-testid="kb-copy-status"` and the failure `role="alert"`) under the title row. `KbArticlePage` keys the page by number, so another article starts with an empty line.
 - **Data:** none
-- **Tests (planned):** `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-79, AC-001-80); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both viewports, reads the clipboard back, with axe)
+- **Tests:** `apps/web/src/pages/KbArticlePage.test.tsx` (`Copy Link (CHG-080)`: AC-001-79, AC-001-80, axe in both themes); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both projects, signed out, reads the clipboard back, with axe in both themes)
 - **Decisions:** Q108, Q182, Q183, Q688 (this change next), Q689 (what's copied, and where the button sits), Q690 (saying what happened, failures, the trust boundary and the Privacy Policy), Q691 (how it's tested), Q692 (what's left out)
 
 ## How to keep this current
