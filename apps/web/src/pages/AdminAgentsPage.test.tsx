@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AdminAgentsPage } from '@/pages/AdminAgentsPage'
@@ -54,6 +54,28 @@ function renderAt(url: string) {
     </MemoryRouter>,
   )
 }
+
+function renderHistory(entries: string[]) {
+  return render(
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+      <Routes>
+        <Route path="/admin/agents" element={<><AdminAgentsPage /><Where /><Back /></>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+function Back() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      Back
+    </button>
+  )
+}
+
+const listCalls = (calls: { url: string }[]) => calls.filter((c) => /^\/api\/admin\/agents(\?|$)/.test(c.url))
+const clearButton = () => screen.queryByRole('button', { name: 'Clear filter' })
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -190,6 +212,7 @@ describe('AdminAgentsPage', () => {
       expect(await screen.findByText('Only Admins can see this page.')).toBeInTheDocument()
       expect(screen.getByRole('heading', { level: 1, name: 'Agent access' })).toBeInTheDocument()
       expect(calls.filter((c) => c.url.startsWith('/api/admin'))).toEqual([])
+      expect(screen.queryByRole('button', { name: 'Clear filter' })).not.toBeInTheDocument()
       unmount()
     }
   })
@@ -273,6 +296,180 @@ describe('AdminAgentsPage', () => {
         stub(opts)
         const { container, unmount } = renderAt('/admin/agents')
         await screen.findByText(opts.roles ? 'Only Admins can see this page.' : 'No Agents yet.')
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle('dark', dark)
+          expect((await axe(container)).violations).toEqual([])
+        }
+        unmount()
+      }
+    }
+  })
+  it('AC-003-73 no button without a filter', async () => {
+    setDesktop(true)
+    for (const url of ['/admin/agents', '/admin/agents?status=revoked', '/admin/agents?page=2']) {
+      stub({ total: 120 })
+      const { unmount } = renderAt(url)
+      await screen.findAllByRole('button', { name: /^Turn/ })
+      expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
+      expect(clearButton()).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it("AC-003-73 whitespace and typed text don't show the button", async () => {
+    setDesktop(true)
+    stub()
+    const u = userEvent.setup()
+    const { unmount } = renderAt('/admin/agents?q=%20%20')
+    await screen.findByRole('table', { name: 'Agents' })
+    expect(clearButton()).not.toBeInTheDocument()
+    unmount()
+    renderAt('/admin/agents')
+    await screen.findByRole('table', { name: 'Agents' })
+    await u.type(screen.getByRole('searchbox', { name: 'Filter by name' }), 'Ada')
+    expect(clearButton()).not.toBeInTheDocument()
+  })
+
+  it('AC-003-73 a filter shows the button on both lists', async () => {
+    setDesktop(false)
+    // Rows, the empty line, both lists.
+    for (const [url, opts] of [
+      ['/admin/agents?q=Ada', {}],
+      ['/admin/agents?status=revoked&q=Rex', {}],
+      ['/admin/agents?q=nobody', { agents: [] }],
+    ] as [string, Opts][]) {
+      stub(opts)
+      const { unmount } = renderAt(url)
+      await screen.findByRole('search')
+      await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument())
+      expect(screen.getByRole('button', { name: 'Clear filter' })).toBeInTheDocument()
+      unmount()
+    }
+    // While loading.
+    vi.stubGlobal('fetch', async (input: string) =>
+      String(input) === '/api/me' ? json(200, me(['admin'])) : new Promise<Response>(() => {}),
+    )
+    let r = renderAt('/admin/agents?q=Ada')
+    expect(await screen.findByText('Loading…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear filter' })).toBeInTheDocument()
+    r.unmount()
+    // After an error.
+    vi.stubGlobal('fetch', async (input: string) => (String(input) === '/api/me' ? json(200, me(['admin'])) : json(500, {})))
+    r = renderAt('/admin/agents?q=Ada')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear filter' })).toBeInTheDocument()
+    r.unmount()
+  })
+
+  it("AC-003-73 the button follows Filter and doesn't submit", async () => {
+    setDesktop(true)
+    stub()
+    renderAt('/admin/agents?q=Ada')
+    const form = await screen.findByRole('search')
+    const buttons = within(form).getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual(['Filter', 'Clear filter'])
+    const clear = buttons[1]
+    expect(clear.tagName).toBe('BUTTON')
+    expect(clear).toHaveAttribute('type', 'button')
+  })
+
+  it('AC-003-73 clearing keeps the list and drops q and page', async () => {
+    setDesktop(true)
+    const u = userEvent.setup()
+    stub()
+    const { unmount } = renderAt('/admin/agents?q=Ada')
+    await u.click(await screen.findByRole('button', { name: 'Clear filter' }))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/agents$/)
+    unmount()
+    stub({ total: 120 })
+    renderAt('/admin/agents?status=revoked&q=Rex&page=2')
+    await u.click(await screen.findByRole('button', { name: 'Clear filter' }))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/agents\?status=revoked$/)
+    expect(screen.getByRole('link', { name: 'Agent turned off' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(clearButton()).not.toBeInTheDocument())
+  })
+
+  it('AC-003-73 clearing empties typed text', async () => {
+    setDesktop(true)
+    stub()
+    const u = userEvent.setup()
+    renderAt('/admin/agents?q=Ada')
+    const box = await screen.findByRole('searchbox', { name: 'Filter by name' })
+    expect(box).toHaveValue('Ada')
+    await u.type(box, ' and more')
+    await u.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(box).toHaveValue('')
+  })
+
+  it('AC-003-73 one press loads the list once', async () => {
+    setDesktop(true)
+    const calls = stub()
+    const u = userEvent.setup()
+    renderAt('/admin/agents?status=revoked&q=Rex&page=2')
+    await screen.findByRole('table', { name: 'Accounts with Agent turned off' })
+    const before = listCalls(calls).length
+    await u.click(screen.getByRole('button', { name: 'Clear filter' }))
+    await screen.findByRole('table', { name: 'Accounts with Agent turned off' })
+    await waitFor(() => expect(listCalls(calls).length).toBe(before + 1))
+    expect(listCalls(calls).at(-1)?.url).toBe('/api/admin/agents?status=revoked')
+    // Nothing more arrives afterwards.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(listCalls(calls).length).toBe(before + 1)
+  })
+
+  it('AC-003-73 clearing closes an open reason form', async () => {
+    setDesktop(true)
+    stub()
+    const u = userEvent.setup()
+    renderAt('/admin/agents?q=Ada')
+    await u.click(await screen.findByRole('button', { name: 'Turn off Agent: Ada Agent, Account #1' }))
+    expect(screen.getByRole('textbox', { name: 'Reason (only Admins see this)' })).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Clear filter' }))
+    await screen.findByRole('table', { name: 'Agents' })
+    expect(screen.queryByRole('textbox', { name: 'Reason (only Admins see this)' })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-73 focus moves to the field', async () => {
+    for (const desktop of [true, false]) {
+      setDesktop(desktop)
+      stub({ agents: [] })
+      const u = userEvent.setup()
+      const { unmount } = renderAt('/admin/agents?q=nobody')
+      await u.click(await screen.findByRole('button', { name: 'Clear filter' }))
+      expect(screen.getByRole('searchbox', { name: 'Filter by name' })).toHaveFocus()
+      await screen.findByText('No Agents yet.')
+      expect(screen.getByRole('searchbox', { name: 'Filter by name' })).toHaveFocus()
+      unmount()
+    }
+  })
+
+  it('AC-003-73 Back restores the filter', async () => {
+    setDesktop(true)
+    stub({ agents: [] })
+    const u = userEvent.setup()
+    renderHistory(['/admin/agents', '/admin/agents?q=nobody'])
+    await u.click(await screen.findByRole('button', { name: 'Clear filter' }))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/agents$/)
+    await screen.findByText('No Agents yet.')
+    await u.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/admin/agents?q=nobody')
+    expect(await screen.findByText('No names match “nobody”.')).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Filter by name' })).toHaveValue('nobody')
+    expect(screen.getByRole('button', { name: 'Clear filter' })).toBeInTheDocument()
+  })
+
+  it('AC-003-73 has no axe violations with the button shown', async () => {
+    for (const desktop of [true, false]) {
+      setDesktop(desktop)
+      for (const [url, opts] of [
+        ['/admin/agents?q=Ada', {}],
+        ['/admin/agents?status=revoked&q=nobody', { revoked: [] }],
+      ] as [string, Opts][]) {
+        stub(opts)
+        const { container, unmount } = renderAt(url)
+        await screen.findByRole('search')
+        await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument())
+        expect(screen.getByRole('button', { name: 'Clear filter' })).toBeInTheDocument()
         for (const dark of [false, true]) {
           document.documentElement.classList.toggle('dark', dark)
           expect((await axe(container)).violations).toEqual([])
