@@ -53,6 +53,23 @@ pub fn parse_number(number: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// The article a search text names by its whole number (AC-001-82): after trimming, `KB` plus exactly 7 ASCII
+/// digits in any letter case. The case is folded to ASCII upper and `parse_number` decides; anything else is `None`.
+pub fn number_in_query(q: &str) -> Option<u32> {
+    parse_number(&q.trim().to_ascii_uppercase())
+}
+
+/// Puts the article found by its number (AC-001-83) first, and drops it from the other matches.
+fn number_first(found: Option<Article>, rest: Vec<Article>) -> Vec<Article> {
+    match found {
+        None => rest,
+        Some(article) => {
+            let id = article.id;
+            std::iter::once(article).chain(rest.into_iter().filter(|a| a.id != id)).collect()
+        }
+    }
+}
+
 /// An article body (Q183): plain-text sections, paragraphs separated by a blank line.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ArticleBody {
@@ -123,7 +140,9 @@ pub trait KbRepository: Send + Sync + 'static {
     /// then by id. With `q` (AC-001-69, AC-001-70), an article matches by full text (every `match_terms` term of `q`
     /// in its live content, after stemming) or by substring (title or summary contains `q`, ignoring case); full-text
     /// matches come first, best rank first, then substring-only matches, each by views descending, then by id.
-    /// `q` is never stored or logged.
+    /// A `q` that is a whole article number in any letter case (`number_in_query`) also finds the published article
+    /// with that number, in the category if one is given; it comes first, and isn't listed again (AC-001-82,
+    /// AC-001-83). The lookup is not a view. `q` is never stored or logged.
     fn articles(&self, filter: &ArticleFilter) -> impl Future<Output = Result<Vec<Article>, RepoError>> + Send;
 
     /// The categories in display order, each with its count of published articles.
@@ -251,7 +270,13 @@ impl KbRepository for InMemoryKbRepository {
             })
             .collect();
         found.sort_by(|(ra, a), (rb, b)| rb.cmp(ra).then(b.views.cmp(&a.views)).then(a.id.cmp(&b.id)));
-        Ok(found.into_iter().map(|(_, a)| a).collect())
+        // AC-001-82, AC-001-83: the article named by its whole number, published and in the category, comes first.
+        let by_number = filter.q.as_deref().and_then(number_in_query).and_then(|id| {
+            self.snapshot().into_iter().find(|a| {
+                a.id == id && a.published && filter.category.as_deref().is_none_or(|slug| a.category == slug)
+            })
+        });
+        Ok(number_first(by_number, found.into_iter().map(|(_, a)| a).collect()))
     }
 
     async fn categories(&self) -> Result<Vec<Category>, RepoError> {
@@ -399,6 +424,12 @@ const SEARCH_SQL: &str = r"WITH parsed AS (SELECT websearch_to_tsquery('english'
              a.views DESC,
              a.id";
 
+/// The article named by its whole number (AC-001-82): `$1` the id from `parse_number`, `$2` category, or `NULL`.
+/// It reads one row by primary key (AC-001-78) and never counts a view.
+const NUMBER_SQL: &str = r"SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+    FROM kb_article a
+    WHERE a.id = $1 AND a.published AND ($2::text IS NULL OR a.category = $2)";
+
 /// The match lookup (AC-001-60, AC-001-77): `$1` the `match_terms` joined by " or ", `$2` the limit. It reads the
 /// stored `match_doc` (AC-001-76), served by `kb_article_match_doc` (AC-001-78).
 const MATCH_SQL: &str = r"WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
@@ -415,8 +446,20 @@ impl KbRepository for PgKbRepository {
     /// parameter; it never raises a syntax error. A query with no lexemes (only stop words) is `NULL`, so only the
     /// substring rule applies. Substring uses `like_contains`' escaped pattern, bound too. With no terms at all (no
     /// `q`, or a `q` with no term of 3 or more letters or digits) it runs `LIST_SQL`, which builds no full-text
-    /// document and orders as `SEARCH_SQL` does when nothing matches by full text (AC-001-1).
+    /// document and orders as `SEARCH_SQL` does when nothing matches by full text (AC-001-1). A whole-number `q` also
+    /// runs `NUMBER_SQL` with the parsed id bound, and that article leads (AC-001-82, AC-001-83).
     async fn articles(&self, filter: &ArticleFilter) -> Result<Vec<Article>, RepoError> {
+        let by_number = match filter.q.as_deref().and_then(number_in_query) {
+            None => None,
+            Some(id) => {
+                let row: Option<ArticleRow> = sqlx::query_as(NUMBER_SQL)
+                    .bind(i32::try_from(id).map_err(|_| RepoError(format!("article id {id} is out of range")))?)
+                    .bind(filter.category.as_deref())
+                    .fetch_optional(&self.pool)
+                    .await?;
+                row.map(article_from_row).transpose()?
+            }
+        };
         let terms = filter.q.as_deref().map(match_terms).filter(|t| !t.is_empty()).map(|t| t.join(" "));
         let query = match &terms {
             None => sqlx::query_as(LIST_SQL),
@@ -427,7 +470,8 @@ impl KbRepository for PgKbRepository {
             query = query.bind(terms);
         }
         let rows: Vec<ArticleRow> = query.fetch_all(&self.pool).await?;
-        rows.into_iter().map(article_from_row).collect()
+        let rest = rows.into_iter().map(article_from_row).collect::<Result<Vec<_>, _>>()?;
+        Ok(number_first(by_number, rest))
     }
 
     async fn categories(&self) -> Result<Vec<Category>, RepoError> {
@@ -933,6 +977,21 @@ mod tests {
         v.as_array().unwrap().iter().map(|a| a["number"].as_str().unwrap().to_owned()).collect()
     }
 
+    #[test]
+    fn ac_001_82_only_a_whole_number_matches() {
+        for q in ["KB0000001", "kb0000001", "Kb0000001", "kB0000001", " kb0000001 ", "\tKB0000001\n"] {
+            assert_eq!(number_in_query(q), Some(1), "{q:?}");
+        }
+        assert_eq!(number_in_query("KB1234567"), Some(1_234_567));
+        for q in [
+            "KB000000", "KB00000012", "KB 0000001", "KB-0000001", "#KB0000001", "KB0000001 coffee", "coffee KB0000001",
+            "KB\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF11}", "\u{212A}B0000001", "0000001", "1", "KB", "",
+            "INC0048213", "KB+000001", "KB000000\u{0661}", "KB0000001;",
+        ] {
+            assert_eq!(number_in_query(q), None, "{q:?}");
+        }
+    }
+
     #[tokio::test]
     async fn ac_001_1_lists_published_articles_by_views_desc() {
         let mut draft = art(99, "peripherals", 999_999, "Draft", "Not published");
@@ -1105,6 +1164,15 @@ mod tests {
             assert_eq!(by_category(&repo, "door badge", "access-and-badges").await, [9], "full text and category combine");
             assert!(by_category(&repo, "door badge", "peripherals").await.is_empty());
             assert_eq!(repo.articles(&ArticleFilter::default()).await.unwrap().len(), 14, "still there");
+            // AC-001-82, AC-001-83: a whole number finds its article first, in any letter case, once.
+            for number in ["KB0000001", "kb0000001"] {
+                let found = repo.articles(&filter(Some(number), None)).await.unwrap();
+                assert_eq!(ids(&found).first(), Some(&1), "{number}");
+                assert_eq!(ids(&found).iter().filter(|id| **id == 1).count(), 1, "{number} listed once");
+            }
+            assert_eq!(by_category(&repo, "KB0000001", "power-and-caffeine").await.first(), Some(&1), "own category");
+            assert!(!by_category(&repo, "KB0000001", "peripherals").await.contains(&1), "another category");
+            assert!(!q("KB0000015").await.contains(&15), "an unpublished number adds nothing");
         }
 
         async fn by_category<R: KbRepository>(repo: &Arc<R>, q: &str, category: &str) -> Vec<u32> {
@@ -1723,6 +1791,37 @@ mod tests {
             // Full-text hits come before substring-only hits: "room" is a word in KB0000012 only.
             assert_eq!(search("eeting%20roo").await, ["KB0000012"], "substring still matches");
             assert_eq!(search("it%20is").await, ["KB0000012"], "short words fall back to substring");
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_in_memory_finds_by_number() {
+            let mut draft = art(15, "peripherals", 1, "Draft", "Unpublished");
+            draft.published = false;
+            let mut articles = seed();
+            articles.push(draft);
+            let app = router(Arc::new(InMemoryKbRepository::new(articles)));
+            let search = |q: &'static str| {
+                let app = app.clone();
+                async move {
+                    let (status, body) = get_json(app, &format!("/api/kb/articles?{q}")).await;
+                    assert_eq!(status, 200, "{q}");
+                    numbers(&body)
+                }
+            };
+            for q in ["q=KB0000007", "q=kb0000007", "q=Kb0000007", "q=%20kB0000007%20"] {
+                assert_eq!(search(q).await, ["KB0000007"], "{q}");
+            }
+            // AC-001-83: the number first, then the other matches in their usual order, without it again.
+            let coffee = search("q=coffee").await;
+            assert!(coffee.contains(&"KB0000014".to_owned()));
+            assert_eq!(search("q=KB0000014").await, ["KB0000014"]);
+            assert_eq!(search("q=KB0000005&category=meetings-and-connectivity").await, ["KB0000005"]);
+            assert!(search("q=KB0000005&category=peripherals").await.is_empty());
+            for q in ["q=KB0000015", "q=KB0009999", "q=KB000000", "q=KB00000071", "q=KB%200000007", "q=KB-0000007",
+                "q=%23KB0000007", "q=KB0000007%20mute", "q=KB%EF%BC%90%EF%BC%90%EF%BC%90%EF%BC%90%EF%BC%90%EF%BC%90%EF%BC%97"]
+            {
+                assert!(search(q).await.is_empty(), "{q}");
+            }
         }
     }
 
@@ -2852,6 +2951,27 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn ac_001_78_number_plan_uses_the_primary_key() {
+            synthetic_kb(|pool| async move {
+                let id: i32 = sqlx::query_scalar("SELECT id FROM kb_article WHERE published AND title LIKE 'Synthetic %' ORDER BY id DESC LIMIT 1")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                let explain = format!("EXPLAIN (VERBOSE, FORMAT JSON) {NUMBER_SQL}");
+                let custom = custom_plan(&pool, sqlx::query(&explain).bind(id).bind(None::<String>)).await;
+                let generic = generic_plan(&pool, NUMBER_SQL).await;
+                for (kind, plan) in [("custom", &custom), ("generic", &generic)] {
+                    let pkey = plan_nodes(plan)
+                        .into_iter()
+                        .any(|n| n["Node Type"] == "Index Scan" && n["Index Name"] == "kb_article_pkey");
+                    assert!(pkey, "{kind}: no Index Scan on kb_article_pkey: {plan}");
+                    assert_no_scan_or_document(plan);
+                }
+            })
+            .await
+        }
+
+        #[tokio::test]
         async fn ac_001_77_no_statement_builds_a_document() {
             for sql in [MATCH_SQL, SEARCH_SQL] {
                 assert!(!sql.contains("to_tsvector"), "{sql}");
@@ -2924,6 +3044,126 @@ mod tests {
             assert!(!log.contains(marker), "the match text was logged: {log}");
         }
 
+        /// `q` through the list route, as numbers.
+        async fn list(app: &Router, query: &str) -> Vec<String> {
+            let (status, body) = get_json(app.clone(), &format!("/api/kb/articles?{query}")).await;
+            assert_eq!(status, 200, "{query}: {body}");
+            numbers(&body)
+        }
+
+        /// What `SEARCH_SQL` alone returns for `q`, as numbers: the search without the number lookup.
+        async fn search_only(pool: &PgPool, q: &str, category: Option<&str>) -> Vec<String> {
+            let rows: Vec<ArticleRow> = sqlx::query_as(SEARCH_SQL)
+                .bind(category)
+                .bind(like_contains(q))
+                .bind(match_terms(q).join(" "))
+                .fetch_all(pool)
+                .await
+                .unwrap();
+            rows.into_iter().map(|r| article_from_row(r).unwrap().number()).collect()
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_a_number_finds_its_article_first() {
+            seeded_pg(|app, pool| async move {
+                let found = list(&app, "q=KB0000001").await;
+                let cites = search_only(&pool, "KB0000001", None).await;
+                let mut sorted = cites.clone();
+                sorted.sort();
+                assert_eq!(sorted, ["KB0000003", "KB0000014"], "the seed articles that cite KB0000001");
+                // AC-001-83: the number first, then the citing articles in AC-001-70's order.
+                let expected: Vec<String> = std::iter::once("KB0000001".to_owned()).chain(cites).collect();
+                assert_eq!(found, expected);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_any_case_and_surrounding_whitespace() {
+            seeded_pg(|app, _| async move {
+                for q in ["q=kb0000001", "q=Kb0000001", "q=kB0000001", "q=%20kb0000001%20", "q=KB0000001%09"] {
+                    assert_eq!(list(&app, q).await.first().map(String::as_str), Some("KB0000001"), "{q}");
+                }
+                assert_eq!(list(&app, "q=kb0000007").await, ["KB0000007"], "an article nothing cites");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_not_a_whole_number_gets_no_lookup() {
+            seeded_pg(|app, pool| async move {
+                for q in [
+                    "KB000000", "KB00000012", "KB 0000001", "KB-0000001", "#KB0000001", "KB0000001 coffee",
+                    "KB\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF10}\u{FF11}",
+                ] {
+                    let found = list(&app, &format!("q={}", enc(q))).await;
+                    assert!(!found.contains(&"KB0000001".to_owned()), "{q:?}: {found:?}");
+                    if !match_terms(q).is_empty() {
+                        assert_eq!(found, search_only(&pool, q, None).await, "{q:?}: today's answer");
+                    }
+                }
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_combines_with_category() {
+            seeded_pg(|app, _| async move {
+                assert_eq!(list(&app, "q=KB0000001&category=power-and-caffeine").await.first().map(String::as_str), Some("KB0000001"));
+                let other = list(&app, "q=KB0000001&category=sleep-and-firmware").await;
+                assert_eq!(other, ["KB0000003"], "only the citing article in that category");
+                assert!(list(&app, "q=KB0000001&category=peripherals").await.is_empty());
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_unpublished_or_missing_numbers_add_nothing() {
+            seeded_pg(|app, pool| async move {
+                assert!(list(&app, "q=KB0009999").await.is_empty(), "an unused number");
+                assert!(list(&app, "q=KB0000000").await.is_empty(), "number zero");
+                pool.execute("UPDATE kb_article SET published = false WHERE id = 7").await.unwrap();
+                assert!(list(&app, "q=KB0000007").await.is_empty(), "the same answer as an unused number");
+                pool.execute("UPDATE kb_article SET published = false WHERE id = 1").await.unwrap();
+                assert_eq!(list(&app, "q=KB0000001").await, search_only(&pool, "KB0000001", None).await, "only the citing articles");
+                assert!(!list(&app, "q=kb0000001").await.contains(&"KB0000001".to_owned()));
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_82_a_number_search_is_not_a_view() {
+            seeded_pg(|app, pool| async move {
+                let views = || {
+                    let pool = pool.clone();
+                    async move { sqlx::query_scalar::<_, i64>("SELECT views FROM kb_article WHERE id = 1").fetch_one(&pool).await.unwrap() }
+                };
+                let before = views().await;
+                for _ in 0..3 {
+                    assert_eq!(list(&app, "q=KB0000001").await.first().map(String::as_str), Some("KB0000001"));
+                }
+                assert_eq!(views().await, before);
+                let (_, body) = get_json(app, "/api/kb/articles?q=KB0000001").await;
+                assert_eq!(body[0]["views"].as_i64(), Some(before));
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_83_the_article_is_never_listed_twice() {
+            seeded_pg(|app, pool| async move {
+                pool.execute("UPDATE kb_article SET resolution = resolution || E'\\n\\nCite as KB0000001.' WHERE id = 1")
+                    .await
+                    .unwrap();
+                assert!(search_only(&pool, "KB0000001", None).await.contains(&"KB0000001".to_owned()), "it matches by full text too");
+                let found = list(&app, "q=KB0000001").await;
+                assert_eq!(found.first().map(String::as_str), Some("KB0000001"));
+                assert_eq!(found.iter().filter(|n| *n == "KB0000001").count(), 1, "{found:?}");
+                assert_eq!(found.len(), 3, "{found:?}");
+            })
+            .await
+        }
+
         #[tokio::test(flavor = "current_thread")]
         async fn ac_001_69_search_text_is_never_logged() {
             use tracing_subscriber::fmt::format::FmtSpan;
@@ -2947,6 +3187,10 @@ mod tests {
                         assert_eq!(status, 200);
                         assert!(numbers(&body).is_empty());
                     }
+                    // AC-001-82: a number search logs neither the text nor the number.
+                    let (status, body) = get_json(app.clone(), "/api/kb/articles?q=kB0000013").await;
+                    assert_eq!(status, 200);
+                    assert_eq!(numbers(&body), ["KB0000013"]);
                     let (status, body) = get_json(app.clone(), &format!("/api/kb/articles?q={}", marker.repeat(6))).await;
                     assert_eq!(status, 400);
                     assert!(!body.to_string().contains(marker));
@@ -2959,6 +3203,7 @@ mod tests {
                 .await;
             let log = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
             assert!(!log.contains(marker), "the search text was logged: {log}");
+            assert!(!log.contains("0000013"), "the number search was logged: {log}");
         }
 
         #[tokio::test]
