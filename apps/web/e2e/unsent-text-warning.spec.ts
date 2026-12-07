@@ -2,7 +2,7 @@ import { expect, test, type Dialog, type Page } from '@playwright/test'
 
 // SPEC-006 (CHG-079): the browser's own "Leave site?" dialog before a reload with unsent ticket or reply text,
 // against `docker compose up` with Keycloak. The seeded account and its password come from
-// deploy/keycloak/hhd-realm.json (local only). Desktop only: the behavior doesn't depend on the width.
+// deploy/keycloak/hhd-realm.json (local only). Runs in the mobile and desktop projects.
 const USER = { username: 'user', password: 'user-password-local-only' }
 
 async function signIn(page: Page) {
@@ -33,8 +33,7 @@ async function reload(page: Page) {
   return reloaded
 }
 
-test.beforeEach(async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'The warning does not depend on the width.')
+test.beforeEach(async ({ page }) => {
   await signIn(page)
 })
 
@@ -57,9 +56,9 @@ test('AC-006-149 Submit a Ticket asks before a reload only with text', async ({ 
   await expect(page.getByRole('heading', { level: 1, name: 'Submit a Ticket' })).toBeVisible()
 })
 
-test('AC-006-149 the reply form asks before a reload only with text', async ({ page }) => {
+test('AC-006-149 the reply form asks before a reload only with text', async ({ page }, testInfo) => {
   const dialogs = recordDialogs(page)
-  const stamp = `Unsent warning ${Date.now()}`
+  const stamp = `Unsent warning ${testInfo.project.name} ${Date.now()}`
   await page.goto('/tickets/new?type=incident')
   await page.getByLabel('Name').fill('Dave')
   await page.getByLabel('Role').fill('Senior Engineer')
