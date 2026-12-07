@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import { ModerationNote } from '@/pages/TicketPage'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
 import { CHAT_DRAFT_NOTE } from '@/lib/chat-to-ticket'
@@ -46,9 +46,18 @@ const DELETED = {
   canReply: false,
 }
 
+const PUBLIC = {
+  ...TICKET,
+  number: 'INC0000044',
+  state: 'waiting_on_human',
+  moderation: 'published',
+  isPublic: true,
+  sla: { targetSeconds: 28800, elapsedSeconds: 3600, pausedNote: null },
+}
+
 let me: typeof ME | null
 let postResponse: { status: number; body: unknown }
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<typeof fetch>
 
 const json = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
@@ -56,12 +65,13 @@ const json = (status: number, body: unknown) =>
 beforeEach(() => {
   me = ME
   postResponse = { status: 201, body: { number: 'INC0000042' } }
-  fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+  fetchMock = vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === '/api/me') return me ? json(200, me) : json(401, { error: 'x' })
     if (url === '/api/tickets' && init?.method === 'POST') return json(postResponse.status, postResponse.body)
     if (url === '/api/tickets/INC0000042') return json(200, TICKET)
     if (url === '/api/tickets/INC0000043') return json(200, DELETED)
+    if (url === '/api/tickets/INC0000044') return json(200, PUBLIC)
     return json(404, { error: 'not found' })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -255,7 +265,7 @@ describe('Submit a Ticket (/tickets/new)', () => {
     await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
     expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
     const [, init] = fetchMock.mock.calls.find(([u, i]) => u === '/api/tickets' && i?.method === 'POST')!
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(String(init?.body))).toEqual({
       type: 'incident',
       affectedHuman: { name: 'Dave', role: 'Senior Engineer', tenureYears: 14 },
       summary: 'Human unresponsive after 3pm',
@@ -324,7 +334,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     expect(note).toHaveAttribute('role', 'status')
     expect(note.compareDocumentPosition(screen.getByRole('group', { name: 'Ticket type' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Type is never chosen from a chat, so the first type card is the first empty field.
-    expect(screen.getAllByRole('radio')[0]).toHaveFocus()
+    await waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus())
     expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true)
     // AC-006-7: nothing is filed until the bot submits.
     expect(fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/tickets' && init?.method === 'POST')).toBe(false)
@@ -349,7 +359,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     expect(screen.getByLabelText('Impact')).toHaveValue('high')
     expect(screen.getByText(CHAT_DRAFT_NOTE)).toBeInTheDocument()
     // No field is empty, so focus goes to Summary.
-    expect(screen.getByLabelText('Summary')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveFocus())
   })
 
   it('AC-010-47 the draft is cleared from history after use', async () => {
@@ -359,7 +369,7 @@ describe('Submit a Ticket from a chat (CHG-041)', () => {
     await waitFor(() => expect(where()).toEqual({ path: '/tickets/new', search: '?type=incident', state: null }))
     // The draft was read once; the type from the query string is still pre-selected (AC-004-9).
     expect(screen.getByRole('radio', { name: /^Incident/ })).toBeChecked()
-    expect(screen.getByLabelText('Name')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
   })
 
   it('AC-010-47 a malformed or oversized state is ignored or cut', async () => {
@@ -486,6 +496,82 @@ describe('Ticket Detail with deleted text (CHG-026)', () => {
     expect((await axe(container)).violations).toEqual([])
     document.documentElement.classList.add('dark')
     expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('State stepper on Ticket Detail (CHG-048)', () => {
+  const progress = () => screen.getByRole('list', { name: 'Ticket progress' })
+  const current = () => progress().querySelector('[aria-current="step"]')
+
+  it('AC-006-109 the stepper shows signed out', async () => {
+    me = null
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    expect(current()).toHaveTextContent('Awaiting Human Feelings, current')
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent('Awaiting Human Feelings')
+  })
+
+  it('AC-006-109 the stepper shows on a ticket with deleted text', async () => {
+    renderAt('/tickets/INC0000043')
+    await screen.findByRole('heading', { level: 1, name: 'Ticket text deleted' })
+    expect(current()).toHaveTextContent('New, current')
+  })
+
+  it('AC-006-109 a rejected state shows the badge and no stepper', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, ME)
+      if (url === '/api/tickets/INC0000042') return json(200, { ...TICKET, state: 'rejected' })
+      return json(404, { error: 'not found' })
+    })
+    renderAt('/tickets/INC0000042')
+    await screen.findByRole('heading', { level: 1, name: TICKET.summary })
+    expect(screen.getByTestId('ticket-state-badge')).toHaveTextContent("Won't Do · Lovingly")
+    expect(screen.queryByRole('list', { name: 'Ticket progress' })).not.toBeInTheDocument()
+  })
+
+  it('AC-006-110 the stepper sits after the moderation note and before the SLA meter', async () => {
+    me = null
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const badges = screen.getByTestId('ticket-state-badge')
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const meter = screen.getByRole('region', { name: 'Time to resolution' })
+    const description = screen.getByTestId('ticket-description')
+    expect(follows(badges, caption)).toBe(true)
+    expect(follows(caption, progress())).toBe(true)
+    expect(follows(progress(), meter)).toBe(true)
+    expect(follows(progress(), description)).toBe(true)
+  })
+
+  it('AC-006-120 the actions sit after the moderation note and before the stepper', async () => {
+    me = null
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/tickets/INC0000044'
+        ? Promise.resolve(new Response(JSON.stringify({ ...PUBLIC, stateActor: 'requester', stateTargets: ['resolved'] }), { status: 200 }))
+        : inner(input, init),
+    )
+    renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const group = screen.getByRole('group', { name: 'State actions' })
+    expect(follows(caption, group)).toBe(true)
+    expect(follows(group, progress())).toBe(true)
+    expect(within(group).getByRole('button', { name: 'Mark Resolved' })).toBeInTheDocument()
+  })
+
+  it('AC-006-110 has no axe violations on Ticket Detail with the stepper, in both themes', async () => {
+    me = null
+    const { container } = renderAt('/tickets/INC0000044')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
     document.documentElement.classList.remove('dark')
   })
 })
@@ -672,5 +758,58 @@ describe('This fixed it on Submit a Ticket (CHG-045)', () => {
       expect((await axe(container)).violations).toEqual([])
     }
     document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Detail with a moderator edit (CHG-061)', () => {
+  const EDITED = {
+    ...PUBLIC,
+    number: 'INC0000045',
+    description: 'Call me on [removed]',
+    moderatorEdit: {
+      editedAt: '2026-12-01T09:20:00Z',
+      reason: 'personal_data',
+      original: { summary: PUBLIC.summary, description: 'Call me on 555-0100' },
+    },
+    appeal: { status: 'available', on: 'edit', decidedAt: null },
+  }
+
+  it('AC-009-78 the ticket header shows the badge and note', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, ME)
+      if (url === '/api/tickets/INC0000045') return json(200, EDITED)
+      return json(404, { error: 'not found' })
+    })
+    const user = userEvent.setup()
+    renderAt('/tickets/INC0000045')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const badge = screen.getByTestId('moderator-edit-badge')
+    expect(badge).toHaveTextContent('Edited by a moderator')
+    expect(caption.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('A moderator removed personal details before publishing this.')).toBeInTheDocument()
+    expect(screen.getByText('Call me on [removed]')).toBeInTheDocument()
+    await user.click(screen.getByText('Show your original text'))
+    expect(screen.getByText('Call me on 555-0100')).toBeVisible()
+    // The author's appeal of the edit sits after the note (AC-009-80).
+    expect(screen.getByRole('button', { name: 'Appeal This Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Appeal This Decision' })).not.toBeInTheDocument()
+  })
+
+  it('AC-009-78 other readers see the badge only', async () => {
+    const other = { ...EDITED, moderatorEdit: { ...EDITED.moderatorEdit, reason: null, original: null }, appeal: null }
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(401, { error: 'x' })
+      if (url === '/api/tickets/INC0000045') return json(200, other)
+      return json(404, { error: 'not found' })
+    })
+    renderAt('/tickets/INC0000045')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    expect(screen.getByText('Edited by a moderator')).toBeInTheDocument()
+    expect(screen.queryByText(/Show .*original text/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/A moderator removed/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Appeal/ })).not.toBeInTheDocument()
   })
 })

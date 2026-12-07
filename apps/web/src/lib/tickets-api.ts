@@ -1,5 +1,7 @@
 /** Client for tickets (SPEC-006). The server validates everything again and calculates priority itself. */
 
+import { TICKET_TYPES } from '@/lib/ticket-types'
+
 /** A ticket's or reply's moderation status (AC-009-5). */
 export type Moderation = 'pending' | 'published' | 'held' | 'rejected'
 
@@ -47,7 +49,13 @@ export type Ticket = {
   /** Its text was deleted 30 days after a rejection; the text fields are then `""` (AC-009-37). */
   contentDeleted?: boolean
   /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
-  appeal?: { status: 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'; decidedAt: string | null } | null
+  appeal?: {
+    status: 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'
+    on?: 'rejection' | 'edit'
+    decidedAt: string | null
+  } | null
+  /** A Moderator's edit (AC-009-77). `reason` and `original` are null for other readers. */
+  moderatorEdit?: ModeratorEdit | null
   /** Oldest first (AC-006-23). */
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
@@ -58,6 +66,44 @@ export type Ticket = {
   events?: TicketEvent[]
   /** The SLA snapshot at the server's now (AC-006-33). */
   sla?: Sla
+  /** The caller's capacity for state actions, or `null` (AC-006-114). */
+  stateActor?: 'agent' | 'requester' | null
+  /** The states the caller may move the ticket to, in order (AC-006-113). */
+  stateTargets?: string[]
+  /** Every recorded state change, oldest first (AC-006-114). */
+  stateChanges?: StateChange[]
+  /** `"you"`, `"agent"` or `null` when no one holds the ticket (AC-006-133). */
+  assignee?: 'you' | 'agent' | null
+  /** The assignee's name, only for readers allowed to see it (AC-006-133). */
+  assigneeName?: string | null
+  /** The latest assignment change's `id`, sent as `from` (AC-006-133). */
+  assignmentId?: number | null
+  /** The assignment actions the caller may take (AC-006-132). */
+  assignTargets?: AssignAction[]
+  /** Every assignment change, oldest first (AC-006-133). */
+  assignmentChanges?: AssignmentChange[]
+}
+
+export type AssignAction = 'take' | 'release'
+
+/** One recorded assignment change (AC-006-133). Fixed labels only, never visitor text. */
+export type AssignmentChange = {
+  id: number
+  action: AssignAction
+  /** `null` unless the reader is the actor, a Moderator or an Admin (AC-006-133). */
+  actorName: string | null
+  at: string
+}
+
+/** One recorded state change (AC-006-114). Fixed labels only, never visitor text. */
+export type StateChange = {
+  id: number
+  from: string
+  to: string
+  /** `null` unless the reader is the actor, a Moderator or an Admin (AC-006-114). */
+  actorName: string | null
+  actorRole: 'agent' | 'requester'
+  at: string
 }
 
 /** One scripted system event (AC-006-33). Its text is a fixed line, never visitor text. */
@@ -73,6 +119,8 @@ export type Sla = {
   targetSeconds: number
   elapsedSeconds: number
   pausedNote: string | null
+  /** True while the ticket is resolved: the meter doesn't tick (AC-006-117, AC-006-119). */
+  stopped?: boolean
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -110,6 +158,7 @@ export type Reply = {
   contentDeleted?: boolean
   /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
   appeal?: Ticket['appeal']
+  moderatorEdit?: ModeratorEdit | null
   createdAt: string
   /** The moderation status (AC-009-18). */
   moderation: Moderation
@@ -163,10 +212,44 @@ const STATE_LABELS: Record<string, string> = {
   resolved: 'Resolved',
   resolved_disputed: 'Resolved (Allegedly)',
   reopened: 'Reopened Anyway',
+  rejected: "Won't Do · Lovingly",
 }
 
 export function stateLabel(state: string) {
   return STATE_LABELS[state] ?? state
+}
+
+export type StepStatus = 'completed' | 'current' | 'not-started'
+export type StateStep = { label: string; status: StepStatus }
+
+/** The canonical path's default labels (design-spec §6.1). Steps 3 to 5 take the current state's label when it's on them. */
+const STEP_DEFAULTS = ['new', 'triaged', 'in_progress', 'waiting_on_human', 'resolved'] as const
+
+/** Which of the five steps each state sits on. Anything else (`rejected`, an unknown state) is off the path. */
+const STEP_OF_STATE: Record<string, number> = {
+  new: 0,
+  triaged: 1,
+  in_progress: 2,
+  reopened: 2,
+  waiting_on_human: 3,
+  pending_budget: 3,
+  root_cause_unknown: 3,
+  scheduled: 3,
+  resolved: 4,
+  resolved_disputed: 4,
+}
+
+/**
+ * The state stepper's five steps from the ticket's `state` alone (SPEC-006, AC-006-109), or `null` for a state off
+ * the canonical path, so no stepper is drawn. Labels come from the fixed table, never the raw state string.
+ */
+export function stateSteps(state: string): StateStep[] | null {
+  if (!Object.prototype.hasOwnProperty.call(STEP_OF_STATE, state)) return null
+  const current = STEP_OF_STATE[state]
+  return STEP_DEFAULTS.map((fallback, i) => ({
+    label: STATE_LABELS[i === current ? state : fallback],
+    status: i < current ? 'completed' : i === current ? 'current' : 'not-started',
+  }))
 }
 
 /** The messages match the API's, so a server `400` maps to the same inline message (AC-006-8). */
@@ -286,6 +369,10 @@ export type QueueItem = {
   isPublic?: boolean
   /** Its moderation status, as on Ticket Detail (AC-006-93). Missing is treated as `published` (AC-006-95). */
   moderation?: Moderation
+  /** `you`, `agent` or `null`, as Ticket Detail's `assignee` for the same reader (AC-006-141). Missing reads as `null`. */
+  assignee?: 'you' | 'agent' | null
+  /** The assignee's name, only where Ticket Detail shows it (AC-006-141). */
+  assigneeName?: string | null
 }
 
 /** What's shown in place of deleted text (AC-009-38). Never stored, so the words can change without a migration. */
@@ -325,21 +412,66 @@ export function showParams(show: QueueShow): { mine?: boolean; visibility?: Queu
   return {}
 }
 
+/** The Ticket Queue's "Sort" menu, in order (AC-006-107). "Newest first" is the default and stays out of the URL. */
+export const QUEUE_SORTS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'priority', label: 'Highest priority' },
+] as const
+
+export type QueueSort = (typeof QUEUE_SORTS)[number]['value']
+
+/** The Ticket Queue's "Type" menu after "All types" (AC-006-129): `TICKET_TYPES`'s slugs, names and order. */
+export const QUEUE_TYPES = TICKET_TYPES.map(({ slug, name }) => ({ value: slug, label: name }))
+
+export type QueueType = (typeof TICKET_TYPES)[number]['slug']
+
+/** The Ticket Queue's "Priority" menu after "All priorities" (AC-006-129), with the style guide's labels (Q114). */
+export const QUEUE_PRIORITIES = (['P1', 'P2', 'P3', 'P4'] as const).map((value) => ({
+  value,
+  label: `${value} · ${PRIORITY_LABELS[value]}`,
+}))
+
+export type QueuePriority = (typeof QUEUE_PRIORITIES)[number]['value']
+
+/** The Ticket Queue's "Assignee" menu for Agents (AC-006-139). "Anyone" sends nothing. */
+export const QUEUE_ASSIGNEES = [
+  { value: 'me', label: 'Assigned to me' },
+  { value: 'none', label: 'Unassigned' },
+] as const
+
+export type QueueAssignee = (typeof QUEUE_ASSIGNEES)[number]['value']
+
 export class SignedOutError extends Error {}
 
 /**
  * `GET /api/tickets` (AC-006-12, AC-006-13). The visitor's own tickets, or every ticket for staff.
  * `mine` narrows any role to the tickets the account filed (AC-006-19); `visibility` to public or non-public
- * tickets within the reader's scope (AC-006-85).
+ * tickets within the reader's scope (AC-006-85). `sort` only orders the list, and the default (newest) isn't sent
+ * (AC-006-105, AC-006-107). `type` and `priority` only narrow it, and are sent only when set (AC-006-127, AC-006-129).
  */
 export async function fetchTicketQueue(
-  query: { tab: QueueTab; q?: string; page: number; mine?: boolean; visibility?: QueueVisibility },
+  query: {
+    tab: QueueTab
+    q?: string
+    page: number
+    mine?: boolean
+    visibility?: QueueVisibility
+    sort?: QueueSort
+    type?: QueueType
+    priority?: QueuePriority
+    assignee?: QueueAssignee
+  },
   signal?: AbortSignal,
 ): Promise<QueuePage> {
   const params = new URLSearchParams({ tab: query.tab, page: String(query.page) })
   if (query.q) params.set('q', query.q)
   if (query.mine) params.set('mine', 'true')
   if (query.visibility) params.set('visibility', query.visibility)
+  if (query.sort && query.sort !== 'newest') params.set('sort', query.sort)
+  if (query.type) params.set('type', query.type)
+  if (query.priority) params.set('priority', query.priority)
+  if (query.assignee) params.set('assignee', query.assignee)
   const res = await fetch(`/api/tickets?${params}`, {
     signal,
     credentials: 'same-origin',
@@ -396,6 +528,73 @@ async function post(number: string, route: 'replies' | 'notes', body: string): P
   throw new Error(`POST /api/tickets/${number}/${route} failed with ${res.status}`)
 }
 
+export const STATE_MESSAGES = {
+  signedOut: "You're signed out. Sign in to change the state.",
+  failed: "We couldn't change the state. Check your connection and try again.",
+} as const
+
+/** A `409` or `429` from the state route, with the server's message (AC-006-120). */
+export class StateChangeError extends Error {
+  readonly status: 409 | 429
+  constructor(message: string, status: 409 | 429) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** `POST /api/tickets/:number/state` (AC-006-115). Sends the state the person saw as `from`. */
+export async function changeState(number: string, from: string, to: string): Promise<StateChange> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/state`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ from, to }),
+  })
+  const json = (await res.json().catch(() => ({}))) as { stateChange?: StateChange; error?: unknown }
+  if (res.status === 200 && json.stateChange) return json.stateChange
+  if ((res.status === 409 || res.status === 429) && typeof json.error === 'string') throw new StateChangeError(json.error, res.status)
+  if (res.status === 401) throw new SignedOutError()
+  throw new Error(`POST /api/tickets/${number}/state failed with ${res.status}`)
+}
+
+export const ASSIGN_MESSAGES = {
+  signedOut: "You're signed out. Sign in to change the assignee.",
+  failed: "We couldn't change the assignee. Check your connection and try again.",
+} as const
+
+/** The "Assignee" text on the Details panel (AC-006-137) and in the queue (AC-006-142). */
+export function assigneeText(ticket: Pick<Ticket, 'assignee' | 'assigneeName'> | Pick<QueueItem, 'assignee' | 'assigneeName'>): string {
+  if (ticket.assignee === 'you') return 'You'
+  if (ticket.assigneeName) return ticket.assigneeName
+  if (ticket.assignee === 'agent') return 'An Agent'
+  return 'Unassigned'
+}
+
+/** A `409` or `429` from the assignee route, with the server's message (AC-006-137). */
+export class AssignmentChangeError extends Error {
+  readonly status: 409 | 429
+  constructor(message: string, status: 409 | 429) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** `POST /api/tickets/:number/assignee` (AC-006-134). Sends the latest change `id` the person saw as `from`. */
+export async function assignTicket(number: string, action: AssignAction, from: number | null): Promise<AssignmentChange> {
+  const res = await fetch(`/api/tickets/${encodeURIComponent(number)}/assignee`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ action, from }),
+  })
+  const json = (await res.json().catch(() => ({}))) as { assignmentChange?: AssignmentChange; error?: unknown }
+  if (res.status === 200 && json.assignmentChange) return json.assignmentChange
+  if ((res.status === 409 || res.status === 429) && typeof json.error === 'string')
+    throw new AssignmentChangeError(json.error, res.status)
+  if (res.status === 401) throw new SignedOutError()
+  throw new Error(`POST /api/tickets/${number}/assignee failed with ${res.status}`)
+}
+
 /** One suggested fix (AC-006-75). Plain text, rendered as React text only (AC-006-81). */
 export type Suggestion = { title: string; body: string }
 
@@ -431,4 +630,11 @@ export async function fetchSuggestions(type: string, summary: string, signal?: A
   } catch {
     return { status: 'error' }
   }
+}
+
+/** A Moderator's edit as Ticket Detail returns it (AC-009-77). */
+export type ModeratorEdit = {
+  editedAt: string
+  reason: 'personal_data' | 'content_policy' | null
+  original: { summary: string; description: string } | { body: string } | null
 }

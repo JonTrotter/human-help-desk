@@ -24,6 +24,24 @@ fn moderation(col: &str, key: &str) -> String {
     )
 }
 
+/// `moderatorEdit` for an item (AC-003-41 as modified by CHG-061): the reason, time, kept original and restore
+/// time, never the Moderator's name or note. `null` when there's no edit.
+fn moderator_edit(kind: &str, col: &str, key: &str, appeal_open: &str) -> String {
+    let del = crate::moderation::retention::edit_original_deleted_sql("e", appeal_open);
+    let original = if kind == "ticket" {
+        "json_build_object('summary', e.original_summary, 'description', e.original_description)"
+    } else {
+        "json_build_object('body', e.original_body)"
+    };
+    format!(
+        "(SELECT json_build_object('reason', e.reason, 'editedAt', {c}, \
+                 'original', CASE WHEN {del} THEN NULL ELSE {original} END, 'restoredAt', {r}) \
+          FROM moderation_edit e WHERE e.item_kind = '{kind}' AND e.{col} = {key})",
+        c = t("e.created_at"),
+        r = t("e.restored_at"),
+    )
+}
+
 fn deleted(alias: &str, status: &str, appeal: bool) -> String {
     crate::moderation::retention::content_deleted_sql(&format!("{alias}.{status}"), appeal)
 }
@@ -34,10 +52,12 @@ fn text(alias: &str, col: &str, del: &str) -> String {
 }
 
 /// The fixed list of what isn't in the file (AC-003-41).
-pub const NOT_INCLUDED: [&str; 3] = [
+pub const NOT_INCLUDED: [&str; 5] = [
     "Your account at the sign-in service (GitHub, Google or Human Help Desk's sign-in page). See its account settings.",
-    "Other people's replies and edits, even on your own tickets and articles. Read them on the site.",
+    "Other people's replies, edits, state changes and assignee changes, even on your own tickets and articles. Read them on the site.",
     "Moderators' names and notes on your content.",
+    "The reason an administrator gave for turning off Agent, and who did it.",
+    "Your notifications, which are worked out from your tickets, the tickets assigned to you, and other people's replies and changes. Read them on the site.",
 ];
 
 fn sql() -> String {
@@ -50,7 +70,7 @@ fn sql() -> String {
            'affectedRole', {ar}, 'affectedTenureYears', t.affected_tenure_years, 'impact', t.impact, \
            'urgency', t.urgency, 'priority', t.priority, 'state', t.state, 'moderationStatus', t.moderation_status, \
            'isPublic', t.is_public, 'contentDeleted', {td}, 'createdAt', {c}, 'moderationDecidedAt', {md}, \
-           'moderation', {m}) ORDER BY t.created_at, t.number), '[]') FROM ticket t WHERE t.author_subject = $1",
+           'moderation', {m}, 'moderatorEdit', {me}) ORDER BY t.created_at, t.number), '[]') FROM ticket t WHERE t.author_subject = $1",
         s = text("t", "summary", &td),
         d = text("t", "description", &td),
         an = text("t", "affected_name", &td),
@@ -58,19 +78,21 @@ fn sql() -> String {
         c = t("t.created_at"),
         md = t("t.moderation_decided_at"),
         m = moderation("ticket_number", "t.number"),
+        me = moderator_edit("ticket", "ticket_number", "t.number", "t.appeal_open"),
     );
     let replies = format!(
         "SELECT coalesce(json_agg(json_build_object('id', r.id::text, 'ticketNumber', r.ticket_number, 'body', {b}, \
            'authorRole', r.author_role, 'moderationStatus', r.moderation_status, 'isPublic', r.is_public, 'internal', r.internal, \
-           'contentDeleted', {rd}, 'createdAt', {c}, 'moderation', {m}) ORDER BY r.created_at, r.id), '[]') \
+           'contentDeleted', {rd}, 'createdAt', {c}, 'moderation', {m}, 'moderatorEdit', {me}) ORDER BY r.created_at, r.id), '[]') \
          FROM ticket_reply r WHERE r.author_subject = $1",
         b = text("r", "body", &rd),
         c = t("r.created_at"),
         m = moderation("reply_id", "r.id"),
+        me = moderator_edit("reply", "reply_id", "r.id", "r.appeal_open"),
     );
     let appeals = format!(
         "SELECT coalesce(json_agg(json_build_object('itemKind', a.item_kind, 'ticketNumber', a.ticket_number, \
-           'replyId', a.reply_id::text, 'reason', a.reason, 'status', a.status, 'createdAt', {c}, 'decidedAt', {d}) \
+           'replyId', a.reply_id::text, 'reason', a.reason, 'status', a.status, 'on', a.appeal_on, 'createdAt', {c}, 'decidedAt', {d}) \
            ORDER BY a.created_at, a.id), '[]') FROM moderation_appeal a WHERE a.author_subject = $1",
         c = t("a.created_at"),
         d = t("a.decided_at"),
@@ -113,6 +135,21 @@ fn sql() -> String {
                AND s.last_seen_at > now() - make_interval(secs => $4)), '[]'), \
            'accountTypeChanges', coalesce((SELECT json_agg(json_build_object('from', x.from_type, 'to', x.to_type, \
                'changedAt', {xc}) ORDER BY x.changed_at, x.id) FROM account_type_change x WHERE x.subject = $1), '[]'), \
+           'agentAccess', (SELECT json_build_object('revokedAt', {vr}) FROM agent_revocation v WHERE v.subject = $1), \
+           'agentAccessChanges', coalesce((SELECT json_agg(json_build_object('action', g.action, 'changedAt', {gc}) \
+               ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.subject = $1), '[]'), \
+           'agentAccessChangesMade', (SELECT json_agg(json_build_object('action', g.action, 'changedAt', {gc}) \
+               ORDER BY g.changed_at, g.id) FROM agent_access_change g WHERE g.admin_subject = $1), \
+           'ticketStateChanges', coalesce((SELECT json_agg(json_build_object('ticketNumber', z.ticket_number, \
+               'from', z.from_state, 'to', z.to_state, 'role', z.actor_role, 'at', {zc}) ORDER BY z.created_at, z.id) \
+               FROM ticket_state_change z WHERE z.actor_subject = $1), '[]'), \
+           'ticketAssignmentChanges', coalesce((SELECT json_agg(json_build_object('ticketNumber', y.ticket_number, \
+               'action', y.action, 'at', {yc}) ORDER BY y.created_at, y.id) \
+               FROM ticket_assignment_change y WHERE y.actor_subject = $1), '[]'), \
+           'assignedTickets', coalesce((SELECT json_agg(w.number ORDER BY w.number) \
+               FROM ticket w WHERE w.assignee_subject = $1), '[]'), \
+           'notificationReads', coalesce((SELECT json_agg(json_build_object('id', n.item_kind || ':' || n.item_id, \
+               'readAt', {nr}) ORDER BY n.read_at, n.item_kind, n.item_id) FROM notification_read n WHERE n.subject = $1), '[]'), \
            'tickets', ({tickets}), 'replies', ({replies}), 'appeals', ({appeals}), 'kbRevisions', ({kb}), \
            'kbArticlesCreated', coalesce((SELECT json_agg('KB' || lpad(a.id::text, 7, '0') ORDER BY a.id) \
                FROM kb_article a WHERE a.created_by_subject = $1), '[]'), \
@@ -130,9 +167,14 @@ fn sql() -> String {
         sc = t("s.created_at"),
         sl = t("s.last_seen_at"),
         xc = t("x.changed_at"),
+        vr = t("v.revoked_at"),
+        gc = t("g.changed_at"),
         uc = t("u.created_at"),
         cs = t("x.created_at"),
         dc = t("d.created_at"),
+        zc = t("z.created_at"),
+        yc = t("y.created_at"),
+        nr = t("n.read_at"),
         now = t("now()"),
     )
 }
@@ -160,12 +202,21 @@ pub async fn build(pool: &PgPool, user: &CurrentUser, session_hash: &[u8]) -> Re
             "roles": user.roles,
             "accountType": user.account_type,
             "accountTypeLocked": user.account_type_locked,
+            "agentRevoked": user.agent_revoked,
             "authenticatedAt": user.authenticated_at,
         },
     });
     if let (Value::Object(doc), Value::Object(rows)) = (&mut doc, rows) {
         for (k, v) in rows {
             doc.entry(k).or_insert(v);
+        }
+        // Changes the account made are only for an Admin, and never name the other account (AC-003-41).
+        if !user.can_manage_agents() || doc.get("agentAccessChangesMade").is_some_and(Value::is_null) {
+            if user.can_manage_agents() {
+                doc.insert("agentAccessChangesMade".into(), json!([]));
+            } else {
+                doc.remove("agentAccessChangesMade");
+            }
         }
         doc.insert("notIncluded".into(), json!(NOT_INCLUDED));
     }

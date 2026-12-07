@@ -210,7 +210,7 @@ describe('Legal pages', () => {
       for (const role of ['user', 'agent', 'moderator', 'admin']) {
         me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: [role] }
         const view = renderApp(path)
-        await screen.findByRole('button', { name: 'Sign out' })
+        await screen.findByRole('button', { name: /^Account menu:/ })
         expect(html(path)).toBe(signedOut)
         view.unmount()
       }

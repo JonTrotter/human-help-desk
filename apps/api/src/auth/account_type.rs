@@ -28,9 +28,11 @@ pub const RETENTION_DAYS: i32 = 90;
 
 /// The roles an account holds for a request (AC-003-30): the ID token's roles, as the session stored them, plus
 /// the chosen type's role if the token didn't carry it. It never adds `moderator` or `admin`, never removes a
-/// token role, and adds nothing when no type is chosen.
-pub fn effective_roles(token_roles: &[String], chosen: Option<&str>) -> Vec<String> {
+/// token role, and adds nothing when no type is chosen. While an Admin has turned Agent off (`revoked`), a chosen
+/// `employee` adds nothing; a token's `employee` is kept, as every token role is (AC-003-56).
+pub fn effective_roles(token_roles: &[String], chosen: Option<&str>, revoked: bool) -> Vec<String> {
     let mut roles = token_roles.to_vec();
+    let chosen = chosen.filter(|c| !(revoked && *c == "employee"));
     if let Some(role) = chosen.and_then(|c| ACCOUNT_TYPES.into_iter().find(|t| *t == c)) {
         if !roles.iter().any(|r| r == role) {
             roles.push(role.to_owned());
@@ -65,7 +67,7 @@ struct AccountTypeBody {
     account_type: String,
 }
 
-fn is_json(headers: &HeaderMap) -> bool {
+pub(crate) fn is_json(headers: &HeaderMap) -> bool {
     let Some(value) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else { return false };
     value.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/json")
 }
@@ -92,9 +94,13 @@ pub async fn set_account_type(State(auth): State<Arc<Auth>>, headers: HeaderMap,
     if user.account_type_locked {
         return json_error(StatusCode::CONFLICT, "An administrator made you an Agent, so you can't change your account type here.");
     }
+    if to == "employee" && user.agent_revoked {
+        return json_error(StatusCode::CONFLICT, AGENT_REVOKED);
+    }
     let Ok(pool) = auth.pool() else { return not_signed_in() };
     match store(pool, &user.subject, to).await {
         Ok(Stored::Done) => {}
+        Ok(Stored::Revoked) => return json_error(StatusCode::CONFLICT, AGENT_REVOKED),
         Ok(Stored::Limited { retry_after }) => {
             let mut res = json_error(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -122,7 +128,12 @@ enum Stored {
     /// Stored, or nothing to store because it's the current choice.
     Done,
     Limited { retry_after: i64 },
+    /// Agent was turned off while this request waited for the lock (AC-003-56, AC-003-58).
+    Revoked,
 }
+
+/// The `409` for choosing Agent while an Admin has turned it off (AC-003-56).
+pub const AGENT_REVOKED: &str = "An administrator turned off Agent for your account.";
 
 /// One transaction under a per-account advisory lock (AC-003-32): the no-op check, the limit, the upsert, the
 /// change row, and the 90-day prune (AC-003-34).
@@ -139,6 +150,17 @@ async fn store(pool: &PgPool, subject: &str, to: &str) -> Result<Stored, sqlx::E
     if from.as_deref() == Some(to) {
         tx.commit().await?;
         return Ok(Stored::Done);
+    }
+    // Re-checked under the lock, so a revoke can't interleave with a switch to Agent (AC-003-58).
+    if to == "employee" {
+        let revoked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agent_revocation WHERE subject = $1)")
+            .bind(subject)
+            .fetch_one(&mut *tx)
+            .await?;
+        if revoked {
+            tx.commit().await?;
+            return Ok(Stored::Revoked);
+        }
     }
     // The 5th most recent change in the last 24 hours, if there are 5: until it's 24 hours old, no more.
     let fifth: Option<f64> = sqlx::query_scalar(

@@ -177,7 +177,7 @@ describe('CHG-027 appeals in the legal text', () => {
     expect(sectionText(doc, 'retention')).toContain('isn’t deleted while the appeal is open')
   })
   it('AC-011-6: the Terms moderation section links the Content Policy for appeals', () => {
-    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('You can appeal a rejection or takedown once')
+    expect(sectionText(LEGAL_DOCUMENTS.terms, 'moderation')).toContain('You can appeal a rejection, takedown, or edit once')
   })
   it('AC-011-7: the Content Policy appeals section describes appeals', () => {
     const appeals = sectionText(LEGAL_DOCUMENTS['content-policy'], 'appeals')
@@ -237,7 +237,7 @@ describe('CHG-029 the real chat backend in the legal text', () => {
     const text = sectionText(doc, 'who-can-see-it')
     expect(text).toContain('Agents can add internal notes to a ticket.')
     expect(text).toContain('The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin.')
-    expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent.')
+    expect(text).toContain('Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.')
     expect(text).toContain('Notes are never public.')
     expect(text).toContain('They’re checked, kept and deleted like replies.')
     expect(doc.updated).toBe('2026-12-06')
@@ -254,7 +254,7 @@ describe('CHG-032 the account type in the legal text', () => {
     expect(sectionText(doc, 'what-we-store')).toContain('you choose whether you’re a User or an Agent')
     expect(sectionText(doc, 'what-we-store')).toContain('a record of each time you change it')
     expect(sectionText(doc, 'who-can-see-it')).toContain('Agents see it without your name')
-    expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent.')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account.')
     expect(sectionText(doc, 'who-can-see-it')).toContain('Only Moderators and Admins see your name on it.')
     expect(sectionText(doc, 'who-can-see-it')).not.toContain('Help desk staff (Agents, Moderators, and Admins) see it with your name.')
     expect(sectionText(doc, 'retention')).toContain('Your account type: until you delete your account. The record of each change: 90 days')
@@ -269,7 +269,7 @@ describe('CHG-035 the seed generator in the legal text', () => {
       'The agents’ chat replies, the suggested fixes on Submit a Ticket, and some of the tickets and replies you’ll see in the Ticket Queue are written by an AI model and checked before they’re shown.',
     )
     expect(about).toContain('They can be wrong, and they aren’t advice.')
-    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-05')
+    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-06')
   })
 })
 
@@ -316,5 +316,138 @@ describe('CHG-045 This fixed it in the legal text', () => {
     expect(cookies).toContain(
       'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
     )
+  })
+})
+
+describe('CHG-047 Agent access in the legal text', () => {
+  it('AC-011-5 the Privacy Policy says an Admin can turn off Agent and what’s kept', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const store = sectionText(doc, 'what-we-store')
+    expect(store).toContain('An Admin can turn off Agent for an account.')
+    expect(store).toContain('the reason the Admin gave, which Admin did it, and when')
+    expect(store).toContain('for 90 days, even if you delete your account')
+    expect(store).toContain('You aren’t shown the reason, and it isn’t in your download.')
+    expect(sectionText(doc, 'who-can-see-it')).toContain('unless an Admin has turned Agent off for their account')
+    expect(sectionText(doc, 'retention')).toContain('That an Admin turned off Agent for your account')
+    expect(sectionText(doc, 'your-choices')).toContain('If an Admin turned off Agent for your account, that is deleted at once.')
+  })
+})
+
+describe('CHG-050 state changes in the legal text', () => {
+  it('AC-011-5 the policy mentions state changes and who sees them', () => {
+    const text = JSON.stringify(LEGAL_DOCUMENTS)
+    expect(text).toContain('We also store what you write and when, when you change a ticket’s state')
+    expect(text).toContain(
+      'When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name.',
+    )
+  })
+})
+
+describe('Privacy Policy notifications (CHG-051)', () => {
+  it('AC-011-5 the policy says what notifications are, who sees them and how long read marks are kept', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const section = (id: string) => JSON.stringify(doc.sections.find((s) => s.id === id))
+    expect(section('what-we-store')).toContain(
+      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days.',
+    )
+    // CHG-058 put the assignee sentence between these two (AC-011-5 as modified).
+    expect(section('what-we-store')).toContain('We don’t store notifications')
+    expect(section('what-we-store')).toContain('we store which ones you’ve read, and when.')
+    expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
+    expect(section('retention')).toContain('Which notifications you’ve read: 30 days.')
+    expect(section('your-choices')).toContain('chat usage records, ticket assignments, and which notifications you’ve read')
+    expect(section('your-choices')).toContain('the record of which notifications you’ve read')
+  })
+})
+
+describe('Privacy Policy theme choice (CHG-055)', () => {
+  it('AC-011-5 the Privacy Policy says the theme choice stays in the browser', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const cookies = doc.sections.find((s) => s.id === 'cookies')
+    const list = cookies?.blocks.find((b) => b.kind === 'ul')
+    expect(list && 'items' in list ? list.items.at(-1) : undefined).toBe(
+      'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
+    )
+    expect(JSON.stringify(cookies)).toContain('These are needed for the site to work, so there’s no cookie banner.')
+  })
+
+  it('AC-011-5 the policy mentions ticket assignments, who sees them, the download and deletion', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const text = documentStrings(privacy).join(' ')
+    expect(text).toContain('when you change a ticket’s state, and when you assign a ticket to yourself or unassign it')
+    expect(text).toContain(
+      'When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name.',
+    )
+    expect(text).toContain('ticket assignments')
+    expect(text).toContain('Tickets assigned to you are unassigned at once.')
+  })
+})
+
+describe('Privacy Policy assignee notifications (CHG-058)', () => {
+  it('AC-011-5 the policy says assignees are notified, take-overs name no one, and what\'s stored and erased', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const section = (id: string) => JSON.stringify(privacy.sections.find((s) => s.id === id))
+    expect(section('what-we-store')).toContain(
+      'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. If a ticket is assigned to you, you also see when the requester or another Agent replies to it or changes its state, and when another Agent takes it over from you.',
+    )
+    expect(section('what-we-store')).toContain(
+      'and when you assign a ticket to yourself or unassign it (if you take one over, we also store which account held it before):',
+    )
+    expect(section('who-can-see-it')).toContain(
+      'Moderators and Admins also see your name. If you take over a ticket from another Agent, they’re told that an Agent took it over, never who.',
+    )
+    expect(section('who-can-see-it')).toContain('Notifications: only you. They say what happened and to which ticket, never who did it.')
+    expect(section('your-choices')).toContain(
+      'Tickets assigned to you are unassigned at once. Records of tickets taken over from you no longer point to your account.',
+    )
+    expect(privacy.updated).toBe('2026-12-06')
+  })
+})
+
+describe('Moderation edits in the legal text (CHG-061)', () => {
+  it('AC-011-5 the Privacy Policy covers moderator edits', () => {
+    const privacy = LEGAL_DOCUMENTS.privacy
+    const moderation = sectionText(privacy, 'moderation')
+    expect(moderation).toContain(
+      'For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. If a Moderator removes part of something you wrote before publishing it, we keep your original text, the reason, and which Moderator edited it.',
+    )
+    const who = sectionText(privacy, 'who-can-see-it')
+    const edited =
+      'Edited content: anyone who can read it sees that a Moderator edited it, and where text was removed. Only you, Moderators, and Admins see why, and your original text.'
+    expect(who).toContain(edited)
+    expect(who.indexOf('Content that hasn’t passed review')).toBeLessThan(who.indexOf(edited))
+    const retention = sectionText(privacy, 'retention')
+    const original =
+      'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided. If the content is taken down, it’s deleted 30 days after the take-down, or 30 days after an appeal puts it back.'
+    expect(retention).toContain(original)
+    expect(retention.indexOf('Rejected and taken-down tickets')).toBeLessThan(retention.indexOf(original))
+    const choices = sectionText(privacy, 'your-choices')
+    expect(choices).toContain('with the result of each moderation check and decision on your content, and your original text where a Moderator edited it.')
+    expect(choices).toContain(
+      'Rejected and taken-down content has its text deleted at once. Where a Moderator edited something you wrote, your original text is deleted at once too.',
+    )
+    expect(choices).toContain('If you were a Moderator, your decisions, edits, and notes stay, without your name.')
+    expect(privacy.updated).toBe('2026-12-06')
+  })
+
+  it('AC-011-6 the Terms mention edits', () => {
+    const moderation = sectionText(LEGAL_DOCUMENTS.terms, 'moderation')
+    expect(moderation).toContain('We may hold, reject, edit, or take down any content')
+    expect(moderation).toContain('You can appeal a rejection, takedown, or edit once')
+    expect(LEGAL_DOCUMENTS.terms.updated).toBe('2026-12-06')
+  })
+
+  it('AC-011-7 the Content Policy explains edits and their appeal', () => {
+    const policy = LEGAL_DOCUMENTS['content-policy']
+    const held = sectionText(policy, 'held')
+    const edit =
+      'Instead of rejecting held content, a Moderator may remove the part that breaks this policy, or your personal details, and publish the rest. They only remove text: each removed part reads [removed], and the content is marked “Edited by a moderator”. You see why, and your original text, for 30 days.'
+    expect(held).toContain(edit)
+    expect(held.indexOf('Held content is visible only')).toBeLessThan(held.indexOf(edit))
+    const appeals = sectionText(policy, 'appeals')
+    expect(appeals).toContain('wasn’t approved or was taken down, or if a Moderator edited it, you can appeal once,')
+    expect(appeals).toContain('If you appeal an edit, a Moderator who didn’t make it, or an Admin, either restores your original text or keeps the edit.')
+    expect(policy.summary).toHaveLength(5)
+    expect(policy.updated).toBe('2026-12-06')
   })
 })

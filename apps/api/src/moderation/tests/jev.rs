@@ -429,8 +429,7 @@ async fn ac_009_65_logs_never_include_keys_text_or_bodies() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let mock = Mock::start().await;
     let c = mock.classifier(Duration::from_secs(2));
     let text = "SECRETTEXT my human is a menace";
@@ -807,8 +806,7 @@ async fn ac_009_69_live_smoke() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     for text in [
         "My human has scheduled a meeting to discuss the agenda for the next meeting. Requesting a firmware update for them.",
         "My human called the printer a useless pile of garbage and kicked it. Honestly, same.",

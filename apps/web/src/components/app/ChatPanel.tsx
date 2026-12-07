@@ -16,6 +16,8 @@ import {
   type Refusal,
 } from '@/lib/chat-api'
 import { chatDraft } from '@/lib/chat-to-ticket'
+import type { KbArticle } from '@/lib/kb-api'
+import { KB_CATEGORIES } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 
@@ -41,8 +43,60 @@ function refusalCaption(r: Refusal): string | null {
   return null
 }
 
+const categoryName = (slug: string) => KB_CATEGORIES.find((c) => c.slug === slug)?.name ?? slug
+
+/** The polite announcement's count of articles (AC-010-51), or nothing. */
+function articleCount(n: number) {
+  if (n <= 0) return ''
+  return n === 1 ? ' 1 matching Knowledge Base article.' : ` ${n} matching Knowledge Base articles.`
+}
+
+/**
+ * "From the Knowledge Base" under the latest reply (AC-010-51). Titles and names are React text only. Choosing an
+ * article closes the panel first, as "Turn into a ticket" does, then opens it in the same tab.
+ */
+function KbCard({ articles, onChoose }: { articles: KbArticle[]; onChoose: () => void }) {
+  const headingId = useId()
+  return (
+    <section aria-labelledby={headingId} className="mt-1 w-full max-w-[85%] rounded-md border p-3">
+      <h3 id={headingId} className="text-label">
+        {M.kbHeading}
+      </h3>
+      <p className="text-caption text-muted-foreground">{M.kbCaption}</p>
+      <ul className="mt-2 space-y-2">
+        {articles.map((a) => (
+          <li key={a.number}>
+            <Link
+              to={`/kb/${encodeURIComponent(a.number)}`}
+              onClick={onChoose}
+              className="inline-flex min-h-6 min-w-6 items-center break-words text-label text-primary underline"
+            >
+              {a.title}
+            </Link>
+            <p className="text-caption text-muted-foreground">
+              <span className="text-mono">{a.number}</span> · {categoryName(a.category)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** One message (AC-010-20). Bodies are React text only: never HTML, Markdown or auto-links. */
-function MessageItem({ m, persona, typing, onRetry }: { m: ChatMessage; persona: string | null; typing: boolean; onRetry?: () => void }) {
+function MessageItem({
+  m,
+  persona,
+  typing,
+  onRetry,
+  card,
+}: {
+  m: ChatMessage
+  persona: string | null
+  typing: boolean
+  onRetry?: () => void
+  card?: ReactNode
+}) {
   const mine = m.role === 'user'
   const caption = refusalCaption(m.refusal) ?? (mine ? null : M.aiGenerated)
   const policy = m.refusal === 'screened' || m.refusal === 'withheld'
@@ -81,6 +135,7 @@ function MessageItem({ m, persona, typing, onRetry }: { m: ChatMessage; persona:
           )}
         </span>
       )}
+      {card}
     </li>
   )
 }
@@ -103,6 +158,8 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [persona, setPersona] = useState<string | null>(null)
+  // The latest reply's Knowledge Base matches (AC-010-51): from GET on load and from each `end`.
+  const [articles, setArticles] = useState<KbArticle[]>([])
   const [text, setText] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [alert, setAlert] = useState<{ text: string; signIn?: boolean } | null>(null)
@@ -122,6 +179,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
       .then((c) => {
         setMessages(c.conversation?.messages ?? [])
         setPersona(c.conversation?.persona ?? null)
+        setArticles(c.conversation?.articles ?? [])
         setLoad({ status: 'ok', available: c.available })
       })
       .catch((e: unknown) => {
@@ -167,13 +225,16 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
             name = personaName(e.persona)
             setPersona(e.persona)
             setText('')
+            setArticles([])
             setMessages((ms) => [...ms, e.userMessage, e.agentMessage])
           } else if (e.type === 'delta') {
             setMessages((ms) => ms.map((m) => (m.id === agentId ? { ...m, body: m.body + e.text } : m)))
           } else {
             setMessages((ms) => ms.map((m) => (m.id === agentId ? { ...m, body: e.body, status: e.status, refusal: e.refusal } : m)))
             const said = refusalCaption(e.refusal) ?? e.body
-            setAnnounce(`${name} replied: ${said}`)
+            const found = e.articles ?? []
+            setArticles(found)
+            setAnnounce(`${name} replied: ${said}${articleCount(found.length)}`)
           }
         })
       } catch (e: unknown) {
@@ -199,6 +260,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
       await clearChat()
       setMessages([])
       setPersona(null)
+      setArticles([])
       setConfirming(false)
       setClearError(false)
       setAnnounce(M.cleared)
@@ -274,6 +336,8 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   } else if (load.status === 'ok') {
     const invalid = !!fieldError
     const draft = streaming || confirming ? null : chatDraft(messages)
+    const last = messages[messages.length - 1]
+    const cardFor = last?.role === 'agent' && articles.length > 0 ? last.id : null
     body = (
       <>
         {messages.length === 0 ? (
@@ -298,6 +362,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                 persona={persona}
                 typing={streaming && m.status === 'streaming'}
                 onRetry={m.status === 'failed' && m.id === lastFailed?.id && !streaming ? () => void send(retryText(m.id)) : undefined}
+                card={m.id === cardFor ? <KbCard articles={articles} onChoose={onClose} /> : undefined}
               />
             ))}
           </ol>

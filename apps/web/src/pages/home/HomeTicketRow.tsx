@@ -5,8 +5,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * One ticket row on Home (AC-004-11, AC-004-26): number in Mono, priority chip, summary link, state label and
- * created time. Never the author. Shared by My open tickets and Recent public tickets. With `badge` (My open tickets
- * only), the queue's one badge follows the state label (AC-004-29); Recent public tickets leaves it off (AC-004-30).
+ * created time. Never the author. Shared by My open tickets, Assigned to you and Recent public tickets. With `badge` (My open tickets
+ * and Assigned to you), the queue's one badge follows the state label (AC-004-29); Recent public tickets leaves it off (AC-004-30).
  */
 export function HomeTicketRow({ ticket: t, badge = false }: { ticket: QueueItem; badge?: boolean }) {
   return (

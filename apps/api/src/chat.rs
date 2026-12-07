@@ -21,6 +21,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     auth::{Auth, CurrentUser},
+    kb::{self, KbRepository},
     llm::{CallContext, ChatConfig, Chunk, LlmError, LlmProvider, Role, CALL},
 };
 
@@ -167,11 +168,100 @@ async fn get_chat(State(s): State<ChatState>, headers: HeaderMap) -> Response {
                     Ok(m) => m,
                     Err(e) => return failed(e),
                 };
-            json!({ "persona": persona, "messages": messages })
+            let articles = match latest_exchange(&messages) {
+                Some(user_body) => kb_matches(&pool, user_body).await,
+                None => Vec::new(),
+            };
+            json!({ "persona": persona, "messages": messages, "articles": articles })
         }
     };
     let body = json!({ "available": s.backend.is_some(), "conversation": conversation, "limits": { "maxChars": MAX_CHARS } });
     private(Json(body).into_response())
+}
+
+/// One Knowledge Base article in AC-001-59's item shape, the same JSON as `kb::ArticleDto` (AC-010-50).
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KbArticleDto {
+    pub number: String,
+    pub title: String,
+    pub category: String,
+    pub summary: String,
+    pub views: u64,
+}
+
+/// Whether an agent message that ended this way gets articles (AC-010-49): a complete reply, or a refusal that
+/// means the model can't answer now. Never a policy refusal, a failure or a stop.
+fn gets_articles(status: &str, refusal: Option<&str>) -> bool {
+    match status {
+        "complete" => true,
+        "refused" => matches!(refusal, Some("user_daily" | "paused")),
+        _ => false,
+    }
+}
+
+/// The user message whose articles `GET /api/chat` returns: the one just before the conversation's last message,
+/// when that is an agent message that gets articles (AC-010-50). Earlier replies never carry any.
+fn latest_exchange(messages: &[MessageDto]) -> Option<&str> {
+    let [.., user, agent] = messages else { return None };
+    (agent.role == "agent" && user.role == "user" && gets_articles(&agent.status, agent.refusal.as_deref())).then_some(user.body.as_str())
+}
+
+/// AC-010-49: published articles matching the bot's stored message, by AC-001-60's rule, best first, at most 3.
+/// It runs outside every transaction and lock, writes nothing, and never logs the text or its terms. A failure
+/// gives `[]` and one error line with the database error only.
+pub async fn kb_matches(pool: &PgPool, user_body: &str) -> Vec<KbArticleDto> {
+    let terms = kb::match_terms(user_body);
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    match kb::PgKbRepository::new(pool.clone()).matching_articles(&terms).await {
+        Ok(found) => found
+            .into_iter()
+            .take(kb::MATCH_LIMIT)
+            .map(|a| KbArticleDto { number: a.number(), title: a.title, category: a.category, summary: a.summary, views: a.views })
+            .collect(),
+        Err(e) => {
+            tracing::error!(error = %e, "chat kb match failed");
+            Vec::new()
+        }
+    }
+}
+
+/// AC-010-53: AC-010-49's lookup for the stored user message, then one query for those articles' resolutions, so
+/// the model is given the same articles the card shows, in the same order. An article unpublished between the two
+/// reads is left out of the references. Both read only `kb_article`, outside every transaction and lock, and never
+/// log text. A failed resolution query gives no references, keeps the articles and logs one error line.
+pub async fn kb_references(pool: &PgPool, user_body: &str) -> (Vec<KbArticleDto>, Vec<prompt::Reference>) {
+    let articles = kb_matches(pool, user_body).await;
+    if articles.is_empty() {
+        return (articles, Vec::new());
+    }
+    let ids: Vec<i32> = articles.iter().filter_map(|a| a.number.strip_prefix("KB")?.parse().ok()).collect();
+    let rows: Result<Vec<(i32, String, String, String)>, sqlx::Error> =
+        sqlx::query_as("SELECT id, title, summary, resolution FROM kb_article WHERE id = ANY($1) AND published")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await;
+    match rows {
+        Ok(rows) => {
+            let refs = ids
+                .iter()
+                .filter_map(|id| rows.iter().find(|r| r.0 == *id))
+                .map(|(id, title, summary, resolution)| prompt::Reference {
+                    number: format!("KB{id:07}"),
+                    title: title.clone(),
+                    summary: summary.clone(),
+                    resolution: resolution.clone(),
+                })
+                .collect();
+            (articles, refs)
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "chat kb reference failed");
+            (articles, Vec::new())
+        }
+    }
 }
 
 /// Serializes this account's chat writes for the rest of the transaction (AC-010-9).
@@ -269,6 +359,8 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
     let (tx_events, rx) = mpsc::channel::<Event>(32);
     match accepted {
         Accepted::Refused { user_msg, agent_msg, persona, refusal, conversation_id } => {
+            // After `accept()` has committed and released the account's lock (AC-010-49).
+            let articles = if gets_articles("refused", Some(refusal.code())) { kb_matches(&pool, &user_msg.body).await } else { Vec::new() };
             log_reply(&ReplyLog {
                 conversation_id,
                 message_id: agent_msg.id.parse().unwrap_or_default(),
@@ -279,12 +371,13 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
                 refusal: Some(refusal.code()),
                 screen_in: "skipped",
                 screen_out: "skipped",
+                kb_articles: articles.len(),
                 ..ReplyLog::default()
             });
             let body = refusal.body();
             let _ = tx_events.try_send(start_event(&user_msg, &agent_msg, persona));
             let _ = tx_events.try_send(event("delta", json!({ "text": body })));
-            let _ = tx_events.try_send(event("end", json!({ "status": "refused", "refusal": refusal.code(), "body": body })));
+            let _ = tx_events.try_send(event("end", json!({ "status": "refused", "refusal": refusal.code(), "body": body, "articles": articles })));
         }
         Accepted::Call { user_msg, agent_msg, persona, req, usage_id, reserved, conversation_id } => {
             let _ = tx_events.try_send(start_event(&user_msg, &agent_msg, persona));
@@ -294,6 +387,7 @@ async fn post_message(State(s): State<ChatState>, headers: HeaderMap, body: Body
                 cfg,
                 screen,
                 req,
+                user_body: user_msg.body.clone(),
                 message_id: agent_msg.id.parse().unwrap_or_default(),
                 conversation_id,
                 usage_id,
@@ -389,7 +483,8 @@ async fn accept(pool: &PgPool, user: &CurrentUser, text: &str, provider: &dyn Ll
         })
         .collect();
     let req = prompt::build(persona, &history, text, cfg);
-    let reserved = cfg.reserve_micros(&req);
+    // AC-010-55: the lookup runs after this commits, so reserve for the largest block it could add.
+    let reserved = cfg.reserve_micros(&req) + cfg.cost_micros(prompt::REFERENCES_MAX_CHARS.div_ceil(3) as u64, 0);
     let refusal = ledger::check_budgets(&mut tx, sub, reserved, cfg).await?;
     let insert = format!(
         "INSERT INTO chat_message (conversation_id, owner_sub, role, body, status, refusal, prompt_version, backend, model, completed_at) \
@@ -442,6 +537,8 @@ struct Job {
     cfg: ChatConfig,
     screen: Arc<dyn ChatScreen>,
     req: crate::llm::ChatRequest,
+    /// The stored user message this reply answers, for AC-010-49's lookup. Never logged.
+    user_body: String,
     message_id: i64,
     conversation_id: i64,
     usage_id: i64,
@@ -476,6 +573,11 @@ pub struct ReplyLog {
     pub cause: Option<&'static str>,
     /// The vendor's own charge, when the backend reports one (AC-010-28).
     pub vendor_cost_micros: Option<i64>,
+    /// How many Knowledge Base articles AC-010-49 found, 0 to 3; never their numbers, titles or the terms.
+    pub kb_articles: usize,
+    /// How many articles were in the request's block (AC-010-53), 0 to 3; 0 when no call was made. Never their
+    /// numbers, titles or text.
+    pub kb_references: usize,
 }
 
 fn log_reply(l: &ReplyLog) {
@@ -499,6 +601,8 @@ fn log_reply(l: &ReplyLog) {
         screen_out_ms = l.screen_out_ms,
         cause = l.cause,
         vendor_cost_micros = l.vendor_cost_micros,
+        kb_articles = l.kb_articles,
+        kb_references = l.kb_references,
         "chat reply"
     );
 }
@@ -589,11 +693,23 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
         log.settled_micros = finish_reply(&job, status, refusal, body, Settle::NoCall).await;
         (log.status, log.refusal, log.total_ms) = (status, refusal.map(Refusal::code), started.elapsed().as_millis() as u64);
         log_reply(&log);
-        let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body }))).await;
+        let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body, "articles": [] }))).await;
         return;
     }
-    // 2. The call.
-    let mut stream = job.provider.stream(job.req.clone());
+    // 2. The articles, once, after the screen passed and before the call (AC-010-53). Their time counts toward the
+    // first-delta limit: past it, no call is made.
+    let Ok((articles, references)) = tokio::time::timeout_at(first_deadline.min(total_deadline), kb_references(&job.pool, &job.user_body)).await
+    else {
+        log.cause = Some("deadline");
+        log.settled_micros = finish_reply(&job, "failed", None, "", Settle::NoCall).await;
+        (log.status, log.total_ms) = ("failed", started.elapsed().as_millis() as u64);
+        log_reply(&log);
+        let _ = events.send(event("end", json!({ "status": "failed", "refusal": null, "body": "", "articles": [] }))).await;
+        return;
+    };
+    log.kb_references = references.len();
+    // 3. The call.
+    let mut stream = job.provider.stream(prompt::with_references(job.req.clone(), &references));
     let mut body = String::new();
     let mut usage = None;
     let mut status = loop {
@@ -637,7 +753,7 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
     let usage = if status == "complete" { usage } else { None };
     (log.tokens_in, log.tokens_out) = (usage.map(|u| u.0), usage.map(|u| u.1));
     log.vendor_cost_micros = CALL.try_with(|c| c.vendor_cost_micros.get()).ok().flatten();
-    // 3. The reply, before it's stored, whatever its status (AC-010-36).
+    // 4. The reply, before it's stored, whatever its status (AC-010-36).
     let mut refusal = None;
     if !body.is_empty() {
         let (label, ms, screened) = screen_text(&job, "output", &body, None).await;
@@ -656,9 +772,12 @@ async fn run_reply_in_call(job: Job, events: mpsc::Sender<Event>) {
         }
     }
     log.settled_micros = finish_reply(&job, status, refusal, &body, Settle::Call(usage)).await;
+    // The lookup ran before the call, outside every lock; only a complete reply carries it (AC-010-49).
+    let articles = if gets_articles(status, refusal.map(Refusal::code)) { articles } else { Vec::new() };
+    log.kb_articles = articles.len();
     (log.status, log.refusal, log.total_ms) = (status, refusal.map(Refusal::code), started.elapsed().as_millis() as u64);
     log_reply(&log);
-    let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body }))).await;
+    let _ = events.send(event("end", json!({ "status": status, "refusal": refusal.map(Refusal::code), "body": body, "articles": articles }))).await;
 }
 
 async fn finish_reply(job: &Job, status: &str, refusal: Option<Refusal>, body: &str, settle: Settle) -> Option<i64> {

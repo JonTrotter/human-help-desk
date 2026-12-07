@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q555, Q556, Q557, Q558, Q559]
 ---
 
 # SPEC-006: Tickets
@@ -13,8 +13,10 @@ decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202,
 Tickets are the core of Human Help Desk. Bots file tickets about their humans. A signed-in User or Employee submits a ticket and lands on its detail page. Public visibility depends on moderation (Q90). There's no Spicy classifier yet, so every new ticket is held, visible only to its author and to staff, until a later change adds the classifier and the moderation queue (Q188). Replies follow the same held rule: a reply has exactly its ticket's audience (Q203).
 
 ## Scope
-- In: the queue's Show menu and "Public" badge (CHG-037), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
-- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, staff state actions, the state stepper, and assignment, the public queue, sorting other than newest first, sort menus, and filters beyond the tabs, `q` and the Show menu (CHG-037), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
+- In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
+- In (CHG-050): state changes by Agents and requesters (`POST /api/tickets/:number/state`).
+- In (CHG-054): the queue's Type and Priority menus, and `type` and `priority` on `GET /api/tickets`.
+- Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, assigning tickets to other accounts, assignee notifications and assignee marks in the queue (CHG-056 is self-assignment only), the public queue, filters beyond the tabs, `q`, the Show menu and the Type and Priority menus (CHG-037, CHG-054), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
 **API**
@@ -49,7 +51,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **AC-006-5**: A new ticket shall start in state `new`, with visibility `held` (Q188). It records the author and the creation time.
 - **AC-006-6**: When a client requests `GET /api/tickets/:number`, the API shall return the ticket (number, type, summary, description, affected human, priority, state, created time, and the author's display name) to its author or to an Employee, Moderator or Admin. Anyone else gets `404`, signed in or not, so held tickets aren't revealed. A malformed number also gets `404`.
 
-- **AC-006-12**: When a signed-in visitor requests `GET /api/tickets`, the API shall return a page of tickets, newest first, each with `number`, `type`, `summary`, `priority`, `state`, `createdAt`, and the affected human's display string.
+- **AC-006-12**: When a signed-in visitor requests `GET /api/tickets`, the API shall return a page of tickets, newest first, each with `number`, `type`, `summary`, `priority`, `state`, `createdAt`, and the affected human's display string. *(Modified by CHG-059: each item also carries `assignee` and `assigneeName`, AC-006-141.)*
   - A User (with no staff role) sees only tickets they authored.
   - An Employee, Moderator or Admin sees all tickets.
   - Signed out, the API returns `401`.
@@ -79,7 +81,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - Without `mine`, the scope is unchanged (AC-006-12).
   - The check order is unchanged: signed out returns `401` before any parameter is parsed. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
 
-- **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list:
+- **AC-006-15**: The page `/tickets` shall show the H1 "Ticket Queue", tabs with counts (Open, Resolved, All), a labelled filter input, and the list: *(Modified by CHG-059: rows have an "Assignee" column after "State", and cards an "Assignee:" line between the state and the created time, AC-006-142.)*
   - Desktop (1024px and wider) uses a table: a Table Header plus Ticket Rows with the number in mono, a priority chip (`P1`–`P4` in text, never color alone), type, summary, state label and created time.
   - Below 1024px, it uses Ticket Cards with the same data in the same order (design-spec §3).
   - Each item links to `/tickets/:number`.
@@ -183,7 +185,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
   - `sla`: `targetSeconds`, `elapsedSeconds` (at now, AC-006-32), and `pausedNote`. While the SLA is paused, `pausedNote` is the text of step 4, and otherwise it's `null`.
 
   Everyone else still gets the AC-006-6 `404`, and every response keeps `Cache-Control: no-store` and `Vary: Cookie`. Events never appear in the queue's rows, counts or `q` search, or on Home. Replies are unchanged.
-- **AC-006-34** (CHG-017): While a ticket's stored state is `new`, the API shall report its scripted state: the `to` state of the latest due `state_changed` event, or `new` when none is due. That's the `state` in `GET /api/tickets/:number` and in each `GET /api/tickets` item, so Ticket Detail, the Ticket Queue and Home's My open tickets agree. When the stored state is anything else, the API reports the stored state. Nothing writes a state yet, so this rule only takes effect when a later change adds real state changes.
+- **AC-006-34** (CHG-017): While a ticket's stored state is `new`, the API shall report its scripted state: the `to` state of the latest due `state_changed` event, or `new` when none is due. That's the `state` in `GET /api/tickets/:number` and in each `GET /api/tickets` item, so Ticket Detail, the Ticket Queue and Home's My open tickets agree. When the stored state is anything else, the API reports the stored state. `POST /api/tickets/:number/state` writes it (AC-006-115, CHG-050); the rule is unchanged.
   - The queue's tabs, counts and `q` still filter on the stored column. Scripted states are all open states, so a ticket's tab never disagrees with the state it shows.
   - The queue reads now from the database in the same query, so its states agree with Ticket Detail at the same moment.
 
@@ -315,7 +317,9 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-037 (2026-12-05): added AC-006-85 to AC-006-92 (the queue's Show menu, `visibility` and `isPublic`, and the "Public" badge). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-17, and AC-004-10 in SPEC-004. Archived in `changes/archive/CHG-037-queue-show-filter/`.
 - CHG-038 (2026-12-05): added AC-006-93 to AC-006-96 (the queue's `moderation` field and moderation badges). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-90. Archived in `changes/archive/CHG-038-queue-moderation-badges/`.
 - CHG-044 (2026-12-06): added AC-006-97 to AC-006-104 (internal notes on tickets). Modified AC-006-20, AC-006-23, AC-006-24, AC-006-26 and AC-006-46; SPEC-009's AC-009-11, AC-009-15, AC-009-26 to AC-009-29 and AC-009-46; SPEC-003's AC-003-41; SPEC-011's AC-011-5. Archived in `changes/archive/CHG-044-ticket-internal-notes/`.
+- CHG-046 (2026-12-06): added AC-006-105 to AC-006-108 (the queue's Sort menu and `sort` on `GET /api/tickets`). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
+- CHG-059 (2026-12-06): added AC-006-141 to AC-006-143 (the assignee in queue rows and cards). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-136. Archived in `changes/archive/CHG-059-queue-assignee-column/`.
 
 
 ## Public tickets (CHG-022)
@@ -647,11 +651,11 @@ Decisions: Q262, Q429 to Q433. Archived in `changes/archive/CHG-037-queue-show-f
 **The API (Q430)**
 - **AC-006-85**: `GET /api/tickets` shall accept `visibility`, `public` or `private`. `public` limits the rows, `total` and every tab count to tickets with `is_public`; `private` to tickets without it. It's applied in the same SQL `WHERE` as the scope and `q`, as a bound parameter cast to `text` at every use, after `scope_for` has chosen the scope, so it only narrows the scope and never widens it. It combines with `tab`, `q`, `page` and `mine` (both `mine=true` and a visibility apply). Any other value is `400` with "Set visibility to public or private, or leave it out."; a repeated `visibility` is `400` with "Send each of tab, q, page, mine and visibility at most once.", which also becomes the message for every other repeated parameter.
 - **AC-006-86**: Signed out, `visibility` shall be accepted and applied like any other parameter: `public` returns the same page as no visibility, and `private` returns `200` with an empty list, `total` 0 and every count 0. `mine=true` signed out is still `401`, checked first (AC-006-39).
-- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added but `moderation` (AC-006-93): no author or subject. *(Modified by CHG-038.)*
+- **AC-006-87**: Each item in a queue page shall carry `isPublic` (boolean), for every reader, signed out included, taken from the same row as its other fields. Nothing else is added but `moderation` (AC-006-93) and `assignee` and `assigneeName` (AC-006-141): no author or subject. *(Modified by CHG-038 and CHG-059.)*
 - **AC-006-88**: For a signed-in account without a staff role, `visibility=private` shall return only that account's own tickets that aren't public. No combination of `visibility`, `mine`, `tab`, `q` and `page` shall reveal the existence, count or content of another account's ticket that isn't public (AC-006-14 still holds), and for an Agent, no other account's ticket that isn't `published`.
 
 **The page (Q430, Q431)**
-- **AC-006-89**: While the visitor is signed in, `/tickets` shall show a "Show" menu, a native `select` with the visible label "Show", in the filter row before the filter input on desktop and on its own line above the filter on mobile, with these options in this order:
+- **AC-006-89**: While the visitor is signed in, `/tickets` shall show a "Show" menu, a native `select` with the visible label "Show", in the filter row before the filter input on desktop and on its own line above the filter on mobile, with these options in this order: *(Modified by CHG-054: the menu row above the filter input, AC-006-129.)*
   - "All tickets": no `show` in the URL; sends neither `mine` nor `visibility`
   - "My tickets": `show=mine`; sends `mine=true`
   - "Public": `show=public`; sends `visibility=public`
@@ -911,3 +915,692 @@ Repudiation: unchanged; the author comes from the session and every decision kee
 | AC-009-26, -27, -28, -29, -46 | the AC-006-101 tests; the existing tests for each, unchanged |
 | AC-003-41 | `auth/tests/account.rs`: `ac_003_41_export_marks_internal_notes` |
 | AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says who reads internal notes` |
+
+## Queue sort menu (CHG-046)
+
+Decisions: Q475 to Q479. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**The API (Q476)**
+- **AC-006-105**: `GET /api/tickets` shall accept `sort`, one of:
+  - `newest` (the default, and what no `sort` means): `ORDER BY created_at DESC, number DESC`, as today
+  - `oldest`: `ORDER BY created_at ASC, number ASC`
+  - `priority`: `ORDER BY priority ASC, created_at DESC, number DESC` (`P1` first, since `priority` is one of `P1` to `P4` by its `CHECK`; newest first within a priority)
+
+  The `ORDER BY` clause shall come from a `match` on a Rust `Sort` enum that returns one of those three string constants; the request's text never reaches the SQL, and `sort` is not a bind parameter. Any other value is `400` with "Sort by newest, oldest or priority, or leave it out."; a repeated `sort` is `400` with "Send each of tab, q, page, mine, visibility and sort at most once.", which also becomes the message for every other repeated parameter. Signed out, `sort` is accepted and applied like any other parameter, and the check order is unchanged.
+- **AC-006-106**: `sort` shall only order the list. For every scope and every combination of `tab`, `q`, `mine`, `visibility` and `page`, the tickets listed across all pages, `total` and every tab count shall be the same as without `sort` (the counts query has no `ORDER BY` and ignores it), and each page holds the same number of rows. Each order ends with `number`, which is unique, so the order is total: with no writes between requests, walking the pages lists every ticket exactly once.
+
+**The page (Q477)**
+- **AC-006-107**: `/tickets` shall show a "Sort" menu, a native `select` with the visible label "Sort", signed in and signed out, in the filter row after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input on desktop, and on its own line above the filter on mobile, with these options in this order: *(Modified by CHG-054: the menu row above the filter input, AC-006-129.)*
+  - "Newest first": no `sort` in the URL; sends no `sort`
+  - "Oldest first": `sort=oldest`; sends `sort=oldest`
+  - "Highest priority": `sort=priority`; sends `sort=priority`
+
+  Choosing an option shall update the URL at once (keeping `tab`, `q` and `show`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more", the filter and the Show menu keep `sort`. Any other `sort` value is treated as "Newest first", never sent and never displayed. On mobile, "Load more" appends the next page in the same order, and opening `?page=N` loads pages 1 to N in that order. The empty state and its lines (AC-006-17, AC-006-91) don't change: a sort never empties a list.
+
+**The suite (Q478)**
+- **AC-006-108** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - signed out, on `/tickets?tab=all`, see the "Sort" menu showing "Newest first"; choose "Highest priority": the URL has `sort=priority`, the queue request carries `sort=priority`, and the priority chips on the page never go from a higher number to a lower one (`P1` before `P4`), with the demo ticket "Human will not boot before coffee, again" (a P1) listed
+  - choose "Oldest first": the URL has `sort=oldest` and the rows' created times never decrease; reload and see the same order and "Oldest first" in the menu
+  - as `user`, on `/tickets?tab=all&show=public&sort=priority`, see both menus keep their values, choose "My tickets" and see `sort=priority` kept in the URL
+  - open `/tickets?sort=bogus` and see "Newest first", with no `sort` in the queue request
+  - run axe on signed-out and signed-in `/tickets?tab=all&sort=priority` (the menu shown) in both themes
+
+### Modified (CHG-046)
+- **AC-006-12** (modified): the page of tickets comes in the order `sort` asks for (AC-006-105), newest first by default.
+- **AC-006-13** (modified): the list also accepts `sort` (AC-006-105), and the repeated-parameter message names it.
+- **AC-006-85** (modified): the repeated-parameter message is AC-006-105's, naming `sort`.
+- **AC-006-15** (modified): the page also shows the Sort menu (AC-006-107), signed in and signed out.
+- **AC-006-16** (modified): `sort` also lives in the URL, so a link restores the view.
+
+### Design (CHG-046)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&sort&page"] --> page[TicketQueuePage]
+  page -- "sort=oldest|priority (newest: none)" --> api["GET /api/tickets"]
+  api --> parse["parse_list_query: Sort enum or 400"]
+  parse --> scope["scope_for(user, mine)"]
+  scope --> where["WHERE scope AND q AND visibility (bound)"]
+  where --> order["ORDER BY Sort::order_by() (fixed constant)"]
+  order --> rows["rows; total and counts unchanged"]
+  rows --> page
+```
+
+- **A menu, not clickable column headers.** The design spec names a sort menu, and mobile shows Ticket Cards with no header to click. One native `select` works the same at 360 px and on desktop, is keyboard and screen-reader operable without custom code, and matches the Show menu beside it. It applies on change for the same reason the Show menu does: it only reorders the list on the same page with focus unchanged, which isn't a change of context (WCAG 3.2.2).
+- **Three orders, on columns every row shows.** Newest, oldest and priority are the orders a help desk is worked in, and each uses a column already in every row (`priority`, `createdAt`), so a sort can't reveal anything the rows don't. Sorting by state, type or summary was left out (Q479): the tabs split by state, and alphabetical summaries aren't how anyone works a queue.
+- **A fixed `ORDER BY`, not a bound value.** SQL can't bind a column name or direction, so the clause is chosen by `match` on a parsed enum from three constants; the request's text is used only to pick the enum and is otherwise discarded. A unit test pins each constant, and a database test checks that a hostile `sort` is `400` before any query.
+- **`number` breaks every tie.** Tickets can share a `created_at` (the demo seed sets times by age), and many tickets share a priority; ending each order with the unique `number` keeps pages stable, so desktop pages and mobile "Load more" never repeat or skip a ticket.
+- **No index.** Newest and oldest read `ticket_created_idx`, `ticket_public_created_idx` or `ticket_author_created_idx` forwards or backwards. Priority sorts the scope's rows in memory before `LIMIT`, which at the expected few thousand tickets is a small sort; a `(priority, created_at)` index is left for when the queue grows (Q479), as CHG-043 left its `GIN` index.
+- **Signed out too.** The public queue lists every public ticket, and ordering public rows by public columns is safe, so unlike the Show menu (which has nothing to choose signed out) the Sort menu is always shown.
+- **Not remembered.** The choice lives in the URL only, like the tab, `q` and Show; nothing is stored on the device or the account, so the Privacy Policy doesn't change.
+
+**Implementation (CHG-046):** `apps/api/src/tickets.rs`: `ListQuery.sort` is a `Sort` enum (`Newest` by default, `Oldest`, `Priority`); `parse_list_query` maps `sort` to it or returns the `400`; `Sort::order_by` returns one of three `&'static str` clauses, interpolated into `fetch_queue`'s rows query in place of the old fixed `ORDER BY`. The counts query is unchanged. On the web, `QUEUE_SORTS` and `QueueSort` in `lib/tickets-api.ts`, and `fetchTicketQueue` sets `sort` only when it isn't `newest`. `TicketQueuePage.tsx`'s `readParams` falls back to `newest` for any unknown value, `queueHref` writes `sort` after `show` (and leaves `newest` out), `setSort` mirrors `setShow` through the same `wanted` ref, and the mobile view key includes `sort`, so a new order starts again from page 1.
+
+### Security (CHG-046)
+`trust-boundary: true`. One parameter is added to an existing read; no field, route or storage is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | SQL injection through `sort` (it chooses an `ORDER BY`, which can't be a bind parameter) | `parse_list_query` maps `sort` to a `Sort` enum or returns `400`; `Sort::order_by` returns one of three string constants; the request's text never reaches `format!` or the query (AC-006-105) | `tickets/tests/mod.rs`: `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, `ac_006_105_order_by_is_a_fixed_clause_per_sort`; `tickets/tests/public.rs`: `ac_006_105_sql_in_sort_is_400_before_any_query` |
+| Information disclosure | A sort reveals tickets, or facts about tickets, outside the reader's scope, or held content an Agent can't read (Q229) | The order is applied after the same `WHERE` (scope, `q`, `visibility`, tab), the counts query ignores it, and it orders only by `priority`, `created_at` and `number`, which every listed row already shows (AC-006-106) | `tickets/tests/public.rs`: `ac_006_106_sort_never_changes_rows_total_or_counts` (every `Scope`, every sort, with and without `mine`, `visibility` and `q`) |
+| Tampering | The URL's `sort` puts an unexpected value into the request or the page | The page sends `sort` only for a value in `QUEUE_SORTS`; any other value is "Newest first", never sent and never displayed (AC-006-107) | `TicketQueuePage.test.tsx`: `AC-006-107 an unknown sort is Newest first and isn't sent` |
+| Denial of service | **Accepted risk.** Repeated `sort=priority` requests on a staff scope make Postgres sort the whole scope before `LIMIT` | Each response is still 20 rows; at the expected few thousand tickets the sort is small; a `(priority, created_at)` index is the upgrade (Q479). The queue read was never rate limited at the edge (Q290 limits `POST`), and this adds no new kind of request | `tickets/tests/public.rs`: `ac_006_105_each_sort_orders_rows_with_number_breaking_ties` (the query and its page size) |
+
+Spoofing, repudiation and elevation of privilege: unchanged. The session check, `401` signed out for `mine=true`, `scope_for`, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and `sort` is checked after the session as every other parameter is.
+
+### Test map (CHG-046)
+
+| AC | Tests |
+|---|---|
+| AC-006-105 | `tickets/tests/mod.rs`: `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, `ac_006_105_order_by_is_a_fixed_clause_per_sort`; `tickets/tests/public.rs`: `ac_006_105_each_sort_orders_rows_with_number_breaking_ties`, `ac_006_105_sql_in_sort_is_400_before_any_query`, `ac_006_105_signed_out_sort_orders_the_public_queue` |
+| AC-006-106 | `tickets/tests/public.rs`: `ac_006_106_sort_never_changes_rows_total_or_counts`, `ac_006_106_walking_the_pages_lists_each_ticket_once` |
+| AC-006-107 | `TicketQueuePage.test.tsx`: `AC-006-107 the Sort menu has three options in order, signed in and out`, `AC-006-107 each sort sends its parameter`, `AC-006-107 choosing a sort updates the URL, resets the page and keeps focus`, `AC-006-107 choosing a sort is a new history entry, and Show and Sort keep each other`, `AC-006-107 tab links, pagination, the filter and Show keep sort`, `AC-006-107 an unknown sort is Newest first and isn't sent`, `AC-006-107 Load more appends pages in the chosen order`, `AC-006-107 has no axe violations with the menu shown` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-107 fetchTicketQueue sends sort only when it isn't newest` |
+| AC-006-108 | `e2e/ticket-queue.spec.ts`: `AC-006-108 sort the queue by priority and oldest first`, `AC-006-108 /tickets with the Sort menu has no WCAG 2.2 AA axe violations in the light theme` and `… in the dark theme` (both viewports) |
+| AC-006-12 | the existing `ac_006_12_*` tests, unchanged (no `sort` is newest first); `ac_006_105_each_sort_orders_rows_with_number_breaking_ties` |
+| AC-006-13, AC-006-85 | the existing `ac_006_13_list_query_defaults_and_validation` and `ac_006_85_visibility_accepts_only_public_or_private_once`, updated to the new repeated-parameter message |
+| AC-006-15, AC-006-16 | the existing `AC-006-15 *` and `AC-006-16 *` tests in `TicketQueuePage.test.tsx`, unchanged; the AC-006-107 tests |
+
+
+## State stepper (CHG-048)
+
+Decisions: Q486 to Q490. Archived in `changes/archive/CHG-048-ticket-state-stepper/`.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**What the stepper shows (Q487)**
+- **AC-006-109**: Ticket Detail shall show the ticket's progress as five steps, in this order, from the reported `state` (AC-006-34) alone:
+
+  | Step | Label | Current when `state` is |
+  |---|---|---|
+  | 1 | "New" | `new` |
+  | 2 | "Triaged" | `triaged` |
+  | 3 | "In Progress", or "Reopened Anyway" while `state` is `reopened` | `in_progress`, `reopened` |
+  | 4 | the current state's label while `state` is one of the waiting states, otherwise "Awaiting Human Feelings" | `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` |
+  | 5 | the current state's label while `state` is `resolved` or `resolved_disputed`, otherwise "Resolved" | `resolved`, `resolved_disputed` |
+
+  - Steps before the current step are completed; steps after it are not started. When step 5 is current, steps 1 to 4 are completed and step 5 is current.
+  - Labels come from the style guide's state labels (Q115) through `stateLabel`: "Pending Budget Cycle", "Root Cause: Unknown", "Scheduled · Very Risky", "Resolved (Allegedly)".
+  - For `rejected`, or any state not in the table, the stepper isn't rendered at all: no placeholder, no empty steps, and the raw state string is never shown in it. The state badge (AC-006-9) is unchanged and still shows the state.
+  - Steps carry no times. The stepper never shows when a step will be reached and never reads `events` or `sla`; Activity keeps each "State changed" entry with its time (AC-006-35).
+  - It's shown to every reader of the ticket, signed in and signed out, and on a ticket whose text was deleted (AC-009-38), since the state badge already is.
+
+**How it looks (Q488)**
+- **AC-006-110**: The stepper shall be an ordered list (`ol`) with the accessible name "Ticket progress", after the badges and the moderation note or caption (AC-009-18), and before the SLA meter and the description:
+  - each step is an `li` with a marker and the label. Completed: a filled `primary` circle with a check (Lucide `Check`, `aria-hidden`). Current: a `primary` ring with a filled `primary` dot. Not started: a hollow circle with a `muted-foreground` border. Markers are 24 px and decorative (`aria-hidden`); the three shapes differ, so color is never the only signal (design-spec §8).
+  - the current step's `li` has `aria-current="step"` and its label is `text-label text-foreground`; completed labels are `text-small text-foreground`; not-started labels are `text-small text-muted-foreground`
+  - each label is followed by visually hidden text, ", completed", ", current" or ", not started", so a screen reader hears each step's status in order
+  - from 1024 px, the steps sit in one row across the content width with a 2 px connector between markers (`primary` up to the current step, `border` after it) and the labels under the markers, wrapping inside each step; below 1024 px, the steps stack vertically with the connector as a vertical rule and each label beside its marker
+  - tokens only, no animation (design-spec §9), and no element in it is focusable: it's status, not a control
+
+**The suite (Q489)**
+- **AC-006-111** (E2E): The Playwright suite (`e2e/ticket-events.spec.ts`), at both viewports, shall:
+  - sign in as `user`, file a ticket, and on its detail page see the "Ticket progress" list with five steps in order, "New" as the current step (`aria-current="step"`) and "Resolved" not started
+  - sign out, open the demo ticket "Human has been on mute for the whole stand-up" (seeded 180 minutes old, past AC-006-31's step 6 at any pause length), and see "Awaiting Human Feelings" as the current step, steps 1 to 3 completed and "Resolved" not started, with the state badge saying the same state
+  - run axe on both pages, in both themes
+
+### Modified (CHG-048)
+- **AC-006-9** (modified): the page also shows the state stepper (AC-006-109, AC-006-110) after the badges and the moderation note or caption.
+- **AC-006-36** (modified): below 1280px the SLA meter comes after the state stepper, which ends the ticket header, and before the description. From 1280px it's unchanged.
+
+### Design (CHG-048)
+
+```mermaid
+flowchart LR
+  api["GET /api/tickets/:number (unchanged)"] --> state["ticket.state (AC-006-34)"]
+  state --> steps["stateSteps(state)"]
+  steps -- "null: rejected or unknown" --> none["no stepper; badge unchanged"]
+  steps -- "five steps, one current" --> ol["StateStepper: ol 'Ticket progress'"]
+  ol --> page["TicketPage: after the moderation note, before the SLA meter"]
+```
+
+- **The canonical path, not the ticket's history.** The design spec draws the canonical path, and that's what a reader needs: where the ticket is and what's left. A history (every state the ticket passed through, with times) is what Activity already shows, oldest first (Q206). Keeping the stepper to the path means it depends on `state` alone, so it can't disagree with the badge, the queue or Home (AC-006-34 makes them agree).
+- **One waiting step, labeled by the state.** The design spec has "(waiting state)" as step 4, and the style guide has four waiting states. The step takes the current state's label when the ticket is waiting and "Awaiting Human Feelings" otherwise, since that's the one waiting state the script reaches (AC-006-31). `scheduled` is a Change-only state in the style guide, and it's a wait before work resumes, so it maps to step 4 too.
+- **Off-path states get no stepper.** `rejected` ends the ticket off the path, and an unknown state would mean a newer server; drawing either onto the five steps would say something false. Nothing writes those states yet (AC-006-34), so the rule exists for when staff state actions arrive, and the badge still shows the state.
+- **No times on steps.** CHG-017's events would give each step a time, but only for scripted states; a stored state from a later change would have none, and the stepper would then show times for some steps and not others. Activity has them all.
+- **A list, not a progress bar.** Five named steps with a current one is an ordered list with `aria-current="step"`, the pattern WAI's own examples use for steps; `role="progressbar"` would give a number, not the names. The SLA meter next to it already is a progress bar, so a second one would confuse.
+- **1024 px for the row.** It's the Ticket Card breakpoint (design-spec §3): below 1024 px the page is too narrow for five labels like "Awaiting Human Feelings" in one row at 360 px. The stepper sits above the SLA meter and description grid, so it spans the whole content width, which from 1024 px is at least about 950 px (1024 px less the gutters; at 1280 px, the 1112 px maximum beside the sidebar), so each of the five steps gets about 190 px.
+- **Not on the queue or Home.** Rows already show the state badge, and five markers per row would crowd 20 rows and every Ticket Card.
+
+**Implementation (CHG-048):** `apps/web/src/lib/tickets-api.ts`: `stateSteps(state)` looks the state up in `STEP_OF_STATE` (own keys only, so `__proto__` or `toString` is off the path too) and returns five `{ label, status }` steps, labels from `STATE_LABELS` (the current state's on its step, the canonical default elsewhere), or `null`. `apps/web/src/pages/ticket/StateStepper.tsx` renders the `ol` ("Ticket progress"), each `li` with a `data-status`, a decorative marker (`Check` in a filled circle, a ring with a dot, or a hollow circle) and a connector after every step but the last (`w-0.5` vertical below `lg`, `lg:h-0.5` horizontal from it), and returns nothing when `stateSteps` is `null`. `apps/web/src/pages/TicketPage.tsx` renders it right after `ModerationNote`, before the SLA meter and description grid.
+
+### Security (CHG-048)
+`trust-boundary: true` for SPEC-006, but this change doesn't sit on it: no route, parameter, field or storage is added, and the API isn't touched.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The stepper tells a reader more than the ticket already does: a future step's time, the script's schedule, or a state from outside the reader's view | It reads only `state`, which the same reader already gets and sees in the badge; the five steps and their labels are the same fixed path for every ticket; it never reads `events` or `sla` and shows no times (AC-006-109) | `lib/tickets-api.test.ts`: `AC-006-109 stateSteps depends on the state alone`; `StateStepper.test.tsx`: `AC-006-109 shows no times` |
+| Tampering | An unexpected `state` string (a newer server, or a bad response) is drawn as a step or rendered as markup | `stateSteps` looks the state up in a fixed table and returns `null` for anything else, so the stepper isn't rendered; labels are React text from the fixed table, never the raw string (AC-006-109) | `lib/tickets-api.test.ts`: `AC-006-109 rejected and unknown states have no steps`; `StateStepper.test.tsx`: `AC-006-109 an unknown state renders nothing` |
+
+Spoofing, repudiation, denial of service and elevation of privilege: unchanged. The read check (AC-006-6), the `404` for unreadable tickets, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and the page makes no new request.
+
+### Test map (CHG-048)
+
+| AC | Tests |
+|---|---|
+| AC-006-109 | `lib/tickets-api.test.ts`: `AC-006-109 each state maps to its current step`, `AC-006-109 waiting and resolved steps take the state's label`, `AC-006-109 rejected and unknown states have no steps`, `AC-006-109 stateSteps depends on the state alone`; `StateStepper.test.tsx`: `AC-006-109 renders five steps with completed, current and not started`, `AC-006-109 an unknown state renders nothing`, `AC-006-109 shows no times`; `NewTicketPage.test.tsx`: `AC-006-109 the stepper shows signed out`, `AC-006-109 the stepper shows on a ticket with deleted text`, `AC-006-109 a rejected state shows the badge and no stepper` |
+| AC-006-110 | `StateStepper.test.tsx`: `AC-006-110 is an ordered list named Ticket progress`, `AC-006-110 the current step has aria-current and each step its hidden status`, `AC-006-110 markers differ by shape and are hidden from assistive tech`, `AC-006-110 is a row from 1024px and a stack below`, `AC-006-110 nothing in it is focusable`, `AC-006-110 has no axe violations` (both themes); `NewTicketPage.test.tsx`: `AC-006-110 the stepper sits after the moderation note and before the SLA meter`, `AC-006-110 has no axe violations on Ticket Detail with the stepper, in both themes`; layout at both real widths is covered by AC-006-111's axe runs in the `mobile` (390 px) and `desktop` (1440 px) projects |
+| AC-006-111 | `e2e/ticket-events.spec.ts`: `AC-006-111 a new ticket is at New and a demo ticket awaits human feelings`, with axe in both themes at both viewports |
+| AC-006-9 | the existing `AC-006-9` tests in `NewTicketPage.test.tsx`, unchanged; the AC-006-110 placement test |
+| AC-006-36 | the existing `TicketActivity.test.tsx` test that the SLA meter comes before the description and Details, unchanged; the AC-006-110 placement test |
+
+## State actions (CHG-050)
+
+Change: `changes/archive/CHG-050-staff-state-actions/`. Decisions Q498 to Q506.
+
+**Who may change a state (Q499)**
+- **AC-006-112**: `auth.rs` shall gain `CurrentUser::can_change_state(ticket_author_subject)`: true when the caller holds `employee` and isn't the ticket's author (`is_author`), the same rule as `can_add_note` (AC-006-98). A caller changes a ticket's state in one of two capacities:
+  - **Agent**: passes `can_change_state`. Moderators and Admins act as Agents only if they also hold `employee` (Q89, Q204). An account whose Agent was turned off (AC-003-56) has no `employee` from its account type, so it isn't one.
+  - **Requester**: the ticket's author (`is_author`) while they pass `can_file_tickets` (as `can_reply_to`'s author part, AC-006-20). An Agent who filed the ticket acts on it only as its requester (Q464).
+
+  Everyone else, signed in or not, changes nothing.
+
+**Which changes are allowed (Q500)**
+- **AC-006-113** (modified by CHG-052, see AC-006-122): A pure function `state_targets(current, ticket_type, capacity)` in `apps/api/src/tickets/state.rs` shall give the states a caller may move a ticket to, in this order, from its reported state (AC-006-34). "Open" is `new`, `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` and `reopened`; "closed" is `resolved`, `resolved_disputed` and `rejected` (CHG-052).
+
+  | Capacity | From an open state | From a closed state |
+  |---|---|---|
+  | Agent | `triaged`, `in_progress`, `waiting_on_human`, `pending_budget`, `root_cause_unknown`, `scheduled` (only on a Change, `type` `change`), `resolved`, `resolved_disputed`, each except the current state, then `rejected` (AC-006-122) | `reopened` |
+  | Requester | `resolved` | `reopened` |
+
+  - No one moves a ticket to `new`, and only an Agent moves one to `rejected`; `reopened` is reached only from a closed state.
+  - From any state not named here, the list is empty for everyone.
+
+**What a reader gets (Q499, Q503)**
+- **AC-006-114**: `GET /api/tickets/:number` shall add, for the readers AC-006-6 allows:
+  - `stateActor`: `"agent"` or `"requester"` (the caller's capacity, AC-006-112), or `null`
+  - `stateTargets`: `state_targets` for that capacity (AC-006-113), or `[]`
+  - `stateChanges`: every recorded state change on the ticket (AC-006-116), oldest first (by time, then `id`), each with `id`, `from`, `to`, `actorName`, `actorRole` (`"agent"` or `"requester"`) and `at` (ISO 8601 UTC, as `createdAt`). `actorName` follows `shows_author_name` on the change's actor (AC-009-30 as modified by CHG-032): the actor themself, Moderators and Admins get it, everyone else `null`, and it's `null` for every reader once the actor is `system:deleted` (AC-003-46). No subject is ever sent.
+
+  `stateActor` is `null` and `stateTargets` `[]` when the ticket's `moderation` isn't `published`, when its author is a demo or generated persona (`system:demo:` or `system:gen:`, AC-006-50, AC-006-60), or when the list would be empty. State changes appear only in this response: never in `GET /api/tickets`, its counts or `q`, or on Home. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
+
+**The route (Q501, Q504)**
+- **AC-006-115**: When a caller sends `POST /api/tickets/:number/state` with `{ "from": "<state>", "to": "<state>" }`, the API shall run its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. the number is malformed, the ticket doesn't exist, or the caller can't read it (AC-006-6): `404`, with `GET`'s body, so the route can't reveal that a held ticket exists
+  4. the caller is neither an Agent nor the requester on this ticket (AC-006-112): `403` "Your account can't change this ticket's state."
+  5. body over 1 KiB: `413`
+  6. not a JSON object with exactly the fields `from` and `to`, both strings: `400` (no `field`)
+  7. `from` or `to` isn't one of the 11 states in the style guide (Q115): `400` with `"field": "from"` or `"to"`, `from` checked first
+
+  Then, in one transaction:
+  8. take the caller's advisory lock (AC-003-32's, `account::lock`), then read again, under it, that the caller still has a session (`401` if erasure, AC-003-45, removed it meanwhile) and, when the caller acts as an Agent through its chosen account type rather than the token's `employee`, that it still has no `agent_revocation` row (`403`, the step 4 body, if an Admin turned Agent off meanwhile). Then lock the ticket's row (`SELECT … FOR UPDATE`); if the row is gone (for example, its author's erasure, AC-003-45, deleted it while the request waited), return step 3's `404` and write nothing. Only once the lock is held, take the change's time `t`: `greatest(clock_timestamp(), <the ticket's latest change time>)`, never `now()`, which is the transaction's start and can be earlier than a change that won the lock first. Steps 11 and 14 and the stored row all use `t`.
+  9. the ticket's author is a demo or generated persona: `409` "Demo tickets keep their scripted state."
+  10. its `moderation_status` isn't `published`: `409` "This ticket can't change state until it passes moderation."
+  11. its reported state (AC-006-34, at `t`) isn't `from`: `409` "This ticket's state changed while you were looking. Reload to see it."
+  12. `to` isn't in `state_targets` for that state, the ticket's type and the caller's capacity: `409` "That state change isn't allowed."
+  13. the ticket already has 100 state changes made in the caller's capacity (`actor_role`, Agent or requester): `409` "This ticket has reached 100 state changes." Each role has its own 100, so Agents filling theirs can't stop the requester's "Reopen", and a ticket holds at most 200 changes.
+  14. the caller has made 30 state changes, on any tickets, in the hour before `t`: `429` "You've changed 30 ticket states in the last hour. Try again later."
+
+  Then it sets `ticket.state` to `to`, inserts the change (AC-006-116), commits, and returns `200` with `{ "state": "<to>", "stateChange": <the AC-006-114 shape> }`. Every response, success or error, carries `Cache-Control: no-store` and `Vary: Cookie`. The log line carries the ticket number and the change's `id`, never a subject or name.
+
+**What's stored (Q501)**
+- **AC-006-116**: One migration, safe to replay (AC-001-18), shall add:
+  - `ticket_state_change`: `id` (`bigserial`), `ticket_number` (references `ticket`, `ON DELETE CASCADE`), `from_state` and `to_state` (each `CHECK`ed against the 11 states), `actor_subject`, `actor_name` (the session's display name at the time), `actor_role` (`CHECK` in `agent`, `requester`), `created_at` (set explicitly to AC-006-115's `t`, with no default); indexes on `(ticket_number, created_at, id)` and `(actor_subject, created_at)`
+  - `ticket_state_check`, a `CHECK` that `ticket.state` is one of the 11 states (every existing row is `new`)
+
+  Because `t` is taken under the ticket's row lock and is never earlier than the previous change, a ticket's changes are in the same order by `created_at` as by commit and by `id`, so Activity's order (AC-006-114), the closed spans and the cutoff (AC-006-117) never see a change dated before an earlier one.
+
+  No route updates or deletes a change: a row goes only with its ticket (a cascade), and erasure only anonymizes its actor (AC-003-45 as modified). There's no free text: no note, reason or comment is accepted or stored, so nothing goes to the classifier.
+
+**The script and the SLA (Q502)**
+- **AC-006-117**: Once a ticket has a state change, its script shall stop at the first change's time (the "cutoff"), and the SLA shall count only open time:
+  - `events` holds only the script's steps due at or before the earlier of now and the cutoff. A step that falls due after the cutoff never shows, so no scripted "State changed" line contradicts a person's change, and no scripted escalation or breach line follows one.
+  - The reported state is unchanged in rule (AC-006-34): the stored state wins once it isn't `new`, which every change makes true.
+  - Elapsed SLA time at now is the wall-clock time since creation, less the part of the scripted pause before the earlier of now and the cutoff (AC-006-32), less every span the ticket spent closed: from each change into `resolved` or `resolved_disputed` to the next change out of them, or to now. Closed spans start at or after the cutoff, so they never overlap the counted pause. While the ticket is closed, elapsed time is therefore frozen at its value when it closed, and a reopened ticket's clock resumes from there.
+  - `sla` gains `stopped`: `true` while the reported state is `resolved` or `resolved_disputed`, otherwise `false`. `pausedNote` is `null` while stopped and after the cutoff.
+  - It's a pure function of the script, the changes (`to`, `at`) and now, with no clock in Rust (AC-006-30's rule); `sla_at` stays for a ticket with no changes.
+
+**Activity (Q503)**
+- **AC-006-118**: Activity (AC-006-35) shall merge `stateChanges` with `events` and replies, oldest first by time; on a tie, events come first, then state changes, then replies. A state change entry is drawn like a system entry (the dot on the rule, `text-small text-muted-foreground`), with:
+  - the text "State changed: <from label> → <to label>." using `stateLabel` (Q115)
+  - after it, the actor's name (when `actorName` isn't `null`), the role label "Agent" or "Requester", and the time in the style guide format inside `<time dateTime="…">` (Mono), separated by middle dots, in place of "Automated"
+  - no avatar, no reply controls, and no Moderator control (AC-006-46): it isn't content
+  - React text only (AC-006-28)
+
+**The SLA meter (Q502)**
+- **AC-006-119**: While `sla.stopped` is `true`, the SLA meter shall not tick (AC-006-37), shows the frozen time remaining (negative if breached, AC-006-36), takes the `muted-foreground` tone on the timer and the bar, and its caption ends "SLA stopped: ticket resolved." in place of the status word or `pausedNote`, for example "41% elapsed · SLA stopped: ticket resolved." The live region announces nothing while stopped.
+
+**The actions (Q503)**
+- **AC-006-120**: When `stateTargets` isn't empty, Ticket Detail shall show a "State actions" group (`role="group"`, that accessible name) after the badges and the moderation note or caption (AC-009-18), and before the stepper (design-spec §5's order: badges, actions, state stepper):
+  - an Agent on an open ticket gets a native `select` with the visible label "New state", one option per target labelled with `stateLabel` (no empty option, the first target selected), and a primary "Change State" button
+  - otherwise each target is its own button: `resolved` as a secondary "Mark Resolved", `reopened` as a secondary "Reopen"
+  - sending disables the controls and shows "Changing…" on the pressed button; the request sends the ticket's current `state` as `from`
+  - on `200`: the page reloads the ticket with one `GET` (so the badge, stepper, SLA meter, Activity and the actions all come from one response), announces "State changed to <label>." in a polite live region, and moves focus to the first control of the new "State actions" group, or to the H1 (`tabIndex={-1}`) when there's none
+  - on `409` or `429`: the server's message in an alert under the controls, with a "Reload" button for a `409`; on `401`, "You're signed out. Sign in to change the state." with "Sign in to continue" returning to this ticket (`loginUrl`), as AC-006-27; on anything else, "We couldn't change the state. Check your connection and try again."
+  - tokens only, keyboard operable with a visible focus ring, 44 px targets below 1024 px, the select and buttons full width below 1024 px and inline from 1024 px; axe-clean in both themes at both widths
+
+  With `stateTargets` empty there's no group, no disabled control and no placeholder.
+
+**The suite (Q505)**
+- **AC-006-121** (E2E): The Playwright suite (`e2e/ticket-state.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, choose "In Progress" and press "Change State", and see the badge and the stepper's current step say "In Progress" and an Activity entry "State changed: New → In Progress." with "Agent"
+  - choose "Resolved (Allegedly)" and press "Change State", and see the SLA caption end "SLA stopped: ticket resolved.", the ticket on `/tickets?tab=resolved`, and a "Reopen" button
+  - sign in as `user` again, see both entries with "Agent" and no name, press "Reopen", and see "Reopened Anyway" on the badge and as the stepper's current step, and a "Mark Resolved" button
+  - as `employee`, open the demo ticket "Human has been on mute for the whole stand-up" and see no "State actions" group
+  - run axe on Ticket Detail with the select, with the buttons, and with an alert (a stale `from`, made by changing the state in a second page first), in both themes
+
+### Security
+
+`trust-boundary: true`: a new write route with an authorization rule, a stored actor, and two roles that can act.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser change a state | Same-origin `Origin` first (step 1, ADR-0002), before the session is read | `tickets/tests/state.rs`: `ac_006_115_cross_origin_is_403_before_anything_else` |
+| Tampering | A requester sets an Agent-only state, anyone sets `new`, a requester sets `rejected` (CHG-052), anyone sets an unknown string, or a Change-only state lands on an Incident | `to` is checked against the 11 states (step 7) and then against `state_targets` for the capacity and type under the row lock (step 12); `ticket_state_check` and the change table's `CHECK`s are the backstop | `tickets/state.rs`: `ac_006_122_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_115_requester_cant_set_an_agent_state`, `ac_006_115_new_and_unknown_are_refused`, `ac_006_122_requester_cant_set_rejected`, `ac_006_116_constraints_reject_unknown_states` |
+| Tampering | Two people change one ticket at once and one silently overwrites the other | `from` must equal the reported state, read under `SELECT … FOR UPDATE` (step 11) | `tickets/tests/state.rs`: `ac_006_115_stale_from_is_409`, `ac_006_115_concurrent_changes_one_wins`, `ac_006_116_change_times_follow_commit_order` |
+| Tampering | An Agent resets the demo tickets everyone sees | Demo and generated tickets get `409` and no targets (step 9, AC-006-114) | `tickets/tests/state.rs`: `ac_006_115_demo_and_generated_tickets_are_409`, `ac_006_114_demo_tickets_offer_no_targets` |
+| Repudiation | An Agent denies resolving a ticket | Each change stores the actor's subject, name, capacity and time; no route edits or deletes one; Moderators and Admins see the name; the log carries the change's `id` | `tickets/tests/state.rs`: `ac_006_116_change_records_actor_and_time`, `ac_006_114_moderators_and_admins_see_actor_names` |
+| Information disclosure | The route reveals a held ticket, or a reader learns an Agent's name or subject | The read check returns `GET`'s `404` before the capacity check (step 3); `actorName` follows `shows_author_name`; no subject is serialized; changes never reach the queue or Home | `tickets/tests/state.rs`: `ac_006_115_unreadable_ticket_is_404_like_get`, `ac_006_114_public_and_requester_get_no_actor_name`, `ac_006_114_no_subject_in_any_response` |
+| Denial of service | A self-serve Agent flips thousands of states, or floods one ticket's Activity | 30 changes per account per hour under the account lock (step 14), 100 per ticket for each role, Agents and the requester (step 13, so Agents can't freeze a ticket closed and a ticket holds at most 200 changes), a 1 KiB body (step 5), the edge limit (Q290), and an Admin can turn Agent off (CHG-047) | `tickets/tests/state.rs`: `ac_006_115_thirty_per_hour_then_429`, `ac_006_115_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_115_hundred_per_ticket_then_409`, `ac_006_115_requester_can_reopen_a_ticket_agents_filled`, `ac_006_115_requester_has_own_hundred_then_409`, `ac_006_115_body_over_1_kib_is_413` |
+| Elevation of privilege | A User, a Moderator or Admin without `employee`, an Agent on their own ticket, or an Agent turned off mid-request changes a state; a request racing its account's erasure writes the erased subject | `can_change_state` and the requester rule (AC-006-112); under the account lock the session and `agent_revocation` are read again (step 8) | `auth/tests/mod.rs`: `ac_006_112_can_change_state_by_role`; `tickets/tests/state.rs`: `ac_006_115_user_moderator_and_admin_are_403`, `ac_006_115_agent_on_own_ticket_acts_as_requester`, `ac_006_115_agent_turned_off_meanwhile_is_403`, `ac_006_115_erased_meanwhile_writes_nothing` |
+
+**Accepted:** a self-serve Agent can still resolve up to 30 real tickets an hour before an Admin turns Agent off; each is one "Reopen" away for the requester, and every change names its actor to Moderators and Admins. Changes made before an Admin turns Agent off stay as made.
+
+### Modified
+
+- **AC-006-9**: the page also shows the "State actions" group (AC-006-120) after the badges and the moderation note or caption, and before the stepper.
+- **AC-006-13**: unchanged in rule; the Resolved tab now holds tickets a person resolved (AC-006-115).
+- **AC-006-33**: `events` stops at the cutoff, and `sla` gains `stopped` and counts only open time (AC-006-117).
+- **AC-006-34**: `POST /api/tickets/:number/state` writes the state (AC-006-115); the rule is unchanged.
+- **AC-006-35**: Activity also holds state change entries (AC-006-118).
+- **AC-006-36** and **AC-006-37**: the meter's stopped state (AC-006-119).
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-006-112 | `auth/tests/mod.rs`: `ac_006_112_can_change_state_by_role`; `tickets/tests/state.rs`: `ac_006_115_agent_on_own_ticket_acts_as_requester` |
+| AC-006-113 | `tickets/state.rs`: `ac_006_113_never_new`, `ac_006_113_scheduled_only_on_a_change`, and AC-006-122's unit tests (CHG-052) |
+| AC-006-114 | `tickets/tests/state.rs`: `ac_006_114_*` (7 tests) |
+| AC-006-115 | `tickets/tests/state.rs`: `ac_006_115_*` (21 tests) |
+| AC-006-116 | `tickets/tests/state.rs`: `ac_006_116_*` (5 tests) |
+| AC-006-117 | `tickets/script.rs`: `ac_006_117_*` (5 tests); `tickets/tests/state.rs`: `ac_006_117_detail_after_a_change` |
+| AC-006-118 | `TicketActivity.test.tsx`: `AC-006-118 *` (5 tests) |
+| AC-006-119 | `SlaMeter.test.tsx`: `AC-006-119 *` (3 tests), and AC-006-125's (CHG-052) |
+| AC-006-120 | `StateActions.test.tsx`: `AC-006-120 *` (9 tests, incl. `changeState`); `NewTicketPage.test.tsx`: `AC-006-120 the actions sit after the moderation note and before the stepper` |
+| AC-006-121 | `e2e/ticket-state.spec.ts`: `AC-006-121 an Agent works a ticket and the requester reopens it`, `AC-006-121 demo tickets offer no state actions` |
+
+## Won't Do (CHG-052)
+
+Change: `changes/archive/CHG-052-wont-do/`. Decisions Q516 to Q520.
+
+**Who may close a ticket as "Won't Do" (Q517)**
+- **AC-006-122**: `state_targets` (AC-006-113) shall give an Agent `rejected` from every open state, as the last target after `resolved_disputed`, on every ticket type. A requester never gets `rejected`. `rejected` is a closed state, with `resolved` and `resolved_disputed`: from it, an Agent and the requester each get exactly `reopened`, as from the other two.
+
+  | Capacity | From an open state | From a closed state (`resolved`, `resolved_disputed`, `rejected`) |
+  |---|---|---|
+  | Agent | as AC-006-113, then `rejected` | `reopened` |
+  | Requester | `resolved` | `reopened` |
+
+  - No one moves a ticket to `new`, and `reopened` is still reached only from a closed state.
+  - Only from a state not named here (an unknown string) is the list empty.
+  - `POST /api/tickets/:number/state` is unchanged (AC-006-115): a requester's `to: "rejected"` fails step 12 with `409` "That state change isn't allowed.", and an Agent's from a closed state does too.
+
+**The SLA (Q518)**
+- **AC-006-123**: `script::is_closed` shall be true for `rejected`, so AC-006-117's rules treat it as `resolved`: a change into `rejected` starts a closed span that ends at the next change out of it (or now), elapsed time is frozen while the ticket is `rejected` and resumes from that value once it's reopened, and `sla.stopped` is `true` while the reported state is `rejected`, with `pausedNote` `null`.
+
+**The label (Q518)**
+- **AC-006-124**: `stateLabel("rejected")` shall be "Won't Do · Lovingly" on every ticket type, so the state badge (AC-006-9), queue rows and cards, the search palette, the "New state" select option, the "State changed to <label>." announcement and Activity's "State changed: <from> → <to>." entries all show it. "Denied · Obviously" isn't used. The stepper is unchanged: AC-006-109 still draws no stepper for `rejected`, and the badge carries the state.
+
+**The SLA meter (Q518)**
+- **AC-006-125**: `SlaMeter` shall take the ticket's reported `state`. While `sla.stopped` is `true` and `state` is `rejected`, its caption ends "SLA stopped: ticket closed." in place of "SLA stopped: ticket resolved.", for example "41% elapsed · SLA stopped: ticket closed."; everything else in AC-006-119 (no ticking, the frozen time, the `muted-foreground` tone, no announcement) is unchanged. For `resolved` and `resolved_disputed` the caption is unchanged.
+
+**The suite (Q519)**
+- **AC-006-126** (E2E): The Playwright suite (`e2e/ticket-state.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, choose "Won't Do · Lovingly" (the select's last option) and press "Change State", and see the badge say "Won't Do · Lovingly", no "Ticket progress" list, an Activity entry "State changed: New → Won't Do · Lovingly." with "Agent", the SLA caption end "SLA stopped: ticket closed.", the ticket on `/tickets?tab=resolved`, and a "Reopen" button
+  - sign in as `user` again, see no option or button for "Won't Do · Lovingly" on an open ticket of their own, press "Reopen" on this one, and see "Reopened Anyway" on the badge and as the stepper's current step
+  - run axe on Ticket Detail while the ticket is `rejected`, with the "Reopen" button and the stopped meter, in both themes
+
+### Design
+
+- **Agents only.** "Won't Do" is the help desk declining the work; a requester who no longer needs it already has "Mark Resolved". Agents get it from every open state and on every type.
+- **A closed state, reopenable.** `rejected` is already in the Resolved tab and off the open counts (AC-006-13), so treating it as closed for the SLA and the targets keeps the queue, the meter and the actions agreeing. The requester can "Reopen" a declined ticket.
+- **One label, "Won't Do · Lovingly".** `stateLabel` takes only the state, so one label keeps every caller (badge, Activity, queue, palette, notifications) unchanged.
+- **No stepper for it.** AC-006-109 still draws none; the badge, Activity and the stopped meter say it.
+- **"SLA stopped: ticket closed."** The meter's resolved caption would be untrue for a declined ticket. `TicketPage.tsx` passes `state` to `SlaMeter`.
+- **No note, as Q501.** A reply or an internal note says why.
+
+### Security
+
+`trust-boundary: true`: it widens what one role may write through an existing authorization table.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser close tickets as "Won't Do" | Unchanged: same-origin `Origin` first (AC-006-115 step 1) | `tickets/tests/state.rs`: `ac_006_115_cross_origin_is_403_before_anything_else` |
+| Tampering | A requester declines their own ticket, an Agent sets `rejected` on a closed ticket, or anyone sets `new` | `state_targets` gives `rejected` only to an Agent and only from an open state; step 12 checks `to` against it under the row lock | `tickets/state.rs`: `ac_006_122_only_agents_get_rejected_and_only_from_open`, `ac_006_122_targets_for_every_state_type_and_capacity`; `tickets/tests/state.rs`: `ac_006_122_requester_cant_set_rejected`, `ac_006_122_rejected_from_closed_is_409` |
+| Repudiation | An Agent denies declining a ticket | Unchanged: the change row stores actor, capacity and time | `tickets/tests/state.rs`: `ac_006_122_agent_sets_rejected_and_the_row_records_it` |
+| Information disclosure | The new label or caption reveals anything beyond the state | None new: the label replaces a raw state string the reader already gets | `lib/tickets-api.test.ts`: `AC-006-124 rejected has its label` |
+| Denial of service | A self-serve Agent declines many real tickets to bury them | Unchanged limits (AC-006-115); each is one "Reopen" away for the requester; the Admin lever (CHG-047) | `tickets/tests/state.rs`: `ac_006_122_requester_reopens_a_rejected_ticket`, `ac_006_115_thirty_per_hour_then_429` |
+| Elevation of privilege | A User, a Moderator or Admin without `employee`, or an Agent on their own ticket declines it | Unchanged: `capacity` (AC-006-112); an Agent on their own ticket is its requester | `tickets/tests/state.rs`: `ac_006_122_agent_on_own_ticket_cant_set_rejected`, `ac_006_115_user_moderator_and_admin_are_403` |
+
+**Accepted:** as for CHG-050, a self-serve Agent can close up to 30 real tickets an hour, now as "Won't Do" as well as "Resolved", before an Admin turns Agent off. The requester can reopen each, and the actor is named to Moderators and Admins.
+
+### Modified
+
+- **AC-006-113**: an Agent's open targets end with `rejected`; "closed" includes `rejected`; only an unknown state has no targets (AC-006-122).
+- **AC-006-115**: unchanged in rule; its test is now `ac_006_115_new_and_unknown_are_refused`, without `rejected`.
+- **AC-006-117**: closed spans and `sla.stopped` also cover `rejected` (AC-006-123).
+- **AC-006-119**: the stopped caption depends on the state (AC-006-125).
+- **AC-006-120**: unchanged in rule; the Agent's select gains "Won't Do · Lovingly" last, and a `rejected` ticket gets "Reopen".
+- **AC-006-121**: unchanged; AC-006-126 adds its own test to the same spec file.
+- **AC-006-109**: unchanged; its page test now expects the badge to read "Won't Do · Lovingly".
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-006-122 | `tickets/state.rs`: `ac_006_122_only_agents_get_rejected_and_only_from_open`, `ac_006_122_targets_for_every_state_type_and_capacity`, `ac_006_122_rejected_is_closed`; `tickets/tests/state.rs`: `ac_006_122_agent_sets_rejected_and_the_row_records_it`, `ac_006_122_requester_cant_set_rejected`, `ac_006_122_agent_on_own_ticket_cant_set_rejected`, `ac_006_122_rejected_from_closed_is_409`, `ac_006_122_requester_reopens_a_rejected_ticket`, `ac_006_122_get_offers_reopen_on_a_rejected_ticket`, `ac_006_122_rejected_is_on_the_resolved_tab` |
+| AC-006-123 | `tickets/script.rs`: `ac_006_123_rejected_is_a_closed_span`, `ac_006_123_stopped_while_rejected`, `ac_006_123_reopened_after_rejected_resumes` |
+| AC-006-124 | `lib/tickets-api.test.ts`: `AC-006-124 rejected has its label`, `AC-006-124 stateSteps still has no stepper for rejected`; `StateActions.test.tsx`: `AC-006-124 an Agent's select ends with Won't Do`, `AC-006-124 a rejected ticket gets Reopen`; `TicketActivity.test.tsx`: `AC-006-124 a change to rejected shows its label` |
+| AC-006-125 | `SlaMeter.test.tsx`: `AC-006-125 a stopped rejected meter says ticket closed`, `AC-006-125 a stopped resolved meter still says ticket resolved`, `AC-006-125 has no axe violations` |
+| AC-006-126 | `e2e/ticket-state.spec.ts`: `AC-006-126 an Agent closes a ticket as Won't Do and the requester reopens it` |
+
+## Queue type and priority filters (CHG-054)
+
+Two native `select` menus, Type and Priority, filter the Ticket Queue, signed in and out. `GET /api/tickets` gains `type` and `priority`, each an exact match on a column every row already shows, ANDed after the scope like `visibility`. No migration, route, field or index.
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+**API (Q527)**
+- **AC-006-127**: `GET /api/tickets` shall accept:
+  - `type`: one of `incident`, `request`, `problem` or `change` (the `ticket.type` `CHECK`'s values, matched exactly and case-sensitively). Any other value is `400` with "Set type to incident, request, problem or change, or leave it out."
+  - `priority`: one of `P1`, `P2`, `P3` or `P4` (the `ticket.priority` `CHECK`'s values, matched exactly, so `p1` is refused). Any other value is `400` with "Set priority to P1, P2, P3 or P4, or leave it out."
+
+  Each parsed value shall be a `&'static str` taken from the API's own table (`TYPES` for `type`, a four-entry constant for `priority`), never the request's text, and is sent to Postgres only as a bind parameter cast to `text` at every use. Neither is ever formatted into the SQL. A repeated `type` or `priority` is `400` with "Send each of tab, q, page, mine, visibility, sort, type and priority at most once.", which also becomes the message for every other repeated parameter. Signed out, both are accepted and applied like any other parameter, and the check order is unchanged (`mine` signed out is still `401` first, AC-006-86).
+- **AC-006-128**: `type` and `priority` shall only narrow. Each is ANDed into the same SQL `WHERE` as the scope, `q` and `visibility` (`list_where`), so it limits the rows, `total` and every tab count. For every scope and every combination of `tab`, `q`, `mine`, `visibility`, `sort` and `page`:
+  - the tickets listed with `type=X` are exactly the ones listed without `type` whose `type` is `X`, and the four types' lists together are the list without `type`
+  - the same holds for `priority` and its four values, and for both together
+  - no response holds a ticket, a count or a page that the same request without `type` and `priority` couldn't show
+
+  The filters read the stored `type` and `priority`, which a ticket never changes (unlike `state`, which the script can show differently from the stored column, AC-006-34). No field is added to any item. No index is added: each filter is an equality on a column of rows the scope already selects.
+
+**Page (Q528)**
+- **AC-006-129**: `/tickets` shall show two more native `select` menus, signed in and signed out:
+  - "Type": "All types" (no `type` in the URL; sends no `type`), then "Incident", "Service Request", "Problem" and "Change" (the names and order of `TICKET_TYPES`; `type=incident` and so on; sends the same `type`)
+  - "Priority": "All priorities" (no `priority` in the URL; sends no `priority`), then "P1 · Critical", "P2 · High", "P3 · Moderate" and "P4 · Low" (`PRIORITY_LABELS`; `priority=P1` and so on; sends the same `priority`)
+
+  The menus shall sit in one row, in this order: Show (signed in only, AC-006-89), Type, Priority, Sort (AC-006-107). The row wraps when it doesn't fit. The filter input and its "Filter" button go on their own line below it, full width, at every width. At 390 px each menu is on its own line, and the page has no horizontal scroll at 390 px or at 1024 px. Choosing an option shall update the URL at once (keeping `tab`, `q`, `show` and `sort`, resetting `page` to 1, as a new history entry) and load the list, with focus staying on the menu. Tab links, pagination, "Load more", the filter, Show and Sort keep `type` and `priority`, and a change to either keeps the others. Any other `type` or `priority` value in the URL is treated as "All types" or "All priorities", never sent and never displayed. On mobile, "Load more" appends the next page with the same filters, and opening `?page=N` loads pages 1 to N with them.
+- **AC-006-130**: When the list is empty and `type` or `priority` is set:
+  - signed in, with no `q`: the empty state's line shall be "No tickets in this tab match these filters." It takes the place of AC-006-91's line, with or without a `show`. With `q`, "Nothing in this tab matches “<q>”." still wins.
+  - signed out: AC-006-44's panel keeps its mascot and "Submit a Ticket" button, but its heading shall be "No matching public tickets." and its line "No public tickets in this tab match these filters." Without `type` or `priority`, AC-006-44's text is unchanged, filtered by `q` or not (AC-006-47).
+
+**Suite (Q529)**
+- **AC-006-131** (E2E): The Playwright suite (`e2e/ticket-queue.spec.ts`), at both viewports, shall:
+  - signed out, on `/tickets?tab=all`, see "Type" showing "All types" and "Priority" showing "All priorities"; choose "Change": the URL has `type=change`, the queue request carries `type=change`, and every row or card's type is "Change"
+  - choose "P1 · Critical": the URL has `type=change` and `priority=P1`, the request carries both, and every priority chip reads `P1`; filter by "coffee machine" and see the demo ticket "Emergency change: restore the floor 3 coffee machine" (a P1 Change) listed; reload and see the same menu values and rows
+  - as `user`, open `/tickets?tab=all&show=public&type=change&priority=P1&sort=oldest`, see all four menus keep their values, choose "My tickets", and see `type=change`, `priority=P1` and `sort=oldest` kept in the URL
+  - open `/tickets?type=bogus&priority=p1` and see "All types" and "All priorities", with neither parameter in the queue request
+  - at 390 px, see no horizontal scroll with every menu shown, signed in
+  - run axe on signed-out and signed-in `/tickets?tab=all&type=change&priority=P1` (every menu shown) in both themes
+
+### Modified (CHG-054)
+
+- **AC-006-13** (modified): the list also accepts `type` and `priority` (AC-006-127), and the repeated-parameter message names them.
+- **AC-006-85** (modified): the repeated-parameter message is AC-006-127's, naming `type` and `priority`.
+- **AC-006-105** (modified): the repeated-parameter message is AC-006-127's. The sort rules are unchanged.
+- **AC-006-15** (modified): the page also shows the Type and Priority menus (AC-006-129), signed in and signed out.
+- **AC-006-16** (modified): `type` and `priority` also live in the URL, so a link restores the view.
+- **AC-006-17** (modified): the empty states also have AC-006-130's lines.
+- **AC-006-89** (modified): the Show menu is first in the menu row above the filter input (AC-006-129), not in the same row as the filter input; tab links, pagination, "Load more" and the filter also keep `type` and `priority`. Its options and behavior are unchanged.
+- **AC-006-91** (modified): with `type` or `priority` set, AC-006-130's line takes its place.
+- **AC-006-107** (modified): the Sort menu comes after the Priority menu, last in the menu row (AC-006-129), not "after the Show menu (first in the row when the Show menu isn't rendered) and before the filter input". Its options and behavior are unchanged, and it also keeps `type` and `priority`.
+
+### Design (CHG-054)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&type&priority&sort&page"] --> page[TicketQueuePage]
+  page -- "type, priority (All: none)" --> api["GET /api/tickets"]
+  api --> parse["parse_list_query: TYPES slug, P1 to P4, or 400"]
+  parse --> scope["scope_for(user, mine)"]
+  scope --> where["list_where: scope AND q AND visibility AND type AND priority (all bound)"]
+  where --> counts["counts and total (narrowed)"]
+  where --> order["ORDER BY Sort::order_by()"]
+  order --> rows["rows"]
+  counts --> page
+  rows --> page
+```
+
+- **Two menus, single choice each.** The design spec names "filter … menus", and the Show and Sort menus beside them are native `select`s. Two more keep the row one pattern, keyboard and screen-reader operable with no custom widget, and the same at 390 px. A multi-select ("P1 and P2") needs a checkbox popover that works on mobile and a list-valued parameter. Single values cover "show me the P1s" and "show me the Changes", and the tabs already give the open and resolved split. Choosing applies at once, as Show and Sort do: it only narrows the list on the same page with focus unchanged, which isn't a change of context (WCAG 3.2.2, Q430).
+- **Type and priority, not state, author or moderation status.** Type and priority are fixed when a ticket is filed (AC-006-1) and every row shows them, so a filter can't disagree with what the row says or reveal anything new. **State** is left out: the tabs already split open from resolved, and the queue shows the scripted state (AC-006-34) while SQL can filter only the stored column, so a "Triaged" filter would list rows whose badge says "In Progress". **Author** would put a name or subject into the query surface of a trust-boundary read, and "My tickets" already covers the one author most readers want. **Moderation status** stays out as Q437 left it: it matters only to staff, and the badges already mark it.
+- **Values from the API's own table.** The parsed value is the API's `&'static str` (the `TYPES` slug or a `P1` to `P4` constant), bound and cast to `text`, as `visibility` is. The request's text only picks the entry. A unit test pins every use of each bind to `::text`, as `ac_006_85_every_use_of_the_visibility_bind_is_cast_to_text` does for `visibility`.
+- **Narrowing counts too.** `visibility` and `q` narrow the tab counts (AC-006-85), so these do as well. "Open (3)" under "Change" and "P1" then means three open P1 Changes, and the counts, `total` and pages can't disagree.
+- **The menus above the filter input.** Four menus and a filter don't fit one line in the content column at 1024 px. Moving the filter input to its own full-width line keeps it wide enough to read, keeps the menus together in their reading order (what to show, then how to order it), and needs no breakpoint-specific order. A collapsible "Filters" disclosure was the alternative: it hides the current filters behind a click, and the URL would then hold filters the page doesn't show.
+- **Priority option labels.** "P1 · Critical" pairs the code every chip shows with the style guide's label (Q114), separated by the middle dot the style guide uses for pairs. The type names are `TICKET_TYPES`'s, so "Service Request", not "Request", as on Submit a Ticket.
+- **A true empty line.** "No tickets in this tab match these filters." is plain and true for any combination of the two menus (and Show). Signed out, "No public tickets yet." would be false under a filter, so the heading changes too, while the mascot and button stay.
+- **Signed out too.** Like Sort and unlike Show, both menus filter public rows by public columns, so they're always shown.
+- **Not remembered.** The choice lives in the URL only, like the tab, `q`, Show and Sort. Nothing is stored on the device or the account, so the Privacy Policy doesn't change.
+- **No index.** Each filter is an equality on a column of the scope's rows. Newest and oldest still read the creation-time indexes, and the extra conditions are applied as they're read. At the expected few thousand tickets that's cheap. A `(type, priority, created_at)` index waits until the queue grows, as CHG-046 left its `(priority, created_at)` index (Q479).
+
+### Security (CHG-054)
+
+`trust-boundary: true`. Two parameters are added to an existing read; no field, route or storage is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | SQL injection through `type` or `priority` | `parse_list_query` maps each to the API's own `&'static str` or returns `400`; the value is bound and cast to `text` at every use, never formatted into the SQL (AC-006-127) | `tickets/tests/mod.rs`: `ac_006_127_type_and_priority_accept_only_known_values_once`, `ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_127_sql_in_type_or_priority_is_400_before_any_query` |
+| Information disclosure | A filter reveals tickets, counts or facts outside the reader's scope, or held content an Agent can't read (Q229), for example by counting another account's P1 tickets | The filters are ANDed after the scope in the same `WHERE`, so they only narrow it; they match columns every listed row already shows; the counts come from the same `WHERE` (AC-006-128) | `tickets/tests/public.rs`: `ac_006_128_type_and_priority_only_narrow_every_scope` (every `Scope`, every value, with and without `mine`, `visibility` and `q`), `ac_006_128_a_user_never_counts_another_accounts_private_tickets` |
+| Tampering | The URL's `type` or `priority` puts an unexpected value into the request or the page | The page sends each only for a value in `QUEUE_TYPES` or `QUEUE_PRIORITIES`; any other value is "All", never sent and never displayed (AC-006-129) | `TicketQueuePage.test.tsx`: `AC-006-129 unknown type and priority are All and aren't sent` |
+| Denial of service | **Accepted risk.** A filter that matches few rows makes Postgres read more of the creation-time index to fill a page | Each response is still at most 20 rows, and the worst case is reading the scope's rows, which the counts query already does on every request; the queue read was never rate limited at the edge (Q290 limits `POST`), and this adds no new kind of request. An index is the upgrade (Q530) | `tickets/tests/public.rs`: `ac_006_128_filters_limit_rows_total_and_counts` (the query and its page size) |
+
+Spoofing, repudiation and elevation of privilege: unchanged. The session check, `401` signed out for `mine=true`, `scope_for`, `Cache-Control: no-store` and `Vary: Cookie` are untouched, and `type` and `priority` are checked after the session as every other parameter is.
+
+### Test map (CHG-054)
+
+| AC | Tests |
+|---|---|
+| AC-006-127 | `tickets/tests/mod.rs`: `ac_006_127_type_and_priority_accept_only_known_values_once`, `ac_006_127_every_use_of_the_type_and_priority_binds_is_cast_to_text`; `tickets/tests/public.rs`: `ac_006_127_sql_in_type_or_priority_is_400_before_any_query`, `ac_006_127_signed_out_filters_the_public_queue`, `ac_006_127_signed_out_mine_is_still_401_first` |
+| AC-006-128 | `tickets/tests/public.rs`: `ac_006_128_type_and_priority_only_narrow_every_scope`, `ac_006_128_the_four_values_partition_the_list`, `ac_006_128_filters_limit_rows_total_and_counts`, `ac_006_128_filters_combine_with_tab_q_mine_visibility_sort_and_page`, `ac_006_128_a_user_never_counts_another_accounts_private_tickets` |
+| AC-006-129 | `TicketQueuePage.test.tsx`: `AC-006-129 the Type and Priority menus have their options in order, signed in and out`, `AC-006-129 each option sends its parameter`, `AC-006-129 the menus come in order above the filter input`, `AC-006-129 choosing a type or priority updates the URL, resets the page and keeps focus`, `AC-006-129 tab links, pagination, the filter, Show and Sort keep type and priority`, `AC-006-129 unknown type and priority are All and aren't sent`, `AC-006-129 Load more appends pages with the filters`, `AC-006-129 has no axe violations with every menu shown` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-129 fetchTicketQueue sends type and priority only when set` |
+| AC-006-130 | `TicketQueuePage.test.tsx`: `AC-006-130 signed in, an empty filtered view says no tickets match these filters`, `AC-006-130 with q the existing line wins`, `AC-006-130 signed out, an empty filtered view says no matching public tickets` |
+| AC-006-131 | `e2e/ticket-queue.spec.ts`: `AC-006-131 filter the queue by type and priority` (with the 390 px overflow check), `AC-006-131 /tickets with every menu shown has no WCAG 2.2 AA axe violations in the light theme` and `… dark theme` |
+| AC-006-13, -85, -105 | the existing `ac_006_13_list_query_defaults_and_validation`, `ac_006_85_visibility_accepts_only_public_or_private_once` and `ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, updated to the new repeated-parameter message |
+| AC-006-15, -16, -17, -89, -91, -107 | the existing `AC-006-15 *`, `AC-006-16 *`, `AC-006-89 *`, `AC-006-91 *` and `AC-006-107 *` tests in `TicketQueuePage.test.tsx`, with the Show and Sort placement assertions updated to the menu row; the AC-006-129 and AC-006-130 tests |
+
+### Left out (Q530)
+
+Filters by state, author, requester, Agent or moderation status; multi-select filters ("P1 and P2"); a "Filters" disclosure, chips for active filters, or a "Clear filters" button; filter counts beside each option; saved or default views, or remembering the filters on the device or the account; filters on Home, the search palette, the Knowledge Base list, the Bot Directory or the moderation queue; a `(type, priority, created_at)` or any other index; changing the tabs; filtering by SLA, age or impact and urgency. Each is its own change.
+
+
+## Assignment (CHG-056)
+
+An Agent assigns a published ticket to themself, takes it over, or lets it go, and finds their tickets in the queue. Decisions Q537 to Q543. Out: assigning tickets to other accounts, assignee notifications and assignee marks in the queue (CHG-056 is self-assignment only).
+
+**Who may assign (Q538)**
+- **AC-006-132**: A ticket shall have at most one assignee, an account. A pure function `assign_targets(is_agent, is_assignee)` in `apps/api/src/tickets/assign.rs` shall give the actions a caller may take:
+  - the caller is the ticket's assignee: `["release"]`, whether or not they're still an Agent
+  - otherwise, the caller passes `can_change_state` on this ticket (AC-006-112: holds `employee` and isn't its author): `["take"]`, whether the ticket is unassigned or assigned to someone else ("take over")
+  - otherwise: `[]`
+
+  An Agent assigns only themself. Nobody assigns another account, and a requester, a User, or a Moderator or Admin without `employee` takes nothing. An Agent can't take their own ticket, since they act on it only as its requester (Q464). A ticket in any state can be assigned.
+
+**What a reader gets (Q539)**
+- **AC-006-133**: `GET /api/tickets/:number` shall add, for the readers AC-006-6 allows, signed in or out:
+  - `assignee`: `"you"` when the caller is the assignee, `"agent"` when someone else is, `null` when no one is
+  - `assigneeName`: the assignee's stored name when `shows_author_name` (AC-009-30 as modified by CHG-032) allows it for the assignee (the assignee themself, Moderators and Admins), otherwise `null`
+  - `assignmentId`: the `id` of the ticket's latest assignment change (AC-006-135), or `null` when it has none
+  - `assignTargets`: AC-006-132's list, or `[]` when the ticket's `moderation` isn't `published` or its author is a demo or generated persona (`system:demo:` or `system:gen:`)
+  - `assignmentChanges`: every assignment change on the ticket, oldest first (by time, then `id`), each with `id`, `action` (`"take"` or `"release"`), `actorName` (`shows_author_name` on the actor; `null` for every reader once the actor is `system:deleted`, AC-003-46) and `at` (ISO 8601 UTC)
+
+  No subject is ever sent. Every response keeps `Cache-Control: no-store` and `Vary: Cookie`.
+
+**The route (Q538)**
+- **AC-006-134**: When a caller sends `POST /api/tickets/:number/assignee` with `{ "action": "take" | "release", "from": <assignmentId or null> }`, the API shall run its checks in this order, and the first failure wins:
+  1. `Origin` isn't same-origin (ADR-0002): `403`
+  2. no session: `401`
+  3. the number is malformed, the ticket doesn't exist, or the caller can't read it (AC-006-6): `404`, with `GET`'s body
+  4. the caller is neither an Agent on this ticket (`can_change_state`) nor its assignee: `403` "Your account can't change this ticket's assignee."
+  5. body over 1 KiB: `413`
+  6. not a JSON object with exactly the fields `action` and `from`: `400` (no `field`)
+  7. `action` isn't `take` or `release`: `400` with `"field": "action"`; `from` isn't `null` or a positive integer: `400` with `"field": "from"`
+
+  Then, in one transaction:
+  8. take the caller's advisory lock (`account::lock`), then read again, under it, that the caller still has a session (`401` if erasure removed it meanwhile) and, for `take` by a caller whose `employee` comes from their chosen account type, that it still has no `agent_revocation` row (`403`, the step 4 body). Then lock the ticket's row (`SELECT … FOR UPDATE`); if it's gone, return step 3's `404` and write nothing. Once the lock is held, take the change's time `t`: `greatest(clock_timestamp(), <the ticket's latest assignment change time>)`.
+  9. the ticket's author is a demo or generated persona: `409` "Demo tickets aren't assigned."
+  10. its `moderation_status` isn't `published`: `409` "This ticket can't be assigned until it passes moderation."
+  11. the ticket's latest assignment change `id` (or `null`) isn't `from`: `409` "This ticket's assignee changed while you were looking. Reload to see it."
+  12. `action` isn't in `assign_targets` for the caller, read under the lock: `409` "That assignee change isn't allowed."
+  13. `action` is `take` and the ticket already has 100 assignment changes: `409` "This ticket has reached 100 assignee changes." A `release` is never refused here, so the assignee can always let the ticket go; since nobody can take it afterwards, a ticket holds at most 101 changes.
+  14. the caller has made 30 assignment changes, on any tickets, in the hour before `t`: `429` "You've changed 30 ticket assignees in the last hour. Try again later."
+
+  Then it sets the ticket's assignee (`take`: the caller's subject and session display name; `release`: none), inserts the change (AC-006-135), commits, and returns `200` with `{ "assignee": "you" | null, "assignmentChange": <the AC-006-133 shape> }`. Every response carries `Cache-Control: no-store` and `Vary: Cookie`. The log line carries the ticket number and the change's `id`, never a subject or name.
+
+**What's stored (Q541)**
+- **AC-006-135**: One migration, safe to replay (AC-001-18), shall add:
+  - on `ticket`: `assignee_subject` and `assignee_name`, both nullable text, with a `CHECK` that both are null or both aren't; a partial index on `(assignee_subject, created_at DESC)` where `assignee_subject` isn't null
+  - `ticket_assignment_change`: `id` (`bigserial`), `ticket_number` (references `ticket`, `ON DELETE CASCADE`), `action` (`CHECK` in `take`, `release`), `actor_subject`, `actor_name` (the session's display name at the time), `created_at` (set explicitly to AC-006-134's `t`, no default); indexes on `(ticket_number, created_at, id)` and `(actor_subject, created_at)`
+
+  No route updates or deletes a change: a row goes only with its ticket, and erasure only anonymizes its actor (AC-003-45 as modified). No free text is accepted, so nothing goes to the classifier.
+
+**The queue (Q540)**
+- **AC-006-136**: `GET /api/tickets` shall accept `assignee`: `me` or `none`. Any other value is `400` with "Set assignee to me or none, or leave it out." A repeated `assignee` is `400` with "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once.", which becomes the message for every repeated parameter.
+  - `me` keeps only tickets whose `assignee_subject` is the caller's subject, sent only as a bind parameter cast to `text`. Signed out, `assignee=me` is `401` with `mine=true`'s body, checked right after `mine` (AC-006-39).
+  - `none` keeps only tickets with no assignee, a fixed clause with no bind. Signed out it's accepted, like `visibility`.
+
+  Each is ANDed into `list_where` after the scope, so it only narrows the rows, `total` and every tab count: for every scope and every combination of the other parameters, the tickets listed with `assignee=me` or `assignee=none` are exactly the ones listed without it that are assigned to the caller or to no one. The filter adds no field; AC-006-141 adds the assignee to every row, with or without it. *(Modified by CHG-059.)*
+
+**The page (Q539)**
+- **AC-006-137**: Ticket Detail's Details panel shall have an "Assignee" row after "Type", reading "You" (`assignee` is `"you"`), the name (`assigneeName` isn't `null`), "An Agent" (`"agent"` with no name) or "Unassigned" (`null`). When `assignTargets` isn't empty, an "Assignee" control follows the panel's rows:
+  - `take`: a secondary button "Assign to Me"; `release`: a secondary button "Unassign"
+  - sending disables it and shows "Assigning…" or "Unassigning…"; the request sends `assignmentId` as `from`
+  - on `200`: the page reloads the ticket with one `GET`, announces "Assigned to you." or "Unassigned." in a polite live region, and moves focus to the control's new button, or to the Details heading (`tabIndex={-1}`) when there's none
+  - on `409` or `429`: the server's message in an alert under the button, with a "Reload" button for a `409`; on `401`, "You're signed out. Sign in to change the assignee." with "Sign in to continue" returning to this ticket; on anything else, "We couldn't change the assignee. Check your connection and try again."
+  - tokens only, keyboard operable with a visible focus ring, a 44 px target and full width below 1024 px, inline from 1024 px; axe-clean in both themes at both widths
+
+  With `assignTargets` empty there's no button and no placeholder; the row still shows.
+- **AC-006-138**: Activity (AC-006-35) shall merge `assignmentChanges` with `events`, state changes and replies, oldest first by time; on a tie, events, then state changes, then assignment changes, then replies. An entry is drawn like a state change entry (AC-006-118): the text "Assigned." (`take`) or "Unassigned." (`release`), then the actor's name when `actorName` isn't `null`, "Agent", and the time in `<time dateTime="…">`, separated by middle dots. No avatar, reply or Moderator control. React text only.
+- **AC-006-139**: While the visitor holds `employee` (an Agent), `/tickets` shall show an "Assignee" menu, a native `select` with the visible label "Assignee": "Anyone" (no `assignee` in the URL; sends none), "Assigned to me" (`assignee=me`) and "Unassigned" (`assignee=none`). It sits in the menu row after Show and before Type (AC-006-129) and behaves as the Type and Priority menus do: choosing updates the URL at once (keeping the other parameters, `page` back to 1, a new history entry) and keeps focus; tab links, pagination, "Load more", the filter and every other menu keep `assignee`. For anyone else, and for any other value, `assignee` in the URL is ignored, never sent and never displayed. An empty list with `assignee` set gets AC-006-130's signed-in line, "No tickets in this tab match these filters." (with `q`, the `q` line still wins). At 390 px the page has no horizontal scroll with every menu shown.
+
+**The suite (Q542)**
+- **AC-006-140** (E2E): The Playwright suite (`e2e/ticket-assignment.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file a ticket, then sign in as `employee`, open it once it's published, see "Unassigned" in Details, press "Assign to Me", and see "You", "Assigned to you." announced, and an Activity entry "Assigned." with the Agent's name and "Agent"
+  - on `/tickets?tab=all`, choose "Assigned to me" and see the URL carry `assignee=me` and the ticket listed; choose "Unassigned" and see it gone
+  - sign in as `user`, open the ticket, see "An Agent" and the Activity entry with "Agent" and no name, and no "Assign to Me" button; see no "Assignee" menu on `/tickets`
+  - sign in as `moderator`, see the Agent's name in Details
+  - sign in as `employee`, press "Unassign", and see "Unassigned" and an "Unassigned." entry; open the demo ticket "Human has been on mute for the whole stand-up" and see no "Assign to Me" button
+  - run axe on Ticket Detail with each button and with the stale-`from` alert (made by assigning in a second page first), and on `/tickets?tab=all&assignee=me`, in both themes
+
+### Security
+
+`trust-boundary: true`. A new write route with an authorization rule, a stored account reference, and a new queue parameter bound into SQL.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | A cross-site page makes a signed-in Agent's browser take or release tickets | Same-origin `Origin` first (step 1, ADR-0002) | `tickets/tests/assign.rs`: `ac_006_134_cross_origin_is_403_before_anything_else` |
+| Tampering | A User, a requester, or a Moderator or Admin without `employee` takes a ticket; an Agent releases someone else's; anyone assigns another account | `assign_targets` under the row lock (step 12); the body has no subject field, so the only assignee a request can set is the caller | `tickets/assign.rs`: `ac_006_132_targets_by_role_and_holder`; `tickets/tests/assign.rs`: `ac_006_134_user_requester_moderator_and_admin_are_403`, `ac_006_134_agent_cant_release_anothers`, `ac_006_134_extra_fields_are_400` |
+| Tampering | Two Agents take one ticket at once and one silently overwrites the other | `from` must equal the latest change `id`, read under `SELECT … FOR UPDATE` (step 11) | `tickets/tests/assign.rs`: `ac_006_134_stale_from_is_409`, `ac_006_134_concurrent_takes_one_wins`, `ac_006_135_change_times_follow_commit_order` |
+| Tampering | SQL injection through `assignee` | `me` and `none` map to fixed clauses; `me` binds the session's subject cast to `text`; anything else is `400` | `tickets/tests/mod.rs`: `ac_006_136_assignee_accepts_only_me_or_none_once`, `ac_006_136_every_use_of_the_assignee_bind_is_cast_to_text`; `tickets/tests/assign.rs`: `ac_006_136_sql_in_assignee_is_400_before_any_query` |
+| Repudiation | An Agent denies taking or dropping a ticket | Each change stores the actor's subject, name and time; no route edits or deletes one; Moderators and Admins see the name; the log carries the change's `id` | `tickets/tests/assign.rs`: `ac_006_135_change_records_actor_and_time`, `ac_006_133_moderators_and_admins_see_names` |
+| Information disclosure | A reader learns an Agent's name or subject, a held ticket's existence, or another account's assignments | `404` before the capacity check (step 3); names follow `shows_author_name`; no subject is serialized; `assignee=me` matches only the caller's own subject and is ANDed after the scope | `tickets/tests/assign.rs`: `ac_006_134_unreadable_ticket_is_404_like_get`, `ac_006_133_agents_requesters_and_public_get_no_name`, `ac_006_133_no_subject_in_any_response`, `ac_006_136_assignee_only_narrows_every_scope`, `ac_006_136_me_never_lists_another_accounts_assignments` |
+| Denial of service | A self-serve Agent flips assignments to flood Activity, or takes every ticket | 30 changes per account per hour under the account lock (step 14), 100 per ticket for `take` (step 13; `release` is exempt so the holder can always let go), a 1 KiB body (step 5), the edge limit (Q290), and an Admin can turn Agent off (CHG-047); any Agent can take a ticket over | `tickets/tests/assign.rs`: `ac_006_134_thirty_per_hour_then_429`, `ac_006_134_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_134_hundred_per_ticket_then_409`, `ac_006_134_release_allowed_at_100_changes`, `ac_006_134_body_over_1_kib_is_413` |
+| Elevation of privilege | An Agent turned off mid-request takes a ticket, or a request racing its account's erasure writes the erased subject | Under the account lock the session and `agent_revocation` are read again (step 8); erasure takes the same lock | `tickets/tests/assign.rs`: `ac_006_134_agent_turned_off_meanwhile_is_403`, `ac_006_134_erased_meanwhile_writes_nothing`, `ac_006_134_turned_off_assignee_can_still_release` |
+
+**Accepted:** a self-serve Agent can take up to 30 tickets an hour, including ones other Agents hold, before an Admin turns Agent off. Each take is one "Assign to Me" away for another Agent, and every change names its actor to Moderators and Admins. A ticket that reaches 100 changes can't be taken or taken over again: it keeps its last assignee until that account releases it (always allowed, step 13) or is erased, and stays unassigned after that. A ticket that moderation later pulls (its `moderation_status` no longer `published`) offers no targets and refuses every action (step 10), so its assignee can't release it until it's published again or the account is erased; nobody can work an unpublished ticket anyway.
+
+### Tests
+
+- **API** (`tickets/assign.rs` unit tests, `tickets/tests/assign.rs`, `tickets/tests/mod.rs`, `tickets/tests/public.rs`, `auth/tests/account.rs`): the targets for every role and holder; every route step in order; the stale check and a concurrent race; the limits, including parallel requests; the lock re-reads; the stored rows and their order; what each reader gets; the queue parameter's parsing, binds, narrowing and `401`; export and erasure. The existing tests that expect the repeated-parameter message are updated.
+- **Web** (`ticket/AssignmentControl.test.tsx`, `TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`): the row's four readings, the buttons and their outcomes, focus and announcements, Activity entries and their order, the menu for Agents only, URL handling and unknown values, the empty line, the policy statements, and axe in both themes at both widths.
+- **E2E** (`e2e/ticket-assignment.spec.ts`): AC-006-140.
+
+| AC | Tests |
+|---|---|
+| AC-006-132 | `tickets/assign.rs`: `ac_006_132_targets_by_role_and_holder`, `ac_006_132_agent_cant_take_own_ticket`; `tickets/tests/assign.rs`: `ac_006_132_take_over_from_another_agent` |
+| AC-006-133 | `tickets/tests/assign.rs`: `ac_006_133_fields_for_each_reader`, `ac_006_133_agents_requesters_and_public_get_no_name`, `ac_006_133_moderators_and_admins_see_names`, `ac_006_133_no_subject_in_any_response`, `ac_006_133_held_demo_and_generated_tickets_offer_no_targets` |
+| AC-006-134 | `tickets/tests/assign.rs`: `ac_006_134_cross_origin_is_403_before_anything_else`, `ac_006_134_signed_out_is_401`, `ac_006_134_unreadable_ticket_is_404_like_get`, `ac_006_134_user_requester_moderator_and_admin_are_403`, `ac_006_134_body_over_1_kib_is_413`, `ac_006_134_extra_fields_are_400`, `ac_006_134_bad_action_or_from_is_400`, `ac_006_134_demo_and_generated_tickets_are_409`, `ac_006_134_unpublished_is_409`, `ac_006_134_stale_from_is_409`, `ac_006_134_agent_cant_release_anothers`, `ac_006_134_concurrent_takes_one_wins`, `ac_006_134_hundred_per_ticket_then_409`, `ac_006_134_release_allowed_at_100_changes`, `ac_006_134_thirty_per_hour_then_429`, `ac_006_134_parallel_requests_cant_pass_the_hourly_limit`, `ac_006_134_agent_turned_off_meanwhile_is_403`, `ac_006_134_turned_off_assignee_can_still_release`, `ac_006_134_erased_meanwhile_writes_nothing`, `ac_006_134_take_and_release_return_200` |
+| AC-006-135 | `tickets/tests/assign.rs`: `ac_006_135_change_records_actor_and_time`, `ac_006_135_change_times_follow_commit_order`, `ac_006_135_constraints_reject_half_an_assignee_and_unknown_actions`, `ac_006_135_changes_go_with_their_ticket` |
+| AC-006-136 | `tickets/tests/mod.rs`: `ac_006_136_assignee_accepts_only_me_or_none_once`, `ac_006_136_every_use_of_the_assignee_bind_is_cast_to_text`; `tickets/tests/assign.rs`: `ac_006_136_sql_in_assignee_is_400_before_any_query`, `ac_006_136_signed_out_me_is_401_after_mine`, `ac_006_136_assignee_only_narrows_every_scope`, `ac_006_136_me_never_lists_another_accounts_assignments`, `ac_006_136_filters_limit_rows_total_and_counts` |
+| AC-006-137 | `ticket/AssignmentControl.test.tsx`: `AC-006-137 the row reads You, a name, An Agent or Unassigned`, `AC-006-137 take and release send from and reload once`, `AC-006-137 announces and moves focus`, `AC-006-137 409 shows the message and Reload`, `AC-006-137 429, 401 and network errors`, `AC-006-137 no button without targets`, `AC-006-137 has no axe violations` (both themes, desktop true and false); `lib/tickets-api.test.ts`: `AC-006-137 assignTicket posts action and from` |
+| AC-006-138 | `TicketActivity.test.tsx`: `AC-006-138 assignment entries show text, name, Agent and time`, `AC-006-138 order on ties`, `AC-006-138 no name when actorName is null` |
+| AC-006-139 | `TicketQueuePage.test.tsx`: `AC-006-139 Agents see the Assignee menu after Show`, `AC-006-139 others see no menu and send no assignee`, `AC-006-139 choosing updates the URL and keeps focus`, `AC-006-139 links and other menus keep assignee`, `AC-006-139 unknown values are Anyone`, `AC-006-139 empty filtered list line`, `AC-006-139 has no axe violations with every menu shown`; `lib/tickets-api.test.ts`: `AC-006-139 fetchTicketQueue sends assignee only when set` |
+| AC-006-140 | `e2e/ticket-assignment.spec.ts`: `AC-006-140 an Agent takes and releases a ticket and finds it in the queue`, `AC-006-140 demo tickets offer no assignment` (with axe in both themes) |
+| AC-006-13, -85, -105, -127 | the existing parsing tests in `tickets/tests/mod.rs`, updated to the new repeated-parameter message |
+| AC-006-9, -15, -16, -17, -35, -39, -91, -129, -130 | the AC-006-137 to AC-006-139 tests; the existing AC-006-129 placement test, updated to the new menu order |
+| AC-003-41, -45, -46 | `auth/tests/account.rs`: `ac_003_41_export_lists_assignments`, `ac_003_45_erasure_releases_and_anonymizes_assignments`, `ac_003_46_deleted_assignment_actor_has_no_name` |
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the policy mentions ticket assignments, who sees them, the download and deletion` |
+
+### Modified
+
+- **AC-006-9** (modified): the Details panel also has the "Assignee" row and control (AC-006-137).
+- **AC-006-13**, **AC-006-85**, **AC-006-105** and **AC-006-127** (modified): the list also accepts `assignee` (AC-006-136), and the repeated-parameter message is AC-006-136's.
+- **AC-006-15** (modified): Agents also see the Assignee menu (AC-006-139).
+- **AC-006-16** (modified): `assignee` also lives in the URL.
+- **AC-006-17**, **AC-006-91** and **AC-006-130** (modified): with `assignee` set, AC-006-130's signed-in line takes AC-006-91's place, as it does for `type` and `priority`.
+- **AC-006-35** (modified): Activity also holds assignment entries (AC-006-138).
+- **AC-006-39** (modified): signed out, `assignee=me` is `401` right after `mine`; `assignee=none` applies.
+- **AC-006-129** (modified): the menu row is Show, Assignee (Agents only), Type, Priority, Sort; every menu keeps `assignee`.
+
+### Modified by CHG-058
+
+- **AC-006-134** (modified): a `take` inserts its change with `from_subject` set to the ticket's `assignee_subject` read under the row lock in step 8 (`null` when it had none); a `release` inserts `null`. No step, status, message or response body changes.
+- **AC-006-135** (modified): `ticket_assignment_change` also has `from_subject` and its partial index (AC-014-12). It's never serialized.
+
+## Assignee in the queue (CHG-059)
+
+The queue says who holds each ticket, with the same words and the same rules as Ticket Detail's "Assignee" row (AC-006-133, AC-006-137). Decisions: Q555 to Q559.
+
+**What a queue item says (Q556)**
+- **AC-006-141**: Each item in a `GET /api/tickets` page shall carry, for every reader, signed in or out, taken from the same row as its other fields:
+  - `assignee`: `"you"` when the caller is the ticket's assignee, `"agent"` when another account is, `null` when no one is
+  - `assigneeName`: the stored `assignee_name` when `shows_author_name` (AC-009-30 as modified by CHG-032) allows it for the assignee, so for the assignee themself, Moderators and Admins; otherwise `null`. A ticket whose assignee is `system:deleted` (never written today, since erasure releases, AC-003-45 as modified by CHG-056) gives `null` to every reader.
+
+  Both are exactly what `GET /api/tickets/:number` returns as `assignee` and `assigneeName` for the same caller at the same moment (AC-006-133): one function, `assignee_view(viewer, assignee_subject, assignee_name)` in `tickets.rs`, gives both. No subject is ever sent, and nothing else is added. `list_where`, the counts, `total`, the order and every response header (`Cache-Control: no-store`, `Vary: Cookie`) are unchanged; the two columns come from the `ticket` row the query already reads, with no join.
+
+**What the queue shows (Q557)**
+- **AC-006-142**: `/tickets` shall show each item's assignee to every reader, signed in or out, with the text `assigneeText` gives (AC-006-137): "You", the name, "An Agent" or "Unassigned".
+  - **Desktop (1024 px and wider):** a column "Assignee" after "State" and before "Created". "You" is `text-label` (medium weight), a name or "An Agent" is `text-small`, and "Unassigned" is `text-small` in `muted-foreground`. A long name wraps (`break-words`), it isn't cut, and the table stays within the page at 1024 px.
+  - **Below 1024 px:** the card's last line holds the state, then "Assignee: <text>" (`text-caption`; the word "Assignee:" in `muted-foreground`, the text styled as on desktop), then the created time. It wraps at 390 px with no horizontal scroll.
+  - The text is React text, never HTML, and isn't a link. Color is never the only signal: "You" and "Unassigned" are words. A missing field (an older API) reads as `null`, so "Unassigned".
+  - The skeleton, the empty, error and signed-out states, the tabs, the menus, the filter and pagination are unchanged. Tokens only; axe-clean in both themes at both widths.
+
+**The suite (Q558)**
+- **AC-006-143** (E2E): The Playwright suite (`e2e/queue-assignee.spec.ts`), at both viewports, shall:
+  - sign in as `user` and file an Incident, then sign in as `employee`, open it once it's published, and press "Assign to Me"
+  - on `/tickets?tab=all&q=<number>`, see its row (desktop) or card (mobile) say "You" under or after "Assignee"
+  - sign in as `moderator` and see the same row say "Test Employee" (the seeded `employee`'s display name); sign in as `user` and see it say "An Agent"
+  - sign in as `employee` again, press "Unassign" on the ticket, and see the row say "Unassigned"
+  - run axe (the AC-002-2 tags) on `/tickets?tab=all` with an assigned row shown, in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). The spec finds its ticket by number (`q`), so specs running in parallel with the same seeded accounts don't change what it sees.
+
+### Design
+- **One rule, two places.** `get_ticket` and `fetch_queue` both call `assignee_view`, so the queue and Ticket Detail never disagree about who holds a ticket or who may see the name. `fetch_queue` takes the caller as `Option<&CurrentUser>`.
+- **For every reader, not only Agents.** The Details row is shown to everyone who can read the ticket (Q539), so the column is too.
+- **Names stay where they were.** Moderators and Admins see the name, the assignee sees "You", and everyone else sees "An Agent" (Q258, Q378, Q539).
+- **A column, not an icon; not sortable, not a link** (Q543, Q559).
+- **No join, no index.** `assignee_subject` and `assignee_name` are on `ticket`.
+
+### Security
+No route, write, table or parameter is added; a read is widened by two fields that Ticket Detail already returns to the same reader.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Spoofing | An Agent's display name crafted to look like a role or markup misleads a Moderator | React text, never HTML, not a link; Users and other Agents never see a name | `TicketQueuePage.test.tsx`: `AC-006-142 a name with markup renders as text` |
+| Information disclosure | The list hands a User, an Agent or a signed-out visitor an assignee's name or subject | `assignee_view` is Ticket Detail's rule; no subject serialized; the scope is unchanged | `tickets/tests/queue_assignee.rs`: `ac_006_141_queue_matches_detail_for_every_reader`, `ac_006_141_names_only_for_assignee_moderators_and_admins`, `ac_006_141_no_subject_in_any_item`, `ac_006_141_scope_unchanged_with_assignee_fields`; `tickets/tests/public.rs`: `ac_006_87_items_carry_is_public_and_nothing_else` |
+| Information disclosure | A shared cache serves one reader's "you" to another | `Cache-Control: no-store` and `Vary: Cookie` on every list response | `ac_006_141_list_stays_no_store_and_varies_on_cookie` |
+| Denial of service | The page query gets slower | Two columns of the row already read; no join | `ac_006_141_queue_columns_read_the_assignee_without_a_join` |
+| Elevation of privilege | The column offers an action | Plain text; the Assignee menu stays Agents-only (AC-006-139) | `AC-006-142 the assignee is text, not a link or control` |
+
+**Accepted:** a reader who can see many tickets learns which are assigned in one page; `assignee=none` already gave that.
+
+### Test map
+
+| AC | Tests |
+|---|---|
+| AC-006-141 | `tickets/tests/queue_assignee.rs`: `ac_006_141_unassigned_is_null_for_every_reader`, `ac_006_141_you_for_the_assignee_and_agent_for_others`, `ac_006_141_names_only_for_assignee_moderators_and_admins`, `ac_006_141_queue_matches_detail_for_every_reader`, `ac_006_141_no_subject_in_any_item`, `ac_006_141_scope_unchanged_with_assignee_fields`, `ac_006_141_release_and_take_over_show_at_once`, `ac_006_141_list_stays_no_store_and_varies_on_cookie`, and the unit tests `ac_006_141_assignee_view_readings`, `ac_006_141_queue_columns_read_the_assignee_without_a_join` |
+| AC-006-142 | `TicketQueuePage.test.tsx`: `AC-006-142 desktop has an Assignee column after State`, `AC-006-142 each reading: You, a name, An Agent, Unassigned`, `AC-006-142 You is medium weight and Unassigned is muted`, `AC-006-142 cards show Assignee between the state and the time`, `AC-006-142 a missing field reads Unassigned`, `AC-006-142 a name with markup renders as text`, `AC-006-142 a long name wraps`, `AC-006-142 the assignee is text, not a link or control`, `AC-006-142 no horizontal scroll at 390 px`, `AC-006-142 has no axe violations, in both themes` (desktop true and false); `lib/tickets-api.test.ts`: `AC-006-142 assigneeText reads a queue item` |
+| AC-006-143 | `e2e/queue-assignee.spec.ts`: `AC-006-143 the queue shows who holds a ticket to each reader`, `AC-006-143 axe on the queue with an assigned row in both themes`, at both viewports |
+| AC-006-12, AC-006-87 | `tickets/tests/public.rs`: `ac_006_87_items_carry_is_public_and_nothing_else`, with `assignee` and `assigneeName` in the key list |
+| AC-006-15 | the AC-006-142 tests; `TicketQueuePage.test.tsx`: `AC-006-15: shows the H1, tabs with counts, a labelled filter and a table on desktop` and `AC-006-15: uses Ticket Cards with the same data below 1024px`, updated for the new column and card line |
+| AC-006-133 | the existing `tickets/tests/assign.rs` AC-006-133 tests, unchanged and passing, now through `assignee_view` |
+| AC-006-136 | the existing AC-006-136 tests; `ac_006_136_filters_limit_rows_total_and_counts`'s last assertion now checks that the filter adds no field rather than that a row has no `assignee` |
+
+### Modified
+
+- **AC-006-12** (modified): each item also carries `assignee` and `assigneeName` (AC-006-141).
+- **AC-006-15** (modified): rows have an "Assignee" column after "State", and cards an "Assignee:" line between the state and the created time (AC-006-142).
+- **AC-006-87** (modified): "Nothing else is added but `moderation` (AC-006-93)" becomes "Nothing else is added but `moderation` (AC-006-93) and `assignee` and `assigneeName` (AC-006-141)".
+- **AC-006-136** (modified): its last sentence, "No field is added to any row.", becomes "The filter adds no field; AC-006-141 adds the assignee to every row, with or without it."

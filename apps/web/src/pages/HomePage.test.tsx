@@ -33,8 +33,16 @@ let mode: Mode
 let me: Me | null | 'hang'
 type TicketsMode = 'ok' | 'fail' | 'hang' | 'empty' | 'signed-out'
 let ticketsMode: TicketsMode
+/** `GET /api/tickets?assignee=me` (CHG-060), answered apart from My open tickets' request. */
+let assignedMode: TicketsMode
 
-const ADA: Me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: false }
+const ADA: Me = { name: 'Ada Bot', email: 'ada@hhd.local', roles: ['user'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
+/** An Agent (AC-003-30): holds `employee`. */
+const AGENT: Me = { ...ADA, name: 'Grace Bot', email: 'grace@hhd.local', roles: ['user', 'employee'], accountType: 'employee' }
+/** A Moderator without `employee`. */
+const MODERATOR: Me = { ...ADA, name: 'Mo Bot', email: 'mo@hhd.local', roles: ['user', 'moderator'] }
+/** The Agent's assigned tickets, kept apart from MY_TICKETS so each section's rows are told apart. */
+const ASSIGNED: QueueItem[] = [item(21, { summary: 'Assigned human 21' }), item(20, { summary: 'Assigned human 20' })]
 
 function item(n: number, overrides: Partial<QueueItem> = {}): QueueItem {
   return {
@@ -69,11 +77,19 @@ beforeEach(() => {
   mode = 'ok'
   me = null
   ticketsMode = 'ok'
+  assignedMode = 'ok'
   fetchMock = vi.fn((input: RequestInfo | URL) => {
     const path = new URL(String(input), 'http://localhost').pathname
     if (path === '/api/me') {
       if (me === 'hang') return new Promise<Response>(() => {})
       return me ? json(me) : json({ error: 'Not signed in.' }, 401)
+    }
+    if (path === '/api/tickets' && new URL(String(input), 'http://localhost').searchParams.get('assignee') === 'me') {
+      if (assignedMode === 'hang') return new Promise<Response>(() => {})
+      if (assignedMode === 'fail') return json({ error: 'boom' }, 500)
+      if (assignedMode === 'signed-out') return json({ error: 'Not signed in.' }, 401)
+      const tickets = assignedMode === 'empty' ? [] : ASSIGNED
+      return json({ tickets, total: tickets.length, page: 1, pageSize: 20, counts: { open: tickets.length, resolved: 0, all: tickets.length } })
     }
     if (path === '/api/tickets') {
       if (ticketsMode === 'hang') return new Promise<Response>(() => {})
@@ -391,6 +407,7 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
   // checks the geometry against the running stack.
   const row = () => screen.getByTestId('home-row')
   const region = (name: string) => screen.getByRole('region', { name })
+  const tickets = () => screen.getByTestId('home-tickets')
   const ROW_CLASSES = [
     'mt-10',
     'grid',
@@ -412,7 +429,9 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
   it('AC-004-20: signed in, My open tickets and Human status share one row, main column then the 352px rail, 20px gap, top-aligned', async () => {
     await signedInLoaded()
     expect(row()).toHaveClass(...ROW_CLASSES)
-    expect(Array.from(row().children)).toEqual([region('My open tickets'), region('Human status')])
+    // AC-004-34 (CHG-060): the main column is the tickets-sections wrapper.
+    expect(Array.from(row().children)).toEqual([tickets(), region('Human status')])
+    expect(Array.from(tickets().children)).toEqual([region('My open tickets')])
     // The main column is minmax(0,1fr), so long summaries wrap rather than overflow.
     expect(row().className).toContain('minmax(0,1fr)')
   })
@@ -476,7 +495,12 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
     await waitFor(() => expect(ticketCalls()).toHaveLength(1))
     await within(region('Trending articles')).findAllByRole('listitem')
     await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
-    expect(Array.from(row().children)).toEqual([region('Human status')])
+    // AC-004-34 (CHG-060): the wrapper is left empty and hidden, and Human status spans the row.
+    expect(Array.from(row().children)).toEqual([tickets(), region('Human status')])
+    expect(tickets()).toBeEmptyDOMElement()
+    expect(tickets().childNodes).toHaveLength(0)
+    expect(tickets()).toHaveClass('empty:hidden')
+    expect(region('Human status')).toHaveClass('xl:[:empty+&]:col-span-full')
   })
 
   it('AC-004-23: DOM order is the visual order, and no section is moved with order, reverse or grid placement', async () => {
@@ -485,7 +509,7 @@ describe('Home: desktop row (SPEC-004, CHG-014)', () => {
     for (let i = 1; i < sections.length; i++) {
       expect(sections[i - 1].compareDocumentPosition(sections[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-    for (const el of [row(), ...sections]) {
+    for (const el of [row(), tickets(), ...sections]) {
       for (const c of el.className.split(/\s+/)) expect(c).not.toMatch(REORDER)
     }
   })
@@ -622,5 +646,114 @@ describe('Home: badges in My open tickets (SPEC-004, CHG-040)', () => {
     } finally {
       document.documentElement.classList.remove('dark')
     }
+  })
+})
+
+describe('Home: Assigned to you (SPEC-004, CHG-060)', () => {
+  const row = () => screen.getByTestId('home-row')
+  const tickets = () => screen.getByTestId('home-tickets')
+  const region = (name: string) => screen.getByRole('region', { name })
+  const assignedCalls = () => ticketCalls().filter((u) => u.searchParams.has('assignee'))
+  const REORDER = /(^|:)(order-|flex-row-reverse|flex-col-reverse|col-start-|col-end-|row-start-|row-end-|row-span-|grid-flow-)/
+
+  async function agentLoaded() {
+    me = AGENT
+    const r = renderAt('/')
+    await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+    await within(await screen.findByRole('region', { name: 'Assigned to you' })).findAllByRole('listitem')
+    return r
+  }
+
+  it('AC-004-32 an Agent sees Assigned to you after My open tickets', async () => {
+    await agentLoaded()
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    // AC-004-15: Human status comes after the tickets sections.
+    expect(headings).toEqual([
+      'What do you need?',
+      'My open tickets',
+      'Assigned to you',
+      'Human status',
+      'Trending articles',
+      'Chat with a human-support agent',
+    ])
+    expect(within(region('Assigned to you')).getByText('2 open')).toBeInTheDocument()
+    expect(within(region('Assigned to you')).getByRole('link', { name: 'Assigned human 21' })).toBeInTheDocument()
+    expect(within(region('My open tickets')).queryByText('Assigned human 21')).not.toBeInTheDocument()
+    expect(assignedCalls()).toHaveLength(1)
+    expect(Object.fromEntries(assignedCalls()[0].searchParams)).toEqual({ tab: 'open', page: '1', assignee: 'me' })
+  })
+
+  it('AC-004-32 a User, a Moderator without employee and a signed-out visitor send no assignee request', async () => {
+    for (const who of [ADA, MODERATOR, null]) {
+      me = who
+      const { unmount } = renderAt('/')
+      await within(region('Trending articles')).findAllByRole('listitem')
+      if (who) await within(await screen.findByRole('region', { name: 'My open tickets' })).findAllByRole('listitem')
+      else await within(await screen.findByRole('region', { name: 'Recent public tickets' })).findAllByRole('listitem')
+      expect(screen.queryByText('Assigned to you')).not.toBeInTheDocument()
+      expect(assignedCalls()).toHaveLength(0)
+      unmount()
+    }
+  })
+
+  it('AC-004-32 nothing while sign-in status is loading', () => {
+    me = 'hang'
+    renderAt('/')
+    expect(screen.queryByText('Assigned to you')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('home-tickets')).not.toBeInTheDocument()
+    expect(assignedCalls()).toHaveLength(0)
+  })
+
+  it('AC-004-34 the main column holds My open tickets then Assigned to you', async () => {
+    await agentLoaded()
+    expect(Array.from(row().children)).toEqual([tickets(), region('Human status')])
+    expect(Array.from(tickets().children)).toEqual([region('My open tickets'), region('Assigned to you')])
+    expect(tickets()).toHaveClass('flex', 'flex-col', 'gap-10', 'min-w-0', 'empty:hidden')
+    // The same gap at every width: no responsive gap override on the wrapper.
+    expect(tickets().className.split(/\s+/).filter((c) => c.includes('gap-'))).toEqual(['gap-10'])
+    expect(region('Assigned to you')).not.toHaveClass('mt-10')
+  })
+
+  it('AC-004-34 Human status spans the row when both sections are hidden', async () => {
+    me = AGENT
+    ticketsMode = 'signed-out'
+    assignedMode = 'signed-out'
+    renderAt('/')
+    await waitFor(() => expect(ticketCalls()).toHaveLength(2))
+    await within(region('Trending articles')).findAllByRole('listitem')
+    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Assigned to you')).not.toBeInTheDocument())
+    expect(tickets().childNodes).toHaveLength(0)
+    expect(tickets()).toHaveClass('empty:hidden')
+    expect(region('Human status')).toHaveClass('xl:[:empty+&]:col-span-full')
+    expect(tickets().nextElementSibling).toBe(region('Human status'))
+  })
+
+  it('AC-004-34 Human status stays in the rail when only Assigned to you shows', async () => {
+    me = AGENT
+    ticketsMode = 'signed-out'
+    renderAt('/')
+    await within(await screen.findByRole('region', { name: 'Assigned to you' })).findAllByRole('listitem')
+    await waitFor(() => expect(screen.queryByText('My open tickets')).not.toBeInTheDocument())
+    expect(Array.from(row().children)).toEqual([tickets(), region('Human status')])
+    expect(Array.from(tickets().children)).toEqual([region('Assigned to you')])
+    expect(tickets()).not.toBeEmptyDOMElement()
+  })
+
+  it('AC-004-34 nothing reorders with CSS', async () => {
+    await agentLoaded()
+    const sections = [region('My open tickets'), region('Assigned to you'), region('Human status'), region('Trending articles')]
+    for (let i = 1; i < sections.length; i++) {
+      expect(sections[i - 1].compareDocumentPosition(sections[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    for (const el of [row(), tickets(), ...sections]) {
+      for (const c of el.className.split(/\s+/)) expect(c).not.toMatch(REORDER)
+    }
+  })
+
+  it('AC-004-33 has no axe violations on an Agent’s Home', async () => {
+    const { container } = await agentLoaded()
+    await within(region('Trending articles')).findAllByRole('listitem')
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]))
   })
 })

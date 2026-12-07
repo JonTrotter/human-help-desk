@@ -1,3 +1,4 @@
+import { EditedBadge, ModeratorEditNote } from './ModeratorEditNote'
 import { AppealForm } from './AppealForm'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
@@ -10,6 +11,9 @@ import {
   ReplyFieldError,
   sendNote,
   sendReply,
+  stateLabel,
+  type StateChange,
+  type AssignmentChange,
   SignedOutError,
   validateReply,
   type Reply,
@@ -91,6 +95,7 @@ function ActivityEntry({
             Not public
           </span>
         )}
+        {reply.moderatorEdit && <EditedBadge />}
       </p>
       <div className="mt-2 flex flex-col gap-2">
         {reply.contentDeleted === true ? (
@@ -104,6 +109,15 @@ function ActivityEntry({
           ))
         )}
       </div>
+      {reply.moderatorEdit && (
+        // The note goes under the reply's body; the badge sits after its time (AC-009-78).
+        <ModeratorEditNote
+          edit={reply.moderatorEdit}
+          own={reply.appeal != null}
+          badge={false}
+          appeal={reply.appeal?.on === 'edit' ? <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} /> : null}
+        />
+      )}
       {reply.appeal && reply.moderation === 'rejected' && (
         <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} />
       )}
@@ -148,16 +162,83 @@ function SystemEntry({ event }: { event: TicketEvent }) {
   )
 }
 
-type Entry = { kind: 'system'; event: TicketEvent } | { kind: 'reply'; reply: Reply }
+/**
+ * One state change (AC-006-118): drawn like a system entry, with the fixed labels, then the actor's name when the
+ * reader may see it, the role and the time. No avatar and no controls: it isn't content. React text only.
+ */
+function StateChangeEntry({ change }: { change: StateChange }) {
+  return (
+    <article data-testid="activity-entry" data-kind="state" className="flex gap-3 px-4">
+      <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center">
+        <span className="mt-1.5 size-3 shrink-0 rounded-full bg-muted-foreground" />
+        <span className="w-px grow bg-border" />
+      </div>
+      <p className="min-w-0 pb-1 text-small text-muted-foreground">
+        {`State changed: ${stateLabel(change.from)} \u2192 ${stateLabel(change.to)}.`}{' '}
+        <span className="text-caption whitespace-nowrap">
+          {change.actorName !== null && (
+            <>
+              {change.actorName} <span aria-hidden>·</span>{' '}
+            </>
+          )}
+          {change.actorRole === 'agent' ? 'Agent' : 'Requester'} <span aria-hidden>·</span>{' '}
+          <time dateTime={change.at} className="text-mono">
+            {isoDateTime(change.at)}
+          </time>
+        </span>
+      </p>
+    </article>
+  )
+}
 
-/** Events and replies in one list, oldest first; an event comes first on a tie (AC-006-35). */
-function merge(events: TicketEvent[], replies: Reply[]): Entry[] {
+/**
+ * One assignment change (AC-006-138), drawn like a state change: "Assigned." or "Unassigned.", the actor's name
+ * when the reader may see it, "Agent" and the time. No avatar and no controls. React text only.
+ */
+function AssignmentEntry({ change }: { change: AssignmentChange }) {
+  return (
+    <article data-testid="activity-entry" data-kind="assignment" className="flex gap-3 px-4">
+      <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center">
+        <span className="mt-1.5 size-3 shrink-0 rounded-full bg-muted-foreground" />
+        <span className="w-px grow bg-border" />
+      </div>
+      <p className="min-w-0 pb-1 text-small text-muted-foreground">
+        {change.action === 'take' ? 'Assigned.' : 'Unassigned.'}{' '}
+        <span className="text-caption whitespace-nowrap">
+          {change.actorName !== null && (
+            <>
+              {change.actorName} <span aria-hidden>·</span>{' '}
+            </>
+          )}
+          Agent <span aria-hidden>·</span>{' '}
+          <time dateTime={change.at} className="text-mono">
+            {isoDateTime(change.at)}
+          </time>
+        </span>
+      </p>
+    </article>
+  )
+}
+
+type Entry =
+  | { kind: 'system'; event: TicketEvent }
+  | { kind: 'state'; change: StateChange }
+  | { kind: 'assignment'; change: AssignmentChange }
+  | { kind: 'reply'; reply: Reply }
+
+/**
+ * Events, state changes, assignment changes and replies in one list, oldest first; on a tie events, then state
+ * changes, then assignment changes, then replies (AC-006-35, AC-006-118, AC-006-138).
+ */
+function merge(events: TicketEvent[], changes: StateChange[], assignments: AssignmentChange[], replies: Reply[]): Entry[] {
   const entries: Entry[] = [
     ...events.map((event) => ({ kind: 'system' as const, event })),
+    ...changes.map((change) => ({ kind: 'state' as const, change })),
+    ...assignments.map((change) => ({ kind: 'assignment' as const, change })),
     ...replies.map((reply) => ({ kind: 'reply' as const, reply })),
   ]
-  const at = (e: Entry) => Date.parse(e.kind === 'system' ? e.event.at : e.reply.createdAt)
-  const rank = (e: Entry) => (e.kind === 'system' ? 0 : 1)
+  const at = (e: Entry) => Date.parse(e.kind === 'system' ? e.event.at : e.kind === 'reply' ? e.reply.createdAt : e.change.at)
+  const rank = (e: Entry) => ({ system: 0, state: 1, assignment: 2, reply: 3 })[e.kind]
   // Array.prototype.sort is stable, so events keep step order and replies keep server order.
   return entries.sort((a, b) => at(a) - at(b) || rank(a) - rank(b))
 }
@@ -312,6 +393,8 @@ function ReplyForm({ number, canAddNote, onSent }: { number: string; canAddNote:
 export function TicketActivity({
   number,
   events = [],
+  stateChanges = [],
+  assignmentChanges = [],
   replies: initial,
   canReply,
   canAddNote = false,
@@ -321,6 +404,10 @@ export function TicketActivity({
 }: {
   number: string
   events?: TicketEvent[]
+  /** Recorded state changes, oldest first (AC-006-118). */
+  stateChanges?: StateChange[]
+  /** Recorded assignment changes, oldest first (AC-006-138). */
+  assignmentChanges?: AssignmentChange[]
   replies: Reply[]
   canReply: boolean
   /** Whether the visitor may add an internal note, which adds "Send as" to the form (AC-006-103). */
@@ -338,11 +425,15 @@ export function TicketActivity({
       <h2 id={headingId} className="text-h2">
         Activity
       </h2>
-      {(events.length > 0 || replies.length > 0) && (
+      {(events.length > 0 || stateChanges.length > 0 || assignmentChanges.length > 0 || replies.length > 0) && (
         <div data-testid="activity-list" className="flex flex-col gap-3">
-          {merge(events, replies).map((e) =>
+          {merge(events, stateChanges, assignmentChanges, replies).map((e) =>
             e.kind === 'system' ? (
               <SystemEntry key={`event-${e.event.step}`} event={e.event} />
+            ) : e.kind === 'state' ? (
+              <StateChangeEntry key={`state-${e.change.id}`} change={e.change} />
+            ) : e.kind === 'assignment' ? (
+              <AssignmentEntry key={`assignment-${e.change.id}`} change={e.change} />
             ) : (
               <ActivityEntry
                 key={e.reply.id}
