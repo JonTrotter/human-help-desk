@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { fetchStatus, type StatusResponse, type StatusService } from '@/lib/status-api'
 import { BANNER, DOT, StateLabel, SURFACE } from '@/lib/status-display'
 import { cn } from '@/lib/utils'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: StatusResponse }
 
@@ -74,23 +75,26 @@ function StatusRow({ service }: { service: StatusService }) {
 
 function SkeletonRows() {
   return (
-    <div aria-busy="true">
-      <p className="sr-only" role="status">
-        Loading service status…
-      </p>
-      <ul aria-hidden className="divide-y rounded-lg border bg-card">
-        {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-          <li
-            key={i}
-            data-testid="status-skeleton-row"
-            className="flex animate-pulse flex-col gap-3 px-4 py-4 motion-reduce:animate-none"
-          >
-            <span className="h-4 w-40 rounded-sm bg-muted" />
-            <span className="h-8 w-full rounded-sm bg-muted" />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <LoadingLine />
+      <div aria-busy="true">
+        <p className="sr-only" role="status">
+          Loading service status…
+        </p>
+        <ul aria-hidden className="divide-y rounded-lg border bg-card">
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+            <li
+              key={i}
+              data-testid="status-skeleton-row"
+              className="flex animate-pulse flex-col gap-3 px-4 py-4 motion-reduce:animate-none"
+            >
+              <span className="h-4 w-40 rounded-sm bg-muted" />
+              <span className="h-8 w-full rounded-sm bg-muted" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
   )
 }
 

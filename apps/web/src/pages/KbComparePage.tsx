@@ -10,16 +10,24 @@ import { compareRevisions, type DiffParagraph } from '@/lib/kb-diff'
 import { canonicalRev, fetchRevision, fetchRevisions, NotFoundError, REVISION_LABEL, type Revision, type RevisionSummary } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { LoadError, NoAccess, SignInPrompt } from '@/pages/KbEditorPage'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 const NUMBER_RE = /^KB\d{7}$/
 
-function Skeleton() {
+/** The page's waiting state: the line after 1 s, and a status for screen readers (AC-002-41). */
+function Skeleton({ status }: { status: string }) {
   return (
-    <div data-testid="kb-compare-skeleton" aria-busy="true" className="flex flex-col gap-3">
-      <div className="h-4 w-48 animate-pulse rounded-md bg-muted" />
-      <div className="h-10 w-2/3 animate-pulse rounded-md bg-muted" />
-      <div className="h-64 animate-pulse rounded-lg bg-muted" />
-    </div>
+    <>
+      <LoadingLine />
+      <div data-testid="kb-compare-skeleton" aria-busy="true" className="flex flex-col gap-3">
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+        <div aria-hidden className="h-4 w-48 animate-pulse rounded-md bg-muted" />
+        <div aria-hidden className="h-10 w-2/3 animate-pulse rounded-md bg-muted" />
+        <div aria-hidden className="h-64 animate-pulse rounded-lg bg-muted" />
+      </div>
+    </>
   )
 }
 
@@ -82,7 +90,7 @@ function CompareView({ number, from, to }: { number: string; from: string; to: s
     return () => controller.abort()
   }, [number, from, to, attempt])
 
-  if (load.status === 'loading') return <Skeleton />
+  if (load.status === 'loading') return <Skeleton status="Loading the versions…" />
   if (load.status === 'error') return <LoadError onRetry={() => setAttempt((n) => n + 1)} />
   if (load.status !== 'ok') return <RevisionNotFound number={number} />
   const { a, b, history } = load
@@ -191,7 +199,7 @@ export function KbComparePage() {
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
       {me === undefined ? (
-        <Skeleton />
+        <Skeleton status="Checking your sign-in…" />
       ) : me === null ? (
         <SignInPrompt />
       ) : !allowed ? (
