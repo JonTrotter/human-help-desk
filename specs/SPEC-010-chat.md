@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605, Q613, Q614, Q622-Q627]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605, Q613, Q614, Q622-Q627, Q643-Q648]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -509,6 +509,7 @@ Added by CHG-067 (`changes/archive/CHG-067-chat-kb-matches/`). No new route, req
 **How the panel shows them (Q603)**
 - **AC-010-51**: While the panel shows a transcript (AC-010-19's Transcript or Unavailable state) whose last message is an agent message with a non-empty `articles`, it shall show, inside that message's `li`, after its body and captions, a card:
   - a `section` labelled by an H3 "From the Knowledge Base" (`text-label`), then the caption "These articles might help." (`text-caption text-muted-foreground`), then a `ul` with one `li` per article, in the API's order
+  - *(Modified by CHG-073: each article also has AC-010-57's "This fixed it" button after its number and category line; each button's target is at least 24 by 24 CSS px too; "Turn into a ticket" never copies the confirmation, AC-010-59.)*
   - each article: a link (React Router `Link`) to `/kb/<number>` (the number through `encodeURIComponent`), named by its title, in `text-label text-primary underline`; under it "KB0000001 · Power & Caffeine" in `text-caption text-muted-foreground`, the number in `text-mono` and the category's name from `KB_CATEGORIES` (the slug when it isn't listed). No summary. Titles and names render as React text only, as message bodies do (AC-010-20).
   - choosing a link closes the panel as "Turn into a ticket" does (AC-010-46: `onClose`, then the navigation) and opens the article in the same tab; the chat stays as it was, and reopening the panel shows the card again from `GET /api/chat`
   - `articles` comes from `GET /api/chat` when the panel loads and from each `end` event. On `start` (AC-010-21) the card goes at once, because the new agent message is now last; a send that fails before `start` (`429`, `409`, `401` or any other failure) keeps the card it had; Stop and a broken stream leave none (the reply isn't `complete`); "Clear chat" removes it with the transcript.
@@ -677,3 +678,97 @@ Built as specified, with three existing tests brought in line with the new order
 ### Implementation (CHG-070)
 
 `apps/api/src/chat/prompt.rs`: rule 9, `PROMPT_VERSION = "chat-2026-12-06"`, `Reference`, `REFERENCES_HEADER`, `REFERENCES_MAX_CHARS`, the field caps, `fold`, `references_block`, `with_references`. `apps/api/src/chat.rs`: `kb_references` (the lookup through `kb_matches`, then the `published` resolution query, "chat kb reference failed"), the reply task's step 2 (the lookup under the first-delta deadline, then the call with the block), `accept()`'s reservation with `cost_micros(ceil(REFERENCES_MAX_CHARS / 3), 0)`, `ReplyLog.kb_references`. `apps/api/src/llm/fake.rs`: `reply_line` returns a `String` and ends with " `<number>` has the full fix." when `system` has the block (`first_reference`). Tests: `apps/api/src/chat/tests/kb_references.rs`, `apps/web/e2e/chat-kb-replies.spec.ts`.
+
+## This fixed it in the chat (CHG-073)
+
+Added by CHG-073 (`changes/archive/CHG-073-chat-kb-fixed-it/`). Web only: no new route, API change, migration, dependency or stored value. A press is CHG-004's anonymous "Was this helpful?" yes, remembered in CHG-045's `hhd.kb.feedback.<number>`.
+
+**The button (Q644)**
+- **AC-010-57**: In the chat's "From the Knowledge Base" card (AC-010-51), each article shall have, after its "KB0000001 · Power & Caffeine" line, a Secondary button "This fixed it" (`type="button"`, the default size, at least 24 by 24 CSS px, WCAG 2.2 SC 2.5.8) whose accessible name also names the article ("This fixed it: <title>", the title in visually hidden text, as React text). It shows in the Transcript and Unavailable states alike, whatever the reply's status (the card shows only for `complete`, `user_daily` and `paused`, AC-010-49), and whether or not this device has already answered for that article. While one press is being sent, every "This fixed it" button in the card is disabled and the pressed one reads "Recording…". Tokens only, no animation.
+
+**What a press does (Q644)**
+- **AC-010-58**: When the bot presses "This fixed it" on an article, the panel shall call `recordFixedIt(number)` (`lib/kb-feedback.ts`):
+  - if this device has no answer for that article (`readAnswer`, AC-001-28), it sends `POST /api/kb/articles/:number/feedback` through the existing `sendFeedback` (the number through `encodeURIComponent`, `credentials: 'omit'`, `Content-Type: application/json`, the body exactly `{"helpful":true}`), and on `204` stores `yes` under `hhd.kb.feedback.<number>` (`rememberAnswer`) and reports that it voted
+  - if this device already has an answer (`yes` or `no`), it sends nothing, leaves the stored answer as it is, and reports that it didn't vote
+  - nothing from the chat (no message text, persona, reply status or count of articles) and nothing that identifies the account (no cookie, no session) is sent with the vote, in the body, the URL or a header; the chat routes aren't called
+  - on `204`, or when no request was needed, the card shows the confirmation (AC-010-59)
+  - if the request fails (a non-`204` answer or a network error), the card keeps its buttons, re-enables them and shows, under that article, `role="alert"` "We couldn’t record that. Check your connection and try again."; nothing is stored. A later press tries again.
+
+  Storage that can't be read or written counts as "no answer" and is skipped silently, as on the article page and Submit a Ticket (AC-001-73).
+
+**The confirmation (Q645)**
+- **AC-010-59**: After a press (AC-010-58), the card shall:
+  - remove every "This fixed it" button and any failure alert from the card, and keep its heading, caption and article links as they were (choosing a link still closes the panel and opens the article, AC-010-51)
+  - show, after the list, a paragraph (`text-small`, `tabIndex={-1}`) that receives focus, so screen readers hear it: "Glad “<title>” fixed it." (the title as React text), and, when this press sent the vote, a second sentence: "We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved."; when the device had already answered, no counting sentence
+  - change nothing else: no request to the chat routes, no message added, no change to the transcript, the field, "Turn into a ticket" or the live region's announcement (AC-010-21)
+
+  The confirmation belongs to that card for this page view only: it goes with the card on `start`, on "Clear chat" or when the panel unmounts, and a reload or a reopened panel shows the card with its buttons again (`GET /api/chat`, AC-010-51), where a second press sends nothing (AC-010-58). axe reports no violations with the buttons, the alert or the confirmation showing, in either theme at either width; at 390px the panel has no horizontal scroll.
+
+**The suite (Q647)**
+- **AC-010-60** (E2E): The Playwright suite (`e2e/chat-kb-fixed-it.spec.ts`), at both viewports, with a fresh account created for each test (`createFreshAccount`, choosing User at first sign-in, as `chat-kb-matches.spec.ts` does), shall:
+  - read KB0000001's `helpful.yes` from `GET /api/kb/articles/KB0000001`; open the panel, send "My human will not boot before coffee", wait for the reply's "AI-generated", and see "This fixed it" under KB0000001's title in the card; run axe on the open panel in both themes
+  - press "This fixed it" for KB0000001 and see focus on "Glad “<title>” fixed it." with the counting sentence and no "This fixed it" button left; exactly one feedback request was sent, its body exactly `{"helpful":true}`, with no `cookie` header (`request.allHeaders()`); `localStorage["hhd.kb.feedback.KB0000001"]` is `"yes"`; KB0000001's `helpful.yes` is then at least one higher (other runs may vote too); run axe on the panel with the confirmation in both themes
+  - reload, reopen the panel, see the card with its buttons, press "This fixed it" for KB0000001 again, and see the confirmation without the counting sentence and no feedback request sent
+
+  Each project sends 1 chat message per run, under the 6-a-minute limit (AC-010-9).
+
+### Delta (MODIFIED: SPEC-010 Chat)
+- **AC-010-51** (modified): the second bullet's "No summary." stays; each article also has AC-010-57's "This fixed it" button after its number and category line. The layout bullet's "Each link's target is at least 24 by 24 CSS px" adds "and each button's". The card's last bullet ("Turn into a ticket" … never the card) adds: "nor the confirmation (AC-010-59)". The rest is unchanged. *(Design notes for CHG-067: "Links in the same tab, no summary, no "This fixed it"" gains "(until CHG-073)".)*
+
+### Design notes (CHG-073)
+
+```mermaid
+sequenceDiagram
+  participant B as Bot (ChatPanel KbCard)
+  participant M as lib/kb-feedback.ts
+  participant S as localStorage
+  participant A as API
+  B->>M: recordFixedIt("KB0000001")
+  M->>S: readAnswer (hhd.kb.feedback.KB0000001)
+  alt no answer on this device
+    M->>A: POST /api/kb/articles/KB0000001/feedback<br/>{"helpful":true}, credentials omit
+    A-->>M: 204 (yes count + 1)
+    M->>S: rememberAnswer yes
+    M-->>B: voted = true
+  else already answered
+    M-->>B: voted = false (no request)
+  end
+  B->>B: confirmation, focused<br/>(counting sentence only if voted)
+```
+
+- **The same vote, the same memory (Q644).** A press is a yes on the article's existing anonymous count, sent by the existing `sendFeedback`, which already omits credentials, so the session cookie never travels with a vote and the server can't tie the count to an account, as Q182 promised for every vote. The device memory is shared three ways, so a bot that answered on the article page, on Submit a Ticket or in the chat never votes again for that article on this device. The server still doesn't deduplicate (AC-001-31); that's Q182's accepted trade-off, unchanged.
+- **One helper, one caller to start (Q644).** `recordFixedIt(number): Promise<boolean>` holds the "already answered? otherwise send and remember" step that `KbMatches.tsx` does inline today. It returns whether it voted and throws on failure. Putting it in `lib/kb-feedback.ts` makes "nothing but `{"helpful":true}`, without credentials" testable in one place. `KbMatches.tsx` keeps its own copy for now: moving it there would change CHG-045's tested code for no behavior change; a later refactor can.
+- **Buttons on refused replies too (Q644).** The card shows under `user_daily` and `paused` refusals because the articles are the only help on offer (AC-010-49), so the button is just as useful there.
+- **The card confirms, the chat stays (Q645).** Submit a Ticket replaces its form with a panel because filing is what the page is for. The chat has no request to close, and the bot may still want to talk or open the article, so only the card changes: the buttons go (the question is answered), the links stay, and a line says so. Focus moves to the line, because the pressed button has gone and a screen reader would otherwise land nowhere. No live region, so it isn't announced twice. The joke is CHG-045's, word for word, so the genre's punchline has one voice wherever it's earned.
+- **No server memory of the press (Q645).** The confirmation lasts for the page view. Keeping it across reloads would need a column on the chat or the device memory read on every render; the device memory already stops a second vote, and a second press just shows the line again without counting. The agent isn't told: no request goes to the chat routes, so the next reply is unaffected.
+- **No "This didn't help" (Q648).** A no on the article's count is the article page's job; in the chat the bot's next message is the "didn't help". It's left out, as in CHG-045.
+
+### Security (CHG-073)
+`trust-boundary: true` (SPEC-010's). No route, request field, table or outside call is added: the chat panel starts calling a public route Submit a Ticket and the article page already call, with the same request. The table covers what leaves the browser and the count:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The bot's chat text, persona or account leaves the browser with the vote, or the count can be tied to an account | The request is `sendFeedback(number, true)`: the path holds only the article number, the body is exactly `{"helpful":true}`, and `credentials: 'omit'` keeps the session cookie off it; the chat routes aren't called (AC-010-58) | `kb-feedback.test.ts`: `AC-010-58 recordFixedIt sends exactly helpful true without credentials and stores yes`; `ChatPanel.test.tsx`: `AC-010-58 a press sends only the vote and nothing from the chat`; `e2e/chat-kb-fixed-it.spec.ts`: `AC-010-60 This fixed it in the chat counts once` (body and no `cookie` header) |
+| Tampering | A bot inflates an article's yes count by pressing in many chats or after each reply | The shared device memory sends at most one vote per article per device, wherever it's pressed (AC-010-58, AC-001-28); beyond that the server doesn't deduplicate (Q182, accepted as before), and the edge's `POST /api/*` rate limit applies (Q290) | `kb-feedback.test.ts`: `AC-010-58 recordFixedIt sends nothing when this device already answered`; `ChatPanel.test.tsx`: `AC-010-58 already answered, a press sends nothing and shows no counting sentence` |
+| Tampering | An article number from the API makes the vote go to another path, or a title with markup renders as HTML | `sendFeedback` puts the number through `encodeURIComponent`; the route checks `KB` plus 7 digits (AC-001-31); titles are React text only (AC-010-57, AC-010-59) | `ChatPanel.test.tsx`: `AC-010-57 each article has This fixed it naming it as text`; `kb.rs`'s AC-001-31 tests, unchanged |
+| Spoofing | Another site makes a signed-in bot's browser vote | Unchanged: the route needs `Content-Type: application/json`, which forces a CORS preflight (AC-001-32), and the vote carries no credentials anyway | `kb.rs`'s AC-001-32 tests, unchanged and passing |
+| Denial of service | Repeated presses send a burst of votes | One press at a time: every button is disabled while one is sent, and the buttons go after a success (AC-010-57, AC-010-59) | `ChatPanel.test.tsx`: `AC-010-57 one press at a time` |
+| Repudiation, Elevation of privilege | None: the vote is anonymous by design (Q182) and needs no role; the panel's own access rules are unchanged | No change | None needed |
+
+### Test map (CHG-073)
+
+| AC | Tests |
+|---|---|
+| AC-010-57 | `ChatPanel.test.tsx`: `AC-010-57 each article has This fixed it naming it as text`, `AC-010-57 the buttons show in the Unavailable state and under a refused reply`, `AC-010-57 one press at a time`; `e2e/chat-kb-fixed-it.spec.ts`: `AC-010-60 This fixed it in the chat counts once`, at both viewports |
+| AC-010-58 | `kb-feedback.test.ts`: `AC-010-58 recordFixedIt sends exactly helpful true without credentials and stores yes`, `AC-010-58 recordFixedIt sends nothing when this device already answered`, `AC-010-58 recordFixedIt throws and stores nothing on failure`, `AC-010-58 recordFixedIt treats unusable storage as no answer`; `ChatPanel.test.tsx`: `AC-010-58 a press sends only the vote and nothing from the chat`, `AC-010-58 already answered, a press sends nothing and shows no counting sentence`, `AC-010-58 a failure shows the alert under that article and a retry works`; `e2e/chat-kb-fixed-it.spec.ts`: `AC-010-60 This fixed it in the chat counts once`, `AC-010-60 a second press after a reload sends nothing` |
+| AC-010-59 | `ChatPanel.test.tsx`: `AC-010-59 the confirmation is focused, the buttons go and the links stay`, `AC-010-59 start and Clear chat remove the confirmation with the card`, `AC-010-59 a link still opens the article after a press`, `AC-010-59 the announcement is unchanged`, `AC-010-59 axe in both themes at both widths with the buttons, the alert and the confirmation`; `e2e/chat-kb-fixed-it.spec.ts`: `AC-010-60 This fixed it in the chat counts once` |
+| AC-010-60 | `e2e/chat-kb-fixed-it.spec.ts`: `AC-010-60 This fixed it in the chat counts once`, `AC-010-60 a second press after a reload sends nothing`, at both viewports, with axe in both themes |
+| AC-010-51 (modified) | CHG-067's ten `AC-010-51` tests in `ChatPanel.test.tsx`, unchanged and passing; `e2e/chat-kb-matches.spec.ts`, unchanged |
+| AC-001-28 (modified) | `KbArticlePage.test.tsx`: `AC-001-28 an answer stored by This fixed it shows the thank-you line`, unchanged (same key and value); `kb-feedback.test.ts`: `AC-010-58 recordFixedIt sends nothing when this device already answered` |
+| AC-011-5 | `legal-content.test.ts`: `AC-011-5 the Privacy Policy says This fixed it in the chat sends nothing from the chat`; `AC-011-5 the Privacy Policy says This fixed it counts as a yes` (reworked: the new bullet text) |
+
+`kb-feedback.test.ts` also has `AC-010-58 recordFixedIt encodes the article number`. No existing `ChatPanel.test.tsx` test needed rework: none counts the panel's buttons or queries a name the new buttons match.
+
+### Implementation (CHG-073)
+
+`apps/web/src/lib/kb-feedback.ts`: `recordFixedIt`. `apps/web/src/components/app/ChatPanel.tsx`: `KbCard` (the buttons, `recording`, `failed`, `fixed` and the focused confirmation, all in the card's own state so they go with the card). `apps/web/src/lib/chat-api.ts`: `CHAT_MESSAGES.fixedIt`, `recording`, `fixedFailed`, `counted`. `apps/web/src/lib/legal-content.ts`: the Privacy Policy bullet. Tests: `kb-feedback.test.ts`, `ChatPanel.test.tsx` ("ChatPanel This fixed it (CHG-073)"), `legal-content.test.ts`, `apps/web/e2e/chat-kb-fixed-it.spec.ts`.

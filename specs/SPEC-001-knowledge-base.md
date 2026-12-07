@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644]
 ---
 
 # SPEC-001: Knowledge Base
@@ -66,7 +66,7 @@ Living criteria are added here by change folders in `changes/`.
   - the Note callout when there is one
   - a right rail with "On this page" (links to the sections), "Article details" and "Related"
 - **AC-001-27**: Below 1280px, the right rail shall stack below the article content (design-spec §3).
-- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31). The memory is shared with "This fixed it" on Submit a Ticket (AC-001-73): an answer stored there shows the thank-you line here, and an answer given here stops Submit a Ticket from voting again. The key (`hhd.kb.feedback.<number>`) and its values (`yes`, `no`) don't change. *(Modified by CHG-045.)*
+- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31). The memory is shared with "This fixed it" on Submit a Ticket (AC-001-73) and in the chat's Knowledge Base card (AC-010-58): an answer stored there shows the thank-you line here, and an answer given here stops either from voting again. The key (`hhd.kb.feedback.<number>`) and its values (`yes`, `no`) don't change. *(Modified by CHG-045.)* *(Modified by CHG-073.)*
 - **AC-001-29**: If the article doesn't exist, the page shall show the not-found state (§7), with a link back to the Knowledge Base. While it loads, it shall show a skeleton shaped like the article. If the request fails, it shall show the error state with Retry.
 - **AC-001-30**: Every article in the `/kb` list and in "Related" shall link to its page, and the page shall be reachable by deep link (a reload on `/kb/KB0000001` renders it).
 - **AC-001-36**: When an article isn't found, the page shall show the not-found state without repeating the requested number, unless it's a well-formed `KB` number.
@@ -213,6 +213,7 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-042 (archived in `changes/archive/CHG-042-kb-compare-and-restore/`): added AC-001-63 to AC-001-68 (the paragraph diff, the compare page `/kb/:number/compare`, Compare versions and Restore as draft on the revision page, and the E2E) and modified AC-001-55 and AC-001-56. See "Compare and restore revisions (CHG-042)" below. Still `trust-boundary: true`.
 - CHG-043 (archived in `changes/archive/CHG-043-kb-full-text-search/`): added AC-001-69 to AC-001-71 (full-text search on `GET /api/kb/articles?q=`, its order, and the E2E) and modified AC-001-1, AC-001-3 and AC-001-19. See "Full-text search on the list (CHG-043)" below. Still `trust-boundary: true`.
 - CHG-045 (archived in `changes/archive/CHG-045-kb-match-this-fixed-it/`): added AC-001-72 to AC-001-75 ("This fixed it" on each match, what a press sends and stores, the "No ticket needed" panel, and the E2E) and modified AC-001-28 and AC-001-61. See "This fixed it on Submit a Ticket (CHG-045)" below. Still `trust-boundary: true`.
+- CHG-073 (archived in `changes/archive/CHG-073-chat-kb-fixed-it/`): modified AC-001-28 (the device memory is also shared with "This fixed it" in the chat's Knowledge Base card, SPEC-010 AC-010-58). Its other criteria are in SPEC-010. Still `trust-boundary: true`.
 - CHG-069 (archived in `changes/archive/CHG-069-kb-full-text-index/`): added AC-001-76 to AC-001-78 (the stored full-text documents and their indexes, the statements that read them, and their plans) and modified AC-001-60 and AC-001-69 (where the document is read from, not what it holds). See "The full-text index (CHG-069)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
@@ -431,7 +432,7 @@ Change: `changes/archive/CHG-045-kb-match-this-fixed-it/`. Still `trust-boundary
   - open `/tickets/new` again in the same context, type the same summary, press "This fixed it" again, and see the panel without the counting line and no feedback request sent
   - open `/kb/KB0000001` in the same context and see "Thanks for your feedback." in place of the Yes and No buttons
 
-Left out (Q474): a "This didn't help" button on matches; a separate deflection count, table or report; helpful counts in the matches; "This fixed it" on Suggested fixes, in chat or on the article page; a "Close without filing" action that names no article; keeping the draft across a reload or sign-in; deduplicating votes on the server.
+Left out (Q474): a "This didn't help" button on matches; a separate deflection count, table or report; helpful counts in the matches; "This fixed it" on Suggested fixes, in chat (added by CHG-073, SPEC-010 AC-010-57 to AC-010-60) or on the article page; a "Close without filing" action that names no article; keeping the draft across a reload or sign-in; deduplicating votes on the server.
 
 ### Security (CHG-045)
 

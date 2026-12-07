@@ -75,9 +75,10 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Shipped |
 | [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
-| [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line; the build waits for the CHG-072 build (issue #248) | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Specced |
-| [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Specced |
+| [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Shipped |
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
+| [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -599,6 +600,7 @@ Shipped. Each match in "From the Knowledge Base" on Submit a Ticket has "This fi
 - **Frontend:** `apps/web/src/pages/ticket/KbMatches.tsx` (optional `onFixed(article, voted)` prop; the "This fixed it" button with a visually hidden ": <title>", "Recording…", one press at a time, the per-article `role="alert"`), `pages/NewTicketPage.tsx` (`TicketFormView` keeps `fixed` in state and sets `hidden` on the form so every field and the matches stay; `NoTicketNeeded` with the focused `h2`, the counting line only when the press voted, "Back to Home", "Read the article", "File a ticket anyway", which refocuses Summary), `lib/kb-feedback.ts` (`feedbackKey`, `readAnswer`, `rememberAnswer`, moved unchanged from `pages/KbArticlePage.tsx`, which imports them), `lib/legal-content.ts` (the Privacy Policy's `cookies` bullet)
 - **Data:** none; a press adds to `kb_article.helpful_yes` through the existing route, and the browser keeps `hhd.kb.feedback.<number>` (`yes`/`no`) in `localStorage`
 - **Tests:** `apps/web/src/pages/ticket/KbMatches.test.tsx` (AC-001-72, AC-001-73), `pages/NewTicketPage.test.tsx` (AC-001-74), `pages/KbArticlePage.test.tsx` (AC-001-28), `lib/kb-feedback.test.ts` (AC-001-73), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/kb-matches.spec.ts` (AC-001-75)
+- **Since CHG-073:** the device memory is also shared with "This fixed it" in the chat's Knowledge Base card, through `recordFixedIt` in `lib/kb-feedback.ts` (`KbMatches.tsx` keeps its own inline copy); see [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card).
 - **Decisions:** Q116, Q182, Q266, Q439 to Q442, Q458, Q470 (this change next), Q471 (what a press records), Q472 (the panel), Q473 (tests and the Privacy Policy), Q474 (what's left out)
 
 ## CHG-046: A sort menu on the Ticket Queue
@@ -742,6 +744,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 - **Tests:** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67, and the AC-014-7 and AC-002-31 order checks), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35), `pages/LegalPage.test.tsx` (AC-011-12); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
 - **Decisions:** Q119, Q124, Q182, Q208, Q209, Q220, Q371, Q451, Q492 to Q496, Q510, Q531 to Q535, Q544 (this change next), Q545 (the menu), Q546 (Settings and the theme choice), Q547 (tests), Q548 (what's left out)
 - **Since CHG-072:** Settings has a third section, "Keyboard shortcuts", between Theme and Account type; see [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch).
+- **Since CHG-074:** from 1280 px the desktop sidebar also shows who's signed in, a link to `/account` built from this change's `initials` and `roleLabel`; see [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar).
 
 ## CHG-058: Notifications for the assignee
 
@@ -861,6 +864,7 @@ Shipped. Under the latest agent reply, "Ask an Agent" shows a "From the Knowledg
 - **Frontend:** `apps/web/src/lib/chat-api.ts` (`articles` on the conversation and the `end` event; `CHAT_MESSAGES.kbHeading`, `kbCaption`), `apps/web/src/components/app/ChatPanel.tsx` (`KbCard` inside the last agent message's `li`, after the bubble; its `Link`s close the panel, then open `/kb/<number>`; the count joins the `end` announcement)
 - **Data:** none; the lookup reads the stored message and `kb_article`, and writes nothing
 - **Tests:** `apps/api/src/chat/tests/kb_matches.rs` (AC-010-49, AC-010-50, AC-010-16; a child module of `chat/tests.rs`); `apps/web/src/lib/chat-api.test.ts` (AC-010-50); `apps/web/src/components/app/ChatPanel.test.tsx` (AC-010-51, with axe in both themes at both widths); E2E: `apps/web/e2e/chat-kb-matches.spec.ts` (AC-010-52)
+- **Since CHG-073:** each article in the card has "This fixed it"; see [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card).
 - **Decisions:** Q240, Q266, Q428, Q439, Q442, Q451, Q474, Q601 (this change next), Q602 (what's matched, where, and the Privacy Policy), Q603 (the card), Q604 (tests), Q605 (what's left out)
 
 ## CHG-068: Actions in the search palette
@@ -926,26 +930,26 @@ Shipped. Signed in with unread notifications, every page's title starts with the
 
 ## CHG-073: "This fixed it" in the chat's Knowledge Base card
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration or new stored value. **Its build waits for the CHG-072 build (issue #248) to merge**, because both edit `legal-content.ts` (one Privacy Policy bullet each), its test and SPEC-011. It shares no file with the CHG-063 build (issue #245).
+Shipped. Each article in the chat's "From the Knowledge Base" card has "This fixed it". A press counts as a yes on the article's anonymous "Was this helpful?" count, once per device (the same `localStorage` memory as the article page and Submit a Ticket), sent without credentials and with nothing from the chat; the buttons go and a focused line confirms, with CHG-045's counting sentence only when this press voted. The confirmation lives for the page view. Web only: no gated path, route, response field, migration or new stored value.
 
 - **Spec:** SPEC-010, AC-010-57 to AC-010-60; modifies AC-010-51; SPEC-001, modifies AC-001-28; SPEC-011, modifies AC-011-5
-- **Change:** `changes/CHG-073-chat-kb-fixed-it/`
-- **API:** none. The panel calls the existing `POST /api/kb/articles/:number/feedback` (CHG-004) with `{"helpful":true}` and no credentials.
-- **Frontend (planned):** `apps/web/src/lib/kb-feedback.ts` (`recordFixedIt`), `components/app/ChatPanel.tsx` (`KbCard`: the buttons, one press at a time, the failure alert, the focused confirmation), `lib/chat-api.ts` (the card's strings in `CHAT_MESSAGES`), `lib/legal-content.ts` (the "This fixed it" bullet reworded)
-- **Data:** none new. The vote is the article's existing "Was this helpful?" yes count; the device memory is CHG-045's `localStorage["hhd.kb.feedback.<number>"]`.
-- **Tests (planned):** `apps/web/src/lib/kb-feedback.test.ts` (AC-010-58), `components/app/ChatPanel.test.tsx` (AC-010-57 to AC-010-59), `lib/legal-content.test.ts` (AC-011-5; CHG-045's bullet test reworked); E2E: `apps/web/e2e/chat-kb-fixed-it.spec.ts` (AC-010-60, with axe in both themes)
+- **Change:** `changes/archive/CHG-073-chat-kb-fixed-it/`
+- **API:** none. The panel calls the existing `POST /api/kb/articles/{number}/feedback` (CHG-004) through `sendFeedback`, with exactly `{"helpful":true}` and `credentials: 'omit'`, only when this device has no answer for the article.
+- **Frontend:** `apps/web/src/lib/kb-feedback.ts` (`recordFixedIt(number): Promise<boolean>`: checks `readAnswer`, sends, `rememberAnswer`; throws on failure), `apps/web/src/components/app/ChatPanel.tsx` (`KbCard`: the "This fixed it" buttons with a visually hidden ": <title>", "Recording…" and all disabled while one is sent, the per-article `role="alert"`, and the focused `tabIndex={-1}` confirmation; all in `KbCard`'s state, so it goes with the card on `start`, "Clear chat" or unmount), `apps/web/src/lib/chat-api.ts` (`CHAT_MESSAGES.fixedIt`, `recording`, `fixedFailed`, `counted`), `apps/web/src/lib/legal-content.ts` (the Privacy Policy's "This fixed it" bullet now names the chat)
+- **Data:** none new. The vote is the article's existing `kb_article.helpful_yes`; the device memory is CHG-045's `localStorage["hhd.kb.feedback.<number>"]`.
+- **Tests:** `apps/web/src/lib/kb-feedback.test.ts` (AC-010-58), `apps/web/src/components/app/ChatPanel.test.tsx` ("ChatPanel This fixed it (CHG-073)": AC-010-57 to AC-010-59, with axe in both themes at both widths), `apps/web/src/lib/legal-content.test.ts` (AC-011-5; CHG-045's bullet test reworked); E2E: `apps/web/e2e/chat-kb-fixed-it.spec.ts` (AC-010-60, with axe in both themes)
 - **Decisions:** Q182, Q266, Q451, Q474, Q603, Q605, Q643 (this change next, and why it waits for CHG-072), Q644 (what a press sends and stores), Q645 (what the card shows after a press), Q646 (SPEC-001, the Privacy Policy and the trust boundary), Q647 (how it's tested), Q648 (what's left out)
 
 ## CHG-074: Who's signed in, at the foot of the desktop sidebar
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration, new stored value or Privacy Policy change. It shares no file with the CHG-063 build (issue #245) or the CHG-073 build (issue #252); its build issue waits only for its turn in the factory queue.
+Shipped. Web only: no route, response field, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-003, AC-003-70 to AC-003-72
-- **Change:** `changes/CHG-074-sidebar-identity/`
+- **Change:** `changes/archive/CHG-074-sidebar-identity/`
 - **API:** none. The sidebar reads the existing `GET /api/me` once for its nav and its identity.
-- **Frontend (planned):** a new `apps/web/src/components/app/SidebarIdentity.tsx` (the link to `/account`: initials, name, role label), `components/app/AppShell.tsx` (a `Sidebar` that calls `useMe()` once and passes the account to `NavList` and the identity; the `aside` scrolls)
+- **Frontend:** `apps/web/src/components/app/SidebarIdentity.tsx` (the link to `/account`: `initials`, the name, `roleLabel`; accessible name "Your account: <name>, <role>"), `components/app/AppShell.tsx` (`Sidebar` calls `useMe()` once and passes the account to `NavList` and `SidebarIdentity`; the `aside` scrolls; `NavDrawer` reads its own)
 - **Data:** none
-- **Tests (planned):** `apps/web/src/components/app/SidebarIdentity.test.tsx` (AC-003-70), `components/app/AppShell.test.tsx` (AC-003-70, AC-003-71); E2E: `apps/web/e2e/sidebar-identity.spec.ts` (AC-003-72, with axe in both themes)
+- **Tests:** `apps/web/src/components/app/SidebarIdentity.test.tsx` (AC-003-70), `components/app/AppShell.test.tsx` (AC-003-70, AC-003-71), `apps/web/src/test/inline-spans.ts` (test-only helper); E2E: `apps/web/e2e/sidebar-identity.spec.ts` (AC-003-72, with axe in both themes)
 - **Decisions:** Q143, Q451, Q544, Q545, Q548, Q649 (this change next), Q650 (what it shows and where), Q651 (requests, the trust boundary and the Privacy Policy), Q652 (how it's tested), Q653 (what's left out)
 
 ## CHG-075: Each page's code loads when it's first opened
@@ -959,6 +963,18 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 - **Data:** none
 - **Tests:** `apps/web/src/lib/lazy-page.test.tsx` (AC-002-64, AC-002-66), `components/app/PageLoading.test.tsx` (AC-002-65), `test/code-splitting.test.tsx` (AC-002-64 to AC-002-66), `test/chunk-budget.test.ts` (AC-002-67); `test/setup.ts` preloads every page in a `beforeAll`, so existing tests are unchanged; E2E: `apps/web/e2e/code-splitting.spec.ts` (AC-002-68, with axe in both themes)
 - **Decisions:** Q108, Q451, Q579 to Q582, Q596, Q598, Q661 (this change next), Q662 (which code loads when), Q663 (waiting for a page's code, and when it fails), Q664 (the size limit, the trust boundary and the Privacy Policy), Q665 (how it's tested), Q666 (what's left out)
+
+## CHG-076: How long browsers keep the app's files
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one web test: no route, request, response body, migration, new stored value or Privacy Policy change. **Its build waits for the CHG-075 build (issue #258) to merge**, because both edit SPEC-002 and this one's test reads `vite.config.ts`. It shares no file with the CHG-074 build (PR #256).
+
+- **Spec:** SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45
+- **Change:** `changes/CHG-076-static-file-caching/`
+- **API (planned):** `apps/api/src/spa.rs` (`cache_control(path, status)` and a layer around the static service: `public, max-age=31536000, immutable` for `/assets/` files, `no-cache` for `index.html` and every other file, on `200`, `206` and `304` only; the `index` fallback sets its own `no-cache`). No route changes.
+- **Frontend:** none. A new test keeps unhashed files out of `dist/assets/`.
+- **Data:** none
+- **Tests (planned):** `apps/api/src/spa.rs` and `apps/api/src/main.rs` (AC-002-69); `apps/web/src/test/static-files.test.ts` (AC-002-70); E2E: `apps/web/e2e/static-caching.spec.ts` (AC-002-71, desktop project only, no axe: no page changes)
+- **Decisions:** Q287, Q587, Q588, Q596, Q598, Q662, Q663, Q666, Q667 (this change next), Q668 (what each static answer says about caching), Q669 (where it's set, the trust boundary and the Privacy Policy), Q670 (how it's tested), Q671 (what's left out)
 
 ## How to keep this current
 
