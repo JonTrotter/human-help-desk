@@ -86,6 +86,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-081](#chg-081-finding-a-knowledge-base-article-by-its-number) | Finding a Knowledge Base article by its number: when the search is a whole article number in any letter case ("KB0000001", "kb0000001"), `GET /api/kb/articles` puts that published article first, then the usual matches (such as the articles that cite it) without it again, so `/kb`, Home's search and the palette find a cited number; API only, no new parameter, no web code change, nothing stored | SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78 | Shipped |
 | [CHG-082](#chg-082-article-numbers-in-an-articles-text-link-to-the-article) | Article numbers in an article's text link to the article: on a loaded article, each `KB` + 7-digit number in Symptoms, Cause, Resolution or the Note (such as `KB0000003`'s "apply KB0000001") becomes an in-app link to `/kb/<number>`; the rest stays plain text, the article's own number isn't linked, and nothing is checked or sent; web only, no API change, nothing stored | SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44 | Shipped |
 | [CHG-083](#chg-083-the-status-page-refreshes-itself) | The Status page refreshes itself: while `/status` is open, visible and online, it loads `GET /api/status` again every minute (and at once when the tab comes back or the browser goes online), updates the banner, rows and incidents in place, announces a change of the overall state, and on a failed refresh keeps the last status with "Couldn’t refresh. Showing the status from <time>."; web only, no API change, nothing stored | SPEC-005, AC-005-9 and AC-005-10; modifies AC-005-7 | Specced |
+| [CHG-084](#chg-084-the-chat-shows-how-many-characters-a-message-has) | The chat shows how many characters a message has: under the chat panel's message field, "642 of 1,000 characters" follows the text as it's typed, and over the limit it reads "1,024 of 1,000 characters, 24 too many" and announces "Over the 1,000-character limit." once; the panel's Send check counts the same way as the API (code points of the trimmed text), so an emoji counts as 1; web only, no API change, nothing sent or stored | SPEC-010, AC-010-61 and AC-010-62; modifies AC-010-20 and AC-010-21 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -1069,6 +1070,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/pages/StatusPage.test.tsx` (AC-005-9, fake timers, axe in both themes with the caption and the note); E2E: `apps/web/e2e/status-refresh.spec.ts` (AC-005-10, both viewports, signed out, Playwright's clock and a routed `GET /api/status`: an outage after a minute, a `503` showing the note with axe in both themes, then recovery)
 - **Decisions:** Q104, Q187, Q630, Q704 (this change next), Q705 (when it refreshes), Q706 (what the reader sees and hears, the trust boundary and the Privacy Policy), Q707 (how it's tested), Q708 (what's left out)
+
+## CHG-084: The chat shows how many characters a message has
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain, Keycloak change or LLM call. Web only: no route, API change, migration, stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file or spec with the CHG-079 build (PR #272), the merged CHG-082 build (PR #284), the CHG-083 build (PR #288) or the flaky-test fix (PR #279).
+
+- **Spec:** SPEC-010, AC-010-61 and AC-010-62; modifies AC-010-20 and AC-010-21
+- **Change:** `changes/CHG-084-chat-character-count/`
+- **API:** none; `POST /api/chat/messages` and its 1,000-scalar limit (AC-010-8) are unchanged and still decide
+- **Frontend (planned):** `apps/web/src/lib/chat-api.ts` (`chatLength`, code points of the trimmed text, beside `MAX_CHARS`); `apps/web/src/components/app/ChatPanel.tsx` (the count line "<n> of 1,000 characters" under the field, "<n> of 1,000 characters, <n − 1,000> too many" in `text-destructive` over the limit, in the field's `aria-describedby`; "Over the 1,000-character limit." once in the panel's existing polite live region on crossing; the Send check through `chatLength`)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/lib/chat-api.test.ts` and `apps/web/src/components/app/ChatPanel.test.tsx` (AC-010-61, axe in both themes under and over the limit); E2E: `apps/web/e2e/chat-character-count.spec.ts` (AC-010-62, both viewports, a fresh User account, no message sent: 0, 1,000 with emoji, 1,001 with the announcement and axe in both themes, Send refused with no request)
+- **Decisions:** Q237, Q243, Q709 (this change next), Q710 (what the count shows and how it's heard), Q711 (how it counts, the trust boundary and the Privacy Policy), Q712 (how it's tested), Q713 (what's left out)
 
 ## How to keep this current
 
