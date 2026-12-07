@@ -1237,10 +1237,16 @@ async fn ac_014_13_tie_order_ends_with_assignment() {
         let s = h.state("INC0000001", "req-1", 5).await;
         let r = h.reply("INC0000001", "req-1", false, "published", 5).await;
         let d = h.decide_reply(mine, "take_down", 5).await;
-        h.run("UPDATE ticket_state_change SET created_at = date_trunc('second', now()) - interval '5 minutes'").await;
-        h.run("UPDATE ticket_reply SET created_at = date_trunc('second', now()) - interval '5 minutes' WHERE author_subject = 'req-1'").await;
-        h.run("UPDATE moderation_decision SET created_at = date_trunc('second', now()) - interval '5 minutes'").await;
-        h.run(&format!("UPDATE ticket_assignment_change SET created_at = date_trunc('second', now()) - interval '5 minutes' WHERE id = {a}")).await;
+        // One instant for all four rows: each statement reading its own `now()` can cross a
+        // second boundary, which breaks the tie this test is about.
+        let at: String = sqlx::query_scalar("SELECT (date_trunc('second', now()) - interval '5 minutes')::text")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        h.run(&format!("UPDATE ticket_state_change SET created_at = '{at}'::timestamptz")).await;
+        h.run(&format!("UPDATE ticket_reply SET created_at = '{at}'::timestamptz WHERE author_subject = 'req-1'")).await;
+        h.run(&format!("UPDATE moderation_decision SET created_at = '{at}'::timestamptz")).await;
+        h.run(&format!("UPDATE ticket_assignment_change SET created_at = '{at}'::timestamptz WHERE id = {a}")).await;
         assert_eq!(h.ids(&agent).await, [format!("decision:{d}"), format!("state:{s}"), format!("reply:{r}"), format!("assignment:{a}")]);
     })
     .await
