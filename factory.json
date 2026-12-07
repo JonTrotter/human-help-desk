@@ -1,6 +1,6 @@
 {
   "project": "human-help-desk",
-  "factoryVersion": "v0.6.8",
+  "factoryVersion": "v0.6.9",
   "stack": "rust-react",
   "autonomy": "level-4-lit-zones",
   "humanApprover": "JonTrotter",
