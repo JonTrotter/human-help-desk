@@ -8,6 +8,8 @@ import {
   CHAT_MESSAGES as M,
   ChatHttpError,
   MAX_CHARS,
+  chatCountText,
+  chatLength,
   clearChat,
   fetchChat,
   readChatStream,
@@ -199,6 +201,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   const fieldId = useId()
   const errorId = useId()
   const helperId = useId()
+  const countId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const clearRef = useRef<HTMLButtonElement>(null)
@@ -247,6 +250,16 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
     first?.focus()
   }, [open, ready])
 
+  // Crossing the limit is announced once through the panel's one live region (AC-010-61). Coming back under says
+  // nothing, but empties the region if it still holds that line, so a second crossing is heard again.
+  const over = chatLength(text) > MAX_CHARS
+  const wasOver = useRef(false)
+  useEffect(() => {
+    if (over && !wasOver.current) setAnnounce(M.overLimit)
+    else if (!over && wasOver.current) setAnnounce((a) => (a === M.overLimit ? '' : a))
+    wasOver.current = over
+  }, [over])
+
   useEffect(() => {
     if (atBottom.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages])
@@ -254,7 +267,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   const send = useCallback(
     async (body: string) => {
       const trimmed = body.trim()
-      if (!trimmed || trimmed.length > MAX_CHARS) {
+      if (!trimmed || chatLength(trimmed) > MAX_CHARS) {
         setFieldError(trimmed ? M.tooLong : M.typeFirst)
         fieldRef.current?.focus()
         return
@@ -469,7 +482,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
               value={text}
               rows={3}
               aria-invalid={invalid || undefined}
-              aria-describedby={invalid ? `${errorId} ${helperId}` : helperId}
+              aria-describedby={invalid ? `${errorId} ${countId} ${helperId}` : `${countId} ${helperId}`}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -484,6 +497,9 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                 {fieldError}
               </p>
             )}
+            <p id={countId} className={`text-caption ${over ? 'text-destructive' : 'text-muted-foreground'}`}>
+              {chatCountText(chatLength(text))}
+            </p>
             <p id={helperId} className="text-caption text-muted-foreground">
               {M.helper}
             </p>

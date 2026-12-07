@@ -862,3 +862,174 @@ describe('ChatPanel This fixed it (CHG-073)', () => {
     }
   })
 })
+
+describe('ChatPanel message count (CHG-084)', () => {
+  const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? ''
+  const OVER = 'Over the 1,000-character limit.'
+
+  it('AC-010-61 shows the count from 0 and follows the field', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/chat') return json(state(null))
+      return sse([
+        frame('start', { userMessage: msg('10', 'user', 'help'), agentMessage: msg('11', 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+        frame('end', { status: 'complete', refusal: null, body: 'Try rebooting.' }),
+      ])
+    })
+    await openPanel(fetchMock)
+    const field = await screen.findByLabelText('Message')
+    const count = screen.getByText('0 of 1,000 characters')
+    expect(count.tagName).toBe('P')
+    expect(count).toHaveClass('text-caption', 'text-muted-foreground')
+    expect(count).not.toHaveAttribute('aria-live')
+    await userEvent.type(field, '  help')
+    expect(count).toHaveTextContent('4 of 1,000 characters')
+    await userEvent.paste('x'.repeat(638))
+    expect(count).toHaveTextContent('642 of 1,000 characters')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'help{Enter}')
+    expect(await screen.findByText('Try rebooting.')).toBeInTheDocument()
+    expect(field).toHaveValue('')
+    expect(count).toHaveTextContent('0 of 1,000 characters')
+  })
+
+  it('AC-010-61 the count describes the field', async () => {
+    await openPanel(vi.fn(async () => json(state(null))))
+    const field = await screen.findByLabelText('Message')
+    const count = screen.getByText('0 of 1,000 characters')
+    const helper = screen.getByText("Only you can see this chat. It's deleted 30 days after your last message.")
+    expect(field.getAttribute('aria-describedby')).toBe(`${count.id} ${helper.id}`)
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const error = screen.getByText('Type a message first.')
+    expect(field.getAttribute('aria-describedby')).toBe(`${error.id} ${count.id} ${helper.id}`)
+    // In the DOM: error, count, helper.
+    expect(error.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(count.compareDocumentPosition(helper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-010-61 over the limit says by how much', async () => {
+    const fetchMock = vi.fn(async () => json(state(null)))
+    await openPanel(fetchMock)
+    const field = await screen.findByLabelText('Message')
+    await userEvent.click(field)
+    await userEvent.paste('x'.repeat(1001))
+    const count = screen.getByText('1,001 of 1,000 characters, 1 too many')
+    expect(count).toHaveClass('text-destructive')
+    expect(count).not.toHaveClass('text-muted-foreground')
+    expect(field).not.toHaveAttribute('aria-invalid')
+    expect(field).not.toHaveAttribute('maxlength')
+    expect(field).toHaveValue('x'.repeat(1001))
+    await userEvent.paste('x'.repeat(23))
+    expect(count).toHaveTextContent('1,024 of 1,000 characters, 24 too many')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(screen.getByText('Keep messages to 1,000 characters or fewer.')).toBeInTheDocument()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-010-61 announces crossing the limit once, and again after coming back under', async () => {
+    await openPanel(vi.fn(async () => json(state(null))))
+    const field = await screen.findByLabelText('Message')
+    await userEvent.click(field)
+    await userEvent.paste('x'.repeat(1000))
+    expect(live()).toBe('')
+    await userEvent.type(field, 'y')
+    expect(live()).toBe(OVER)
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
+    // Typing further over the limit announces nothing new.
+    const region = document.querySelector('[aria-live="polite"]')!
+    const changes: string[] = []
+    const observer = new MutationObserver(() => changes.push(region.textContent ?? ''))
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+    await userEvent.type(field, 'zz')
+    await act(async () => {})
+    expect(changes).toEqual([])
+    expect(live()).toBe(OVER)
+    // Coming back under empties the region and says nothing.
+    await userEvent.type(field, '{Backspace}{Backspace}{Backspace}')
+    expect(screen.getByText('1,000 of 1,000 characters')).toBeInTheDocument()
+    expect(live()).toBe('')
+    // A second crossing is heard again.
+    await userEvent.type(field, 'y')
+    expect(live()).toBe(OVER)
+    observer.disconnect()
+  })
+
+  it('AC-010-61 emoji count once and send', async () => {
+    const bodies: string[] = []
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/chat') return json(state(null))
+      bodies.push(String(init?.body))
+      return sse([
+        frame('start', { userMessage: msg('10', 'user', 'e'), agentMessage: msg('11', 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+        frame('end', { status: 'complete', refusal: null, body: 'Noted.' }),
+      ])
+    })
+    await openPanel(fetchMock)
+    const field = await screen.findByLabelText('Message')
+    await userEvent.click(field)
+    await userEvent.paste('🙂'.repeat(600))
+    expect(screen.getByText('600 of 1,000 characters')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Noted.')).toBeInTheDocument()
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('🙂'.repeat(600))
+    await userEvent.click(field)
+    await userEvent.paste('🙂'.repeat(1000) + 'x')
+    expect(screen.getByText('1,001 of 1,000 characters, 1 too many')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(screen.getByText('Keep messages to 1,000 characters or fewer.')).toBeInTheDocument()
+    expect(bodies).toHaveLength(1)
+  })
+
+  it('AC-010-61 no count without the composer', async () => {
+    me = null
+    const signedOut = await openPanel(vi.fn(async () => json(state(null))))
+    expect(screen.getByText('Sign in to chat with an agent.')).toBeInTheDocument()
+    expect(screen.queryByText(/of 1,000 characters/)).not.toBeInTheDocument()
+    signedOut.unmount()
+    me = { name: 'Mod', email: 'm@x', roles: ['moderator'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
+    const noRole = await openPanel(vi.fn(async () => json(state(null))))
+    expect(screen.getByText("You don't have access to this.")).toBeInTheDocument()
+    expect(screen.queryByText(/of 1,000 characters/)).not.toBeInTheDocument()
+    noRole.unmount()
+    me = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
+    await openPanel(vi.fn(async () => json(state([msg('1', 'user', 'old question')], false))))
+    expect(await screen.findByText('Chat is unavailable right now.')).toBeInTheDocument()
+    expect(screen.queryByText(/of 1,000 characters/)).not.toBeInTheDocument()
+  })
+
+  it('AC-010-61 counting sends and stores nothing', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    const fetchMock = vi.fn(async () => json(state(null)))
+    await openPanel(fetchMock)
+    const field = await screen.findByLabelText('Message')
+    const url = window.location.href
+    const cookie = document.cookie
+    await userEvent.type(field, 'secret words')
+    await userEvent.paste('x'.repeat(1000))
+    expect(screen.getByText('1,012 of 1,000 characters, 12 too many')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(document.cookie).toBe(cookie)
+    expect(window.location.href).toBe(url)
+  })
+
+  it.each(['light', 'dark'])('AC-010-61 has no axe violations in the %s theme under and over the limit', async (theme) => {
+    for (const width of [390, 1440]) {
+      vi.stubGlobal('innerWidth', width)
+      document.documentElement.classList.toggle('dark', theme === 'dark')
+      const view = await openPanel(vi.fn(async () => json(state(null))))
+      const field = await screen.findByLabelText('Message')
+      await userEvent.click(field)
+      await userEvent.paste('x'.repeat(642))
+      expect(await axe(view.container)).toHaveNoViolations()
+      await userEvent.paste('x'.repeat(382))
+      expect(screen.getByText('1,024 of 1,000 characters, 24 too many')).toBeInTheDocument()
+      expect(await axe(view.container)).toHaveNoViolations()
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+})
