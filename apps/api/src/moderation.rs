@@ -22,6 +22,7 @@ use crate::{auth::Auth, tickets::is_ticket_number};
 
 pub mod appeals;
 pub mod classifier;
+pub mod edits;
 pub mod jev;
 pub mod policy;
 pub mod retention;
@@ -116,6 +117,9 @@ pub(crate) struct HeldRow {
     backend: Option<String>,
     scores: Option<sqlx::types::Json<Scores>>,
     classified_at: Option<String>,
+    /// The highest `sexual/minors` score on any verdict, for `editable` (AC-009-71). Absent from the Appeals list.
+    #[sqlx(default)]
+    minors: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -188,6 +192,8 @@ struct QueueItem {
     /// A held internal note (AC-009-11, AC-009-15).
     internal: bool,
     is_own: bool,
+    /// Whether the Moderator can edit it, by `edits::editability` (AC-009-11, AC-009-81).
+    editable: bool,
     author_name: Option<String>,
     created_at: String,
     content: Content,
@@ -233,7 +239,10 @@ async fn fetch_queue(pool: &PgPool, page: u32, subject: &str) -> Result<QueuePag
          SELECT h.kind, h.id, h.ticket_number, h.reply_id AS item_id, h.internal, h.author_subject, h.author_name, \
                 to_char(h.created_at AT TIME ZONE 'UTC', {ISO}) AS created_at, h.ticket_type, h.summary, \
                 h.description, h.affected_name, h.affected_role, h.affected_tenure_years, h.body, \
-                v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at \
+                v.backend, v.scores, to_char(v.created_at AT TIME ZONE 'UTC', {ISO}) AS classified_at, \
+                (SELECT max((mv.scores -> 'categories' ->> 'sexual/minors')::float8) FROM moderation_verdict mv \
+                 WHERE (h.kind = 'ticket' AND mv.ticket_number = h.ticket_number) \
+                    OR (h.kind = 'reply' AND mv.reply_id = h.reply_id)) AS minors \
          FROM held h \
          LEFT JOIN LATERAL ( \
            SELECT backend, scores, created_at FROM moderation_verdict mv \
@@ -380,7 +389,11 @@ fn queue_item(r: HeldRow, extra: Option<KbExtra>, subject: &str) -> QueueItem {
     if is_kb {
         reasons.push(Reason { code: KB_REVIEW, category: None, score: None, threshold: None });
     }
+    let kind = Kind::parse(&r.kind).unwrap_or(Kind::KbRevision);
+    let editable =
+        edits::editability(kind, "held", r.author_subject == subject, r.minors) == edits::Editability::Editable;
     QueueItem {
+        editable,
         // Marks what `decide_item` refuses, so it uses the same plain equality (issue #91).
         is_own: r.author_subject == subject,
         internal: r.internal,
@@ -621,16 +634,26 @@ async fn write_decision(
             // approve and make_public set it, reject and take_down clear it. Never on a note (AC-006-101).
             let table = if kind == Kind::Ticket { "ticket" } else { "ticket_reply" };
             let public_sql = if kind == Kind::Ticket { "$3" } else { "($3 AND NOT internal)" };
+            let key = if kind == Kind::Ticket { "number = $1" } else { "id = $1" };
             let guard = match decision {
                 "make_public" => "moderation_status = 'published' AND NOT is_public",
                 "take_down" => "moderation_status = 'published'",
                 _ => "moderation_status = 'held'",
             };
+            // An appeal never blocks a safety action (AC-009-79). Take Down locks the row first, so a filing either
+            // committed before it, and its appeal is closed below, or waits and then finds the item rejected.
+            if decision == "take_down" {
+                let lock = format!("SELECT 1 FROM {table} WHERE {key} FOR UPDATE");
+                let q = sqlx::query(&lock);
+                let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
+                q.execute(&mut *tx).await?;
+                settle_edit_original(&mut tx, kind, ticket, reply).await?;
+            }
+            let clear_appeal = if decision == "take_down" { ", appeal_open = false" } else { "" };
             let public = status == "published";
             let sql = format!(
-                "UPDATE {table} SET moderation_status = $2, is_public = {public_sql}, moderation_decided_at = now() \
-                 WHERE {} AND {guard}",
-                if kind == Kind::Ticket { "number = $1" } else { "id = $1" }
+                "UPDATE {table} SET moderation_status = $2, is_public = {public_sql}, moderation_decided_at = now(){clear_appeal} \
+                 WHERE {key} AND {guard}"
             );
             let q = sqlx::query(&sql);
             let q = if kind == Kind::Ticket { q.bind(ticket) } else { q.bind(reply) };
@@ -645,9 +668,79 @@ async fn write_decision(
         tx.rollback().await?;
         return Ok(Written::NotHeld);
     }
-    insert_decision(&mut tx, kind, ticket, reply, text, user, decision, note).await?;
+    let decision_id = insert_decision(&mut tx, kind, ticket, reply, text, user, decision, note).await?;
+    if decision == "take_down" {
+        close_edit_appeal(&mut tx, kind, ticket, reply, decision_id).await?;
+    }
     tx.commit().await?;
     Ok(Written::Moved)
+}
+
+/// Take Down of an edited item, under its row lock and before the item changes (AC-009-76, AC-009-79): an original
+/// whose 30 days have run out (by the item's `appeal_open` before the take-down) is deleted now, so no later appeal
+/// brings it back; any other kept original restarts its 30 days. So after a take-down the original is either gone or
+/// kept for 30 days from it, which outlives an appeal of the take-down, and an overturn can restart it again
+/// (`appeals::reopen_edit_appeal`). Without this, a take-down late in the original's 30 days, overturned after they
+/// ran out, would leave the edit published with no one but its Moderator ever deciding it (AC-009-45 step 6).
+async fn settle_edit_original(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    // The item, as `x`, with the ticket number as `$1` and the reply id as `$2`.
+    let item = if kind == Kind::Ticket {
+        "ticket x WHERE x.number = $1 AND $2::bigint IS NULL AND e.item_kind = 'ticket' AND e.ticket_number = x.number"
+    } else {
+        "ticket_reply x WHERE x.id = $2 AND $1::text IS NULL AND e.item_kind = 'reply' AND e.reply_id = x.id"
+    };
+    let due = retention::edit_original_deleted_sql("e", "x.appeal_open");
+    for (set, only) in [
+        (
+            "original_summary = CASE WHEN e.item_kind = 'ticket' THEN '' END, \
+             original_description = CASE WHEN e.item_kind = 'ticket' THEN '' END, \
+             original_body = CASE WHEN e.item_kind = 'reply' THEN '' END, original_purged_at = now()",
+            format!(" AND {due}"),
+        ),
+        ("retain_from = now()", String::new()),
+    ] {
+        sqlx::query(&format!("UPDATE moderation_edit e SET {set} FROM {item} AND e.original_purged_at IS NULL{only}"))
+            .bind(if kind == Kind::Ticket { ticket } else { None })
+            .bind(if kind == Kind::Reply { reply } else { None })
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Closes an open appeal of an edit when its item is taken down, in Take Down's transaction (AC-009-79): `closed`,
+/// not decided on its merits, at now, with the take-down as its decision. (`settle_edit_original` has already
+/// restarted the original's 30 days.) The take-down's decision row is what tells the author (AC-014-2). A closed
+/// appeal doesn't use up the item's appeal (AC-009-40), so the take-down can still be appealed; if that appeal
+/// publishes the item again, the edit's appeal reopens (`appeals::reopen_edit_appeal`), so the editing Moderator can
+/// never settle it by taking the item down (AC-009-45 step 6).
+async fn close_edit_appeal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kind: Kind,
+    ticket: Option<&str>,
+    reply: Option<i64>,
+    decision_id: i64,
+) -> Result<(), sqlx::Error> {
+    let closed: Option<i64> = sqlx::query_scalar(
+        "UPDATE moderation_appeal SET status = 'closed', decided_at = now(), decision_id = $3 \
+         WHERE appeal_on = 'edit' AND status = 'open' \
+           AND ((item_kind = 'ticket' AND ticket_number = $1) OR (item_kind = 'reply' AND reply_id = $2)) \
+         RETURNING id",
+    )
+    .bind(if kind == Kind::Ticket { ticket } else { None })
+    .bind(if kind == Kind::Reply { reply } else { None })
+    .bind(decision_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(appeal_id) = closed {
+        tracing::info!(appeal_id, kind = kind.as_str(), "moderation appeal of an edit closed by a take-down");
+    }
+    Ok(())
 }
 
 /// One `moderation_decision` row (AC-009-13): the item, its content hash, its latest verdict, the decider from the
@@ -742,6 +835,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
     Router::new()
         .route("/api/moderation/queue", get(queue))
         .route("/api/moderation/items/{kind}/{id}/decision", post(decide_item))
+        .route("/api/moderation/items/{kind}/{id}/edit", post(edits::edit_item))
         .route("/api/moderation/items/{kind}/{id}/appeal", post(appeals::file_appeal))
         .route("/api/moderation/appeals", get(appeals::list_appeals))
         .route("/api/moderation/appeals/{appeal_id}/decision", post(appeals::decide_appeal))

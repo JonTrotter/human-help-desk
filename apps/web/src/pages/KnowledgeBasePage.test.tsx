@@ -79,7 +79,8 @@ describe('Knowledge Base page (/kb)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Knowledge Base' })).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Search the Knowledge Base' })).toBeInTheDocument()
 
-    const cards = await screen.findAllByRole('button', { pressed: false })
+    // Scoped to main: the shell's "Dark theme" toggle is a pressed-state button too (CHG-055).
+    const cards = await within(screen.getByRole('main')).findAllByRole('button', { pressed: false })
     expect(cards).toHaveLength(6)
     expect(cards[0]).toHaveTextContent('Power & Caffeine')
     expect(cards[0]).toHaveTextContent('2 articles')

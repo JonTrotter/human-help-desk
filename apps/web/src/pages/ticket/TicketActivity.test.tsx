@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
-import type { Reply, TicketEvent } from '@/lib/tickets-api'
+import type { AssignmentChange, Reply, StateChange, TicketEvent } from '@/lib/tickets-api'
 import { TicketActivity } from './TicketActivity'
 
 const NUMBER = 'INC0000042'
@@ -548,5 +548,156 @@ describe('Ticket Activity: scripted events', () => {
         expect((await axe(container)).violations).toEqual([])
       })
     }
+  })
+})
+
+const change = (id: number, over: Partial<StateChange> = {}): StateChange => ({
+  id,
+  from: 'new',
+  to: 'in_progress',
+  actorName: null,
+  actorRole: 'agent',
+  at: '2026-12-01T09:14:05Z',
+  ...over,
+})
+
+describe('Ticket Activity: state changes (CHG-050)', () => {
+  function renderWith(events: TicketEvent[], changes: StateChange[], replies: Reply[]) {
+    return render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <TicketActivity number={NUMBER} events={events} stateChanges={changes} replies={replies} canReply={false} />
+      </MemoryRouter>,
+    )
+  }
+  const kinds = () => screen.getAllByTestId('activity-entry').map((e) => e.getAttribute('data-kind'))
+
+  it('AC-006-118 state changes merge by time after events and before replies', () => {
+    renderWith(
+      [event(1), event(2, { at: '2026-12-01T09:20:00Z', text: 'Later event.' })],
+      [change(7), change(8, { at: '2026-12-01T09:30:00Z', from: 'in_progress', to: 'resolved' })],
+      [reply(1), reply(2, { createdAt: '2026-12-01T09:25:00Z' })],
+    )
+    expect(kinds()).toEqual(['system', 'state', 'reply', 'system', 'reply', 'state'])
+  })
+
+  it('AC-006-118 an entry shows the labels, name, role and time', () => {
+    renderWith([], [change(1, { actorName: 'Andy Agent', to: 'resolved_disputed' })], [])
+    const entry = screen.getByTestId('activity-entry')
+    expect(entry).toHaveTextContent('State changed: New → Resolved (Allegedly). Andy Agent · Agent · 2026-12-01 09:14 UTC')
+    expect(entry.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-01T09:14:05Z')
+    expect(entry).not.toHaveTextContent('Automated')
+    expect(entry.querySelector('button, img')).toBeNull()
+  })
+
+  it('AC-006-124 a change to rejected shows its label', () => {
+    renderWith([], [change(1, { actorName: 'Andy Agent', to: 'rejected' })], [])
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent(
+      "State changed: New → Won't Do · Lovingly. Andy Agent · Agent · 2026-12-01 09:14 UTC",
+    )
+  })
+
+  it('AC-006-118 no name shows only the role', () => {
+    renderWith([], [change(1, { actorRole: 'requester', from: 'resolved', to: 'reopened' })], [])
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent('State changed: Resolved → Reopened Anyway. Requester · 2026-12-01 09:14 UTC')
+  })
+
+  it('AC-006-118 renders as text', () => {
+    renderWith([], [change(1, { actorName: '<b>x</b>', from: '<i>y</i>' })], [])
+    const entry = screen.getByTestId('activity-entry')
+    expect(entry.querySelector('b, i')).toBeNull()
+    expect(entry).toHaveTextContent('<b>x</b>')
+  })
+
+  it('AC-006-118 has no axe violations', async () => {
+    const { container } = renderWith([event(1)], [change(1, { actorName: 'Andy' }), change(2)], [reply(1)])
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark)
+      expect((await axe(container)).violations).toEqual([])
+    }
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Detail Activity: assignment entries (CHG-056)', () => {
+  const assignment = (id: number, over: Partial<AssignmentChange> = {}): AssignmentChange => ({
+    id,
+    action: 'take',
+    actorName: null,
+    at: '2026-12-01T09:14:05Z',
+    ...over,
+  })
+  const kinds = () => screen.getAllByTestId('activity-entry').map((e) => e.getAttribute('data-kind'))
+
+  it('AC-006-138 assignment entries show text, name, Agent and time', () => {
+    render(
+      <MemoryRouter>
+        <TicketActivity number={NUMBER} assignmentChanges={[assignment(1, { actorName: 'Andy Agent' }), assignment(2, { action: 'release', at: '2026-12-01T09:20:00Z' })]} replies={[]} canReply={false} />
+      </MemoryRouter>,
+    )
+    const [taken, released] = screen.getAllByTestId('activity-entry')
+    expect(taken).toHaveTextContent('Assigned. Andy Agent · Agent · 2026-12-01 09:14 UTC')
+    expect(taken.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-01T09:14:05Z')
+    expect(taken.querySelector('button, img')).toBeNull()
+    expect(released).toHaveTextContent('Unassigned. Agent · 2026-12-01 09:20 UTC')
+  })
+
+  it('AC-006-138 order on ties', () => {
+    const at = '2026-12-01T09:14:05Z'
+    render(
+      <MemoryRouter>
+        <TicketActivity
+          number={NUMBER}
+          events={[event(1, { at })]}
+          stateChanges={[change(1, { at })]}
+          assignmentChanges={[assignment(1, { at }), assignment(2, { at: '2026-12-01T09:00:00Z' })]}
+          replies={[reply(1, { createdAt: at })]}
+          canReply={false}
+        />
+      </MemoryRouter>,
+    )
+    expect(kinds()).toEqual(['assignment', 'system', 'state', 'assignment', 'reply'])
+  })
+
+  it('AC-006-138 no name when actorName is null', () => {
+    render(
+      <MemoryRouter>
+        <TicketActivity number={NUMBER} assignmentChanges={[assignment(1)]} replies={[]} canReply={false} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('activity-entry')).toHaveTextContent(/^Assigned\. Agent · 2026-12-01 09:14 UTC$/)
+  })
+})
+
+describe('Ticket Activity: moderator edits (CHG-061)', () => {
+  const edit = { editedAt: '2026-12-01T09:20:00Z', reason: 'content_policy', original: { body: 'You are awful at this' } } as const
+
+  it('AC-009-78 an edited reply shows the badge and note', async () => {
+    const { container } = renderActivity([
+      reply(1, {
+        body: 'You are [removed] at this',
+        moderation: 'published',
+        moderatorEdit: edit,
+        appeal: { status: 'open', on: 'edit', decidedAt: null },
+      }),
+    ])
+    const entry = screen.getByTestId('activity-entry')
+    const badge = within(entry).getByTestId('moderator-edit-badge')
+    expect(badge.closest('p')).toHaveTextContent('2026-12-01 09:14 UTC')
+    const body = within(entry).getByText('You are [removed] at this')
+    const note = within(entry).getByTestId('moderator-edit')
+    expect(body.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(note).getByRole('link', { name: 'Content Policy' })).toHaveAttribute('href', '/legal/content-policy#held')
+    expect(within(note).getByText('Show your original text')).toBeInTheDocument()
+    expect(within(note).getByText(/A different moderator will review the edit\./)).toBeInTheDocument()
+    for (const theme of ['light', 'dark']) {
+      document.documentElement.classList.toggle('dark', theme === 'dark')
+      expect(await axe(container)).toHaveNoViolations()
+    }
+  })
+
+  it('AC-009-78 other readers see only the badge on an edited reply', () => {
+    renderActivity([reply(1, { body: 'You are [removed] at this', moderation: 'published', moderatorEdit: { ...edit, reason: null, original: null } })])
+    expect(screen.getByTestId('moderator-edit-badge')).toBeInTheDocument()
+    expect(screen.queryByTestId('moderator-edit')).not.toBeInTheDocument()
   })
 })

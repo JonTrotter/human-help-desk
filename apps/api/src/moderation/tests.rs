@@ -444,6 +444,10 @@ async fn ac_009_5_status_never_changes_ticket_fields() {
             v.as_object_mut().unwrap().remove("moderation");
             // Approval also makes it public (AC-009-27); no other field changes.
             v.as_object_mut().unwrap().remove("isPublic");
+            // The SLA clock ticks on its own between the two reads (#147); moderation can't change it.
+            if let Some(sla) = v.get_mut("sla").and_then(|s| s.as_object_mut()) {
+                sla.remove("elapsedSeconds");
+            }
         }
         assert_eq!(before, after);
     })
@@ -566,9 +570,7 @@ async fn ac_009_6_worker_logs_never_include_content() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    // Other tests may have cached these callsites as uninteresting before this subscriber existed.
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let pool = db::connect_and_migrate(&db.url).await.unwrap();
     let h = H { app: router(Arc::new(Auth::disabled())), pool: pool.clone() };
@@ -1210,6 +1212,7 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
 }
 
 mod appeals;
+mod edits;
 mod jev;
 mod public;
 mod retention;

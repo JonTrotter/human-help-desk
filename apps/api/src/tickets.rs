@@ -298,6 +298,8 @@ struct TicketRow {
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
+    assignee_subject: Option<String>,
+    assignee_name: Option<String>,
 }
 
 /// The ticket read, with the creation time and the database clock in the same query (AC-006-33).
@@ -305,7 +307,7 @@ fn ticket_sql() -> String {
     format!(
         "SELECT number, type, summary, description, affected_name, affected_role, \
         affected_tenure_years, impact, urgency, priority, state, moderation_status, author_subject, author_name, is_public, \
-        {} AS content_deleted, \
+        assignee_subject, assignee_name, {} AS content_deleted, \
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch \
@@ -331,6 +333,8 @@ struct SlaDto {
     target_seconds: i64,
     elapsed_seconds: i64,
     paused_note: Option<String>,
+    /// True while the reported state is closed (AC-006-117).
+    stopped: bool,
 }
 
 #[derive(Serialize)]
@@ -362,6 +366,8 @@ struct TicketDto {
     content_deleted: bool,
     /// The appeal state, for the ticket's author only (AC-009-48). `null` for everyone else.
     appeal: Option<crate::moderation::appeals::AuthorAppeal>,
+    /// A Moderator's edit, as AC-009-77 lets the reader see it. `null` when there's none.
+    moderator_edit: Option<crate::moderation::edits::ModeratorEdit>,
     /// ISO 8601, UTC.
     created_at: String,
     /// `null` for readers `shows_author_name` rejects (AC-006-41 as modified by CHG-032, Q258, Q378).
@@ -375,6 +381,36 @@ struct TicketDto {
     /// Scripted events due now, in step order (AC-006-33).
     events: Vec<EventDto>,
     sla: SlaDto,
+    /// The caller's capacity, `"agent"` or `"requester"`, or `null` (AC-006-114).
+    state_actor: Option<&'static str>,
+    /// The states the caller may move the ticket to (AC-006-113, AC-006-114).
+    state_targets: Vec<&'static str>,
+    /// Every recorded state change, oldest first (AC-006-114).
+    state_changes: Vec<state::StateChangeDto>,
+    /// `"you"`, `"agent"` or `null` (AC-006-133). Never the subject.
+    assignee: Option<&'static str>,
+    /// The assignee's name for readers `shows_author_name` allows, else `null` (AC-006-133).
+    assignee_name: Option<String>,
+    /// The latest assignment change's `id`, the route's `from` (AC-006-133).
+    assignment_id: Option<i64>,
+    /// The assignment actions the caller may take (AC-006-132, AC-006-133).
+    assign_targets: Vec<&'static str>,
+    /// Every assignment change, oldest first (AC-006-133).
+    assignment_changes: Vec<assign::AssignmentChangeDto>,
+}
+
+/// What a reader learns about a ticket's assignee (AC-006-133, AC-006-141): `"you"`, `"agent"` or `None`, and the
+/// name only where `shows_author_name` allows it. Ticket Detail and the queue both call this, so they never disagree.
+fn assignee_view(
+    viewer: Option<&CurrentUser>,
+    assignee_subject: Option<&str>,
+    assignee_name: Option<String>,
+) -> (Option<&'static str>, Option<String>) {
+    match assignee_subject {
+        None => (None, None),
+        Some(a) if assign::is_assignee(viewer, Some(a)) => (Some("you"), assignee_name),
+        Some(a) => (Some("agent"), assignee_name.filter(|_| shows_author_name(viewer, a))),
+    }
 }
 
 /// `GET /api/tickets/:number` (AC-006-6, AC-006-41): for anyone once it's public, for its author, Moderators and
@@ -413,15 +449,45 @@ async fn get_ticket(
         Ok(a) => a,
         Err(e) => return unavailable(e),
     };
+    // Moderator edits: one query for the ticket and its replies, then each as the viewer may see it (AC-009-77).
+    let mut edits = match crate::moderation::edits::item_edits(pool, &row.number).await {
+        Ok(e) => e,
+        Err(e) => return unavailable(e),
+    };
+    for reply in replies.iter_mut() {
+        if let Some((author, edit)) = edits.remove(&Some(reply.id)) {
+            reply.moderator_edit = Some(crate::moderation::edits::for_viewer(viewer, &author, edit));
+        }
+    }
+    let moderator_edit =
+        edits.remove(&None).map(|(author, edit)| crate::moderation::edits::for_viewer(viewer, &author, edit));
     let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
     let can_add_note = viewer.is_some_and(|u| u.can_add_note(&row.author_subject));
-    // The script is computed only after the read check passes (AC-006-33).
+    // State changes are read only after the read check passes, like replies (AC-006-114).
+    let state_changes = match state::fetch_changes(pool, &row.number, viewer).await {
+        Ok(c) => c,
+        Err(e) => return unavailable(e),
+    };
+    let changes: Vec<script::Change<'_>> = state_changes.iter().map(state::StateChangeDto::change).collect();
+    // The script is computed only after the read check passes (AC-006-33), and stops at the cutoff (AC-006-117).
     let s = script::script(&row.number, &row.priority, row.created_epoch);
-    let events = script::due_events(&s, row.now_epoch)
+    let events = script::due_events_until(&s, row.now_epoch, &changes)
         .map(|e| EventDto { step: e.step, kind: e.kind, at: script::iso_utc(e.at), text: e.text.clone() })
         .collect();
-    let sla = script::sla_at(&s, row.now_epoch);
     let state = script::effective_state(&row.state, &s, row.now_epoch).to_owned();
+    let sla = script::sla_with_changes(&s, &changes, row.now_epoch, &state);
+    drop(changes);
+    let (actor, state_targets) =
+        state::actor_and_targets(viewer, &row.author_subject, &row.moderation_status, &row.ticket_type, &state);
+    // Assignment changes are read only after the read check passes, like state changes (AC-006-133).
+    let assignment_changes = match assign::fetch_changes(pool, &row.number, viewer).await {
+        Ok(c) => c,
+        Err(e) => return unavailable(e),
+    };
+    let assignment_id = latest_assignment_id(&assignment_changes);
+    let assign_targets =
+        assign::targets_for(viewer, &row.author_subject, &row.moderation_status, row.assignee_subject.as_deref());
+    let (assignee, assignee_name) = assignee_view(viewer, row.assignee_subject.as_deref(), row.assignee_name);
     // Deleted text is blanked here too, so it's masked from day 30 even before the purge runs (AC-009-37).
     let deleted = row.content_deleted;
     let blank = |t: String| if deleted { String::new() } else { t };
@@ -444,6 +510,7 @@ async fn get_ticket(
             is_public: row.is_public,
             content_deleted: deleted,
             appeal,
+            moderator_edit,
             created_at: row.created_at,
             author_name: shows_author_name(viewer, &row.author_subject).then_some(row.author_name),
             replies,
@@ -454,10 +521,24 @@ async fn get_ticket(
                 target_seconds: sla.target_seconds,
                 elapsed_seconds: sla.elapsed_seconds,
                 paused_note: sla.paused_note,
+                stopped: sla.stopped,
             },
+            state_actor: actor.map(state::Capacity::as_str),
+            state_targets,
+            state_changes,
+            assignee,
+            assignee_name,
+            assignment_id,
+            assign_targets,
+            assignment_changes,
         })
         .into_response(),
     )
+}
+
+/// The `id` of the latest change in a list ordered by time, then `id` (AC-006-133).
+fn latest_assignment_id(changes: &[assign::AssignmentChangeDto]) -> Option<i64> {
+    changes.last().map(|c| c.id)
 }
 
 /// Fills `appeal` on the viewer's own replies and returns the ticket's, when the viewer wrote it (AC-009-48).
@@ -471,7 +552,7 @@ async fn author_appeals(
     let Some(user) = viewer else { return Ok(None) };
     let own: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND {} \
-           AND (r.moderation_status = 'rejected' \
+           AND (r.moderation_status = 'rejected' OR r.moderator_edited_at IS NOT NULL \
                 OR EXISTS (SELECT 1 FROM moderation_appeal a WHERE a.item_kind = 'reply' AND a.reply_id = r.id))",
         is_author_sql("r.author_subject", "$2")
     ))
@@ -521,6 +602,49 @@ pub struct ListQuery {
     pub mine: bool,
     /// `visibility`: only public or only non-public tickets, within the scope (AC-006-85).
     pub visibility: Option<Visibility>,
+    /// `sort`: the order of the rows only, never which rows (AC-006-105, AC-006-106).
+    pub sort: Sort,
+    /// `type`: only tickets of this type, a slug from `TYPES`, never the request's text (AC-006-127).
+    pub ticket_type: Option<&'static str>,
+    /// `priority`: only tickets of this priority, from `PRIORITIES`, never the request's text (AC-006-127).
+    pub priority: Option<&'static str>,
+    /// `assignee`: only the caller's tickets, or only unassigned ones, within the scope (AC-006-136).
+    pub assignee: Option<AssigneeFilter>,
+}
+
+/// The queue's `assignee` filter (AC-006-136). Each maps to a fixed clause; `me` binds only the session's subject.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssigneeFilter {
+    Me,
+    Unassigned,
+}
+
+/// The repeated-parameter message (AC-006-136).
+pub const REPEATED: &str =
+    "Send each of tab, q, page, mine, visibility, sort, type, priority and assignee at most once.";
+
+/// The `ticket.priority` `CHECK`'s values (AC-006-127).
+pub const PRIORITIES: [&str; 4] = ["P1", "P2", "P3", "P4"];
+
+/// The queue's order (AC-006-105). Each value maps to a fixed `ORDER BY` constant, so the request's text never
+/// reaches the SQL. Every order ends with the unique `number`, so paging never repeats or skips a ticket.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Newest,
+    Oldest,
+    Priority,
+}
+
+impl Sort {
+    /// The `ORDER BY` clause for this order. `priority` is `P1` to `P4` by its `CHECK`, so `ASC` is `P1` first.
+    pub fn order_by(self) -> &'static str {
+        match self {
+            Self::Newest => "created_at DESC, number DESC",
+            Self::Oldest => "created_at ASC, number ASC",
+            Self::Priority => "priority ASC, created_at DESC, number DESC",
+        }
+    }
 }
 
 /// The queue's `visibility` filter (AC-006-85). It only narrows the scope `scope_for` chose.
@@ -539,9 +663,10 @@ impl Visibility {
     }
 }
 
-/// Parses `tab`, `q`, `page`, `mine` and `visibility`. A repeated or invalid value is an error. Other parameters are ignored.
+/// Parses `tab`, `q`, `page`, `mine`, `visibility`, `sort`, `type`, `priority` and `assignee`. A repeated or invalid value is an error. Other parameters are ignored.
 pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'static str> {
-    let (mut tab, mut q, mut page, mut mine, mut visibility) = (None, None, None, None, None);
+    let (mut tab, mut q, mut page, mut mine, mut visibility, mut sort) = (None, None, None, None, None, None);
+    let (mut ticket_type, mut priority, mut assignee) = (None, None, None);
     for (key, value) in pairs {
         let slot = match key.as_str() {
             "tab" => &mut tab,
@@ -549,10 +674,14 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
             "page" => &mut page,
             "mine" => &mut mine,
             "visibility" => &mut visibility,
+            "sort" => &mut sort,
+            "type" => &mut ticket_type,
+            "priority" => &mut priority,
+            "assignee" => &mut assignee,
             _ => continue,
         };
         if slot.replace(value).is_some() {
-            return Err("Send each of tab, q, page, mine and visibility at most once.");
+            return Err(REPEATED);
         }
     }
     let tab = match tab.as_deref() {
@@ -592,7 +721,36 @@ pub fn parse_list_query(pairs: Vec<(String, String)>) -> Result<ListQuery, &'sta
         Some("private") => Some(Visibility::Private),
         Some(_) => return Err("Set visibility to public or private, or leave it out."),
     };
-    Ok(ListQuery { tab, q, page, mine, visibility })
+    let sort = match sort.as_deref() {
+        None | Some("newest") => Sort::Newest,
+        Some("oldest") => Sort::Oldest,
+        Some("priority") => Sort::Priority,
+        Some(_) => return Err("Sort by newest, oldest or priority, or leave it out."),
+    };
+    // The API's own `&'static str`: the request's text only picks the entry (AC-006-127).
+    let ticket_type = match ticket_type {
+        None => None,
+        Some(t) => Some(
+            TYPES
+                .iter()
+                .map(|(slug, _)| *slug)
+                .find(|slug| *slug == t)
+                .ok_or("Set type to incident, request, problem or change, or leave it out.")?,
+        ),
+    };
+    let priority = match priority {
+        None => None,
+        Some(p) => {
+            Some(PRIORITIES.into_iter().find(|v| *v == p).ok_or("Set priority to P1, P2, P3 or P4, or leave it out.")?)
+        }
+    };
+    let assignee = match assignee.as_deref() {
+        None => None,
+        Some("me") => Some(AssigneeFilter::Me),
+        Some("none") => Some(AssigneeFilter::Unassigned),
+        Some(_) => return Err("Set assignee to me or none, or leave it out."),
+    };
+    Ok(ListQuery { tab, q, page, mine, visibility, sort, ticket_type, priority, assignee })
 }
 
 /// `q` as an `ILIKE … ESCAPE '\'` substring pattern, with `%`, `_` and `\` matched literally (AC-006-13).
@@ -660,21 +818,31 @@ pub fn scope_for(user: Option<&CurrentUser>, mine: bool) -> Scope<'_> {
 /// `is_author_sql`, so a `system:` row is never the reader's own, AC-003-46), `$3` whether published tickets are in
 /// scope too, `$4` whether public ones are, `$5` the `ILIKE` pattern (`NULL` = no filter), `$6` the visibility
 /// (`NULL`, `public` or `private`, cast to `text` at every use), ANDed after the scope so it only narrows it
-/// (AC-006-85). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
-fn list_where() -> String {
+/// (AC-006-85). `$7` is the type and `$8` the priority (`NULL` = any, cast to `text` at every use), ANDed the
+/// same way so they only narrow (AC-006-128). `$9` is the caller's subject for `assignee=me` (`NULL` otherwise,
+/// cast to `text` at every use); `assignee` adds a fixed clause, ANDed after the scope so it only narrows
+/// (AC-006-136). Every value is bound, and the scope is applied here, never after fetching (AC-006-14, AC-006-40).
+pub fn list_where(assignee: Option<AssigneeFilter>) -> String {
+    let assignee = match assignee {
+        None => "",
+        Some(AssigneeFilter::Me) => " AND assignee_subject = $9::text",
+        Some(AssigneeFilter::Unassigned) => " AND assignee_subject IS NULL",
+    };
     format!(
         "($1::bool OR {own} OR ($3::bool AND moderation_status = 'published') \
         OR ($4::bool AND is_public)) \
      AND ($5::text IS NULL OR number ILIKE $5 ESCAPE '\\' \
           OR (summary ILIKE $5 ESCAPE '\\' AND NOT {deleted})) \
-     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public))",
+     AND ($6::text IS NULL OR ($6::text = 'public' AND is_public) OR ($6::text = 'private' AND NOT is_public)) \
+     AND ($7::text IS NULL OR type = $7::text) \
+     AND ($8::text IS NULL OR priority = $8::text){assignee}",
         own = is_author_sql("author_subject", "$2::text"),
         deleted = retention::content_deleted_sql("moderation_status", true)
     )
 }
 
-/// `$7` is the tab. `resolved` and `rejected` states are the Resolved tab.
-const TAB_WHERE: &str = "($7 = 'all' OR ($7 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
+/// `$10` is the tab. `resolved` and `rejected` states are the Resolved tab.
+const TAB_WHERE: &str = "($10 = 'all' OR ($10 = 'resolved') = (state IN ('resolved', 'resolved_disputed', 'rejected')))";
 
 #[derive(sqlx::FromRow)]
 struct QueueRow {
@@ -690,6 +858,8 @@ struct QueueRow {
     content_deleted: bool,
     is_public: bool,
     moderation_status: String,
+    assignee_subject: Option<String>,
+    assignee_name: Option<String>,
     created_at: String,
     created_epoch: i64,
     now_epoch: i64,
@@ -700,7 +870,7 @@ struct QueueRow {
 fn queue_columns() -> String {
     format!(
         "SELECT number, type, summary, affected_name, affected_role, affected_tenure_years, \
-        priority, state, {} AS content_deleted, is_public, moderation_status, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+        priority, state, {} AS content_deleted, is_public, moderation_status, assignee_subject, assignee_name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
         floor(extract(epoch FROM created_at))::bigint AS created_epoch, \
         floor(extract(epoch FROM now()))::bigint AS now_epoch",
         retention::content_deleted_sql("moderation_status", true)
@@ -726,6 +896,10 @@ struct QueueItem {
     /// The moderation status, as Ticket Detail's `moderation` (AC-006-93), from the same row. The scope only lists
     /// rows whose status the reader may already read, so it tells them nothing new (AC-006-94).
     moderation: String,
+    /// `"you"`, `"agent"` or `null`, as Ticket Detail's `assignee` for the same reader (AC-006-141).
+    assignee: Option<&'static str>,
+    /// The assignee's name where Ticket Detail shows it, else `null` (AC-006-141). No subject is ever sent.
+    assignee_name: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -761,6 +935,11 @@ async fn list_tickets(
     if user.is_none() && asks_mine {
         return error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in to see your tickets.");
     }
+    // `assignee=me` needs a session, checked right after `mine` (AC-006-136); `assignee=none` applies signed out.
+    let asks_me = query.as_ref().is_ok_and(|Query(pairs)| pairs.iter().any(|(k, v)| k == "assignee" && v == "me"));
+    if user.is_none() && asks_me {
+        return error(StatusCode::UNAUTHORIZED, "You're not signed in. Sign in to see your tickets.");
+    }
     let parsed = match query {
         Ok(Query(pairs)) => parse_list_query(pairs),
         Err(_) => Err("Check the tab, filter and page, and try again."),
@@ -772,13 +951,21 @@ async fn list_tickets(
     let Ok(pool) = auth.pool() else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "Tickets aren't available right now.");
     };
-    match fetch_queue(pool, scope_for(user.as_ref(), query.mine), &query).await {
+    match fetch_queue(pool, scope_for(user.as_ref(), query.mine), user.as_ref(), &query).await {
         Ok(page) => no_store(Json(page).into_response()),
         Err(e) => unavailable(e),
     }
 }
 
-async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Result<QueuePage, sqlx::Error> {
+async fn fetch_queue(
+    pool: &PgPool,
+    scope: Scope<'_>,
+    viewer: Option<&CurrentUser>,
+    query: &ListQuery,
+) -> Result<QueuePage, sqlx::Error> {
+    let me = viewer.map(|u| u.subject.as_str());
+    // Only the session's own subject, and only for `assignee=me` (AC-006-136).
+    let assignee_bind = me.filter(|_| query.assignee == Some(AssigneeFilter::Me));
     let pattern = query.q.as_deref().map(like_pattern);
     let (all, author, published_too, public_too) = scope.binds();
     let visibility = query.visibility.map(Visibility::as_str);
@@ -788,7 +975,7 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
                 count(*) FILTER (WHERE state IN ('resolved', 'resolved_disputed', 'rejected')) AS resolved, \
                 count(*) AS all \
          FROM ticket WHERE {}",
-        list_where()
+        list_where(query.assignee)
     ))
     .bind(all)
     .bind(author)
@@ -796,6 +983,9 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(public_too)
     .bind(&pattern)
     .bind(visibility)
+    .bind(query.ticket_type)
+    .bind(query.priority)
+    .bind(assignee_bind)
     .fetch_one(pool)
     .await?;
     let total = match query.tab {
@@ -807,9 +997,11 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "{} \
          FROM ticket WHERE {} AND {TAB_WHERE} \
-         ORDER BY created_at DESC, number DESC LIMIT $8 OFFSET $9",
+         ORDER BY {} LIMIT $11 OFFSET $12",
         queue_columns(),
-        list_where()
+        list_where(query.assignee),
+        // A fixed constant chosen by the parsed enum, never the request's text (AC-006-105).
+        query.sort.order_by()
     ))
     .bind(all)
     .bind(author)
@@ -817,6 +1009,9 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .bind(public_too)
     .bind(&pattern)
     .bind(visibility)
+    .bind(query.ticket_type)
+    .bind(query.priority)
+    .bind(assignee_bind)
     .bind(query.tab.as_str())
     .bind(PAGE_SIZE)
     .bind(offset)
@@ -824,7 +1019,9 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
     .await?;
     let tickets = rows
         .into_iter()
-        .map(|r| QueueItem {
+        .map(|r| {
+            let (assignee, assignee_name) = assignee_view(viewer, r.assignee_subject.as_deref(), r.assignee_name);
+            QueueItem {
             // The scripted state (AC-006-34). Tabs, counts and `q` still filter on the stored column.
             state: script::effective_state(&r.state, &script::script(&r.number, &r.priority, r.created_epoch), r.now_epoch)
                 .to_owned(),
@@ -841,7 +1038,9 @@ async fn fetch_queue(pool: &PgPool, scope: Scope<'_>, query: &ListQuery) -> Resu
             moderation: r.moderation_status,
             priority: r.priority,
             created_at: r.created_at,
-        })
+            assignee,
+            assignee_name,
+        }})
         .collect();
     Ok(QueuePage { tickets, total, page: query.page, page_size: PAGE_SIZE, counts })
 }
@@ -852,10 +1051,17 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/tickets/{number}", get(get_ticket))
         .route("/api/tickets/{number}/replies", post(replies::create_reply))
         .route("/api/tickets/{number}/notes", post(replies::create_note))
+        .route("/api/tickets/{number}/state", post(state::change_state))
+        .route("/api/tickets/{number}/assignee", post(assign::change_assignee))
+        // A persona's public filings and replies (SPEC-008, AC-008-16). It reads tickets, so it lives here.
+        .route("/api/bots/{handle}/activity", get(activity::bot_activity))
         .with_state(auth)
 }
 
-mod replies;
+mod activity;
+pub mod assign;
+pub(crate) mod replies;
+pub mod state;
 pub mod demo;
 pub mod script;
 pub mod generator;

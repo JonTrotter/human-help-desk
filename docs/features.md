@@ -32,7 +32,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-026](#chg-026-rejected-text-retention) | Rejected text retention: delete rejected and taken-down text after 30 days | SPEC-009, AC-009-31 to AC-009-39; SPEC-011, AC-011-5 and AC-011-7 (modified) | Shipped |
 | [CHG-027](#chg-027-moderation-appeals) | Moderation appeals: an author can appeal a rejection or take down once | SPEC-009, AC-009-40 to AC-009-55; SPEC-011, AC-011-5 to AC-011-7 (modified) | Shipped |
 | [CHG-028](#chg-028-real-moderation-classifier) | The real Spicy box classifier: Jev with the OpenAI Moderation backstop | SPEC-009, AC-009-56 to AC-009-70; SPEC-010, AC-010-4 and AC-010-13 (modified); SPEC-011, AC-011-5 to AC-011-7 (modified); plus modified ACs (see the section) | Shipped |
-| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Specced |
+| [CHG-029](#chg-029-real-chat-backend) | The real chat backend: OpenRouter with a screened gpt-oss-120b | SPEC-010, AC-010-25 to AC-010-43; SPEC-011, AC-011-5 and AC-011-6 (modified); plus modified ACs (see the section) | Shipped |
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
@@ -47,10 +47,37 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-043](#chg-043-full-text-search-on-the-knowledge-base-list) | Full-text search on the Knowledge Base list: every word of `q`, stemmed, across the whole article, best match first | SPEC-001, AC-001-69 to AC-001-71, and AC-001-1, -3 and -19 (modified) | Shipped |
 | [CHG-044](#chg-044-internal-notes-on-tickets) | Internal notes on tickets: Agents add notes the requester doesn't see, moderated like replies and never public | SPEC-006, AC-006-97 to AC-006-104, and AC-006-20, -23, -24, -26 and -46 (modified); SPEC-009, AC-009-11, -15, -26 to -29 and -46 (modified); SPEC-003, AC-003-41 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-045](#chg-045-this-fixed-it-on-knowledge-base-matches) | "This fixed it" on Knowledge Base matches: a press counts as a yes for the article and closes Submit a Ticket without filing, with the draft kept | SPEC-001, AC-001-72 to AC-001-75, and AC-001-28 and -61 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-046](#chg-046-a-sort-menu-on-the-ticket-queue) | A sort menu on the Ticket Queue: Newest first, Oldest first or Highest priority, signed in and out, kept in the URL | SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, -13, -15, -16 and -85 (modified) | Shipped |
+| [CHG-047](#chg-047-agent-access-for-admins) | Agent access for Admins: an Admin turns Agent off for an account that misuses it (it stays a User and can't choose Agent) and back on, with a required reason only Admins see | SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-048](#chg-048-a-state-stepper-on-ticket-detail) | A state stepper on Ticket Detail: New, Triaged, In Progress, the waiting step and Resolved, with the current step marked, for every reader | SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and -36 (modified) | Shipped |
+| [CHG-049](#chg-049-global-search-with-the-ctrl-k-palette) | Global search with the Ctrl/⌘ K palette: the top bar's search field and a mobile search icon open a palette of pages, tickets, Knowledge Base articles and bots, from the routes each reader already uses | SPEC-002, AC-002-22 to AC-002-27 | Shipped |
+| [CHG-050](#chg-050-state-actions-on-ticket-detail) | State actions on Ticket Detail: Agents move other people's tickets through the states and resolve them (or resolve them allegedly), requesters mark their own resolved or reopen them, and each change shows in Activity | SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33 to -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-051](#chg-051-in-app-notifications) | In-app notifications: a top bar bell with an unread count and a Notifications page, telling requesters when an Agent replies to or changes the state of their ticket, and authors when a Moderator decides on what they wrote | SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-052](#chg-052-wont-do-on-ticket-detail) | "Won't Do" on Ticket Detail: Agents close a ticket without fixing it as "Won't Do · Lovingly", the SLA stops, and the requester or an Agent can reopen it | SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified) | Shipped |
+| [CHG-053](#chg-053-recent-activity-on-bot-profile) | Recent activity on Bot Profile: each persona's newest public tickets and replies, linked to the tickets | SPEC-008, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified) | Shipped |
+| [CHG-054](#chg-054-type-and-priority-filters-on-the-ticket-queue) | Type and Priority filters on the Ticket Queue: two menus, signed in and out, that narrow the list and its counts to one type or one priority, kept in the URL | SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified) | Shipped |
+| [CHG-055](#chg-055-a-theme-toggle-in-the-top-bar) | A theme toggle in the top bar: "Dark theme" overrides the system setting, remembered on the device, in the top bar from 1280 px and in the nav drawer below | SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified) | Shipped |
+| [CHG-056](#chg-056-agents-assign-tickets-to-themselves) | Self-assignment: an Agent assigns a ticket to themself, takes it over or unassigns it from Details, and filters the queue by Assignee | SPEC-006, AC-006-132 to AC-006-140 (and modified criteria); SPEC-003, AC-003-41, -45, -46; SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-057](#chg-057-the-account-menu-and-a-settings-page) | The account menu and a Settings page: an initials avatar in the top bar opens the name, role, "Your account", "Settings" and "Sign out"; Settings chooses the theme ("Match my device", Light or Dark) and links to the account type | SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified) | Shipped |
+| [CHG-058](#chg-058-notifications-for-the-assignee) | Notifications for the assignee: an Agent hears when the requester or another Agent replies to or changes the state of a ticket assigned to them, and when another Agent takes it over | SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-059](#chg-059-the-assignee-in-queue-rows-and-cards) | The assignee in queue rows and cards: an "Assignee" column (cards: an "Assignee:" line) reading "You", the name (Moderators and Admins), "An Agent" or "Unassigned", for every reader, as on Ticket Detail | SPEC-006, AC-006-141 to AC-006-143, and AC-006-12, -15, -87 and -136 (modified) | Shipped |
+| [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Shipped |
+| [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Shipped |
+| [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Shipped |
+| [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
+| [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Shipped |
+| [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
+| [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
+| [CHG-067](#chg-067-knowledge-base-matches-in-the-chat) | Knowledge Base matches in the chat: under the latest agent reply, "Ask an Agent" shows up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message; nothing new is stored or sent anywhere | SPEC-010, AC-010-49 to AC-010-52, and AC-010-7, -10, -16 and -21 (modified) | Shipped |
+| [CHG-068](#chg-068-actions-in-the-search-palette) | Actions in the search palette: an "Actions" group after "Pages" runs "Ask an Agent" (the chat panel, from every page at every width) and "Switch to dark theme" or "Switch to light theme" (the toggle's switch); no request and no new stored value | SPEC-002, AC-002-53 to AC-002-56, and AC-002-23 to AC-002-26 (modified); SPEC-010, AC-010-18 (modified) | Shipped |
+| [CHG-069](#chg-069-the-knowledge-base-full-text-index) | The Knowledge Base full-text index: stored `match_doc` and `search_doc` documents with partial `GIN` indexes and a trigram index on title and summary, so Submit a Ticket's matches, the chat's matches and `/kb` search read an index instead of building every article's document per request; same results, same order | SPEC-001, AC-001-76 to AC-001-78, and AC-001-60 and AC-001-69 (modified) | Shipped |
+| [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Shipped |
+| [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
+| [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy; the build waits for PR #203 | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
-Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area and footer in `components/app/AppShell.tsx` (the footer is `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
+Shared pieces that most features touch: the router in `main.rs`, the routes in `App.tsx`, the nav, account area, search palette, notifications bell and footer in `components/app/AppShell.tsx` (the nav items are `nav-items.ts`, the palette `SearchPalette.tsx`, the bell `NotificationBell.tsx` and the footer `SiteFooter.tsx`), and the axe matrix in `apps/web/e2e/a11y.spec.ts`.
 
 ## CHG-001: Knowledge Base list
 
@@ -223,6 +250,7 @@ Shipped.
 - **API:** `/api`, `/api/` and `/api/{*rest}` (any method) that match no API route return a JSON `404` with `no-store` instead of `index.html` (`api_not_found` in `main.rs`). Known routes keep their `405` for a wrong method.
 - **Frontend:** `pages/NotFoundPage.tsx` on a `path="*"` route in `App.tsx`. `App.tsx` keeps a `ROUTES` table, and the current nav item comes from the matched route (`matchRoutes`), not a path prefix. `NAV` in `components/app/AppShell.tsx` dropped Bot Directory and Built by Bots until their pages ship. CHG-018 added Bot Directory back, after Status.
 - **Data:** none
+- **Since CHG-064:** the server answers an unknown page path with `index.html` and `404` (not `200`); see [CHG-064](#chg-064-a-real-404-for-unknown-pages).
 - **Tests:** `pages/NotFoundPage.test.tsx` (AC-002-8), `components/app/AppShell.test.tsx` (AC-002-9), the `ac_002_10_*` tests in `main.rs` (AC-002-10). E2E: `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-002-12).
 - **Decisions:** Q132, Q208 (hide nav items for unbuilt pages), Q209 (the Not Found page), Q210 (JSON `404` for unknown `/api` paths)
 
@@ -246,6 +274,7 @@ Shipped.
 - **Data:** none in the database. The 9 personas are static content in `lib/bot-personas.ts`.
 - **Tests:** `lib/bot-personas.test.ts` (AC-008-1, AC-008-2, plus the helpers for AC-008-5, AC-008-6 and AC-008-12), `pages/BotDirectoryPage.test.tsx` (AC-008-3 to AC-008-8, AC-008-13), `pages/BotProfilePage.test.tsx` (AC-008-9 to AC-008-13), `components/app/AppShell.test.tsx` (AC-002-9, AC-008-13). E2E: `e2e/bots.spec.ts` (AC-008-14), `e2e/not-found.spec.ts` (AC-002-11), and `e2e/a11y.spec.ts` (AC-008-15).
 - **Decisions:** Q23, Q29, Q119, Q120, Q147 (placeholder names), Q208, Q217 (this feature next), Q218 (static persona module), Q219 (SPEC-008), Q220 (card and filters), Q221 (the profile and what it leaves out), Q222 (no real accounts yet)
+- **Later:** the profile's "Recent activity" and its route shipped in [CHG-053](#chg-053-recent-activity-on-bot-profile).
 
 ## CHG-019: Moderation pipeline and the Spicy box
 
@@ -489,7 +518,7 @@ Shipped. While a signed-in bot who can file writes a ticket, "From the Knowledge
 - **API:** `POST /api/kb/matches` (`{ "text" }`, no session, `200` with `{ "articles" }`, at most 3 items with the list fields, `no-store`; `415`, `413` over 2 KiB, `400` for any other shape or text outside 1 to 120 characters)
 - **Backend:** `kb.rs` (`match_terms`, `MATCH_*` constants, `KbRepository::matching_articles` for `PgKbRepository` and `InMemoryKbRepository`, `match_text`, `match_articles`, the route in `router`)
 - **Frontend:** `pages/ticket/KbMatches.tsx`, rendered after `SuggestedFixes` by `pages/NewTicketPage.tsx`; `fetchMatches` and `MATCH_MIN_CHARS` in `lib/kb-api.ts`; category names from `KB_CATEGORIES` in `lib/kb-editor-api.ts`; one Privacy Policy sentence in `lib/legal-content.ts`
-- **Data:** none new; nothing about a match is stored, logged or counted as a view
+- **Data:** none new; nothing about a match is stored, logged or counted as a view. Since CHG-069 the document is stored and indexed (`match_doc`, `kb_article_match_doc`)
 - **Tests:** `kb.rs` (`tests::matches`: `match_terms` units, the checks and shape over HTTP, no terms without a query; `tests::postgres`: coffee first, stemming, weights, ties, operator characters, the 12-term cap, not a view, published only, the log capture), `kb/editor/tests/mod.rs` (`ac_001_60_matches_only_published_live_content`, `ac_001_46_matches_keep_reading_live_content`), `pages/ticket/KbMatches.test.tsx`, `NewTicketPage.test.tsx`, `lib/legal-content.test.ts`. E2E: `e2e/kb-matches.spec.ts` and `e2e/a11y.spec.ts` (AC-001-62).
 - **Decisions:** Q229, Q266, Q418, Q424, Q428, Q438 (this change next), Q439 (the route), Q440 (the section), Q441 (the Privacy Policy), Q442 (what's left out)
 
@@ -538,7 +567,7 @@ Shipped. The `/kb` search (and Home's hero search, which lands on `/kb?q=`) now 
 - **API:** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; its query matches every `match_terms` term through `websearch_to_tsquery('english', …)` over title (A), summary (B), symptoms (C) and `concat_ws` of applies to, cause, resolution and note (D), or the old title-or-summary `ILIKE` substring, and orders full-text matches first by `ts_rank`, then views, then id. A query with no lexemes (no terms, or only stop words) is `NULL`, so only the substring applies.
 - **Backend:** `PgKbRepository::articles` (`SEARCH_SQL` with full-text terms; `LIST_SQL`, with no full-text document or `ts_rank`, when there are none, #109) and `InMemoryKbRepository::articles` (prefix stand-in, title hits weigh 2, summary 1) in `apps/api/src/kb.rs`, reusing `match_terms` and `like_contains`; the `KbRepository::articles` doc comment
 - **Frontend:** none; `/kb` and Home's search already show the API's order
-- **Data:** none new; no index (the `GIN` expression index waits for about 1,000 articles, issue #109)
+- **Data:** none new here; the full-text document is stored and indexed since CHG-069 (`search_doc`, `kb_article_search_doc`, `kb_article_title_summary_trgm`)
 - **Tests:** `apps/api/src/kb.rs`: `postgres::ac_001_69_*` (body sections, stemming and word order, every term, substring, short and stop words, category, operators, 12 terms, live content only, not a view, never logged), `in_memory::ac_001_69_in_memory_search_matches_word_prefixes`, `postgres::ac_001_70_*` (weights, full text before substring, ties, no `q`), and `ac_001_19_contract_search` in both modules. E2E: `apps/web/e2e/kb.spec.ts` (`AC-001-71 a word from an article's body finds it on /kb`).
 - **Decisions:** Q150, Q439, Q442, Q458 (this change next), Q459 (which articles match), Q460 (the order), Q461 (tests and no index), Q462 (what's left out)
 
@@ -567,6 +596,325 @@ Shipped. Each match in "From the Knowledge Base" on Submit a Ticket has "This fi
 - **Tests:** `apps/web/src/pages/ticket/KbMatches.test.tsx` (AC-001-72, AC-001-73), `pages/NewTicketPage.test.tsx` (AC-001-74), `pages/KbArticlePage.test.tsx` (AC-001-28), `lib/kb-feedback.test.ts` (AC-001-73), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/kb-matches.spec.ts` (AC-001-75)
 - **Decisions:** Q116, Q182, Q266, Q439 to Q442, Q458, Q470 (this change next), Q471 (what a press records), Q472 (the panel), Q473 (tests and the Privacy Policy), Q474 (what's left out)
 
+## CHG-046: A sort menu on the Ticket Queue
+
+Shipped. A "Sort" menu (a native `select`) on `/tickets`, signed in and out, after the Show menu and before the filter: "Newest first" (the default, kept out of the URL), "Oldest first" (`sort=oldest`) or "Highest priority" (`sort=priority`). Tabs, pagination, "Load more", the filter and the Show menu keep it. No gated path, no migration, no new route and no new field.
+
+- **Spec:** SPEC-006, AC-006-105 to AC-006-108, and AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85 (modified)
+- **Change:** `changes/archive/CHG-046-queue-sort-menu/`
+- **API:** `GET /api/tickets` accepts `sort=newest|oldest|priority` (default `newest`); any other value is `400` "Sort by newest, oldest or priority, or leave it out.", and a repeated parameter is `400` "Send each of tab, q, page, mine, visibility and sort at most once." The `ORDER BY` is a fixed clause per `Sort` value, never the request's text; rows across pages, `total` and counts don't change.
+- **Backend:** `apps/api/src/tickets.rs` (`ListQuery.sort`, the `Sort` enum and `Sort::order_by`, `parse_list_query`, the rows query in `fetch_queue`)
+- **Frontend:** `apps/web/src/pages/TicketQueuePage.tsx` (the Sort `select`, `setSort`, `readParams` falls back to `newest`, `queueHref` writes `sort`, the mobile view key includes it), `lib/tickets-api.ts` (`QUEUE_SORTS`, `QueueSort`, `fetchTicketQueue` sends `sort` unless newest)
+- **Data:** none; newest and oldest use the existing `created_at` indexes, priority sorts the scope's rows before `LIMIT`
+- **Tests:** `apps/api/src/tickets/tests/mod.rs` (`ac_006_105_sort_accepts_only_newest_oldest_or_priority_once`, `ac_006_105_order_by_is_a_fixed_clause_per_sort`), `tickets/tests/public.rs` (`ac_006_105_*`, `ac_006_106_*`); `apps/web/src/pages/TicketQueuePage.test.tsx` (AC-006-107), `lib/tickets-api.test.ts` (AC-006-107); E2E: `apps/web/e2e/ticket-queue.spec.ts` (AC-006-108)
+- **Decisions:** Q116, Q191, Q229, Q290, Q430, Q433, Q437, Q475 (this change next), Q476 (the orders and the API), Q477 (the menu), Q478 (tests), Q479 (what's left out)
+
+## CHG-047: Agent access for Admins
+
+Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change.
+
+- **Spec:** SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, AC-003-29, AC-003-30, AC-003-33, AC-003-35, AC-003-36, AC-003-39, AC-003-41, AC-003-45 and AC-003-46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-047-admin-agent-access/`
+- **API:** `GET /api/admin/agents` (Admin only; `status=agents|revoked`, `q`, `page`; items carry `account_type.id`, never a subject), `POST /api/admin/agents/revocations` (`{ id, reason }`), `POST /api/admin/agents/restorations` (`{ id }`); `GET /api/me` adds `agentRevoked`; `POST /api/me/account-type` with `employee` is `409` while Agent is turned off
+- **Backend:** `apps/api/src/` `auth/agent_access.rs` (the routes, the list query, `revoke`, `restore`), `auth.rs` (`can_manage_agents`, the session query), `auth/account_type.rs` (`effective_roles` with the revocation), `account/registry.rs`, `account/erase.rs`, `account/export.rs`
+- **Frontend:** `apps/web/src/` `pages/AdminAgentsPage.tsx` (`/admin/agents`), `lib/admin-api.ts`, `components/app/AppShell.tsx` (the "Agent access" nav item for Admins), `pages/AccountTypePage.tsx` (the turned-off state), `lib/auth-api.ts`, `lib/legal-content.ts`
+- **Data:** migration `apps/api/migrations/20261220000001_agent_access.sql`: `account_type.id`, `agent_revocation`, and the append-only `agent_access_change` (90 days)
+- **Tests:** `apps/api/src/` `auth/tests/agent_access.rs` (`ac_003_55_*` to `ac_003_59_*`), `auth/tests/mod.rs` (`ac_003_56_*`), `auth/tests/account.rs` (AC-003-39, -41, -45, -46), `pages/AdminAgentsPage.test.tsx`, `lib/admin-api.test.ts`, `AppShell.test.tsx`, `pages/AccountTypePage.test.tsx`, `lib/legal-content.test.ts`; E2E: `e2e/admin-agents.spec.ts` (AC-003-63)
+- **Decisions:** Q89, Q229, Q266, Q319, Q355, Q364, Q371 to Q376, Q378, Q379, Q382, Q388, Q480 (this change next), Q481 (what an Admin can do), Q482 (storage and the reason), Q483 (finding an account), Q484 (the page and tests), Q485 (what's left out)
+
+## CHG-048: A state stepper on Ticket Detail
+
+Shipped. A "Ticket progress" list on Ticket Detail, after the badges and the moderation note and before the SLA meter: New, Triaged, In Progress (or Reopened Anyway), the waiting step (Awaiting Human Feelings, or the current waiting state's label) and Resolved (or Resolved (Allegedly)), with completed, current and not-started markers. A row from 1024 px, a vertical stack below. It's drawn from `state` alone, with no times, for every reader of the ticket; `rejected` and unknown states get no stepper. No gated path, no API change, no migration.
+
+- **Spec:** SPEC-006, AC-006-109 to AC-006-111, and AC-006-9 and AC-006-36 (modified)
+- **Change:** `changes/archive/CHG-048-ticket-state-stepper/`
+- **API:** none; the stepper reads the `state` that `GET /api/tickets/:number` already returns (AC-006-34)
+- **Frontend:** `apps/web/src/pages/ticket/StateStepper.tsx` (`StateStepper`, the `ol` "Ticket progress" with markers, connectors and visually hidden statuses), `lib/tickets-api.ts` (`stateSteps`, `StateStep`, `StepStatus`), `pages/TicketPage.tsx` (renders it after `ModerationNote`, before the SLA meter)
+- **Data:** none
+- **Tests:** `apps/web/src/lib/tickets-api.test.ts` (AC-006-109), `pages/ticket/StateStepper.test.tsx` (AC-006-109, AC-006-110), `pages/NewTicketPage.test.tsx` (AC-006-109 signed out, deleted text and `rejected`; AC-006-110 placement and axe); E2E: `apps/web/e2e/ticket-events.spec.ts` (AC-006-111)
+- **Decisions:** Q115, Q116, Q206, Q213, Q214, Q486 (this change next), Q487 (what it shows), Q488 (how it looks), Q489 (tests), Q490 (what's left out)
+
+## CHG-049: Global search with the Ctrl/⌘ K palette
+
+Shipped. The top bar's search field (from 1280px), a search icon (below it) and Ctrl/⌘ K open a "Search" palette of pages, tickets, Knowledge Base articles and bots. Web only: no API, migration or new dependency, and nothing is stored in the browser.
+
+- **Spec:** SPEC-002, AC-002-22 to AC-002-27
+- **Change:** `changes/archive/CHG-049-global-search/`
+- **API:** none new; the palette calls `GET /api/tickets?tab=all&q=&page=1` (AC-006-12, AC-006-39) and `GET /api/kb/articles?q=` (AC-001-69) as they are
+- **Frontend:** `components/app/SearchPalette.tsx` (the "Search" dialog: combobox, grouped listbox, status region, debounce and abort), `components/app/nav-items.ts` (`NAV`, the staff items and `navFor`, moved from `AppShell.tsx`), `lib/site-search.ts` (`searchQuery` on `kb-api.ts`'s `cleanQuery`, the 2-character rule, `matchPages`, `searchTickets`, `searchArticles`, `searchPaths`, `isDesktopWidth`), `components/app/AppShell.tsx` (the trigger button, the mobile icon button, `SearchHost`, the Ctrl/⌘ K listener and focus return)
+- **Data:** none; nothing is stored in the browser either
+- **Tests:** `lib/site-search.test.ts` (AC-002-23, AC-002-26), `components/app/SearchPalette.test.tsx` (AC-002-22 to AC-002-26), `components/app/AppShell.test.tsx` (AC-002-22); E2E: `e2e/global-search.spec.ts` (AC-002-27)
+- **Since CHG-065:** each ticket option's second line shows the number, the queue's priority chip and the state with, signed in, its one badge; see [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options).
+- **Since CHG-068:** an "Actions" group after "Pages" holds "Ask an Agent" and the theme switch; see [CHG-068](#chg-068-actions-in-the-search-palette).
+- **Decisions:** Q208, Q218, Q290, Q492 (this change next), Q493 (what it searches and keeps), Q494 (how it opens and behaves), Q495 (tests), Q496 (what's left out)
+
+## CHG-050: State actions on Ticket Detail
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-112 to AC-006-121, and AC-006-9, -13, -33, -34, -35, -36 and -37 (modified); SPEC-003, AC-003-41, -45 and -46 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-050-staff-state-actions/`
+- **API:** `POST /api/tickets/:number/state` (`{ from, to }`); `GET /api/tickets/:number` adds `stateActor`, `stateTargets`, `stateChanges` and `sla.stopped`
+- **Backend:** `tickets/state.rs` (`state_targets`, the route and its transaction), `auth.rs` (`CurrentUser::can_change_state`), `tickets/script.rs` (the script's cutoff and the SLA with closed spans), `tickets.rs` (the route and `GET`'s fields), `account/export.rs` and `account/erase.rs` (the new rows)
+- **Frontend:** `pages/ticket/StateActions.tsx` (the "State actions" group), `lib/tickets-api.ts` (`changeState`), `pages/TicketPage.tsx`, `pages/ticket/TicketActivity.tsx` (state change entries), `pages/ticket/SlaMeter.tsx` (stopped), `lib/legal-content.ts`
+- **Data:** `apps/api/migrations/20261221000001_ticket_state_change.sql`: `ticket_state_change` and `ticket_state_check`
+- **Tests:** `tickets/state.rs` (AC-006-113), `tickets/script.rs` (AC-006-117), `tickets/tests/state.rs` (AC-006-112, AC-006-114 to AC-006-117), `pages/ticket/StateActions.test.tsx` (AC-006-120), `e2e/ticket-state.spec.ts` (AC-006-121), `auth/tests/mod.rs` (AC-006-112), `auth/tests/account.rs` (AC-003-41, -45, -46); `pages/ticket/StateActions.test.tsx` (AC-006-120), `TicketActivity.test.tsx` (AC-006-118), `SlaMeter.test.tsx` (AC-006-119), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/ticket-state.spec.ts` (AC-006-121)
+- **Decisions:** Q89, Q204, Q115, Q258, Q266, Q371, Q378, Q464, Q481, Q498 (this change next), Q499 (who), Q500 (which transitions), Q501 (no note; how it's recorded and shown), Q502 (script, SLA, reopen, moderation), Q503 (what readers see), Q504 (abuse limits), Q505 (tests), Q506 (what's left out)
+
+## CHG-051: In-app notifications
+
+- **Spec:** SPEC-014 (new), AC-014-1 to AC-014-10; SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-051-notifications/`
+- **API:** `GET /api/notifications` (`items`, `unread`), `GET /api/notifications/count`, `POST /api/notifications/read` (`{ ids }`), `POST /api/notifications/read-all`
+- **Backend:** `apps/api/src/notifications.rs` (the computed `FEED` query, the four routes and `prune_read`, the batched 30-day prune of read marks), `moderation/retention.rs` (`run_and_log` runs `prune_read` hourly, #167), `main.rs` (merges its router), `account/export.rs` (`notificationReads`, a `notIncluded` line), `account/erase.rs` (`notification_read.deleted`), `account/registry.rs` (`notification_read.subject`)
+- **Frontend:** `components/app/NotificationBell.tsx` (the bell and its polling), `components/app/AppShell.tsx` (renders it before the account area), `pages/NotificationsPage.tsx` (`/notifications`), `lib/notifications-api.ts` (client, `NOTIFICATIONS_CHANGED_EVENT`, `bellName`), `App.tsx` (the route, no nav), `lib/legal-content.ts` (Privacy Policy)
+- **Data:** `apps/api/migrations/20261222000001_notification_read.sql`: `notification_read` (`subject`, `item_kind`, `item_id`, `read_at`) and an index on `ticket_reply (author_subject, created_at)`. Notifications themselves aren't stored.
+- **Tests:** `apps/api/src/notifications/tests/mod.rs` (AC-014-1 to AC-014-6), `apps/api/src/auth/tests/account.rs` (AC-003-41, -45); `components/app/NotificationBell.test.tsx` and `AppShell.test.tsx` (AC-014-7), `pages/NotificationsPage.test.tsx` (AC-014-8, AC-014-9), `lib/notifications-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/notifications.spec.ts` (AC-014-10) and `/notifications` in `e2e/a11y.spec.ts`
+- **Decisions:** Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507 to Q515, Q536
+- **Since CHG-058:** the feed also holds the assignee's rows (state changes and published replies by others on a ticket you hold, since your take) and `assignment` items for take-overs; see [CHG-058](#chg-058-notifications-for-the-assignee).
+- **Since CHG-071:** the bell also polls every 5 minutes while the page is hidden, and reports its count to the shell for the title; see [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title).
+
+## CHG-052: "Won't Do" on Ticket Detail
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-122 to AC-006-126, and AC-006-113, -115, -117, -119, -120 and -121 (modified)
+- **Change:** `changes/archive/CHG-052-wont-do/`
+- **API:** no new routes. `POST /api/tickets/:number/state` accepts `rejected` from an Agent on an open ticket, and `reopened` from a `rejected` one; `GET /api/tickets/:number` offers them in `stateTargets`.
+- **Backend:** `tickets/state.rs` (`AGENT_OPEN_TARGETS` ends with `rejected`), `tickets/script.rs` (`is_closed` includes `rejected`)
+- **Frontend:** `lib/tickets-api.ts` (`stateLabel("rejected")` is "Won't Do · Lovingly"), `pages/ticket/SlaMeter.tsx` (a `state` prop and "SLA stopped: ticket closed."), `pages/TicketPage.tsx` (passes `state`)
+- **Data:** none. The `CHECK`s already allow `rejected`.
+- **Tests:** `tickets/state.rs` (AC-006-113, AC-006-122), `tickets/script.rs` (AC-006-123), `tickets/tests/state.rs` (AC-006-122, and AC-006-115's renamed `ac_006_115_new_and_unknown_are_refused`); `lib/tickets-api.test.ts`, `pages/ticket/StateActions.test.tsx` and `pages/ticket/TicketActivity.test.tsx` (AC-006-124), `pages/ticket/SlaMeter.test.tsx` (AC-006-125), `pages/NewTicketPage.test.tsx` (AC-006-109's badge now reads the label); E2E: `e2e/ticket-state.spec.ts` (AC-006-126)
+- **Decisions:** Q115, Q116, Q371, Q481, Q487, Q490, Q499 to Q506, Q508, Q516 (this change next), Q517 (who and from where), Q518 (label, stepper and SLA caption), Q519 (tests), Q520 (what's left out)
+
+## CHG-053: Recent activity on Bot Profile
+
+- **Spec:** `specs/SPEC-008-bot-directory.md`, AC-008-16 to AC-008-21, and AC-008-1, -9 and -12 (modified)
+- **Change:** `changes/archive/CHG-053-bot-recent-activity/`
+- **API:** `GET /api/bots/:handle/activity` (`items`: `kind`, `ticketNumber`, `summary`, `at`; up to 10, newest first; public and published only, the same for every caller; `404` for a malformed handle; `no-store`)
+- **Backend:** `tickets/activity.rs` (`is_handle`, `bot_activity` and its one `LATERAL` query over `system:demo:<handle>` and `system:gen:<handle>`), `tickets.rs` (the `mod` and the `.route` in `tickets::router`; `main.rs` is unchanged)
+- **Frontend:** `pages/BotProfilePage.tsx` (`RecentActivity`, `ActivityRow`, `ActivitySkeleton`; keyed on the handle; `Section` takes `busy` and a ref), `lib/bot-activity-api.ts` (`fetchBotActivity`, `BotActivityItem`). The time uses `isoDateTime` from `lib/tickets-api.ts`.
+- **Data:** `apps/api/migrations/20261223000001_ticket_reply_author_index.sql`: `ticket_reply_author_created_idx` on `ticket_reply (author_subject, created_at)`, `IF NOT EXISTS` (the same index CHG-051 adds). Filings use the existing `ticket_author_created_idx`.
+- **Tests:** `tickets/tests/activity.rs` (AC-008-16 to AC-008-18); `lib/bot-activity-api.test.ts` and `pages/BotProfilePage.test.tsx` (AC-008-19, AC-008-20); E2E: `e2e/bots.spec.ts` (AC-008-21, with axe in both themes)
+- **Decisions:** Q29, Q119, Q147, Q184, Q188, Q218, Q221, Q222, Q244, Q257, Q260, Q290, Q451, Q521 (this change next), Q522 (what it lists and who sees what), Q523 (the section), Q524 (tests), Q525 (what's left out)
+
+## CHG-054: Type and Priority filters on the Ticket Queue
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-127 to AC-006-131, and AC-006-13, -15, -16, -17, -85, -89, -91, -105 and -107 (modified)
+- **Change:** `changes/archive/CHG-054-queue-type-and-priority-filters/`
+- **API:** no new routes. `GET /api/tickets` takes `type` (`incident`, `request`, `problem`, `change`) and `priority` (`P1` to `P4`); each narrows the rows, `total` and counts within the reader's scope. A bad value is `400`.
+- **Backend:** `tickets.rs` (`ListQuery.ticket_type` and `.priority`, `PRIORITIES`, `parse_list_query`, `list_where`'s `$7` and `$8`, `TAB_WHERE`'s `$9`, `fetch_queue`'s binds)
+- **Frontend:** `pages/TicketQueuePage.tsx` (the "Type" and "Priority" menus in the `queue-menus` row above the filter input; `type` and `priority` in the URL; one `update` for the filter and every menu; the filtered empty lines), `lib/tickets-api.ts` (`QUEUE_TYPES` from `TICKET_TYPES`, `QUEUE_PRIORITIES`, `QueueType`, `QueuePriority`, `fetchTicketQueue`)
+- **Data:** none new
+- **Tests:** `tickets/tests/mod.rs` (AC-006-127 parsing and the `::text` casts) and `tickets/tests/public.rs` (AC-006-127, AC-006-128 against Postgres); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-129, AC-006-130); E2E: `e2e/ticket-queue.spec.ts` (AC-006-131)
+- **Decisions:** Q113, Q114, Q116, Q191, Q229, Q290, Q430, Q431, Q433, Q437, Q476, Q477, Q479, Q526 (this change next), Q527 (the filters and the API), Q528 (the menus), Q529 (tests), Q530 (what's left out)
+
+## CHG-055: A theme toggle in the top bar
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-002, AC-002-28 to AC-002-32; SPEC-011, AC-011-5 and AC-011-12 (modified)
+- **Change:** `changes/archive/CHG-055-theme-toggle/`
+- **API:** none
+- **Frontend:** `lib/theme.ts` (`THEME_KEY` `hhd.theme`, `themeInEffect`, `setTheme`, `subscribeTheme`, `useTheme`), `apps/web/public/theme-init.js` (the pre-paint script) loaded by `apps/web/index.html`, `components/app/ThemeToggle.tsx` ("Dark theme", `aria-pressed`; `icon` and `drawer` variants), `components/app/AppShell.tsx` (the `icon` one after `NotificationBell` from 1280 px, the `drawer` one at the foot of `NavDrawer`), `lib/legal-content.ts` (the `cookies` bullet)
+- **Data:** none on the server. The browser keeps `hhd.theme` (`"light"` or `"dark"`) only while it differs from the system setting.
+- **Tests:** `lib/theme.test.ts` (AC-002-28), `lib/theme-init.test.ts` (AC-002-29), `components/app/ThemeToggle.test.tsx` (AC-002-30), `components/app/AppShell.test.tsx` (AC-002-31), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/theme.spec.ts` (AC-002-32, with axe in both themes)
+- **Decisions:** Q108, Q124, Q182, Q208, Q209, Q268, Q451, Q492 to Q496, Q507, Q510, Q531 (this change next), Q532 (the choice and its storage), Q533 (the toggle and where it sits), Q534 (tests), Q535 (what's left out)
+
+## CHG-057: The account menu and a Settings page
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request or table in the API.
+
+- **Spec:** SPEC-003, AC-003-65 to AC-003-68, and AC-003-10, -12, -35, -38 and -63 (modified); SPEC-002, AC-002-28 (modified)
+- **Change:** `changes/archive/CHG-057-account-menu-and-settings/`
+- **API:** none. The menu and `/settings` read only `GET /api/me` (the shell's `useMe`); "Sign out" is `POST /api/auth/logout` as before (AC-003-8).
+- **Route:** `/settings` (SPA only, no nav item)
+- **Frontend:** `components/app/AccountMenu.tsx` (`AccountMenu`: the initials avatar, "Account menu: <name>", a disclosure panel with the name, the role link to `/account-type`, "Your account", "Settings" and "Sign out"; `initials`), `components/app/AppShell.tsx` (`Account` renders `AccountMenu` signed in, "Sign in" signed out), `pages/SettingsPage.tsx` (Theme: "Match my device", "Light", "Dark"; Account type), `App.tsx` (the `/settings` route), `pages/AccountPages.tsx` (exports `SignedIn`), `lib/theme.ts` (`ThemeChoice`, `themeChoice`, `setThemeChoice`, `useThemeChoice`), `pages/AccountTypePage.tsx` (the intro line)
+- **Data:** none on the server. The browser keeps `hhd.theme` as before; a Settings choice of Light or Dark is kept even when it matches the system.
+- **Tests:** `components/app/AccountMenu.test.tsx` (AC-003-65, AC-003-66), `pages/SettingsPage.test.tsx` (AC-003-67), `components/app/AppShell.test.tsx` (AC-003-10, AC-003-65, AC-003-67, and the AC-014-7 and AC-002-31 order checks), `lib/theme.test.ts` (AC-002-28), `pages/AccountTypePage.test.tsx` (AC-003-35), `pages/LegalPage.test.tsx` (AC-011-12); E2E: `e2e/account-menu.spec.ts` (AC-003-68, with axe in both themes) and `e2e/account-menu.ts` (`openAccountMenu`, used by `sign-in`, `account-type`, `admin-agents`, `tickets` and `ticket-replies` specs)
+- **Decisions:** Q119, Q124, Q182, Q208, Q209, Q220, Q371, Q451, Q492 to Q496, Q510, Q531 to Q535, Q544 (this change next), Q545 (the menu), Q546 (Settings and the theme choice), Q547 (tests), Q548 (what's left out)
+
+## CHG-058: Notifications for the assignee
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-014, AC-014-11 to AC-014-16, and AC-014-1, -2, -4, -6, -8 and -9 (modified); SPEC-006, AC-006-134 and -135 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/archive/CHG-058-assignee-notifications/`
+- **API:** no new route. `GET /api/notifications` items carry `assigned` (and `by`, `requester` or `agent`, when it's `true`) and may be of kind `assignment`; `POST /api/notifications/read` accepts `assignment:<id>`
+- **Backend:** `apps/api/src/notifications.rs` (`FEED`'s held-ticket `state` and `reply` parts and the `assignment` part; `Item.assigned`, `Item.by`; `is_item_id`), `tickets/assign.rs` (`write`: a take binds the `assignee_subject` read under the row lock as `from_subject`), `account/erase.rs` (`ticket_assignment_change.from_anonymized`), `account/registry.rs` (`from_subject`, not exported, anonymized), `account/export.rs` (the `notIncluded` line)
+- **Frontend:** `pages/NotificationsPage.tsx` (`Sentence`: the five assignee sentences and "Something happened on <number>."; `iconFor`: `UserMinus` for `assignment`, `Bell` for an unknown kind or `by`; the empty-state line), `lib/notifications-api.ts` (`NotificationItem.assigned`, `by`, the `assignment` kind), `lib/legal-content.ts` (four Privacy Policy statements)
+- **Data:** `apps/api/migrations/20261225000001_assignee_notifications.sql`: `ticket_assignment_change.from_subject` (backfilled from the previous take), the partial index `ticket_assignment_change_from` on `(from_subject, created_at)`, and `notification_read_item_kind_check` widened to `assignment`
+- **Tests:** `apps/api/src/notifications/tests/mod.rs` (AC-014-11 to AC-014-14), `tickets/tests/assign.rs` (AC-006-134 `from_subject`), `auth/tests/account.rs` (AC-003-41, -45); `pages/NotificationsPage.test.tsx` and `lib/notifications-api.test.ts` (AC-014-15), `lib/legal-content.test.ts` (AC-011-5); E2E: `e2e/assignee-notifications.spec.ts` (AC-014-16, with axe in both themes)
+- **Decisions:** Q89, Q154, Q266, Q290, Q371, Q378, Q451, Q485, Q506, Q508, Q509, Q515, Q536, Q537 to Q543, Q549 (this change next), Q550 (which events reach the assignee), Q551 (the feed parts and `from_subject`), Q552 (fields, sentences, export, erasure and the policy), Q553 (tests), Q554 (what's left out)
+
+## CHG-059: The assignee in queue rows and cards
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
+
+- **Spec:** SPEC-006, AC-006-141 to AC-006-143, and AC-006-12, -15, -87 and -136 (modified)
+- **Change:** `changes/archive/CHG-059-queue-assignee-column/`
+- **API:** no new route or parameter. Each `GET /api/tickets` item gains `assignee` (`you`, `agent` or `null`) and `assigneeName` (only for the assignee, Moderators and Admins), exactly as `GET /api/tickets/{number}` gives them to the same reader
+- **Backend:** `apps/api/src/tickets.rs` (`assignee_view`, shared by `get_ticket` and `fetch_queue`; `queue_columns` reads `assignee_subject` and `assignee_name`; `QueueRow`, `QueueItem`; `fetch_queue` takes the caller as `Option<&CurrentUser>`)
+- **Frontend:** `apps/web/src/pages/TicketQueuePage.tsx` (`AssigneeText`; the "Assignee" column after "State" and the cards' "Assignee:" line), `apps/web/src/lib/tickets-api.ts` (`QueueItem.assignee`, `.assigneeName`; `assigneeText` takes a queue item)
+- **Data:** none new; reads `ticket.assignee_subject` and `assignee_name` (CHG-056)
+- **Tests:** `apps/api/src/tickets/tests/queue_assignee.rs` (AC-006-141, unit and Postgres), `tickets/tests/public.rs` (AC-006-87's key list), `tickets/tests/assign.rs` (AC-006-136's "adds no field" assertion); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-142, AC-006-15); E2E: `e2e/queue-assignee.spec.ts` (AC-006-143, with axe in both themes)
+- **Decisions:** Q191, Q258, Q378, Q451, Q539, Q540, Q543, Q554, Q555 (this change next), Q556 (the fields and who gets the name), Q557 (the column and card line), Q558 (tests), Q559 (what's left out)
+
+## CHG-060: "Assigned to you" on Home for Agents
+
+- **Spec:** SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified)
+- **Change:** `changes/archive/CHG-060-home-assigned-tickets/`
+- **API:** none new; Home sends `GET /api/tickets?tab=open&assignee=me&page=1` (AC-006-136) for Agents (`employee`) only
+- **Frontend:** `apps/web/src/pages/home/AssignedTickets.tsx` (the section and its loading, empty, error and `401` states), `apps/web/src/pages/HomePage.tsx` (the `home-tickets` main-column wrapper), `apps/web/src/pages/home/HumanStatus.tsx` (spans the row when the wrapper is empty: `xl:[:empty+&]:col-span-full`)
+- **Data:** none
+- **Tests:** `apps/web/src/pages/home/AssignedTickets.test.tsx` (AC-004-32, AC-004-33), `apps/web/src/pages/HomePage.test.tsx` (AC-004-32 to AC-004-34, and the reworked AC-004-20 to AC-004-23 tests); E2E: `apps/web/e2e/home-assigned.spec.ts` (AC-004-35, with axe in both themes)
+- **Decisions:** Q194, Q199 to Q201, Q371, Q451, Q538 to Q540, Q559, Q560 (this change next), Q561 (what it lists, to whom, and where), Q562 (looks, states and layout), Q563 (tests), Q564 (what's left out)
+
+## CHG-061: The Moderation "Edit" action
+
+- **Spec:** SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified)
+- **Change:** `changes/archive/CHG-061-moderation-edit/`
+- **API:** `POST /api/moderation/items/{kind}/{id}/edit` (tickets and replies; redaction only; 30 an hour per Moderator). `GET /api/moderation/queue` items gain `editable`; `GET /api/tickets/:number` adds `moderatorEdit` to the ticket and each reply, and `appeal` gains `on`; `GET /api/moderation/appeals` items gain `appealOn` and `original.edit`; Take Down closes an open appeal of an edit (the take-down can still be appealed)
+- **Backend:** `apps/api/src/moderation/edits.rs` (`editability`, `is_redaction`, `validate_edit`, the write and rate limit, `item_edits`, `for_viewer`), `apps/api/src/moderation.rs`, `apps/api/src/moderation/appeals.rs` (appeals of edits, restore and keep), `apps/api/src/moderation/retention.rs` (`edit_original_deleted_sql`, the original-text purge), `apps/api/src/tickets.rs`, `apps/api/src/tickets/replies.rs`, `apps/api/src/account/{export,erase,registry}.rs`
+- **Frontend:** `apps/web/src/pages/moderation/EditForm.tsx`, `apps/web/src/pages/ModerationPage.tsx` (the "Edit" button and the announcements), `apps/web/src/pages/moderation/AppealCard.tsx` (the edit view: "Restore Original" and "Keep Edit"), `apps/web/src/pages/ticket/ModeratorEditNote.tsx` (`ModeratorEditNote`, `EditedBadge`, `EditReasonLine`), `apps/web/src/pages/ticket/AppealForm.tsx` ("Appeal This Edit" and the edit lines), `apps/web/src/pages/TicketPage.tsx`, `apps/web/src/pages/ticket/TicketActivity.tsx`, `apps/web/src/pages/NotificationsPage.tsx`, `apps/web/src/lib/moderation-api.ts` (`editItem`, `isRedaction`, `EDIT_REASONS`), `apps/web/src/lib/tickets-api.ts` (`ModeratorEdit`), `apps/web/src/lib/legal-content.ts`
+- **Data:** `moderation_edit`; `moderator_edited_at` on `ticket` and `ticket_reply`; `appeal_open`'s check widened; `moderation_appeal.appeal_on`; `edit_approve`, `appeal_restore` and `appeal_keep` decisions (`apps/api/migrations/20261226000001_moderation_edits.sql`); one appeal per item and kind (`20261226000002_edit_appeal_slot.sql`); the `closed` appeal status (`20261227000002_appeal_closed_status.sql`)
+- **Tests:** `apps/api/src/moderation/edits.rs` unit tests (AC-009-71 to AC-009-73), `apps/api/src/moderation/tests/edits.rs` (AC-009-71 to AC-009-79, AC-009-81, AC-003-41, AC-003-45, AC-014-2), `apps/api/src/moderation/tests/appeals.rs` (the `on` field), `apps/api/src/notifications/tests/mod.rs` (AC-014-2); web `EditForm.test.tsx` and `ModerationPage.test.tsx` (AC-009-81), `ModeratorEditNote.test.tsx`, `NewTicketPage.test.tsx` and `TicketActivity.test.tsx` (AC-009-78), `AppealForm.test.tsx`, `AppealCard.test.tsx` and `ModerationPage.appeals.test.tsx` (AC-009-80), `lib/moderation-api.test.ts` (AC-009-72), `NotificationsPage.test.tsx` (AC-014-8), `lib/legal-content.test.ts` (AC-011-5 to -7); E2E: `apps/web/e2e/moderation-edit.spec.ts` (AC-009-82, with axe in both themes)
+- **Decisions:** Q89, Q90, Q228, Q230, Q262, Q266, Q284, Q312 to Q319, Q378, Q451, Q485, Q560, Q566 (this change next), Q567 (what can be edited, redaction only), Q568 (the original, the record, the rate limit, export and erasure), Q569 (what readers see), Q570 (appeals of edits), Q571 (tests), Q572 (what's left out), Q606 to Q611 and Q641 (Take Down closes an open appeal of an edit, which reopens if the take-down is overturned; one appeal per item and kind)
+
+## CHG-062: Page titles, focus and scroll when the page changes
+
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency.
+
+- **Spec:** SPEC-002, AC-002-33 to AC-002-37
+- **Change:** `changes/archive/CHG-062-page-titles-and-navigation/`
+- **API:** none
+- **Frontend:** `apps/web/src/lib/page-title.ts` (`SITE_NAME`, `ERROR_PAGE_NAME`, `NOT_FOUND_PAGE_NAME`, `KB_NUMBER`, `TICKET_NUMBER`, `documentTitle`, `fixedTitle`, `articleTitle`, `revisionTitle`, `ticketTitle`, `botTitle`), `apps/web/src/App.tsx` (a `title` on each `ROUTES` entry; `AppRoutes` passes `pageName` to the shell, "Page Not Found" when nothing matches; each route's element is keyed by its path, so two routes with the same component remount), `apps/web/src/components/app/AppShell.tsx` (`usePageChange`: `document.title` in a layout effect; on a path change, `scrollTo(0, 0)` on `PUSH`/`REPLACE` without a hash, the `page-announcement` polite region, focus to `main` with `preventScroll` when it was on `<body>`; `main` has `tabIndex={-1}` and `focus:outline-none`), `apps/web/src/pages/ServerErrorPage.tsx` (sets "Something Went Wrong" on mount)
+- **Data:** none; nothing is stored
+- **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-33, AC-002-34), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-33 to AC-002-36), `apps/web/src/pages/ServerErrorPage.test.tsx` (AC-002-34); E2E: `apps/web/e2e/page-changes.spec.ts` (AC-002-37, with axe in both themes). `src/test/setup.ts` stubs jsdom's missing `window.scrollTo` and resets `document.title` after each test
+- **Decisions:** Q108, Q132, Q209, Q277, Q451, Q494, Q573 (this change next), Q574 (what titles say and where they come from), Q575 (focus, scroll and the announcement), Q576 (tests), Q577 (what's left out), Q584 (the build's two calls)
+- **Since CHG-071:** signed in with unread notifications, the title starts with the bell's count ("(3) "); see [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title).
+
+## CHG-063: The "Contacting the human…" loading line
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency. Its build starts only after the CHG-061 build (issue #200) merges: both edit `TicketPage.tsx`, `ModerationPage.tsx` and `NotificationsPage.tsx`. It shares no file with the CHG-062 build.
+
+- **Spec:** SPEC-002, AC-002-38 to AC-002-42
+- **Change:** `changes/CHG-063-loading-line/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/components/app/LoadingLine.tsx` (`LoadingLine`, the two lines, the 1 s and 5 s thresholds, the wait clock keyed by `location.key`); `<LoadingLine />` in the waiting states of `KnowledgeBasePage.tsx`, `KbArticlePage.tsx`, `KbEditorPage.tsx`, `KbRevisionPage.tsx`, `KbComparePage.tsx`, `StatusPage.tsx`, `TicketQueuePage.tsx`, `NewTicketPage.tsx`, `TicketPage.tsx`, `ModerationPage.tsx`, `AdminAgentsPage.tsx`, `NotificationsPage.tsx`, `AccountPages.tsx` (`SignedIn`) and `AccountTypePage.tsx`; a visually hidden `role="status"` line in the Moderation, KB editor, revision and compare waiting states
+- **Data:** none; nothing is stored
+- **Tests (planned):** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
+- **Decisions:** Q108, Q130, Q132, Q451, Q573, Q578 (this change next), Q579 (which waiting states get the line), Q580 (what it says and when), Q581 (screen readers, the status lines and motion), Q582 (tests), Q583 (what's left out)
+
+## CHG-064: A real 404 for unknown pages
+
+- **Spec:** SPEC-002, AC-002-43 to AC-002-46; modifies AC-002-10 and AC-002-11
+- **Change:** `changes/archive/CHG-064-unknown-page-status/`
+- **API:** no new route. `apps/api/src/spa.rs`: `ROUTES_JSON` (`include_str!` of `config/spa-routes.json`), `Routes::load` (checks every pattern, naming a bad one), `Routes::matches` (React Router 7's rules: query, fragment and trailing slashes ignored, per-segment percent-decoding or none, ASCII-case-insensitive static segments, a parameter is any one non-empty segment) and `service(static_dir)` (`ServeDir` whose fallback is an axum `Router` serving `index.html` through `ServeFile` behind the `set_status` middleware: `200` as before for a match, otherwise `404`, `no-store`, `text/html; charset=utf-8`, no `ETag`/`Last-Modified`, conditional and `Range` headers ignored). `apps/api/src/main.rs` uses `spa::service` as the router's fallback service and loads the list at startup, exiting on a bad pattern.
+- **Config:** `config/spa-routes.json`, every `path` in `App.tsx`'s `ROUTES`. Adding a page means adding its pattern here too, or `spa-routes.test.ts` fails.
+- **Frontend:** none; `App.tsx` is read by a test, not edited
+- **Data:** none; nothing is stored
+- **Tests:** `apps/api/src/spa.rs` unit tests (AC-002-43, AC-002-44) over the shared case table `apps/api/src/spa_cases.json`; the `ac_002_45_*` and reworked `ac_002_10_other_unknown_paths_get_index_not_json` tests in `main.rs` (AC-002-10, AC-002-45); `apps/web/src/test/spa-routes.test.ts` (AC-002-43, and AC-002-44 with React Router's `matchRoutes` over the same table); E2E: `apps/web/e2e/unknown-page-status.spec.ts` (AC-002-46) and `apps/web/e2e/not-found.spec.ts` (AC-002-11, `404` instead of `200`)
+- **Decisions:** Q66, Q67, Q209, Q210, Q585 (this change next), Q586 (the route list and its check), Q587 (what the server checks in a path), Q588 (the `404` answer and the trust boundary), Q589 (tests), Q590 (what's left out)
+
+## CHG-065: Badges on the search palette's ticket options
+
+Shipped. Each ticket option in the search palette shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"). Web only: no API, migration or new dependency; it touches no gated path.
+
+- **Spec:** SPEC-002, AC-002-47 to AC-002-49; modifies AC-002-23 and AC-002-25
+- **Change:** `changes/archive/CHG-065-search-palette-ticket-badges/`
+- **API:** none new; the palette's existing `GET /api/tickets?tab=all&q=&page=1` already returns `priority`, `isPublic` and `moderation` (AC-006-93)
+- **Frontend:** `apps/web/src/components/app/SearchPalette.tsx` (`Option.ticket`; `TicketDetail`, the wrapping second line of number, chip and state; `PriorityChip`, the queue's chip copied with an `isPriority` guard and its classes joined without `cn`; `StateWithBadge` imported from `pages/ticket/TicketBadge.tsx` with `badge` on when `roles` is defined)
+- **Data:** none; nothing is stored
+- **Tests:** `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-47, AC-002-48, with axe in both themes at both widths); E2E: `apps/web/e2e/search-palette-badges.spec.ts` (AC-002-49, with axe in both themes and a no-horizontal-scroll check)
+- **Decisions:** Q431, Q435, Q436, Q443 to Q446, Q451, Q493 to Q496, Q585, Q592 (this change next), Q593 (what an option shows and where the code lives), Q594 (tests), Q595 (what's left out)
+
+## CHG-066: Security headers on every response
+
+Shipped. Every response the server sends carries seven fixed headers: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy, and `same-origin` COOP and CORP. A header a route already set is kept, once. API only, plus one E2E file: no route, migration, new dependency or `Cargo.toml` change; it touches no gated path.
+
+- **Spec:** SPEC-002, AC-002-50 to AC-002-52; modifies AC-002-45
+- **Change:** `changes/archive/CHG-066-security-headers/`
+- **API:** no new route. `apps/api/src/security_headers.rs` (`CONTENT_SECURITY_POLICY`, `PERMISSIONS_POLICY`, `HEADERS` and `add`, the `map_response` function that sets each header a response doesn't already carry); `apps/api/src/main.rs` (`with_layers` adds `middleware::map_response(security_headers::add)` after `TraceLayer`, outermost). To let the SPA load from another source, widen `CONTENT_SECURITY_POLICY` and say why in that change.
+- **Frontend:** none; the built SPA already runs under the policy (no inline script or style, no `eval`, no `data:`, `blob:` or other-origin subresource; the export's `blob:` link is a download, which the policy doesn't restrict)
+- **Data:** none; nothing is stored
+- **Tests:** `apps/api/src/security_headers.rs` unit tests (AC-002-50, AC-002-51); `main.rs`'s `ac_002_50_*` HTTP tests (AC-002-50, AC-002-45) and `ac_002_45_unknown_paths_get_index_with_404_and_no_store` (now compares AC-002-50's headers to their fixed values); E2E: `apps/web/e2e/security-headers.spec.ts` (AC-002-52: exact headers, no policy violation on any page as each role, no framing; it turns off Chromium's `LocalNetworkAccessChecks` so the framing test reaches the app)
+- **Decisions:** Q66, Q67, Q532, Q585 to Q588, Q596 (this change next), Q597 (which headers, on which responses), Q598 (the policy and the trust boundary), Q599 (tests), Q600 (what's left out)
+
+## CHG-067: Knowledge Base matches in the chat
+
+Shipped. Under the latest agent reply, "Ask an Agent" shows a "From the Knowledge Base" card with up to 3 published articles that match the bot's message, found on the server by Submit a Ticket's rule from the stored message. A `complete` reply and the `user_daily` and `paused` refusals get them; policy refusals, failures and stops don't. Nothing new is stored or sent anywhere. It touches no gated path: no new route, migration, dependency or Privacy Policy change.
+
+- **Spec:** SPEC-010, AC-010-49 to AC-010-52; modifies AC-010-7, AC-010-10, AC-010-16 and AC-010-21
+- **Change:** `changes/archive/CHG-067-chat-kb-matches/`
+- **API:** no new route. Since CHG-070, the same lookup runs before the model call and feeds the prompt. `GET /api/chat`'s `conversation.articles` (the last exchange only, worked out on each request) and `articles` on the `end` event of `POST /api/chat/messages` (0 to 3, AC-001-59's item shape). `apps/api/src/chat.rs`: `kb_matches` (over `kb::match_terms` and `kb::PgKbRepository::matching_articles`, run after the commit and outside the account's lock; a failure logs "chat kb match failed" and gives `[]`), `gets_articles`, `latest_exchange`, `KbArticleDto`, and `kb_articles` (a count) on the `chat reply` log line. `kb.rs` is unchanged.
+- **Frontend:** `apps/web/src/lib/chat-api.ts` (`articles` on the conversation and the `end` event; `CHAT_MESSAGES.kbHeading`, `kbCaption`), `apps/web/src/components/app/ChatPanel.tsx` (`KbCard` inside the last agent message's `li`, after the bubble; its `Link`s close the panel, then open `/kb/<number>`; the count joins the `end` announcement)
+- **Data:** none; the lookup reads the stored message and `kb_article`, and writes nothing
+- **Tests:** `apps/api/src/chat/tests/kb_matches.rs` (AC-010-49, AC-010-50, AC-010-16; a child module of `chat/tests.rs`); `apps/web/src/lib/chat-api.test.ts` (AC-010-50); `apps/web/src/components/app/ChatPanel.test.tsx` (AC-010-51, with axe in both themes at both widths); E2E: `apps/web/e2e/chat-kb-matches.spec.ts` (AC-010-52)
+- **Decisions:** Q240, Q266, Q428, Q439, Q442, Q451, Q474, Q601 (this change next), Q602 (what's matched, where, and the Privacy Policy), Q603 (the card), Q604 (tests), Q605 (what's left out)
+
+## CHG-068: Actions in the search palette
+
+Shipped. The search palette has an "Actions" group after "Pages": "Ask an Agent" opens the chat panel from every page at every width, and "Switch to dark theme" or "Switch to light theme" switches the theme as the toggle does. Web only: no API, migration, new dependency or Privacy Policy change, and no request.
+
+- **Spec:** SPEC-002, AC-002-53 to AC-002-56; modifies AC-002-23, AC-002-24, AC-002-25 and AC-002-26; SPEC-010, AC-010-18 (modified)
+- **Change:** `changes/archive/CHG-068-search-palette-actions/`
+- **API:** none
+- **Frontend:** `apps/web/src/lib/site-search.ts` (`PaletteAction`, `paletteActions`, `matchActions`), `apps/web/src/components/app/SearchPalette.tsx` (`useTheme`, the "Actions" group, `data-action`, the `onAskAgent` prop, `choose` running an action: `onAskAgent()`, or `onClose()` then `setTheme`), `apps/web/src/components/app/AppShell.tsx` (`dropSearch` works out the focus-return target, `closeSearch` focuses it, and `askAgentFromSearch`, passed to `SearchHost` as `onAskAgent`, gives it to `chatApi.open`)
+- **Data:** none on the server. The theme action writes only `hhd.theme`, through the toggle's `setTheme` (CHG-055).
+- **Tests:** `apps/web/src/lib/site-search.test.ts` (AC-002-53), `apps/web/src/components/app/SearchPalette.test.tsx` (AC-002-53 to AC-002-55, with axe in both themes at both widths), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-54); E2E: `apps/web/e2e/search-palette-actions.spec.ts` (AC-002-56, with axe in both themes)
+- **Decisions:** Q451, Q493 to Q496, Q531 to Q535, Q601, Q612 (this change next), Q613 (which actions, how they match, and SPEC-010), Q614 (what an action does, focus and storage), Q615 (how it looks and is tested), Q616 (what's left out)
+
+## CHG-069: The Knowledge Base full-text index
+
+API and database only: no route, response, web or Privacy Policy change. Its build PR closes issue #109.
+
+- **Spec:** SPEC-001, AC-001-76 to AC-001-78; modifies AC-001-60 and AC-001-69
+- **Change:** `changes/archive/CHG-069-kb-full-text-index/`
+- **API:** none changed. `POST /api/kb/matches`, `GET /api/chat` (its `articles`) and `GET /api/kb/articles?q=` return the same rows in the same order.
+- **Backend:** `apps/api/src/kb.rs`: `MATCH_SQL` (`PgKbRepository::matching_articles`, reading `match_doc`) and `SEARCH_SQL` (reading `search_doc`, with the full-text and substring tests as one plain `OR`). `LIST_SQL` is unchanged.
+- **Data:** `apps/api/migrations/20261227000001_kb_full_text_index.sql`: `kb_article.match_doc` and `kb_article.search_doc` (stored generated `tsvector`), `GIN` indexes `kb_article_match_doc` and `kb_article_search_doc` and the trigram index `kb_article_title_summary_trgm`, all `WHERE published`; the `pg_trgm` extension in `public`
+- **Tests:** `apps/api/src/kb.rs` (`postgres` module): `ac_001_76_*` (documents equal the old expressions, replay, approval and restore, partial indexes), `ac_001_77_*` (same rows and order as the old statements, kept as `OLD_MATCH_SQL` and `OLD_SEARCH_SQL`; no `to_tsvector`), `ac_001_78_*` (custom and generic plans use the indexes at 2,000 articles, after `VACUUM ANALYZE`)
+- **Decisions:** Q439, Q461, Q602, Q617 (this change next), Q618 (stored columns, the trigram index and the statements), Q619 (how it's tested), Q620 (#109's other items), Q621 (what's left out)
+
+## CHG-070: Chat replies that use the Knowledge Base
+
+Shipped. After the input screen passes and before the model is called, the chat's Knowledge Base lookup (CHG-067) runs once, and up to 3 published articles' titles, summaries and resolutions go at the end of `system` as reference text (rule 9), each folded to one line and cut. The agent bases its step on a fitting article and names it; the card shows the same articles. Nothing new is stored. API only, plus one E2E file: no route, response field, migration, web code or Privacy Policy change.
+
+- **Spec:** SPEC-010, AC-010-53 to AC-010-56; modifies AC-010-2, AC-010-5, AC-010-13, AC-010-16 and AC-010-49
+- **Change:** `changes/archive/CHG-070-chat-kb-grounding/`
+- **API:** none changed. `POST /api/chat/messages` sends the backend a longer `system` when articles match; its events, and `GET /api/chat`, are as before.
+- **Backend:** `apps/api/src/chat/prompt.rs` (rule 9, `PROMPT_VERSION = "chat-2026-12-06"`, `Reference`, `REFERENCES_HEADER`, `REFERENCES_MAX_CHARS`, `fold`, `references_block`, `with_references`), `apps/api/src/chat.rs` (`run_reply_in_call`'s step 2: the lookup before the call under the first-delta deadline; `kb_references` reading the resolutions, the reservation for the largest block, `ReplyLog.kb_references`, "chat kb reference failed"), `apps/api/src/llm/fake.rs` (`reply_line` returns a `String`; `first_reference`: the normal reply names the first listed article)
+- **Data:** none. No article number or text is stored.
+- **Tests:** `apps/api/src/chat/tests/kb_references.rs` (AC-010-53 to AC-010-55, AC-010-16), `chat/prompt.rs` (AC-010-53, AC-010-54), `llm/fake.rs` (AC-010-2); changed: `chat/tests.rs` (`ac_010_5_recording_provider_sees_only_server_built_requests`, `ac_010_13_every_call_reserves_then_settles_once`, `ac_010_14_concurrent_requests_cannot_overspend`) and `chat/tests/kb_matches.rs` (`ac_010_49_the_lookup_runs_after_the_lock_is_released`, `ac_010_49_screened_withheld_failed_and_stopped_carry_none`); E2E: `apps/web/e2e/chat-kb-replies.spec.ts` (AC-010-56, with axe in both themes)
+- **Decisions:** Q109, Q239 to Q242, Q266, Q333 to Q343, Q451, Q601 to Q605, Q622 (this change next), Q623 (what the model is given and told), Q624 (when the lookup runs, and the reservation), Q625 (the `fake`, and no Privacy Policy line), Q626 (how it's tested), Q627 (what's left out)
+
+## CHG-071: The unread count in the browser tab's title
+
+Shipped. Signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `(99+)` from 100), and a hidden tab fetches the count every 5 minutes so its title follows. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration, new dependency or Privacy Policy change.
+
+- **Spec:** SPEC-002, AC-002-57 to AC-002-59; modifies AC-002-33 and AC-002-34; SPEC-014, modifies AC-014-7 (when the bell fetches), the Scope "Out" list and the Denial of service row
+- **Change:** `changes/archive/CHG-071-unread-count-in-title/`
+- **API:** the bell's `GET /api/notifications/count` is also sent every 5 minutes while the page is hidden, so it now checks the session through `Auth::user_from_headers_untouched` (`apps/api/src/auth.rs`), which applies both session limits but never touches `last_seen_at`: polling doesn't keep an idle session alive (AC-003-6).
+- **Frontend:** `apps/web/src/lib/page-title.ts` (`unreadPrefix`, `documentTitle(pageName, unread = 0)`), `apps/web/src/components/app/NotificationBell.tsx` (`HIDDEN_POLL_MS`, one interval restarted on `visibilitychange` with the period for the new state, the optional `onUnreadChange` prop called from a layout effect with the count it holds, 0 when signed out), `apps/web/src/components/app/AppShell.tsx` (the count in state from `onUnreadChange`; `usePageChange`'s title layout effect also runs on the count, and keeps the "Something went wrong" title only while the path is unchanged)
+- **Data:** none. Nothing is stored in the browser.
+- **Tests:** `apps/web/src/lib/page-title.test.ts` (AC-002-57), `apps/web/src/components/app/NotificationBell.test.tsx` (AC-002-57, AC-002-58; `AC-014-7 polls every 60 s while visible, one request at a time` renamed), `apps/web/src/components/app/AppShell.test.tsx` (AC-002-57), `apps/api/src/notifications/tests/mod.rs` (`ac_002_58_count_route_never_refreshes_the_session_idle_time`); E2E: `apps/web/e2e/title-unread-count.spec.ts` (AC-002-59, both viewports)
+- **Decisions:** Q451, Q510, Q511, Q515, Q573 to Q577, Q628 (this change next), Q629 (what the title shows), Q630 (a hidden tab's polling, SPEC-014 and the Privacy Policy), Q631 (how it's tested), Q632 (what's left out)
+
+## CHG-072: The "/" shortcut for search, with an off switch
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field or migration. **Its build waits for PR #203 (CHG-061, gated) to merge**, because the off switch is a value stored in the browser and the Privacy Policy lists every such value in `legal-content.ts`, which #203 edits (with its test and SPEC-011). It also edits `AppShell.tsx`, which PR #236 (CHG-071's build) edits; #236 will almost certainly have merged first.
+
+- **Spec:** SPEC-002, AC-002-60 to AC-002-63; modifies AC-002-22, -23, -26 and -53 to -55; SPEC-003, AC-003-69; modifies AC-003-67; SPEC-011, modifies AC-011-5
+- **Change:** `changes/CHG-072-slash-search-shortcut/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/lib/slash-shortcut.ts` (new: `SLASH_SHORTCUT_KEY`, `slashShortcutOn`, `setSlashShortcut`, `useSlashShortcut`, `isTypingTarget`), `components/app/AppShell.tsx` (the "/" branch in the key listener, `aria-keyshortcuts` on both triggers), `lib/site-search.ts` (the third action), `components/app/SearchPalette.tsx` (running it), `pages/SettingsPage.tsx` (the "Keyboard shortcuts" section), `lib/legal-content.ts` (one Privacy Policy bullet)
+- **Data:** `localStorage["hhd.shortcut.slash"]`, `"off"` while the shortcut is off, no key otherwise. Nothing is sent to the server.
+- **Tests (planned):** `apps/web/src/lib/slash-shortcut.test.ts` (AC-002-60, AC-002-61), `components/app/AppShell.test.tsx` (AC-002-60, AC-002-62), `lib/site-search.test.ts` and `components/app/SearchPalette.test.tsx` (AC-002-62; reworked: two AC-002-53 tests in `site-search.test.ts`, and the AC-002-23 empty-query and AC-002-53 one-character tests in `SearchPalette.test.tsx`), `pages/SettingsPage.test.tsx` (AC-003-69), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/slash-shortcut.spec.ts` (AC-002-63, with axe in both themes)
+- **Decisions:** Q108, Q266, Q451, Q494, Q546, Q596, Q612 to Q616, Q633 (this change next, and why it needs a stored off switch), Q634 (when "/" fires, and the chat panel), Q635 (the off switch: default, storage, the palette and Settings, the Privacy Policy), Q636 (screen readers and the hint), Q637 (how it's tested), Q638 (what's left out)
+
 ## How to keep this current
 
 Every builder PR that adds or changes a feature updates this file in the same PR:
@@ -583,3 +931,15 @@ Every builder PR that adds or changes a feature updates this file in the same PR
 - **Files:** `apps/api/src/moderation/appeals.rs`, `moderation/retention.rs`, `auth.rs` (`can_decide_appeals`), `tickets.rs`; `apps/web/src/pages/ticket/AppealForm.tsx`, `pages/moderation/AppealCard.tsx`, `pages/ModerationPage.tsx`, `lib/moderation-api.ts`, `lib/legal-content.ts`.
 - **Data:** `moderation_appeal`; `appeal_open` on `ticket` and `ticket_reply`; `appeal_overturn` and `appeal_uphold` decisions (`20261211000001_moderation_appeals.sql`).
 - **Tests:** `moderation/tests/appeals.rs`, `AppealForm.test.tsx`, `AppealCard.test.tsx`, `ModerationPage.appeals.test.tsx`, `legal-content.test.ts`, `e2e/appeals.spec.ts`.
+
+## CHG-056: Agents assign tickets to themselves
+
+- **Spec:** SPEC-006, AC-006-132 to AC-006-140; modifies SPEC-003 (AC-003-41, -45, -46) and SPEC-011 (AC-011-5).
+- **Change:** `changes/archive/CHG-056-staff-assignment/`
+- **Routes:** `POST /api/tickets/{number}/assignee`; `GET /api/tickets?assignee=me|none`; `GET /api/tickets/{number}` adds `assignee`, `assigneeName`, `assignmentId`, `assignTargets`, `assignmentChanges`.
+- **API files:** `apps/api/src/tickets/assign.rs` (route, `assign_targets`), `apps/api/src/tickets.rs` (detail fields, `AssigneeFilter`, `list_where`), `apps/api/src/account/{export,erase,registry}.rs`.
+- **Web files:** `apps/web/src/pages/ticket/AssignmentControl.tsx`, `apps/web/src/pages/TicketPage.tsx` (Assignee row), `apps/web/src/pages/ticket/TicketActivity.tsx` (assignment entries), `apps/web/src/pages/TicketQueuePage.tsx` (Assignee menu), `apps/web/src/lib/tickets-api.ts`, `apps/web/src/lib/legal-content.ts`.
+- **Tables:** `ticket.assignee_subject`, `ticket.assignee_name`, `ticket_assignment_change` (migration `20261224000001_ticket_assignment.sql`).
+- **Queue:** since CHG-059 the queue's rows and cards also show the assignee (see [CHG-059](#chg-059-the-assignee-in-queue-rows-and-cards)).
+- **Tests:** `apps/api/src/tickets/assign.rs` (unit), `apps/api/src/tickets/tests/assign.rs`, `apps/api/src/tickets/tests/mod.rs`, `apps/api/src/auth/tests/account.rs`; `AssignmentControl.test.tsx`, `TicketActivity.test.tsx`, `TicketQueuePage.test.tsx`, `lib/tickets-api.test.ts`, `lib/legal-content.test.ts`; `e2e/ticket-assignment.spec.ts`.
+

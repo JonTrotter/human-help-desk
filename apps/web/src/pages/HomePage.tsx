@@ -13,6 +13,7 @@ import {
 import { TICKET_TYPES, type TicketType } from '@/lib/ticket-types'
 import { SignedOutError, fetchTicketQueue, type QueueItem } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
+import { AssignedTickets } from '@/pages/home/AssignedTickets'
 import { ChatBanner } from '@/pages/home/ChatBanner'
 import { HumanStatus } from '@/pages/home/HumanStatus'
 import { HomeTicketRow } from '@/pages/home/HomeTicketRow'
@@ -278,7 +279,10 @@ function MyOpenTickets() {
   )
 }
 
-/** Home portal (SPEC-004, design spec §5). "My open tickets" appears only once the visitor is known to be signed in. */
+/**
+ * Home portal (SPEC-004, design spec §5). "My open tickets" appears only once the visitor is known to be signed in,
+ * and "Assigned to you" only for an Agent (`employee`, AC-004-32).
+ */
 export function HomePage() {
   const actionsId = useId()
   const me = useMe()
@@ -306,14 +310,24 @@ export function HomePage() {
 
       {/*
         AC-004-20 to AC-004-23 (CHG-014): one row at 1280px, main column then the rail, top-aligned. Below it, one
-        column. Human status spans the row when it's alone (signed out, loading, or a 401 hid My open tickets).
+        column. Human status spans the row when no tickets section shows (loading, or a 401 hid every one).
         DOM order is the visual order: nothing here reorders with CSS.
       */}
       <div
         data-testid="home-row"
         className="mt-10 grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)] xl:items-start xl:gap-5"
       >
-        {me && <MyOpenTickets />}
+        {/*
+          AC-004-34 (CHG-060): the main column is one wrapper holding the signed-in tickets sections, stacked 40px
+          apart at every width. It holds no text nodes, so when a 401 hides both sections it is :empty, hidden, and
+          Human status spans the row instead (AC-004-22).
+        */}
+        {me && (
+          <div data-testid="home-tickets" className="flex min-w-0 flex-col gap-10 empty:hidden">
+            <MyOpenTickets />
+            {me.roles.includes('employee') && <AssignedTickets />}
+          </div>
+        )}
         {/* Signed out, the tickets section is Recent public tickets (AC-004-25). Nothing while sign-in loads. */}
         {me === null && <RecentPublicTickets />}
         <HumanStatus />

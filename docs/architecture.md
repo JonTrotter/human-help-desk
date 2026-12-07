@@ -6,7 +6,7 @@ How Human Help Desk fits together, for builders who need to find code fast. The 
 
 | Component | What it is | Where |
 |---|---|---|
-| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67). Unknown `/api` paths get a JSON `404` instead (Q210), and the SPA's `path="*"` route shows the Not Found page for every other unknown path (Q209) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
+| `app` | One container: the Axum API serves JSON under `/api/*` and the built SPA for every other path, falling back to `index.html` for deep links (Q8, Q66, Q67). Unknown `/api` paths get a JSON `404` instead (Q210), and every other unknown path gets `index.html` with `404` and `no-store` unless it matches a page route in `config/spa-routes.json` (`spa.rs`, CHG-064); the SPA's `path="*"` route shows the Not Found page for it (Q209) | `apps/api`, `apps/web`, `Dockerfile` stage `runtime` (distroless, non-root, port 8080) |
 | `db` | Postgres 17. Holds the `hhd` database (app data, sessions, status checks) and Keycloak's `keycloak` database | `compose.yaml`, `deploy/postgres/init/10-keycloak.sql` |
 | `keycloak` | Local OIDC provider (Keycloak 26.8.2, `start-dev`), realm `hhd` with roles `user`, `employee`, `moderator` and `admin`, and one seeded account per role | `deploy/keycloak/hhd-realm.json` |
 | `checker` | Synthetic monitor for `/status`. Every 60 s it probes each service in `config/status-services.json` from outside the app and inserts one `status_check` row per probe as `hhd_checker` | `apps/checker` (crate `hhd-checker`), `Dockerfile` stage `checker` |
@@ -28,7 +28,7 @@ flowchart LR
 ## How a request flows
 
 1. The SPA calls `fetch('/api/…')` through a small client in `apps/web/src/lib/*-api.ts`. In dev, Vite on :5173 proxies `/api` to :8080.
-2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. `with_layers` adds the middleware, innermost first: a timeout (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, the panic handler (`catch_panic`, CHG-025), then a `TraceLayer`, so the trace logs the panic's `500`.
+2. `app_with_timeout` in `apps/api/src/main.rs` merges each module's `router()` (`kb`, `status`, `tickets`, `auth`) plus `/api/health` and `/api/version`. `with_layers` adds the middleware, innermost first: a timeout (10 s, `REQUEST_TIMEOUT_MS` overrides it) that answers `408` with the JSON error body, the panic handler (`catch_panic`, CHG-025), a `TraceLayer`, so the trace logs the panic's `500`, then, outermost, `map_response(security_headers::add)` (CHG-066), so every response, the `408` and panic `500` included, carries the security headers.
 3. Handlers validate input by hand, in the order the spec gives, and the first failure wins.
 4. Storage differs by module:
    - Knowledge Base and status sit behind repository traits: `KbRepository` (`PgKbRepository`, plus a test-only `InMemoryKbRepository`) and `StatusRepository` (`PgStatusRepository`, `InMemoryStatusRepository`).
@@ -60,7 +60,9 @@ flowchart LR
 - **Body limits:** bodies are read with `to_bytes` and a limit (1 KiB for KB feedback, 32 KiB for tickets) and parsed with `deny_unknown_fields`.
 - **Panics:** `catch_panic` in `main.rs` turns a handler panic into a `500` with a fixed error body and `no-store`, and logs it at `error` with the method and path. The panic message goes only to the server log. A panic after a streamed (SSE) body has started can't change the status (AC-002-19).
 - **Unknown API paths:** `api_not_found` in `main.rs` answers any `/api` path that matches no route with a `404` and a fixed error body, so a typo is never `200` HTML. Known routes keep axum's `405` for a wrong method.
+- **Unknown page paths:** `spa.rs` matches every non-API path that isn't a file against `config/spa-routes.json` (React Router's rules) and answers `index.html` with `200` for a page route, or `404` with `no-store` and no validators otherwise. Adding a page means adding its pattern to `config/spa-routes.json` as well as `App.tsx`'s `ROUTES`; `apps/web/src/test/spa-routes.test.ts` fails until both agree.
 - **Cache:** `Cache-Control: no-store` on KB article `GET` and `HEAD`, `/api/status`, `/api/me`, the unknown-`/api` `404`, and successful login, callback and logout responses. Every ticket response also carries `Vary: Cookie`. The KB list and categories set no cache header. `/api/status` keeps a 30 s single-flight server-side cache of the last good response (`CACHE_TTL` in `status.rs`).
+- **Security headers:** every response carries a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP (CHG-066). They're fixed strings in `security_headers.rs`, set only when a route hasn't set the header itself. Anything the SPA loads from another origin, or inline script or style, is blocked: widen `CONTENT_SECURITY_POLICY` there, in its own change, if a feature needs it. No HSTS: that belongs at the TLS edge.
 - **Logs:** JSON via `tracing`. Never log tokens, codes or the connection string.
 
 ## Tests
@@ -91,11 +93,13 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | File | Owns |
 |---|---|
-| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout and panic middleware, `/api/health`, `/api/version` |
+| `main.rs` | Startup (OIDC settings, `MODERATION_BACKEND`, `DEMO_CONTENT`, `LLM_BACKEND`, connect and migrate, seed demo tickets, bind), the router, the timeout, panic and security-header middleware, `/api/health`, `/api/version` |
+| `security_headers.rs` (tests inline) | The security headers on every response (CHG-066): the fixed values, the Content-Security-Policy, and `add`, the outermost `map_response` layer |
 | `db.rs` | `DATABASE_URL`, `connect_and_migrate`, `MIGRATOR`, and test-only `test_db::TestDb` |
 | `auth.rs` (+ `auth/tests/mod.rs`) | OIDC settings, login, callback, logout, sessions, `/api/me`, `CurrentUser` and its role checks, `is_same_origin` |
 | `auth/account_type.rs` | The account type (CHG-032): `effective_roles`, `POST /api/me/account-type`, the 5-a-day limit and the change record |
 | `kb.rs` (tests inline) | Knowledge Base: `KbRepository`, `PgKbRepository`, list, categories, article, `HEAD`, feedback |
+| `spa.rs` (tests inline, cases in `spa_cases.json`) | The SPA fallback (CHG-064): the page route list from `config/spa-routes.json`, the matcher, and `service`, which answers `index.html` with `200` for a page route or `404` with `no-store` otherwise |
 | `status.rs` (+ `status/tests.rs`) | `/api/status`: `StatusRepository`, state and outage rules, `build`, the 30 s cache. Reads `config/status-services.json` |
 | `tickets.rs` (+ `tickets/tests.rs`) | Tickets: validation, priority matrix, numbers, create, detail, queue, `scope_for` |
 | `tickets/demo.rs` | The 12 demo tickets and their replies (`DEMO_TICKETS`), the one place demo ticket text lives (Q275), and `seed_demo_tickets` (CHG-024) |
@@ -104,13 +108,13 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | Path | Owns |
 |---|---|
-| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell`. Two error boundaries (`components/app/ErrorBoundary.tsx`, CHG-025): `AppRoutes` wraps `<Routes>` in one keyed on the path, so a page that throws while rendering shows `pages/ServerErrorPage.tsx` inside the shell until the visitor moves to another path; `main.tsx` wraps `<App />` in an outer one that shows the standalone page (its own `main`, a plain link Home) if the shell itself throws |
-| `components/app/AppShell.tsx` | Top bar, sidebar nav, `NavDrawer` (mobile), account area and Sign out, the offline banner between the top bar and `main` (`OfflineBanner.tsx` over `lib/use-online.ts`: an always-present `status` region, CHG-025), and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
+| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell`. Two error boundaries (`components/app/ErrorBoundary.tsx`, CHG-025): `AppRoutes` wraps `<Routes>` in one keyed on the path, so a page that throws while rendering shows `pages/ServerErrorPage.tsx` inside the shell until the visitor moves to another path; `main.tsx` wraps `<App />` in an outer one that shows the standalone page (its own `main`, a plain link Home) if the shell itself throws. `ROUTES` also holds each page's `title` (built by `lib/page-title.ts` from the URL's checked params, never loaded text, CHG-062); `AppRoutes` passes the matched page name to the shell, which sets `document.title` and handles page changes (scroll, a polite announcement, focus to `main` when it was lost) |
+| `components/app/AppShell.tsx` | Top bar (with the search trigger, the mobile search icon and the Ctrl/⌘ K listener, CHG-049), sidebar nav (items and `navFor` in `nav-items.ts`), `NavDrawer` (mobile), the search palette (`SearchPalette.tsx` over `lib/site-search.ts`: pages, tickets, articles and bots from existing routes, kept in component state only), the account area (`AccountMenu.tsx`, CHG-057: "Sign in" signed out; signed in, an initials avatar that discloses the name, the role link, "Your account" (`/account`), "Settings" (`/settings`) and "Sign out"), the offline banner between the top bar and `main` (`OfflineBanner.tsx` over `lib/use-online.ts`: an always-present `status` region, CHG-025), and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
 | `components/ui/button.tsx` | shadcn-style `Button` |
 | `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
 | `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018). `legal-content.ts` is the one place legal text lives (Q266): any change that alters what the site stores, keeps, shares or shows updates the Privacy Policy there in the same PR (CHG-023) |
 | `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
-| `test/` | Vitest setup and config tests |
+| `test/` | Vitest setup and config tests (`spa-routes.test.ts` keeps `config/spa-routes.json` equal to `App.tsx`'s `ROUTES`, CHG-064) |
 
 
 ## Public tickets (CHG-022)
@@ -120,6 +124,33 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Caching:** every ticket response, signed-out ones included, carries `Cache-Control: no-store` and `Vary: Cookie`.
 - **Public flag:** `is_public` is set only by the worker for a non-`fake` backend (`policy::public_on_publish`), a Moderator's approve, or `make_public`; `take_down` moves a published item to `rejected`.
 - **Internal notes (CHG-044):** a reply row's audience is the ticket's unless `ticket_reply.internal` is true. A note goes only to readers who pass `CurrentUser::reads_notes` (Moderators, Admins, and Agents who didn't file the ticket) or to its own author, in the same `fetch_replies` statement as the reply rule. Every path that sets `is_public` on a reply writes `… AND NOT internal`, and a `CHECK` backs it up. Notes have their own route (`POST /api/tickets/{number}/notes`) and limit (50), apart from replies (200).
+
+## State changes (CHG-050)
+
+- **Route:** `POST /api/tickets/{number}/state` (`tickets/state.rs`). Capacity is `CurrentUser::can_change_state` (Agent) or the ticket's author while they can file tickets (requester); the allowed targets are the pure `state_targets` table. The write runs in one transaction: `account::lock` (the same advisory lock erasure and the Agent revoke take), a re-read of the session and `agent_revocation`, then `SELECT … FOR UPDATE` on the ticket, then the change's time `greatest(clock_timestamp(), latest change)`, so a ticket's changes are in commit order by time.
+- **Table:** `ticket_state_change` (append-only by convention; cascades with its ticket; erasure anonymizes `actor_subject`), plus `ticket_state_check` on `ticket.state`.
+- **Assignment (CHG-056):** `POST /api/tickets/{number}/assignee` (`tickets/assign.rs`) copies the state route's pattern: same-origin, session, read check, `can_change_state` or the current assignee, then one transaction with `account::lock`, re-reads, `SELECT … FOR UPDATE`, a stale check on the latest change `id`, and 100-per-ticket and 30-per-hour limits. Stored in `ticket.assignee_subject`/`assignee_name` and the append-only `ticket_assignment_change`; erasure releases held tickets as `system:deleted`. Since CHG-058, a take also stores `from_subject` (who held the ticket before, read under the row lock; never serialized, anonymized on erasure), which feeds the notifications' `assignment` items. The queue's `assignee=me|none` adds a fixed clause to `list_where` (`$9` is the bound subject; the tab moves to `$10`).
+- **Reads:** `GET /api/tickets/{number}` adds `stateActor`, `stateTargets` and `stateChanges` (names by the reply rule). The script stops at the first change (the cutoff) and the SLA skips closed spans (`script::sla_with_changes`); the queue and Home never read the table.
+
+## Bot recent activity (CHG-053)
+
+- **Route:** `GET /api/bots/{handle}/activity` (`tickets/activity.rs`), merged by `tickets::router` because it reads tickets. It reads no session: every caller gets what a signed-out visitor could already open. The handle rule (AC-008-2) runs before any query; a malformed handle is `404`, a well-formed one with nothing to list is `200` with `[]` (the API holds no persona list).
+- **Query:** one statement over the two exact subjects `system:demo:<handle>` and `system:gen:<handle>`, each read through a `LATERAL` index scan (`ticket_author_created_idx`, `ticket_reply_author_created_idx`) and cut to 10 per side, then merged and cut to 10. Filings must be `is_public` and `published`; replies must also be non-internal and on a public, published ticket. Only `kind`, `ticketNumber`, `summary` and `at` are serialized.
+- **Web:** `RecentActivity` in `pages/BotProfilePage.tsx`, keyed on the handle, fetches through `lib/bot-activity-api.ts`.
+
+## Notifications (CHG-051)
+
+- **Computed, not stored:** `apps/api/src/notifications.rs` holds one `FEED` query (a `UNION ALL` of state changes and published, non-internal replies by others on the caller's tickets, and Moderator decisions on the caller's tickets, replies and notes, from the last 30 days). Each part starts from the caller's own rows by plain subject equality, so `system:` subjects are never recipients. Items go when their source rows go. Since CHG-058 it also holds the assignee's parts (state changes and published replies by others on a published ticket whose `assignee_subject` is the caller, strictly after the ticket's latest assignment change, with `assigned` and a role-only `by`) and `assignment` items for takes whose `from_subject` is the caller.
+- **Routes:** `GET /api/notifications` (newest 50 plus the unread count, in one repeatable-read snapshot), `GET /api/notifications/count` (capped at 100), `POST /api/notifications/read` and `/read-all`. The writes take `account::lock`, re-read the session (erasure takes the same lock), insert only ids in the caller's feed and prune marks older than 30 days. Every response is `no-store` with `Vary: Cookie`.
+- **Table:** `notification_read` (per-item read marks, no foreign key; exported and deleted by erasure).
+- **Client:** `NotificationBell` in the top bar polls the count on route change, every 60 s while visible, on visibility and on `hhd:notifications-changed`; `/notifications` is `NotificationsPage`.
+
+## Theme and device storage (CHG-055)
+
+- **Themes:** `tokens.css` applies the dark tokens for `<html data-theme="dark">`, or for `prefers-color-scheme: dark` unless `data-theme="light"`. Only `lib/theme.ts` and `apps/web/public/theme-init.js` set `data-theme`, and only to one of the two literals.
+- **Before the first paint:** `index.html` loads `/theme-init.js`, a classic blocking script in `<head>` before the module bundle, so a stored choice applies with no flash. It's a file in `public/`, not inline, so a future `script-src 'self'` policy allows it.
+- **Settings (CHG-057):** `/settings` (`pages/SettingsPage.tsx`) sits beside `/account` and uses the same `SignedIn` wrapper. Its theme choice goes through `setThemeChoice`, which, unlike the toggle's `setTheme`, pins Light or Dark even when it matches the system; both notify the same subscribers, so the toggle and the page agree.
+- **Device storage:** `localStorage` holds only per-device preferences under the `hhd.` prefix: `hhd.theme` (CHG-055) and `hhd.kb.feedback.<number>` (`lib/kb-feedback.ts`, Q182). Every read and write is in `try`; failures count as no stored value. Nothing in storage is sent to the server.
 
 ## Background tasks and rejected text retention (CHG-026)
 
@@ -134,6 +165,10 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 ### Moderation appeals (CHG-027)
 
 `moderation/appeals.rs` adds `POST /api/moderation/items/{kind}/{id}/appeal`, `GET /api/moderation/appeals` and `POST /api/moderation/appeals/{appealId}/decision`. `CurrentUser::can_decide_appeals()` (Moderator or Admin) gates only these; the held queue keeps `can_moderate()`. An open appeal (`appeal_open`) pauses the rejected-text purge and masking.
+
+### Moderation edits (CHG-061)
+
+`moderation/edits.rs`, beside `appeals.rs`, adds `POST /api/moderation/items/{kind}/{id}/edit`: a Moderator's redaction of a held ticket or reply (every removed part reads `[removed]`, checked by `is_redaction`, which `lib/moderation-api.ts` mirrors), published in one transaction with an `edit_approve` decision and a `moderation_edit` row. Data: `moderation_edit` keeps the original text, the reason, both hashes and the Moderator, one row per item; `ticket.moderator_edited_at` and `ticket_reply.moderator_edited_at` mark edited items; `moderation_appeal.appeal_on` is `rejection` or `edit`. The original is readable only by the item's author, Moderators and Admins (`edits::for_viewer`), masked from 30 days after `retain_from` by `retention::edit_original_deleted_sql`, and cleared by the hourly purge, a restore on appeal, or erasure. Appeals of edits reuse `appeals.rs`'s routes: overturn restores the original, uphold keeps the edit and restarts its 30 days.
 
 ## Chat's real backend (CHG-029)
 

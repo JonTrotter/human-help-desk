@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450, Q532, Q568, Q569]
 ---
 
 # SPEC-011: Legal pages
@@ -77,7 +77,7 @@ Every criterion needs at least one test tagged with its ID. The three texts live
 | Tampering | Legal text renders as markup, or a later edit to the module injects HTML | Content is plain strings rendered as React text; no `dangerouslySetInnerHTML`, Markdown or HTML parsing. A test fails on `<` or `>` in any string. | `ac_011_4` and `ac_011_8` in `lib/legal-content.test.ts`; `LegalPage.test.tsx` (AC-011-4: renders text, not markup) |
 | Spoofing | A link in legal text sends visitors off-site, or to a `javascript:` URL | Links are typed `{ text, to }` segments; every `to` must be an internal path that matches a route, with no `//` or `:`. Rendered with the router's `Link`. | `lib/legal-content.test.ts` (AC-011-4: every link is internal and routed) |
 | Information disclosure | The Privacy Policy says something false about what the site stores or shares, so visitors trust it with more than they should | The text is written from the code (session columns, cookie lifetimes, retention constants, read rules), the builder checks each statement against the code in the PR, and a test pins the numbers. Q266 makes any change that alters storage, retention, sharing or visibility update the policy in the same PR. CHG-026 updated the retention and appeals text in the same PR as the purge it describes (Q266). | `lib/legal-content.test.ts` (AC-011-5: the 8-hour, 1-hour, 10-minute, 30-day and 400-day figures and the cookie names appear) |
-| Information disclosure | The legal pages or footer add tracking (a cookie, storage or a request) | AC-011-12: no storage, no `fetch`, no banner. | `LegalPage.test.tsx` and `AppShell.test.tsx` (AC-011-12: no `fetch`, storage untouched), `e2e/legal.spec.ts` (AC-011-13: cookies and storage unchanged) |
+| Information disclosure | The legal pages or footer add tracking (a cookie, storage or a request) | AC-011-12: no storage, no `fetch`, no banner. | `LegalPage.test.tsx` and `AppShell.test.tsx` (AC-011-12: no `fetch`, storage untouched; the `AppShell.test.tsx` check covers `SiteFooter` only, since the shell reads `hhd.theme` for the theme, AC-002-28, apart from the legal pages), `e2e/legal.spec.ts` (AC-011-13: cookies and storage unchanged) |
 | Repudiation | **Accepted.** A visitor denies accepting the terms, because acceptance isn't recorded | The site is a demonstration with no fees or contracts. Recording acceptance would store more personal data for no reader's benefit (Q268). | none (by design) |
 
 ## Test map
@@ -232,3 +232,64 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
 
 ### CHG-045 (2026-12-06): This fixed it
 - **AC-011-5** (modified): the Privacy Policy's `cookies` section gains a bullet after the "Was this helpful?" one, saying the vote can also be cast with "This fixed it" on Submit a Ticket, that it counts as a yes, that it's remembered in the same browser storage, and that it's stored only as a count: "If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted." Its `updated` date is 2026-12-06 (unchanged). Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says This fixed it counts as a yes`. Archived in `changes/archive/CHG-045-kb-match-this-fixed-it/`.
+
+## Modified by CHG-047 (Agent access for Admins)
+
+- **AC-011-5** (modified by CHG-047): the Privacy Policy says an Admin can turn off Agent for an account; that the site then stores that, the reason the Admin gave, which Admin did it and when, and keeps a record of each time it's turned off or on for 90 days, even if the account is deleted; that the person isn't shown the reason and it isn't in their download; and "Anyone who signs in can choose to be an Agent" gains "…unless an Admin has turned Agent off for their account". The retention and deletion lists gain the matching lines. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says an Admin can turn off Agent and what's kept`.
+
+## Modified by CHG-050
+
+- **AC-011-5** (modified): the "We also store what you write and when" statement adds "and when you change a ticket's state", and the Tickets and replies visibility statement adds "When you change a ticket's state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name." Test: `lib/legal-content.test.ts`: `AC-011-5 the policy mentions state changes and who sees them`.
+
+## Modified by CHG-051
+
+- **AC-011-5** (modified): the Privacy Policy says, in `what-we-store`, that notifications are shown for 30 days, aren't stored, and that read marks are stored with their time; in `who-can-see-it`, "Notifications: only you. They say what happened and to which ticket, never who did it."; in `retention`, "Which notifications you've read: 30 days."; and in `your-choices`, that the download includes which notifications you've read and deletion removes that record at once. `other-companies` and `cookies` don't change. Test: `AC-011-5 the policy says what notifications are, who sees them and how long read marks are kept`.
+
+## Modified by CHG-055
+
+- **AC-011-5** (modified): the Privacy Policy's `cookies` section gains a last bullet: "If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us." Its `updated` date is 2026-12-06 (unchanged: the build's date). The closing line ("These are needed for the site to work, so there’s no cookie banner…") stays true: a remembered display preference is part of the service the visitor asked for. Test: `lib/legal-content.test.ts`, `AC-011-5 the Privacy Policy says the theme choice stays in the browser`.
+- **AC-011-12** (modified): "No legal page, footer or entry-point line shall set or read … `localStorage`" stays true of those parts. The app shell's theme (SPEC-002, AC-002-28 and AC-002-29) reads `hhd.theme` on every page, legal pages included, and writes it only when the visitor presses the toggle. `LegalPage.test.tsx`'s storage check is unchanged (the page itself touches no storage), and AC-011-13's E2E check that cookies and storage are unchanged still holds, because nothing is written without a press. Archived in `changes/archive/CHG-055-theme-toggle/`.
+
+
+## Modified by CHG-056
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in "We also store what you write and when": "…, when you change a ticket's state, and when you assign a ticket to yourself or unassign it"
+  - in the Tickets and replies visibility statement: "When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name."
+  - in the download's list: "ticket assignments"
+  - in the deletion statement: "Tickets assigned to you are unassigned at once."
+
+  The `updated` date moves to the build's date.
+
+## Modified by CHG-058
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in the notifications statement, after its first sentence: "If a ticket is assigned to you, you also see when the requester or another Agent replies to it or changes its state, and when another Agent takes it over from you."
+  - in CHG-056's assignment visibility statement, at its end: "If you take over a ticket from another Agent, they're told that an Agent took it over, never who."
+  - in "We also store what you write and when": CHG-056's "…and when you assign a ticket to yourself or unassign it" gains "(if you take one over, we also store which account held it before)"
+  - in the deletion statement, after CHG-056's sentence: "Records of tickets taken over from you no longer point to your account."
+
+  "Notifications: only you. They say what happened and to which ticket, never who did it." stays true and unchanged. The `updated` date moves to the build's date.
+
+## Modified by CHG-061
+
+Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in `moderation`, after the sentence on decisions: "If a Moderator removes part of something you wrote before publishing it, we keep your original text, the reason, and which Moderator edited it."
+  - in `who-can-see-it`, a new statement after "Content that hasn't passed review…": "Edited content: anyone who can read it sees that a Moderator edited it, and where text was removed. Only you, Moderators, and Admins see why, and your original text."
+  - in `retention`, after the rejected-content bullet: "Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn't deleted while the appeal is open, and if the edit stands, it's deleted 30 days after the appeal is decided. If the content is taken down, it's deleted 30 days after the take-down, or 30 days after an appeal puts it back."
+  - in the download's list: "…with the result of each moderation check and decision on your content, and your original text where a Moderator edited it"
+  - in the deletion statement, a new sentence after the one on rejected content, which stays as it is: "Where a Moderator edited something you wrote, your original text is deleted at once too." This is about erasure only: outside erasure the original is kept as AC-009-76 says, which the `retention` bullet states. And "If you were a Moderator, your decisions, edits, and notes stay, without your name."
+
+  The `updated` date is the build's date, 2026-12-06.
+- **AC-011-6** (modified): the Terms of Use's `moderation` section reads "We may hold, reject, edit, or take down any content…" and "You can appeal a rejection, takedown, or edit once…". The `updated` date moves to 2026-12-06.
+- **AC-011-7** (modified): the Content Policy's `held` section gains a paragraph after "Held content is visible only…": "Instead of rejecting held content, a Moderator may remove the part that breaks this policy, or your personal details, and publish the rest. They only remove text: each removed part reads [removed], and the content is marked “Edited by a moderator”. You see why, and your original text, for 30 days." The `appeals` section's first paragraph adds "…or if a Moderator edited it, you can appeal once…", and a new paragraph after the one on who reviews: "If you appeal an edit, a Moderator who didn't make it, or an Admin, either restores your original text or keeps the edit." The summary bullets are unchanged. The `updated` date moves to 2026-12-06.
+
+| AC | Tests |
+|---|---|
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy covers moderator edits` |
+| AC-011-6 | `lib/legal-content.test.ts`: `AC-011-6 the Terms mention edits`, and the CHG-027 and CHG-035 Terms tests with the new wording and date |
+| AC-011-7 | `lib/legal-content.test.ts`: `AC-011-7 the Content Policy explains edits and their appeal` |
+
+**Implementation (CHG-061):** `apps/web/src/lib/legal-content.ts`.

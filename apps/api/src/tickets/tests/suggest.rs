@@ -729,7 +729,7 @@ async fn ac_006_78_one_line_without_text() {
     let cap = Capture::default();
     let w = cap.clone();
     let sub = tracing_subscriber::fmt().json().with_writer(move || w.clone()).with_max_level(tracing::Level::INFO).finish();
-    let _guard = tracing::subscriber::set_default(sub);
+    let _guard = crate::test_tracing::set_default(sub);
     let db = TestDb::create().await;
     let url = db.url.clone();
     let h = H::new(&url).await;
@@ -773,7 +773,7 @@ async fn ac_006_78_off_writes_nothing() {
     let cap = Capture::default();
     let w = cap.clone();
     let sub = tracing_subscriber::fmt().json().with_writer(move || w.clone()).with_max_level(tracing::Level::INFO).finish();
-    let _guard = tracing::subscriber::set_default(sub);
+    let _guard = crate::test_tracing::set_default(sub);
     let db = TestDb::create().await;
     let url = db.url.clone();
     let h = H::with(&url, RecordingScreen::default(), None, Duration::from_secs(5), Duration::from_secs(8)).await;

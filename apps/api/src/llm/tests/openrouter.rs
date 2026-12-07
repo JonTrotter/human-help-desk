@@ -159,11 +159,7 @@ fn capture() -> (Capture, tracing::subscriber::DefaultGuard) {
     let c = Capture::default();
     let w = c.clone();
     let sub = tracing_subscriber::fmt().json().with_writer(move || w.clone()).with_max_level(tracing::Level::INFO).finish();
-    let guard = tracing::subscriber::set_default(sub);
-    // tracing caches callsite interest process-wide; another test may have cached these callsites as uninteresting
-    // before this subscriber existed (the same fix the moderation and auth log tests use).
-    tracing::callsite::rebuild_interest_cache();
-    (c, guard)
+    (c, crate::test_tracing::set_default(sub))
 }
 
 #[tokio::test(flavor = "current_thread")]
