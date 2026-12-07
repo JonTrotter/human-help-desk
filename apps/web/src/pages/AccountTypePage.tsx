@@ -4,6 +4,7 @@ import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ME_CHANGED_EVENT, safeReturnTo, setAccountType, type AccountType, type Me } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 const LOCKED_MESSAGE = "An administrator made you an Agent, so you can't change your account type here."
 /** AC-003-61: an Admin turned Agent off for the account (AC-003-56). */
@@ -31,9 +32,12 @@ export function AccountTypePage() {
 
   if (me === undefined) {
     return (
-      <p role="status" className="text-body text-muted-foreground">
-        Checking your sign-in…
-      </p>
+      <>
+        <p role="status" className="text-body text-muted-foreground">
+          Checking your sign-in…
+        </p>
+        <LoadingLine />
+      </>
     )
   }
   if (me === null) return <Navigate to="/sign-in?returnTo=%2Faccount-type" replace />

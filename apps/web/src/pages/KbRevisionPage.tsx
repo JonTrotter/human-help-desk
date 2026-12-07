@@ -23,6 +23,22 @@ import { SignedOutError } from '@/lib/tickets-api'
 import { isoDateTime } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { LoadError, SignInPrompt } from '@/pages/KbEditorPage'
+import { LoadingLine } from '@/components/app/LoadingLine'
+
+/** The page's waiting state: the line after 1 s, and a status for screen readers (AC-002-41). */
+function PageSkeleton({ status }: { status: string }) {
+  return (
+    <>
+      <LoadingLine />
+      <div data-testid="kb-revision-skeleton" aria-busy="true">
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+        <div aria-hidden className="h-96 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+      </div>
+    </>
+  )
+}
 
 function RevisionNotFound({ number }: { number: string }) {
   return (
@@ -157,7 +173,7 @@ function RevisionView({ number, rev, canEdit }: { number: string; rev: string; c
     return () => controller.abort()
   }, [number, rev, attempt])
 
-  if (load.status === 'loading') return <div data-testid="kb-revision-skeleton" aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
+  if (load.status === 'loading') return <PageSkeleton status="Loading the revision…" />
   if (load.status === 'error') return <LoadError onRetry={() => setAttempt((a) => a + 1)} />
   if (load.status !== 'ok') return <RevisionNotFound number={/^KB\d{7}$/.test(number) ? number : ''} />
   const r = load.data
@@ -244,7 +260,7 @@ export function KbRevisionPage() {
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
       {me === undefined ? (
-        <div data-testid="kb-revision-skeleton" aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
+        <PageSkeleton status="Checking your sign-in…" />
       ) : me === null ? (
         <SignInPrompt />
       ) : !allowed ? (

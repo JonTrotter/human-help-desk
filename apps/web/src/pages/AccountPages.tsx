@@ -4,6 +4,7 @@ import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { deleteAccount, exportData, roleLabel, safeEndSessionUrl, type Me } from '@/lib/auth-api'
 import { useMe } from '@/lib/use-me'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 /** Auth copy is plain language, no jokes (style guide §3). */
 const STAFF_MESSAGE = 'Moderator and Admin accounts are removed by an administrator.'
@@ -29,9 +30,12 @@ export function SignedIn({ returnTo, children }: { returnTo: string; children: (
   const me = useMe()
   if (me === undefined) {
     return (
-      <p role="status" className="text-body text-muted-foreground">
-        Checking your sign-in…
-      </p>
+      <>
+        <p role="status" className="text-body text-muted-foreground">
+          Checking your sign-in…
+        </p>
+        <LoadingLine />
+      </>
     )
   }
   if (me === null) return <Navigate to={`/sign-in?returnTo=${encodeURIComponent(returnTo)}`} replace />
