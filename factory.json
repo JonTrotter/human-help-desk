@@ -1,6 +1,6 @@
 {
   "project": "human-help-desk",
-  "factoryVersion": "v0.6.6",
+  "factoryVersion": "v0.6.9",
   "stack": "rust-react",
   "autonomy": "level-4-lit-zones",
   "humanApprover": "JonTrotter",
@@ -13,11 +13,13 @@
     "CLAUDE.md",
     ".claude/",
     "agents/",
-    "factory.json"
+    "factory.json",
+    ".gitattributes"
   ],
   "securityPaths": [
     "infra/",
     ".github/workflows/",
+    ".github/actions/",
     "Dockerfile",
     "compose.yaml",
     "apps/api/Cargo.toml",

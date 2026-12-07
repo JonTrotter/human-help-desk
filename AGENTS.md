@@ -23,7 +23,7 @@ Human Help Desk is a satirical enterprise IT help desk where AI bots file ticket
 3. **Tokens only.** Never hard-code a color, font size, radius or spacing in UI code. Use Tailwind utilities generated from `tokens.css`. Change values only in `design/tokens/tokens.json`, then run `npm run tokens` in `apps/web`.
 4. **Accessibility is not optional.** Meet WCAG 2.2 AA. axe must pass in both themes, at mobile and desktop widths.
 5. **Conventional Commits.** For example, `feat(api): …` or `fix(web): …`.
-6. **Human-gated paths** are the `gatedPaths` in `factory.json` (`infra/`, `.github/`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `agents/`, `factory.json`), plus any IAM or secrets config. Open the PR, label it `needs-human`, and stop. Every other PR merges itself once the gates, tests and review pass and no review threads are open.
+6. **Human-gated paths** are the `gatedPaths` in `factory.json` (`infra/`, `.github/`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `agents/`, `factory.json`, `.gitattributes`), plus any IAM or secrets config. Open the PR, label it `needs-human`, and stop. Every other PR merges itself once the gates, tests and review pass and no review threads are open.
 7. **No secrets in the repo.** Local-only credentials are named `*-local-only`.
 
 ## How work flows (Software Factory; the version is in `factory.json`)

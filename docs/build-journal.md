@@ -1247,6 +1247,13 @@ Moderators can now edit held content instead of only approving or rejecting it, 
 - **Tests:** 1300 web unit tests green (43 new cases in `TicketQueuePage.test.tsx`, no existing assertion changed), `tsc`, ESLint and `npm run build` clean. Against `docker compose up --build`, `e2e/queue-clear-filters.spec.ts` and `e2e/ticket-queue.spec.ts` pass at both viewports (32 tests).
 - **Still open:** Q672 to Q676 for Jon to override, in particular Q672 (this change next) and Q673 (it clears the filter text, Show, Assignee, Type and Priority, and keeps the tab and Sort).
 
+## 2026-12-07: Factory upgraded to 0.6.9
+
+- **What:** `copier update` from v0.6.6 to v0.6.9 (the PR started at 0.6.8 and moved to 0.6.9 when it was tagged). The reviewer gets 60 turns, up from 40, after the large gated build PRs (#69, #72) finished their reviews in 41 or 42 turns and then failed. The `No tests deleted or skipped` gate now matches test-framework skips only, so Rust's `Iterator::skip` no longer stalls a PR (#76).
+- **Build PRs open up to date (0.6.9):** the builder merges `main` right before it opens a PR, so a build PR no longer opens conflicting and sits at 0 checks, as #84 and #89 did until `main` was merged by hand. The conflict sweep now also runs right after each build, not only when `main` moves or on the three-hour schedule.
+- **Telemetry:** the collector now runs as a plain job with `environment: telemetry` that calls the factory's telemetry action (0.6.7). This upgrade replaces #63, which made the same change at 0.6.7 (Q192, Q677).
+- **Also:** `.gitattributes` is a gated path, since a `-diff` attribute could hide test changes from the gate. `.github/actions/` is a security path.
+
 ## 2026-12-07: CHG-078 built ("Clear filter" on Agent access)
 
 - **What:** while a name filter is applied, `/admin/agents` shows a `ghost` "Clear filter" button right after "Filter". A press keeps the list (Agents or Agent turned off), drops `q` and `page`, empties the field and moves focus to it. The page's own flow ("filter by the reported name, turn Agent off") no longer ends in "No names match …" with nothing to press, and it was the last filtered list on the site without a way back.
