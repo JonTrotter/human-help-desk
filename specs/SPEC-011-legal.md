@@ -306,3 +306,15 @@ Archived in `changes/archive/CHG-072-slash-search-shortcut/`.
 
 **Implementation (CHG-072):** `apps/web/src/lib/legal-content.ts`.
 
+
+## Modified by CHG-073
+
+Archived in `changes/archive/CHG-073-chat-kb-fixed-it/`.
+
+- **AC-011-5** (modified): in the Privacy Policy's `cookies` section, CHG-045's "This fixed it" bullet becomes: "If you press “This fixed it” on an article while submitting a ticket or in the chat, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket or your chat is sent with it. We store only the count, not who voted." Its place in the list doesn't change (after the "Was this helpful?" bullet; CHG-072's and the theme bullet stay after it). The `updated` date is the build's date, 2026-12-07, which it already was after CHG-072.
+
+| AC | Tests |
+|---|---|
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says This fixed it in the chat sends nothing from the chat`; `AC-011-5 the Privacy Policy says This fixed it counts as a yes` (reworked: expects the new bullet text) |
+
+**Implementation (CHG-073):** `apps/web/src/lib/legal-content.ts`.
