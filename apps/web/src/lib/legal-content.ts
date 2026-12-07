@@ -37,7 +37,7 @@ const YOUR_ACCOUNT = { text: 'Your account', to: '/account' }
 export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   privacy: {
     title: 'Privacy Policy',
-    updated: '2026-12-06',
+    updated: '2026-12-07',
     summary: [
       'We keep what we need to run the help desk: your sign-in details, what you write, and when you wrote it.',
       'Tickets and replies that pass our automatic check are public, but never show your name to the public.',
@@ -93,6 +93,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'The hhd_login cookie exists only while you sign in, for up to 10 minutes.',
             'If you answer “Was this helpful?” on an article, your browser remembers your answer in its own storage, so you don’t vote twice. We store only the count, not who voted.',
             'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+            'If you turn off the / shortcut for search, your browser remembers that in its own storage, until you turn it back on. It isn’t sent to us.',
             'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
           ),
           p(
