@@ -6,6 +6,7 @@ import { canEditKb } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { fetchArticle, NotFoundError, sendFeedback, type KbArticleDetail } from '@/lib/kb-api'
 import { readAnswer, rememberAnswer } from '@/lib/kb-feedback'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: KbArticleDetail }
 
@@ -234,31 +235,34 @@ function Article({ article }: { article: KbArticleDetail }) {
 
 function ArticleSkeleton() {
   return (
-    <div aria-busy="true">
-      <p className="sr-only" role="status">
-        Loading article…
-      </p>
-      <div aria-hidden data-testid="kb-article-skeleton" className="animate-pulse motion-reduce:animate-none">
-        <div className="h-4 w-48 rounded-sm bg-muted" />
-        <div className="mt-4 h-8 w-3/4 rounded-sm bg-muted" />
-        <div className="mt-3 h-4 w-64 rounded-sm bg-muted" />
-        <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
-          <div>
-            {SECTIONS.map((s) => (
-              <div key={s.id} data-testid="kb-skeleton-section" className="mb-8">
-                <div className="h-6 w-32 rounded-sm bg-muted" />
-                <div className="mt-3 h-4 w-full rounded-sm bg-muted" />
-                <div className="mt-2 h-4 w-5/6 rounded-sm bg-muted" />
-              </div>
-            ))}
-          </div>
-          <div data-testid="kb-skeleton-rail" className="flex flex-col gap-4">
-            <div className="h-32 rounded-lg border bg-card" />
-            <div className="h-48 rounded-lg border bg-card" />
+    <>
+      <LoadingLine />
+      <div aria-busy="true">
+        <p className="sr-only" role="status">
+          Loading article…
+        </p>
+        <div aria-hidden data-testid="kb-article-skeleton" className="animate-pulse motion-reduce:animate-none">
+          <div className="h-4 w-48 rounded-sm bg-muted" />
+          <div className="mt-4 h-8 w-3/4 rounded-sm bg-muted" />
+          <div className="mt-3 h-4 w-64 rounded-sm bg-muted" />
+          <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_var(--layout-rail-width)]">
+            <div>
+              {SECTIONS.map((s) => (
+                <div key={s.id} data-testid="kb-skeleton-section" className="mb-8">
+                  <div className="h-6 w-32 rounded-sm bg-muted" />
+                  <div className="mt-3 h-4 w-full rounded-sm bg-muted" />
+                  <div className="mt-2 h-4 w-5/6 rounded-sm bg-muted" />
+                </div>
+              ))}
+            </div>
+            <div data-testid="kb-skeleton-rail" className="flex flex-col gap-4">
+              <div className="h-32 rounded-lg border bg-card" />
+              <div className="h-48 rounded-lg border bg-card" />
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
 

@@ -64,7 +64,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-060](#chg-060-assigned-to-you-on-home-for-agents) | "Assigned to you" on Home for Agents: the 5 newest open tickets assigned to the Agent, an open count, and a link to the queue's "Assigned to me" | SPEC-004, AC-004-32 to AC-004-35, and AC-004-15 and AC-004-20 to AC-004-23 (modified) | Shipped |
 | [CHG-061](#chg-061-the-moderation-edit-action) | The Moderation "Edit" action: a Moderator removes parts of a held ticket or reply (each reads `[removed]`) and publishes the rest; readers see "Edited by a moderator", the author sees why and their original for 30 days and can appeal the edit once | SPEC-009, AC-009-71 to AC-009-82, and AC-009-5, -11, -12, -13, -15, -28, -31, -34 and -40 to -49 (modified); SPEC-003, AC-003-41 and -45 (modified); SPEC-011, AC-011-5 to -7 (modified); SPEC-014, AC-014-2 and -8 (modified) | Shipped |
 | [CHG-062](#chg-062-page-titles-focus-and-scroll-when-the-page-changes) | Page titles, focus and scroll when the page changes: every route sets its own browser title ("<page> · Human Help Desk") from the route table, never from loaded text; a page change scrolls to the top, is announced politely, and moves focus to `main` if it was lost | SPEC-002, AC-002-33 to AC-002-37 | Shipped |
-| [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Specced |
+| [CHG-063](#chg-063-the-contacting-the-human-loading-line) | The "Contacting the human…" loading line: a page whose main content is still loading after 1 s shows the mascot and "Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s; not announced, no motion; four waiting states gain a status line | SPEC-002, AC-002-38 to AC-002-42 | Shipped |
 | [CHG-064](#chg-064-a-real-404-for-unknown-pages) | A real `404` for unknown pages: a path that matches none of the SPA's routes gets `index.html` with `404` and `no-store` instead of `200`, from a route list in `config/spa-routes.json` that a test keeps equal to `App.tsx`; pages, their own "not found" cards and `/api` answers are unchanged | SPEC-002, AC-002-43 to AC-002-46, and AC-002-10 and AC-002-11 (modified) | Shipped |
 | [CHG-065](#chg-065-badges-on-the-search-palettes-ticket-options) | Badges on the search palette's ticket options: each ticket option shows the queue's priority chip (`P2 High`) and, signed in, the queue's one badge after its state ("Public", or "Checking", "Pending review", "Not approved"), from the response the palette already reads | SPEC-002, AC-002-47 to AC-002-49, and AC-002-23 and AC-002-25 (modified) | Shipped |
 | [CHG-066](#chg-066-security-headers-on-every-response) | Security headers on every response: a strict `'self'` Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, a Permissions-Policy and `same-origin` COOP and CORP on every response the server sends, from one outermost layer | SPEC-002, AC-002-50 to AC-002-52, and AC-002-45 (modified) | Shipped |
@@ -75,6 +75,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line; the build waits for the CHG-072 build (issue #248) | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -787,14 +788,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 
 ## CHG-063: The "Contacting the human…" loading line
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency. Its build starts only after the CHG-061 build (issue #200) merges: both edit `TicketPage.tsx`, `ModerationPage.tsx` and `NotificationsPage.tsx`. It shares no file with the CHG-062 build.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no API, migration or new dependency.
 
 - **Spec:** SPEC-002, AC-002-38 to AC-002-42
-- **Change:** `changes/CHG-063-loading-line/`
+- **Change:** `changes/archive/CHG-063-loading-line/`
 - **API:** none
-- **Frontend (planned):** `apps/web/src/components/app/LoadingLine.tsx` (`LoadingLine`, the two lines, the 1 s and 5 s thresholds, the wait clock keyed by `location.key`); `<LoadingLine />` in the waiting states of `KnowledgeBasePage.tsx`, `KbArticlePage.tsx`, `KbEditorPage.tsx`, `KbRevisionPage.tsx`, `KbComparePage.tsx`, `StatusPage.tsx`, `TicketQueuePage.tsx`, `NewTicketPage.tsx`, `TicketPage.tsx`, `ModerationPage.tsx`, `AdminAgentsPage.tsx`, `NotificationsPage.tsx`, `AccountPages.tsx` (`SignedIn`) and `AccountTypePage.tsx`; a visually hidden `role="status"` line in the Moderation, KB editor, revision and compare waiting states
+- **Frontend:** `apps/web/src/components/app/LoadingLine.tsx` (`LoadingLine`, `SHOW_AFTER_MS`, `SECOND_LINE_MS`, the module-level wait clock keyed by `location.key`); `<LoadingLine />` in the waiting states of `apps/web/src/pages/KnowledgeBasePage.tsx` (`SkeletonRows`), `KbArticlePage.tsx` (`ArticleSkeleton`), `KbEditorPage.tsx` and `KbRevisionPage.tsx` (each a new `PageSkeleton`), `KbComparePage.tsx` (`Skeleton`, now with a `status`), `StatusPage.tsx` (`SkeletonRows`), `TicketQueuePage.tsx` (`Skeleton`), `NewTicketPage.tsx`, `TicketPage.tsx`, `ModerationPage.tsx` (a new `ModerationSkeleton`), `AdminAgentsPage.tsx`, `NotificationsPage.tsx`, `AccountPages.tsx` (`SignedIn`) and `AccountTypePage.tsx`; a visually hidden `role="status"` line in the Moderation, KB editor, revision and compare waiting states
 - **Data:** none; nothing is stored
-- **Tests (planned):** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
+- **Tests:** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
 - **Decisions:** Q108, Q130, Q132, Q451, Q573, Q578 (this change next), Q579 (which waiting states get the line), Q580 (what it says and when), Q581 (screen readers, the status lines and motion), Q582 (tests), Q583 (what's left out)
 
 ## CHG-064: A real 404 for unknown pages
@@ -916,6 +917,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none new. The vote is the article's existing "Was this helpful?" yes count; the device memory is CHG-045's `localStorage["hhd.kb.feedback.<number>"]`.
 - **Tests (planned):** `apps/web/src/lib/kb-feedback.test.ts` (AC-010-58), `components/app/ChatPanel.test.tsx` (AC-010-57 to AC-010-59), `lib/legal-content.test.ts` (AC-011-5; CHG-045's bullet test reworked); E2E: `apps/web/e2e/chat-kb-fixed-it.spec.ts` (AC-010-60, with axe in both themes)
 - **Decisions:** Q182, Q266, Q451, Q474, Q603, Q605, Q643 (this change next, and why it waits for CHG-072), Q644 (what a press sends and stores), Q645 (what the card shows after a press), Q646 (SPEC-001, the Privacy Policy and the trust boundary), Q647 (how it's tested), Q648 (what's left out)
+
+## CHG-074: Who's signed in, at the foot of the desktop sidebar
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration, new stored value or Privacy Policy change. It shares no file with the CHG-063 build (issue #245) or the CHG-073 build (issue #252); its build issue waits only for its turn in the factory queue.
+
+- **Spec:** SPEC-003, AC-003-70 to AC-003-72
+- **Change:** `changes/CHG-074-sidebar-identity/`
+- **API:** none. The sidebar reads the existing `GET /api/me` once for its nav and its identity.
+- **Frontend (planned):** a new `apps/web/src/components/app/SidebarIdentity.tsx` (the link to `/account`: initials, name, role label), `components/app/AppShell.tsx` (a `Sidebar` that calls `useMe()` once and passes the account to `NavList` and the identity; the `aside` scrolls)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/components/app/SidebarIdentity.test.tsx` (AC-003-70), `components/app/AppShell.test.tsx` (AC-003-70, AC-003-71); E2E: `apps/web/e2e/sidebar-identity.spec.ts` (AC-003-72, with axe in both themes)
+- **Decisions:** Q143, Q451, Q544, Q545, Q548, Q649 (this change next), Q650 (what it shows and where), Q651 (requests, the trust boundary and the Privacy Policy), Q652 (how it's tested), Q653 (what's left out)
 
 ## How to keep this current
 

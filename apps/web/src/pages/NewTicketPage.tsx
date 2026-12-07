@@ -23,6 +23,7 @@ import { SuggestedFixes } from '@/pages/ticket/SuggestedFixes'
 import { KbMatches } from '@/pages/ticket/KbMatches'
 import type { KbArticle } from '@/lib/kb-api'
 import { cn } from '@/lib/utils'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 const CONTROL =
   'w-full rounded-md border border-input bg-card px-3 text-body placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
@@ -54,9 +55,12 @@ export function NewTicketPage() {
     <div className="max-w-3xl">
       <h1 className="text-h1">Submit a Ticket</h1>
       {me === undefined && (
-        <p role="status" className="mt-2 text-body text-muted-foreground">
-          Checking your sign-in…
-        </p>
+        <>
+          <p role="status" className="mt-2 text-body text-muted-foreground">
+            Checking your sign-in…
+          </p>
+          <LoadingLine />
+        </>
       )}
       {me === null && (
         <div className="mt-6 flex flex-col items-start gap-3 rounded-lg border bg-card p-6">
