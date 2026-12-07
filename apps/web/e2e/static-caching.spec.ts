@@ -1,14 +1,11 @@
 import { expect, test } from '@playwright/test'
 
 // AC-002-71 (CHG-076): what each static answer says about caching (AC-002-69), against the production container.
-// Headers don't depend on the viewport, so this runs in the desktop project only. No page changes, so no axe run.
+// Headers don't depend on the viewport; these are request-only checks, so they simply run in both projects.
+// No page changes, so no axe run.
 
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 const HASHED = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/
-
-test.beforeEach(() => {
-  test.skip(test.info().project.name !== 'desktop', 'headers are the same at every width')
-})
 
 test('AC-002-71 hashed files are immutable', async ({ request }) => {
   const html = await (await request.get('/')).text()
