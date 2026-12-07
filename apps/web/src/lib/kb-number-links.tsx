@@ -3,10 +3,10 @@ import { Link } from 'react-router'
 
 /**
  * A whole-word article number: `KB` in capitals and exactly 7 ASCII digits, with no letter, digit or underscore
- * directly before or after it (AC-001-85, Q700). Without the `u` flag `\d` is ASCII-only, so full-width digits and
- * other scripts never match. No nested quantifiers, so splitting is linear in the text.
+ * directly before or after it (AC-001-85, Q700). Without the `u` flag `\d` and `\b` are ASCII-only, so full-width
+ * digits and other scripts never match. No nested quantifiers, so splitting is linear in the text.
  */
-const ARTICLE_NUMBER = /(?<![A-Za-z0-9_])(KB\d{7})(?![A-Za-z0-9_])/
+const ARTICLE_NUMBER = /\b(KB\d{7})\b/
 
 /**
  * Splits plain article text into React text and in-app links to cited articles (AC-001-85, CHG-082). Only the 9

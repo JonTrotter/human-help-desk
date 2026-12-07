@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644, Q688, Q689, Q690, Q691, Q692]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644, Q688, Q689, Q690, Q691, Q692, Q699, Q700, Q701, Q702, Q703]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,7 +13,7 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q41
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045). The Copy Link button on the article page (CHG-080).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045). The Copy Link button on the article page (CHG-080). Links from article numbers in an article's text (CHG-082).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
@@ -62,7 +62,7 @@ Living criteria are added here by change folders in `changes/`.
   - a breadcrumb (Knowledge Base › Category)
   - the H1 title, with a meta caption giving the number in the Mono style, the updated date and the view count
   - the category badge
-  - the Symptoms, Cause and Resolution sections, each as an H2
+  - the Symptoms, Cause and Resolution sections, each as an H2, with article numbers in them and in the Note linked (AC-001-85) *(Modified by CHG-082.)*
   - the Note callout when there is one
   - a right rail with "On this page" (links to the sections), "Article details" and "Related"
   - the "Copy Link" button in the title row (AC-001-79) *(Modified by CHG-080.)*
@@ -119,7 +119,7 @@ Living criteria are added here by change folders in `changes/`.
   - A save may leave required fields blank (except AC-001-42's `title` and `category` on create), but never exceeds a length.
   - Every field rejects control characters (`\p{Cc}`) other than LF in multi-line fields, and every character that renders as nothing or reorders text, so published text can't hide or reorder words. These are every `Default_Ignorable_Code_Point` (zero-width characters such as U+200B to U+200F, U+2060 to U+206F and U+FEFF, the bidirectional controls U+061C, U+202A to U+202E and U+2066 to U+2069, U+00AD, U+FFF0 to U+FFFB, the fillers U+034F, U+115F, U+1160, U+17B4, U+17B5, U+3164 and U+FFA0, the tag characters U+E0000 to U+E0FFF, and the variation selectors U+180B to U+180F, U+FE00 to U+FE0F and U+E0100 to U+E01EF), every other format character (`\p{Cf}`), and the separators U+2028 and U+2029. Emoji keep the two they need: U+FE0F straight after a visible non-ASCII character, and U+200D between two of them (the first may carry its U+FE0F). The client runs the same check (`kb-editor-api.ts`).
   - A failure returns `400` with `field` (the camelCase name) and the message, the first failure in table order winning: "Add a title.", "Keep the title to 120 characters or fewer.", "Choose a category.", "Add a summary.", "Keep the summary to 280 characters or fewer.", "Add who this applies to.", "Keep this to 280 characters or fewer.", "Add the symptoms.", "Add the cause.", "Add the resolution.", "Keep each section to 4,000 characters or fewer.", "Keep the note to 1,000 characters or fewer.", "Remove hidden formatting characters."
-  - Text is stored as typed, as plain text (Q183). No Markdown, HTML or links are parsed on the server or the page.
+  - Text is stored as typed, as plain text (Q183). No Markdown, HTML or links are parsed on the server or the page, except that the article page links article numbers in the text (AC-001-85); the stored text doesn't change. *(Modified by CHG-082.)*
 - **AC-001-45**: When an editor sends `POST /api/kb/articles/:number/draft/submit` with `{ "lockVersion": n, "confirmBase": n | null }`, the API shall submit the caller's draft for review and return `200` with `{ revision, status: "pending" }`. In one transaction, with the article row locked (`FOR UPDATE`):
   1. no draft, or `lockVersion` doesn't match: `409` with `code: "draft_changed"`
   2. any required field is blank or invalid: `400` with `field` (AC-001-44)
@@ -217,6 +217,7 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-073 (archived in `changes/archive/CHG-073-chat-kb-fixed-it/`): modified AC-001-28 (the device memory is also shared with "This fixed it" in the chat's Knowledge Base card, SPEC-010 AC-010-58). Its other criteria are in SPEC-010. Still `trust-boundary: true`.
 - CHG-069 (archived in `changes/archive/CHG-069-kb-full-text-index/`): added AC-001-76 to AC-001-78 (the stored full-text documents and their indexes, the statements that read them, and their plans) and modified AC-001-60 and AC-001-69 (where the document is read from, not what it holds). See "The full-text index (CHG-069)" below. Still `trust-boundary: true`.
 - CHG-080 (archived in `changes/archive/CHG-080-kb-copy-link/`): added AC-001-79 to AC-001-81 (the Copy Link button, what a press says, and the E2E) and modified AC-001-26 (the title row also shows Copy Link). See "Copy Link on the article page (CHG-080)" below. Still `trust-boundary: true`.
+- CHG-082 (archived in `changes/archive/CHG-082-kb-number-links/`): added AC-001-85 and AC-001-86 (article numbers in the article's text link to the article, and the E2E) and modified AC-001-26 and AC-001-44 (the page links article numbers; the stored text doesn't change). See "Article numbers link to their articles (CHG-082)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
@@ -564,3 +565,49 @@ Change: `changes/archive/CHG-080-kb-copy-link/`. Still `trust-boundary: true` (Q
 **Implementation (CHG-080):** `apps/web/src/pages/KbArticlePage.tsx`: `useCopyLink(number)`, `CopyLinkButton` and `CopyLinkResult` (the `role="status"` region, `data-testid="kb-copy-status"`, and the failure `role="alert"` with the link in `text-mono break-all`). The title row's buttons sit in their own `flex flex-wrap gap-2` group. No route, API, migration or stored value.
 
 **Left out (Q692):** "Copy Link" on Ticket Detail, Bot Profile, revisions or the compare page; in the search palette or the chat's Knowledge Base card; copying the number, the title or a Markdown link; a link to a section; a share sheet or links to other sites; a short link or QR code; counting copies; a toast or a changing button label; a `document.execCommand('copy')` fallback. Each is its own change.
+
+## Article numbers link to their articles (CHG-082)
+
+Change: `changes/archive/CHG-082-kb-number-links/`. Still `trust-boundary: true` (Q701): no route, parameter, field, request or stored value is added. The page turns one fixed pattern in text it already shows into in-app links whose target is built from the matched number alone.
+
+**The links (Q700)**
+- **AC-001-85**: When an article has loaded on `/kb/:number`, each article number in its Symptoms, Cause, Resolution and Note text shall render as a link to that article: `KB` in capitals followed by exactly 7 ASCII digits, with no letter, digit or underscore directly before or after it (so `KB0000001.`, `(KB0000001)` and `KB0000001,` match, and `KB00000012`, `xKB0000001`, `KB0000001s`, `kb0000001`, `KB 0000001` and `KB-0000001` don't). The link is an in-app link (same tab) to `/kb/` followed by the matched number, with the number as its only text, in the body text style with `text-primary` and an underline, so it's told apart by more than color (WCAG 1.4.1). Everything else in the text renders as before, as React text, in the same paragraphs; nothing else (addresses, email addresses, ticket numbers, partial numbers) becomes a link. The loaded article's own number stays plain text. A number is linked whether or not that article exists or is published: the page sends no request to check (opening an article counts a view, AC-001-23), and a number with no published article opens the not-found state (AC-001-29, AC-001-36), as any address does. Following a link opens the cited article like any other article link (AC-001-30): a fresh load, feedback and Copy Link state, and Back returns to the citing article.
+
+**The suite (Q702)**
+- **AC-001-86** (E2E): The Playwright suite (`e2e/kb-number-links.spec.ts`), in the `mobile` and `desktop` projects, signed out, shall:
+  - open `/kb/KB0000003`, see that its "Resolution" section has a link named "KB0000001" to `/kb/KB0000001`, follow it, see the URL end in `/kb/KB0000001` and the caption show `KB0000001`, go back and see the URL end in `/kb/KB0000003`; at 390 px, see no horizontal scroll; run axe (WCAG 2.2 AA tags) in light and dark on `/kb/KB0000003`
+  - open `/kb/KB0000014` and see that its "Resolution" section has a link named "KB0000001" to `/kb/KB0000001`
+
+  It checks the address and the caption, not `KB0000001`'s title, because `kb-editor.spec.ts` edits that article.
+
+**Modified:** AC-001-26 (the sections and the Note link article numbers, AC-001-85) and AC-001-44 (the page links article numbers; the stored text doesn't change). Everything else is unchanged.
+
+### Design (CHG-082)
+- **What counts as a number (Q700).** Exactly the canonical form the page shows: `KB` in capitals and 7 ASCII digits, as a whole word (`\b(KB\d{7})\b`). Without the `u` flag, `\d` and `\b` are ASCII-only, so full-width digits and other scripts never match.
+- **Linked without checking (Q700).** Checking each number would cost a request per citation, and `GET /api/kb/articles/:number` counts a view. A link to an unpublished or missing number lands on the not-found page, the same answer for both.
+- **Its own number stays text (Q700).** A link to the page the reader is on goes nowhere.
+- **How it looks (Q700).** An inline link in running text: `text-primary underline`, in the body's font and size. Inline links in a sentence are exempt from the 24 px target size (WCAG 2.5.8).
+- **Where the code goes (Q701).** `linkArticleNumbers(text, self)` in `lib/kb-number-links.tsx` returns the paragraph's parts: strings and `Link` elements. `KbArticlePage.tsx` calls it inside each `p` of the three sections and the Note. The revision and compare pages keep their plain text.
+
+### Security (CHG-082)
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | An editor's text makes a link go somewhere else: another site, a `javascript:` URL, another path, or markup | Only the 9 matched characters become a link, and its target is `/kb/` plus those characters, always a same-origin path; every other character stays React text. No `dangerouslySetInnerHTML`, no URL parsing and no attribute built from other text | `kb-number-links.test.tsx`: `AC-001-85 only a whole capital number becomes a link`, `AC-001-85 markup and addresses in the text stay text` |
+| Spoofing | A link's text says one article and opens another | The link's only text is the number its target is built from | `kb-number-links.test.tsx`: `AC-001-85 each link opens the number it shows` |
+| Information disclosure | Linking reveals whether a cited article exists or is published | The page sends no request for a cited number; the not-found page reads the same for unpublished and missing articles (AC-001-20, AC-001-29) | `KbArticlePage.test.tsx`: `AC-001-85 cited numbers are linked without a request` |
+| Denial of service | A crafted text with many numbers, or a pathological one, slows the page | One linear regular expression over text capped at 4,000 characters per section | `kb-number-links.test.tsx`: `AC-001-85 a long text with many numbers` |
+| Repudiation, Elevation of privilege | None: no request, record or role changes | No change | None needed |
+
+Accepted: a published article can link to an unpublished or missing number, which leads to the not-found page.
+
+### Tests (CHG-082)
+| AC | Tests |
+|---|---|
+| AC-001-85 | `kb-number-links.test.tsx`: `AC-001-85 only a whole capital number becomes a link`, `AC-001-85 punctuation and line feeds around a number`, `AC-001-85 the article's own number stays text`, `AC-001-85 markup and addresses in the text stay text`, `AC-001-85 each link opens the number it shows`, `AC-001-85 a long text with many numbers`, `AC-001-85 a text with no number is unchanged`; `KbArticlePage.test.tsx`: `AC-001-85 numbers in each section and the Note link to their articles`, `AC-001-85 the article's own number is not a link`, `AC-001-85 cited numbers are linked without a request`, `AC-001-85 a cited link opens that article`, `AC-001-85 has no axe violations in the %s theme with linked numbers`; `e2e/kb-number-links.spec.ts` |
+| AC-001-86 | `e2e/kb-number-links.spec.ts`: `AC-001-86 a cited number opens its article`, `AC-001-86 KB0000014 links its citation` |
+| AC-001-26 | the AC-001-85 tests; the existing `AC-001-26` tests, unchanged and passing |
+| AC-001-44 | the AC-001-85 tests; the existing `ac_001_44_*` API tests, unchanged and passing (the stored text and validation don't change) |
+
+**Implementation (CHG-082):** `apps/web/src/lib/kb-number-links.tsx`: `linkArticleNumbers(text, self)` splits with `/\b(KB\d{7})\b/` and returns strings and react-router `Link`s (`text-primary underline`), merging the article's own number back into the text. `apps/web/src/pages/KbArticlePage.tsx` calls it inside each Symptoms, Cause, Resolution and Note paragraph. No route, API, migration or stored value.
+
+**Left out (Q703):** linking numbers on the revision and compare pages, in the editor, in "Applies to", the title or the summary; in chat replies (AC-010-20), ticket descriptions, replies or notes, or moderation text; lowercase or partial numbers, ticket numbers, addresses or email addresses; showing the cited article's title; marking or hiding links to unpublished or missing numbers; a "Cited by" list or backlinks; checking cited numbers when an editor saves or submits; Markdown or any other formatting in article text. Each is its own change.
