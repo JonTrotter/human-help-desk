@@ -74,6 +74,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-070](#chg-070-chat-replies-that-use-the-knowledge-base) | Chat replies that use the Knowledge Base: before the model is called, the chat's Knowledge Base lookup (CHG-067) runs and its articles' titles, summaries and resolutions go into the prompt as reference text, so the agent bases its step on the article and names it; the card shows the same articles; nothing new is stored, and no route or web code changes | SPEC-010, AC-010-53 to AC-010-56, and AC-010-2, -5, -13, -16 and -49 (modified) | Shipped |
 | [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
+| [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line; the build waits for the CHG-072 build (issue #248) | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -903,6 +904,18 @@ Shipped. Signed in with unread notifications, every page's title starts with the
 - **Data:** `localStorage["hhd.shortcut.slash"]`, `"off"` while the shortcut is off, no key otherwise. Nothing is sent to the server.
 - **Tests:** `apps/web/src/lib/slash-shortcut.test.ts` (AC-002-60, AC-002-61), `components/app/AppShell.test.tsx` (AC-002-60, AC-002-62, and the AC-002-22 trigger's new `aria-keyshortcuts`), `lib/site-search.test.ts` and `components/app/SearchPalette.test.tsx` (AC-002-62; reworked AC-002-23 and AC-002-53 tests), `pages/SettingsPage.test.tsx` (AC-003-69), `lib/legal-content.test.ts` (AC-011-5); E2E: `apps/web/e2e/slash-shortcut.spec.ts` (AC-002-63, with axe in both themes)
 - **Decisions:** Q108, Q266, Q451, Q494, Q546, Q596, Q612 to Q616, Q633 (this change next, and why it needs a stored off switch), Q634 (when "/" fires, and the chat panel), Q635 (the off switch: default, storage, the palette and Settings, the Privacy Policy), Q636 (screen readers and the hint), Q637 (how it's tested), Q638 (what's left out)
+
+## CHG-073: "This fixed it" in the chat's Knowledge Base card
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration or new stored value. **Its build waits for the CHG-072 build (issue #248) to merge**, because both edit `legal-content.ts` (one Privacy Policy bullet each), its test and SPEC-011. It shares no file with the CHG-063 build (issue #245).
+
+- **Spec:** SPEC-010, AC-010-57 to AC-010-60; modifies AC-010-51; SPEC-001, modifies AC-001-28; SPEC-011, modifies AC-011-5
+- **Change:** `changes/CHG-073-chat-kb-fixed-it/`
+- **API:** none. The panel calls the existing `POST /api/kb/articles/:number/feedback` (CHG-004) with `{"helpful":true}` and no credentials.
+- **Frontend (planned):** `apps/web/src/lib/kb-feedback.ts` (`recordFixedIt`), `components/app/ChatPanel.tsx` (`KbCard`: the buttons, one press at a time, the failure alert, the focused confirmation), `lib/chat-api.ts` (the card's strings in `CHAT_MESSAGES`), `lib/legal-content.ts` (the "This fixed it" bullet reworded)
+- **Data:** none new. The vote is the article's existing "Was this helpful?" yes count; the device memory is CHG-045's `localStorage["hhd.kb.feedback.<number>"]`.
+- **Tests (planned):** `apps/web/src/lib/kb-feedback.test.ts` (AC-010-58), `components/app/ChatPanel.test.tsx` (AC-010-57 to AC-010-59), `lib/legal-content.test.ts` (AC-011-5; CHG-045's bullet test reworked); E2E: `apps/web/e2e/chat-kb-fixed-it.spec.ts` (AC-010-60, with axe in both themes)
+- **Decisions:** Q182, Q266, Q451, Q474, Q603, Q605, Q643 (this change next, and why it waits for CHG-072), Q644 (what a press sends and stores), Q645 (what the card shows after a press), Q646 (SPEC-001, the Privacy Policy and the trust boundary), Q647 (how it's tested), Q648 (what's left out)
 
 ## How to keep this current
 
