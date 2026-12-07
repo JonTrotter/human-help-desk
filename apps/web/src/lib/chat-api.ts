@@ -28,6 +28,20 @@ export type ChatEvent =
 
 export const MAX_CHARS = 1000
 
+/**
+ * A message's length as the API counts it (AC-010-8, AC-010-61): Unicode code points of the trimmed text, so an emoji
+ * counts as 1 and leading and trailing whitespace counts as 0. The panel's count and its Send check both use it.
+ */
+export function chatLength(text: string): number {
+  return Array.from(text.trim()).length
+}
+
+/** The count under the field (AC-010-61): "642 of 1,000 characters", and over the limit by how much. */
+export function chatCountText(n: number): string {
+  const base = `${n.toLocaleString('en-US')} of ${MAX_CHARS.toLocaleString('en-US')} characters`
+  return n > MAX_CHARS ? `${base}, ${(n - MAX_CHARS).toLocaleString('en-US')} too many` : base
+}
+
 /** The panel's copy (AC-010-18 to AC-010-22, AC-010-46). */
 export const CHAT_MESSAGES = {
   title: 'Ask an Agent',
@@ -43,6 +57,7 @@ export const CHAT_MESSAGES = {
   helper: "Only you can see this chat. It's deleted 30 days after your last message.",
   typeFirst: 'Type a message first.',
   tooLong: 'Keep messages to 1,000 characters or fewer.',
+  overLimit: 'Over the 1,000-character limit.',
   typing: 'Agent is typing…',
   stopped: 'Stopped.',
   interrupted: 'Reply interrupted.',
