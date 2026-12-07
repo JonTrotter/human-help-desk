@@ -1333,3 +1333,32 @@ async fn ac_014_14_read_all_marks_assignee_items() {
     })
     .await
 }
+
+// ---- CHG-061: Moderation edits ----
+
+#[tokio::test]
+async fn ac_014_2_edit_and_edit_appeal_decisions_reach_the_author() {
+    with_h(|h| async move {
+        let (req, agent) = setup(&h).await;
+        let edit = h.decide_ticket("INC0000001", "edit_approve", 3).await;
+        let restore = h.decide_ticket("INC0000001", "appeal_restore", 2).await;
+        let reply = h.reply("INC0000001", "agent-1", false, "published", 10).await;
+        let keep = h.decide_reply(reply, "appeal_keep", 1).await;
+        let items = h.list(&req).await["items"].clone();
+        let decisions: Vec<(String, String)> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "decision")
+            .map(|i| (i["id"].as_str().unwrap().to_owned(), i["decision"].as_str().unwrap().to_owned()))
+            .collect();
+        assert_eq!(
+            decisions,
+            [(format!("decision:{restore}"), "appeal_restore".to_owned()), (format!("decision:{edit}"), "edit_approve".to_owned())]
+        );
+        assert!(!items.to_string().contains("Moderator Name") && !items.to_string().contains("mod-1"));
+        assert_eq!(h.ids(&agent).await, [format!("decision:{keep}")]);
+        assert_eq!(h.list(&agent).await["items"][0]["decision"], "appeal_keep");
+    })
+    .await
+}

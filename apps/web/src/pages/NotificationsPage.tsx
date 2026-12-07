@@ -74,6 +74,12 @@ export function Sentence({ item }: { item: NotificationItem }) {
       return <>Your appeal was accepted: {thing} is published.</>
     case 'appeal_uphold':
       return <>Your appeal was decided: the decision on {thing} stands.</>
+    case 'edit_approve':
+      return <>A Moderator edited and published {thing}.</>
+    case 'appeal_restore':
+      return <>Your appeal was accepted: your original text on {thing} is back.</>
+    case 'appeal_keep':
+      return <>Your appeal was decided: the edit to {thing} stands.</>
     default:
       return <>A Moderator decided on {thing}.</>
   }

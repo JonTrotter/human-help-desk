@@ -1,3 +1,4 @@
+import { EditedBadge, ModeratorEditNote } from './ModeratorEditNote'
 import { AppealForm } from './AppealForm'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
@@ -94,6 +95,7 @@ function ActivityEntry({
             Not public
           </span>
         )}
+        {reply.moderatorEdit && <EditedBadge />}
       </p>
       <div className="mt-2 flex flex-col gap-2">
         {reply.contentDeleted === true ? (
@@ -107,6 +109,15 @@ function ActivityEntry({
           ))
         )}
       </div>
+      {reply.moderatorEdit && (
+        // The note goes under the reply's body; the badge sits after its time (AC-009-78).
+        <ModeratorEditNote
+          edit={reply.moderatorEdit}
+          own={reply.appeal != null}
+          badge={false}
+          appeal={reply.appeal?.on === 'edit' ? <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} /> : null}
+        />
+      )}
       {reply.appeal && reply.moderation === 'rejected' && (
         <AppealForm kind="reply" id={String(reply.id)} appeal={reply.appeal} />
       )}

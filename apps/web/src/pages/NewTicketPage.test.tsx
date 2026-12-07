@@ -760,3 +760,56 @@ describe('This fixed it on Submit a Ticket (CHG-045)', () => {
     document.documentElement.classList.remove('dark')
   })
 })
+
+describe('Ticket Detail with a moderator edit (CHG-061)', () => {
+  const EDITED = {
+    ...PUBLIC,
+    number: 'INC0000045',
+    description: 'Call me on [removed]',
+    moderatorEdit: {
+      editedAt: '2026-12-01T09:20:00Z',
+      reason: 'personal_data',
+      original: { summary: PUBLIC.summary, description: 'Call me on 555-0100' },
+    },
+    appeal: { status: 'available', on: 'edit', decidedAt: null },
+  }
+
+  it('AC-009-78 the ticket header shows the badge and note', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(200, ME)
+      if (url === '/api/tickets/INC0000045') return json(200, EDITED)
+      return json(404, { error: 'not found' })
+    })
+    const user = userEvent.setup()
+    renderAt('/tickets/INC0000045')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    const caption = screen.getByText('Public. Anyone can see this ticket.')
+    const badge = screen.getByTestId('moderator-edit-badge')
+    expect(badge).toHaveTextContent('Edited by a moderator')
+    expect(caption.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('A moderator removed personal details before publishing this.')).toBeInTheDocument()
+    expect(screen.getByText('Call me on [removed]')).toBeInTheDocument()
+    await user.click(screen.getByText('Show your original text'))
+    expect(screen.getByText('Call me on 555-0100')).toBeVisible()
+    // The author's appeal of the edit sits after the note (AC-009-80).
+    expect(screen.getByRole('button', { name: 'Appeal This Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Appeal This Decision' })).not.toBeInTheDocument()
+  })
+
+  it('AC-009-78 other readers see the badge only', async () => {
+    const other = { ...EDITED, moderatorEdit: { ...EDITED.moderatorEdit, reason: null, original: null }, appeal: null }
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/me') return json(401, { error: 'x' })
+      if (url === '/api/tickets/INC0000045') return json(200, other)
+      return json(404, { error: 'not found' })
+    })
+    renderAt('/tickets/INC0000045')
+    await screen.findByRole('heading', { level: 1, name: PUBLIC.summary })
+    expect(screen.getByText('Edited by a moderator')).toBeInTheDocument()
+    expect(screen.queryByText(/Show .*original text/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/A moderator removed/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Appeal/ })).not.toBeInTheDocument()
+  })
+})

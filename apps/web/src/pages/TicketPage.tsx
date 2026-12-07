@@ -1,3 +1,4 @@
+import { ModeratorEditNote } from './ticket/ModeratorEditNote'
 import { AppealForm } from './ticket/AppealForm'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
@@ -118,8 +119,15 @@ function TicketView({ ticket, refresh }: { ticket: Ticket; refresh: () => Promis
         moderation={ticket.moderation}
         isPublic={ticket.isPublic === true}
         contentDeleted={deleted}
-        appeal={ticket.appeal ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
+        appeal={ticket.appeal && ticket.appeal.on !== 'edit' ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
       />
+      {ticket.moderatorEdit && (
+        <ModeratorEditNote
+          edit={ticket.moderatorEdit}
+          own={ticket.appeal != null}
+          appeal={ticket.appeal?.on === 'edit' ? <AppealForm kind="ticket" id={ticket.number} appeal={ticket.appeal} /> : null}
+        />
+      )}
 
       {/* After the badges and the moderation note, before the stepper (AC-006-120, design spec §5). */}
       <div ref={actionsRef}>

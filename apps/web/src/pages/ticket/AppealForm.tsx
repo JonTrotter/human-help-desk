@@ -6,6 +6,7 @@ import { loginUrl } from '@/lib/auth-api'
 import {
   APPEAL_LINES,
   APPEAL_REASON_ERROR,
+  EDIT_APPEAL_LINES,
   APPEAL_REASON_MAX,
   AppealConflictError,
   fileAppeal,
@@ -18,8 +19,9 @@ const CONTROL =
 
 
 /**
- * The author's appeal control for a "Not approved" ticket or reply (AC-009-49, AC-009-50): a button that opens an
- * inline form, or the line for the appeal's state. Overturned and closed show nothing.
+ * The author's appeal control for a "Not approved" ticket or reply (AC-009-49, AC-009-50), or for one a Moderator
+ * edited (AC-009-80, `appeal.on === 'edit'`): a button that opens an inline form, or the line for the appeal's state.
+ * Overturned and closed show nothing.
  */
 export function AppealForm({
   kind,
@@ -48,6 +50,8 @@ export function AppealForm({
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<'signed-out' | 'error'>()
   const [announce, setAnnounce] = useState('')
+  const onEdit = appeal.on === 'edit'
+  const lines = onEdit ? EDIT_APPEAL_LINES : APPEAL_LINES
 
   function cancel() {
     setOpen(false)
@@ -96,7 +100,9 @@ export function AppealForm({
   )
   if (status === 'overturned' || (status === 'closed' && !message)) return live
   if (status !== 'available') {
-    const text = message ?? (status === 'closed' ? '' : APPEAL_LINES[status])
+    const text =
+      message ??
+      (status === 'closed' ? '' : status === 'not_appealable' ? APPEAL_LINES.not_appealable : lines[status])
     return (
       <div data-testid="appeal-line" className="mt-2">
         <p ref={lineRef} tabIndex={-1} className={`text-small ${status === 'not_appealable' ? 'text-muted-foreground' : ''}`}>
@@ -110,7 +116,7 @@ export function AppealForm({
     <div className="mt-3 flex flex-col gap-2">
       <div>
         <Button ref={openerRef} variant="secondary" aria-expanded={open} onClick={() => (open ? cancel() : setOpen(true))}>
-          {kind === 'ticket' ? 'Appeal This Decision' : 'Appeal'}
+          {kind === 'ticket' ? (onEdit ? 'Appeal This Edit' : 'Appeal This Decision') : 'Appeal'}
         </Button>
       </div>
       {open && (
@@ -123,7 +129,7 @@ export function AppealForm({
           }}
         >
           <label htmlFor={fieldId} className="text-label">
-            Why should a moderator look again?
+            {onEdit ? 'Why should a moderator restore your original text?' : 'Why should a moderator look again?'}
           </label>
           <p id={helpId} className="text-small text-muted-foreground">
             Up to 280 characters. Only moderators and admins see this.
