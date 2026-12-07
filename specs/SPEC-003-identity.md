@@ -4,7 +4,7 @@ title: Identity and sign-in
 status: implemented
 touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568, Q635]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568, Q635, Q649, Q650, Q651, Q652, Q653, Q678, Q679, Q680, Q681, Q682]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -13,7 +13,7 @@ decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, 
 Every remaining page needs to know who is signed in. Sign-in works fully locally, in Compose and in CI: Keycloak runs as a container with a committed realm, the API is the OIDC client, and the browser only ever holds a session cookie (ADR 0002).
 
 ## Scope
-- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, the onboarding account type (User or Agent, CHG-032), and the account menu and the Settings page (CHG-057).
+- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, the onboarding account type (User or Agent, CHG-032), and the account menu and the Settings page (CHG-057), the desktop sidebar's identity (CHG-074), the Agent access page's "Clear filter" button (CHG-078).
 - Out: GitHub and Google brokering, passkey step-up for Moderators and Admins (Q149), and bot bearer tokens.
 
 ## Acceptance criteria (EARS)
@@ -240,6 +240,8 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 
 ## History
 
+- CHG-078 (2026-12-07): "Clear filter" on Agent access. Added AC-003-73 and AC-003-74; modified AC-003-60 (see "Clear filter on Agent access (CHG-078)" below). Scope: the Agent access page's "Clear filter" button In.
+- CHG-074 (2026-12-07): who's signed in, at the foot of the desktop sidebar. Added AC-003-70 to AC-003-72 (see "The sidebar's identity (CHG-074)" below); modified no criterion. Scope: "the desktop sidebar's identity" In.
 - CHG-057 (2026-12-06): the account menu and a Settings page. Added AC-003-65 to AC-003-68; modified AC-003-10, -12, -35, -38 and -63 (see "The account menu and Settings (CHG-057)" below). Scope: "the account menu and the Settings page" moved In; "account pages" left Out (CHG-033 built them).
 - CHG-047 (2026-12-06): Agent access for Admins. Added AC-003-55 to AC-003-64 (AC-003-64 and the AC-003-57, -60 and -62 clauses that point to it came from the PR #138 security review, Q491); modified AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (see "Agent access for Admins (CHG-047)" below).
 - CHG-033 (2026-12-04): account deletion and data export. Added AC-003-39 to AC-003-54. Modified:
@@ -305,6 +307,7 @@ An Admin turns Agent off for an account that misuses it, and back on. Archived i
   - an empty list: "No Agents yet." or "No accounts have Agent turned off.", and with `q`, "No names match “<q>”." (`q` as React text); Previous and Next links when `total` is over 50
 
   Names, reasons and `q` render as React text. A signed-out visitor is sent to `/sign-in?returnTo=%2Fadmin%2Fagents`; a signed-in account without `admin` sees the H1 "Agent access" and "Only Admins can see this page." and no request is sent. For an account with `admin`, the nav (sidebar and drawer) shall show "Agent access" (`/admin/agents`, Lucide `UserCog`) right after Moderation, marked current on this page; for every other account, and signed out, the item isn't in the DOM. The text is plain, with no jokes (style guide §3: auth and account pages). The API still decides (AC-003-57).
+  _Modified by CHG-078:_ the search form also has AC-003-73's "Clear filter" after "Filter" while a filter is applied.
 - **AC-003-61**: `/account-type`, for an account whose `agentRevoked` is true, shall show the H1 "Your account type" and "An administrator turned off Agent for your account, so you're a User." in place of the form, as it does for the Keycloak lock (AC-003-35, AC-003-36). A `409` from saving (a revocation that landed while the page was open) shows the API's message the same way.
 - **AC-003-62**: `/admin/agents` (both lists, an empty list, the open reason form with an error, and the non-Admin message) and `/account-type` in the turned-off state shall meet WCAG 2.2 AA in both themes at mobile and desktop widths: every control reachable and operable by keyboard with a visible focus ring, the table with a caption and column headers on desktop, each row's button naming the account in its accessible name ("Turn off Agent: <name>, Account #<id>", "Turn Agent back on: <name>, Account #<id>"), statuses and errors announced, targets at least 24 by 24 CSS pixels, the destructive button identified by its text and not only by color, and colors and spacing from tokens only.
 
@@ -521,3 +524,117 @@ Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
 ## Modified by CHG-072
 
 Archived in `changes/archive/CHG-072-slash-search-shortcut/`. Decision Q635. Added AC-003-69 (the Settings page's "Keyboard shortcuts" section, the "/" shortcut's off switch; SPEC-002, AC-002-60 to AC-002-63) and modified AC-003-67 in place (three sections). Tests: `pages/SettingsPage.test.tsx`: `AC-003-69 shows the Keyboard shortcuts section between Theme and Account type`, `AC-003-69 the checkbox follows the stored state`, `AC-003-69 changing it applies at once`, `AC-003-69 follows the palette and another tab`, `AC-003-69 has no axe violations`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 Settings turns it off and on`, `AC-002-63 axe on Settings and the palette with the shortcut action, in both themes`. CHG-057's `AC-003-67` tests and `e2e/account-menu.spec.ts` pass unchanged. **Implementation (CHG-072):** `apps/web/src/pages/SettingsPage.tsx` (a native checkbox bound to `useSlashShortcut()` and `setSlashShortcut`).
+
+## The sidebar's identity (CHG-074)
+
+Archived in `changes/archive/CHG-074-sidebar-identity/`. Decisions Q649 to Q653. Web only: no route, request, field, stored value or Privacy Policy change.
+
+**The identity (Q650)**
+- **AC-003-70**: While signed in, from 1280 px, the desktop sidebar shall end with the account's identity, after the `Main` nav and outside it, at the sidebar's foot (pushed down by `mt-auto`, with a `sidebar-border` top border and the sidebar's own padding):
+  - it's one link to `/account`, as wide as the nav items and at least 44 px tall, with the nav items' `rounded-md`, `hover:bg-muted` and focus ring; while `/account` is shown it has `aria-current="page"` and the current nav item's `sidebar-accent` colors
+  - inside it, in a row: a 32 by 32 px round avatar showing `initials(name)` (AC-003-65's rule, `secondary` colors, Lucide `User` when the name has no letter), `aria-hidden`; then, stacked, the display name (`text-label`; a long name wraps, it isn't cut) and the highest role's label (`roleLabel`, style guide §6: "User", "Agent", "Moderator" or "Admin"; `text-caption`, `muted-foreground`)
+  - its accessible name is "Your account: <display name>, <role label>": visually hidden "Your account: " before the name and ", " between name and label, so a screen reader hears where it goes and the visible words are in the name in order (WCAG 2.2 SC 2.5.3)
+  - the name and the label are React text, never HTML; the email is never shown
+  - while signed out, and while `GET /api/me` is pending, nothing is there: no placeholder and no second "Sign in" (the top bar has it, AC-003-9)
+  - below 1280 px there's no sidebar, so there's no identity: the drawer is unchanged and the avatar is the account's place (AC-003-65)
+  - when the sidebar's content is taller than the window, the sidebar scrolls (`overflow-y-auto`), so the identity never covers a nav item
+
+  Tokens only, no animation; axe reports no violations in either theme.
+
+**What it reads and when it changes (Q651)**
+- **AC-003-71**: The identity shall:
+  - read the account the sidebar already reads: the sidebar calls `useMe()` once and gives the account to its nav and its identity, so a page sends no more `GET /api/me` requests than before, in the same order
+  - follow a change at once: after an account type change on `/account-type` (AC-003-36's submit, which sends the account-changed event) the label reads the new type without a reload; after "Sign out" the page leaves for Keycloak and Home (AC-003-8) and the identity isn't there
+  - change nothing else: the nav (AC-002-9), the top bar's avatar and menu (AC-003-65, AC-003-66) and the drawer are as before
+
+**The suite (Q652)**
+- **AC-003-72** (E2E): The Playwright suite (`e2e/sidebar-identity.spec.ts`) shall:
+  - at desktop, signed out on `/`, see no link named `/^Your account:/` in the page
+  - at desktop, sign in as the seeded `moderator` through Keycloak's form, and see in the sidebar (`complementary` landmark), after the `Main` nav, the link "Your account: Test Moderator, Moderator" showing "TM", "Test Moderator" and "Moderator"; follow it, land on `/account` (H1 "Your account"), and see `aria-current="page"` on it; run axe (the AC-002-2 tags) on `/account` in both themes
+  - at desktop, with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in, as `chat-kb-matches.spec.ts` does), see "Your account: <name>, User"; change the type to Agent on `/account-type` (from the account menu, as AC-003-38 does) and see the link become "Your account: <name>, Agent" without a reload
+  - at mobile, signed in as the seeded `moderator`, see no link named `/^Your account:/` in the page, with the drawer closed and open
+
+  The desktop steps are skipped in the mobile project and the mobile step in the desktop one. Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). Nothing is sent in the chat, and the seeded accounts' types aren't changed.
+
+**Design notes**
+- **A link to the account, not a second menu (Q650).** The avatar already opens the account menu; the identity says who's signed in and takes you to `/account` in one tab stop.
+- **Desktop only (Q650).** Below 1280 px the top bar holds the avatar and the drawer's foot the theme toggle (AC-002-31).
+- **The menu's words, the menu's rule (Q650).** `initials` (`AccountMenu.tsx`) and `roleLabel` (`lib/auth-api.ts`), so the sidebar and the menu can't disagree.
+- **No new request (Q651).** `Sidebar` reads `useMe()` once and passes it to `NavList` and `SidebarIdentity`; the drawer, which mounts only when opened, reads its own as before.
+- **How the name is built (build note).** "Your account: " is `sr-only`. The ", " is an inline, transparent (`opacity-0`, `select-none`) comma at the end of the name's line, not `sr-only`: an `sr-only` span is absolutely positioned, which the accessible-name algorithm treats as a block, so browsers read "Test Moderator , Moderator". An `aria-label` was tried and fails axe's `label-content-name-mismatch`. While `/account` is shown the role label takes `sidebar-accent-foreground`, the current nav item's text color, rather than `muted-foreground` on the accent background.
+
+**Security** (`trust-boundary: true`, SPEC-003's)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The sidebar shows account details to a shoulder-surfer or screen share, or another account's | Only the display name and the role label, as the top bar showed before CHG-057 and the menu shows now; never the email (Q545); only the session's own account, from `useMe()`, and nothing signed out or while pending (AC-003-70) | `SidebarIdentity.test.tsx`: `AC-003-70 shows the name and role, never the email`; `AppShell.test.tsx`: `AC-003-70 nothing signed out or while pending`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 signed out there's no identity` |
+| Spoofing | A display name crafted to look like a role, another account or markup ("Admin", `<b>`) misleads | The name is React text, never HTML; the role comes from `roles` through `roleLabel`, never from the name, and sits on its own line in its own style (AC-003-70) | `SidebarIdentity.test.tsx`: `AC-003-70 renders a name with markup as text`, `AC-003-70 the role comes from roles, not the name` |
+| Elevation of privilege | The label shows a role the account doesn't have | The label is `roleLabel(me.roles)`, the effective roles `GET /api/me` returns (AC-003-30), and follows a change at once (AC-003-71); every page still checks roles on the server | `SidebarIdentity.test.tsx`: `AC-003-70 shows the highest role's label`; `AppShell.test.tsx`: `AC-003-71 the label follows an account type change`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the label follows an account type change` |
+| Denial of service | The identity adds a request per page or covers the nav on a short window | One `useMe()` for the sidebar, so the request count is unchanged; the sidebar scrolls (AC-003-70, AC-003-71) | `AppShell.test.tsx`: `AC-003-71 the sidebar sends no more GET /api/me than before` |
+| Tampering, Repudiation | None: nothing is written, sent or stored | No change | None needed |
+
+**Test map**
+
+| AC | Tests |
+|---|---|
+| AC-003-70 | `components/app/SidebarIdentity.test.tsx`: `AC-003-70 links to your account with the name and role`, `AC-003-70 shows the name and role, never the email`, `AC-003-70 shows the highest role's label for …` (×5), `AC-003-70 the role comes from roles, not the name`, `AC-003-70 renders a name with markup as text`, `AC-003-70 a long name wraps, it is not cut`, `AC-003-70 falls back to the icon with no letters`, `AC-003-70 is current on /account only`, `AC-003-70 has no axe violations in either theme`; `components/app/AppShell.test.tsx`: `AC-003-70 sits at the sidebar's foot after the nav`, `AC-003-70 nothing signed out or while pending`, `AC-003-70 not in the drawer`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the identity links to your account` |
+| AC-003-71 | `components/app/AppShell.test.tsx`: `AC-003-71 the sidebar sends no more GET /api/me than before`, `AC-003-71 the label follows an account type change`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the label follows an account type change` |
+| AC-003-72 | `e2e/sidebar-identity.spec.ts`: `AC-003-72 signed out there's no identity`, `AC-003-72 the identity links to your account`, `AC-003-72 the label follows an account type change` (desktop), `AC-003-72 no identity at mobile width` (mobile), with axe in both themes |
+
+Existing tests scoped (they found the name twice once the sidebar showed it): `AppShell.test.tsx` `AC-003-60 Agent access shows only for admin, after Moderation` and `AC-009-14: no Moderation item for …` now wait for "Bot" in the `banner`. No E2E needed a change.
+
+**Implementation (CHG-074):** `apps/web/src/components/app/SidebarIdentity.tsx` (the link), `components/app/AppShell.tsx` (`Sidebar`: one `useMe()` for `NavList` and `SidebarIdentity`; the `aside` has `overflow-y-auto`; `NavList` takes `me` as a prop, and `NavDrawer` reads its own); `apps/web/src/test/inline-spans.ts` (a test-only sheet that draws spans inline and flex items as blocks, so jsdom's accessible names match a browser's).
+
+## Clear filter on Agent access (CHG-078)
+
+Archived in `changes/archive/CHG-078-agent-access-clear-filter/`. Decisions Q678 to Q682. Web only: no route, parameter, field, request kind, stored value or Privacy Policy change. `trust-boundary: true` (SPEC-003's, unchanged).
+
+**The button (Q679, Q680)**
+- **AC-003-73**: While a name filter is applied, `/admin/agents` (both lists) shall show a "Clear filter" button in the search form, right after "Filter". A filter is applied when the page's `q`, as it reads it from the URL (trimmed, at most 100 characters, AC-003-60), isn't empty: `?q=%20%20` doesn't count, and text typed in the field but not yet applied with "Filter" doesn't count. With no filter applied the button isn't rendered (not disabled). It shows whatever the list is doing: loading, an error, rows, or the empty line. It's a native `button` with `type="button"` (it sits in the `role="search"` form and must not submit it), the `ghost` variant, its visible text "Clear filter" as its name, and at least 24×24 px (WCAG 2.5.8). Pressing it shall:
+  - make the URL the current list only: `q` and `page` go, `status` stays (`/admin/agents`, or `/admin/agents?status=revoked`). It's a new history entry, as "Filter" is, so Back brings the filter back
+  - empty the field, text typed but not yet applied included
+  - load the list once through the existing request, with no `q` and no `page`; a reason form that was open closes, as it does for any list load (AC-003-60)
+  - move focus to the "Filter by name" field, since the button itself goes away
+
+  The empty lines and the status region are unchanged; nothing extra is announced. At 390 px the form wraps (field, "Filter", "Clear filter") with no horizontal scroll. Tokens only; axe-clean in both themes at both widths.
+
+**The suite (Q681)**
+- **AC-003-74** (E2E): The Playwright suite (`e2e/admin-agents-clear-filter.spec.ts`), at both viewports, signed in as the seeded `admin`, shall:
+  - open `/admin/agents?q=no-account-has-this-name`, see "No names match “no-account-has-this-name”." and the "Clear filter" button (`exact: true`); run axe (the AC-002-2 tags) in both themes; press it; see the URL become `/admin/agents`, the field empty and focused, the last `GET /api/admin/agents` request without `q`, no "No names match" line, and no "Clear filter"; go Back and see the URL, the field's text and the empty line again
+  - open `/admin/agents?status=revoked&q=no-account-has-this-name&page=2`, press "Clear filter", and see the URL become `/admin/agents?status=revoked` with "Agent turned off" still marked current (`aria-current="page"`)
+  - at 390 px (the mobile project), with the button shown, see no horizontal scroll
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). The spec filters by a name no account has and changes nothing.
+
+### Modified by CHG-078
+- **AC-003-60** (modified): the search form also has AC-003-73's "Clear filter" after "Filter" while a filter is applied. The field, "Filter", the lists and the empty lines are unchanged.
+
+### Design (CHG-078)
+- **What it clears (Q679).** The name filter and the page, not the list (`status`): the two links are navigation. `page` goes back to 1, as "Filter" already does.
+- **When it shows (Q679).** Only while the page applies a filter, read from the same `readParams` value it sends, so it can't appear for a value the page ignored (whitespace) or miss one it applied. Typed, unapplied text doesn't show it.
+- **Where (Q680).** In the form only, not also in the empty line: the form sits directly above the list, and two identical buttons two lines apart would repeat themselves to screen readers. `ghost`, quieter than "Filter" (`secondary`).
+- **Focus (Q680).** The button goes away once nothing is applied, so focus moves to the field, the nearest control that stays, where the next reported name is typed.
+- **One request, one history entry (Q680).** One `navigate`; the list effect runs once for the new key. Nothing is stored; the URL is still the only state.
+
+### Security (CHG-078)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Elevation of privilege | The button, or the list it loads, reaches a reader without `admin` | It's rendered only inside `AgentAccess`, which renders only for `admin` (AC-003-60); the request is the existing one, and the API still answers `403` without `can_manage_agents()` (AC-003-57) | `AdminAgentsPage.test.tsx`: `AC-003-60 a non-Admin sees the message and nothing is sent` (now also: no "Clear filter") |
+| Tampering | A crafted URL makes the button appear with nothing to clear, keeps a value after a press, or renders markup | The button reads the parsed `q` (trimmed and capped); the new URL is built by `href` and `agentsQuery` from fixed values; `q` still renders as React text (AC-003-60) | `AC-003-73 whitespace and typed text don't show the button`, `AC-003-73 clearing keeps the list and drops q and page`, `AC-003-60 renders names, reasons and q as text` |
+| Denial of service | A press sends more than one list request | One `navigate`, one URL change, one effect run | `AC-003-73 one press loads the list once` |
+| Spoofing, Repudiation, Information disclosure | None: nothing is written, and the cleared list is the one the Admin gets from the nav link | No change | None needed |
+
+### Test map (CHG-078)
+
+| AC | Tests |
+|---|---|
+| AC-003-73 | `apps/web/src/pages/AdminAgentsPage.test.tsx`: `AC-003-73 no button without a filter`, `AC-003-73 whitespace and typed text don't show the button`, `AC-003-73 a filter shows the button on both lists` (rows, empty line, loading, error), `AC-003-73 the button follows Filter and doesn't submit`, `AC-003-73 clearing keeps the list and drops q and page`, `AC-003-73 clearing empties typed text`, `AC-003-73 one press loads the list once`, `AC-003-73 clearing closes an open reason form`, `AC-003-73 focus moves to the field`, `AC-003-73 Back restores the filter`, `AC-003-73 has no axe violations with the button shown` (both themes, desktop and mobile); `e2e/admin-agents-clear-filter.spec.ts`: the AC-003-74 tests |
+| AC-003-74 | `apps/web/e2e/admin-agents-clear-filter.spec.ts`: `AC-003-74 clear a filtered empty list` (axe in both themes), `AC-003-74 clearing keeps the turned-off list`, `AC-003-74 no horizontal scroll at 390 px with the button` |
+| AC-003-60 | the AC-003-73 tests; the existing `AC-003-60` tests, unchanged and passing (`a non-Admin sees the message and nothing is sent` gains one assertion: no "Clear filter") |
+
+Existing tests: none changed. `e2e/admin-agents.spec.ts` presses "Filter" only while no filter is applied, so its substring match still finds one button.
+
+**Implementation (CHG-078):** `apps/web/src/pages/AdminAgentsPage.tsx` (`AgentAccess`: a ref on the field, `clearFilter`, and the button after "Filter" while `q` is applied).
+
+**Left out (Q682):** a second "Clear filter" in the empty line; clearing the list (`status`); filtering by account ID, email or subject; more filters, sorting, chips or a saved view; a keyboard shortcut; announcing "Filter cleared"; "Clear filter" on other pages. Each is its own change.

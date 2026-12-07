@@ -3,12 +3,14 @@ import { Link, useLocation, useNavigationType } from 'react-router'
 import { Menu, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMe } from '@/lib/use-me'
+import type { Me } from '@/lib/auth-api'
 import { cn } from '@/lib/utils'
 import { AccountMenu } from '@/components/app/AccountMenu'
 import { ChatPanel } from '@/components/app/ChatPanel'
 import { ChatPanelContext, type ChatPanelApi } from '@/components/app/chat-panel-context'
 import { ErrorPageShownContext } from '@/components/app/error-page-context'
 import { OfflineBanner } from '@/components/app/OfflineBanner'
+import { SidebarIdentity } from '@/components/app/SidebarIdentity'
 import { SiteFooter } from '@/components/app/SiteFooter'
 import { navFor } from '@/components/app/nav-items'
 import { SearchPalette } from '@/components/app/SearchPalette'
@@ -37,8 +39,8 @@ function Brand() {
   )
 }
 
-function NavList({ active, onNavigate }: { active?: string; onNavigate?: () => void }) {
-  const me = useMe()
+/** The nav items for the account's roles (AC-002-9). The caller reads the account, so the nav sends no request. */
+function NavList({ me, active, onNavigate }: { me: Me | null | undefined; active?: string; onNavigate?: () => void }) {
   return (
     <ul className="flex flex-col gap-1">
       {navFor(me?.roles).map(({ label, href, icon: Icon }) => {
@@ -71,6 +73,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabi
  * Escape, the ✕ button, the scrim or following a link closes it, and focus returns to the menu button.
  */
 function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }) {
+  // The drawer mounts only while open, so it reads the account itself, as before CHG-074.
+  const me = useMe()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
@@ -125,7 +129,7 @@ function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }
           </Button>
         </div>
         <nav aria-label="Main">
-          <NavList active={active} onNavigate={onClose} />
+          <NavList me={me} active={active} onNavigate={onClose} />
         </nav>
         {/* Below 1280px the theme toggle lives here, at the foot of the panel and inside the focus trap (AC-002-31). */}
         <div className="mt-auto pt-4">
@@ -133,6 +137,30 @@ function NavDrawer({ active, onClose }: { active?: string; onClose: () => void }
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * The desktop sidebar (design spec §4): the Brand, the `Main` nav and, while signed in, who's signed in at its foot
+ * (AC-003-70). It reads the account once for both, so a page sends no more `GET /api/me` than before (AC-003-71).
+ * It scrolls when it's taller than the window, so the identity never covers a nav item.
+ */
+function Sidebar({ active }: { active?: string }) {
+  const me = useMe()
+  return (
+    <aside className="fixed inset-y-0 left-0 hidden w-[var(--layout-sidebar-width)] flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar px-3 py-5 xl:flex">
+      <div className="px-3 pb-6">
+        <Brand />
+      </div>
+      <nav aria-label="Main">
+        <NavList me={me} active={active} />
+      </nav>
+      {me && (
+        <div className="mt-auto border-t border-sidebar-border pt-4">
+          <SidebarIdentity me={me} />
+        </div>
+      )}
+    </aside>
   )
 }
 
@@ -305,14 +333,7 @@ export function AppShell({
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 hidden w-[var(--layout-sidebar-width)] flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 xl:flex">
-        <div className="px-3 pb-6">
-          <Brand />
-        </div>
-        <nav aria-label="Main">
-          <NavList active={active} />
-        </nav>
-      </aside>
+      <Sidebar active={active} />
 
       {open && <NavDrawer active={active} onClose={closeDrawer} />}
       <SearchHost open={searchOpen} onClose={closeSearch} onAskAgent={askAgentFromSearch} />

@@ -18,6 +18,7 @@ import {
 import { chatDraft } from '@/lib/chat-to-ticket'
 import type { KbArticle } from '@/lib/kb-api'
 import { KB_CATEGORIES } from '@/lib/kb-editor-api'
+import { recordFixedIt } from '@/lib/kb-feedback'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
 
@@ -54,9 +55,40 @@ function articleCount(n: number) {
 /**
  * "From the Knowledge Base" under the latest reply (AC-010-51). Titles and names are React text only. Choosing an
  * article closes the panel first, as "Turn into a ticket" does, then opens it in the same tab.
+ *
+ * Each article has "This fixed it" (CHG-073, AC-010-57 to AC-010-59): a press counts as a yes on the article's
+ * anonymous "Was this helpful?" count, once per device, and sends nothing from the chat. The confirmation lives in
+ * this card's state, so it goes with the card (start, Clear chat, unmount).
  */
 function KbCard({ articles, onChoose }: { articles: KbArticle[]; onChoose: () => void }) {
   const headingId = useId()
+  const [recording, setRecording] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [fixed, setFixed] = useState<{ title: string; voted: boolean } | null>(null)
+  const pressing = useRef(false)
+  const confirmRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    if (fixed) confirmRef.current?.focus()
+  }, [fixed])
+
+  async function fixedIt(article: KbArticle) {
+    if (pressing.current) return
+    pressing.current = true
+    setFailed(null)
+    setRecording(article.number)
+    try {
+      // Only the article number and `{"helpful":true}`, without credentials (AC-010-58).
+      const voted = await recordFixedIt(article.number)
+      setFixed({ title: article.title, voted })
+    } catch {
+      setFailed(article.number)
+    } finally {
+      pressing.current = false
+      setRecording(null)
+    }
+  }
+
   return (
     <section aria-labelledby={headingId} className="mt-1 w-full max-w-[85%] rounded-md border p-3">
       <h3 id={headingId} className="text-label">
@@ -76,9 +108,27 @@ function KbCard({ articles, onChoose }: { articles: KbArticle[]; onChoose: () =>
             <p className="text-caption text-muted-foreground">
               <span className="text-mono">{a.number}</span> · {categoryName(a.category)}
             </p>
+            {!fixed && (
+              <div className="mt-1 space-y-1">
+                <Button type="button" variant="secondary" disabled={recording !== null} onClick={() => void fixedIt(a)}>
+                  {recording === a.number ? M.recording : M.fixedIt}
+                  <span className="sr-only">: {a.title}</span>
+                </Button>
+                {failed === a.number && (
+                  <p role="alert" className="text-small text-danger">
+                    {M.fixedFailed}
+                  </p>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ul>
+      {fixed && (
+        <p ref={confirmRef} tabIndex={-1} className="mt-2 text-small focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2">
+          Glad “{fixed.title}” fixed it.{fixed.voted && <> {M.counted}</>}
+        </p>
+      )}
     </section>
   )
 }

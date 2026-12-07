@@ -59,6 +59,11 @@ export const CHAT_MESSAGES = {
   turnIntoTicket: 'Turn into a ticket',
   kbHeading: 'From the Knowledge Base',
   kbCaption: 'These articles might help.',
+  // "This fixed it" in the card (CHG-073, AC-010-57 to AC-010-59): CHG-045's copy, word for word.
+  fixedIt: 'This fixed it',
+  recording: 'Recording…',
+  fixedFailed: 'We couldn’t record that. Check your connection and try again.',
+  counted: 'We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved.',
 } as const
 
 export class ChatHttpError extends Error {

@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644, Q688, Q689, Q690, Q691, Q692]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,7 +13,7 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q41
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045). The Copy Link button on the article page (CHG-080).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
@@ -65,8 +65,9 @@ Living criteria are added here by change folders in `changes/`.
   - the Symptoms, Cause and Resolution sections, each as an H2
   - the Note callout when there is one
   - a right rail with "On this page" (links to the sections), "Article details" and "Related"
+  - the "Copy Link" button in the title row (AC-001-79) *(Modified by CHG-080.)*
 - **AC-001-27**: Below 1280px, the right rail shall stack below the article content (design-spec §3).
-- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31). The memory is shared with "This fixed it" on Submit a Ticket (AC-001-73): an answer stored there shows the thank-you line here, and an answer given here stops Submit a Ticket from voting again. The key (`hhd.kb.feedback.<number>`) and its values (`yes`, `no`) don't change. *(Modified by CHG-045.)*
+- **AC-001-28**: When the visitor answers "Was this helpful?", the page shall send the feedback once, replace the buttons with a thank-you line, and remember the answer on this device, so a reload shows the thank-you line instead of the buttons. This device memory is the only guard. The server doesn't deduplicate (AC-001-31). The memory is shared with "This fixed it" on Submit a Ticket (AC-001-73) and in the chat's Knowledge Base card (AC-010-58): an answer stored there shows the thank-you line here, and an answer given here stops either from voting again. The key (`hhd.kb.feedback.<number>`) and its values (`yes`, `no`) don't change. *(Modified by CHG-045.)* *(Modified by CHG-073.)*
 - **AC-001-29**: If the article doesn't exist, the page shall show the not-found state (§7), with a link back to the Knowledge Base. While it loads, it shall show a skeleton shaped like the article. If the request fails, it shall show the error state with Retry.
 - **AC-001-30**: Every article in the `/kb` list and in "Related" shall link to its page, and the page shall be reachable by deep link (a reload on `/kb/KB0000001` renders it).
 - **AC-001-36**: When an article isn't found, the page shall show the not-found state without repeating the requested number, unless it's a well-formed `KB` number.
@@ -213,7 +214,9 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-042 (archived in `changes/archive/CHG-042-kb-compare-and-restore/`): added AC-001-63 to AC-001-68 (the paragraph diff, the compare page `/kb/:number/compare`, Compare versions and Restore as draft on the revision page, and the E2E) and modified AC-001-55 and AC-001-56. See "Compare and restore revisions (CHG-042)" below. Still `trust-boundary: true`.
 - CHG-043 (archived in `changes/archive/CHG-043-kb-full-text-search/`): added AC-001-69 to AC-001-71 (full-text search on `GET /api/kb/articles?q=`, its order, and the E2E) and modified AC-001-1, AC-001-3 and AC-001-19. See "Full-text search on the list (CHG-043)" below. Still `trust-boundary: true`.
 - CHG-045 (archived in `changes/archive/CHG-045-kb-match-this-fixed-it/`): added AC-001-72 to AC-001-75 ("This fixed it" on each match, what a press sends and stores, the "No ticket needed" panel, and the E2E) and modified AC-001-28 and AC-001-61. See "This fixed it on Submit a Ticket (CHG-045)" below. Still `trust-boundary: true`.
+- CHG-073 (archived in `changes/archive/CHG-073-chat-kb-fixed-it/`): modified AC-001-28 (the device memory is also shared with "This fixed it" in the chat's Knowledge Base card, SPEC-010 AC-010-58). Its other criteria are in SPEC-010. Still `trust-boundary: true`.
 - CHG-069 (archived in `changes/archive/CHG-069-kb-full-text-index/`): added AC-001-76 to AC-001-78 (the stored full-text documents and their indexes, the statements that read them, and their plans) and modified AC-001-60 and AC-001-69 (where the document is read from, not what it holds). See "The full-text index (CHG-069)" below. Still `trust-boundary: true`.
+- CHG-080 (archived in `changes/archive/CHG-080-kb-copy-link/`): added AC-001-79 to AC-001-81 (the Copy Link button, what a press says, and the E2E) and modified AC-001-26 (the title row also shows Copy Link). See "Copy Link on the article page (CHG-080)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
@@ -431,7 +434,7 @@ Change: `changes/archive/CHG-045-kb-match-this-fixed-it/`. Still `trust-boundary
   - open `/tickets/new` again in the same context, type the same summary, press "This fixed it" again, and see the panel without the counting line and no feedback request sent
   - open `/kb/KB0000001` in the same context and see "Thanks for your feedback." in place of the Yes and No buttons
 
-Left out (Q474): a "This didn't help" button on matches; a separate deflection count, table or report; helpful counts in the matches; "This fixed it" on Suggested fixes, in chat or on the article page; a "Close without filing" action that names no article; keeping the draft across a reload or sign-in; deduplicating votes on the server.
+Left out (Q474): a "This didn't help" button on matches; a separate deflection count, table or report; helpful counts in the matches; "This fixed it" on Suggested fixes, in chat (added by CHG-073, SPEC-010 AC-010-57 to AC-010-60) or on the article page; a "Close without filing" action that names no article; keeping the draft across a reload or sign-in; deduplicating votes on the server.
 
 ### Security (CHG-045)
 
@@ -513,3 +516,51 @@ Change: `changes/archive/CHG-069-kb-full-text-index/`. Still `trust-boundary: tr
 | AC-001-69 | the existing `ac_001_69_*` and `ac_001_70_*` tests, unchanged and passing; `ac_001_1_without_terms_the_list_skips_full_text_and_keeps_the_order`, binding `like_contains("")` for its no-`q` cases |
 
 **Implementation (CHG-069):** migration `apps/api/migrations/20261227000001_kb_full_text_index.sql` (the two stored `tsvector` columns, `kb_article_match_doc`, `kb_article_search_doc`, `pg_trgm` in `public` and `kb_article_title_summary_trgm`). In `apps/api/src/kb.rs`, `MATCH_SQL` (used by `PgKbRepository::matching_articles`) and `SEARCH_SQL` read `match_doc` and `search_doc`; `LIST_SQL`, `match_terms`, `like_contains` and `InMemoryKbRepository` are unchanged. The tests keep the pre-CHG-069 statements as `OLD_MATCH_SQL` and `OLD_SEARCH_SQL`, and `synthetic_kb` builds the 2,000 published and 200 unpublished articles (about 1,300 characters each) in one `generate_series` insert from the seed's words and `md5` tokens. No route, response, web or E2E change.
+
+## Copy Link on the article page (CHG-080)
+
+Change: `changes/archive/CHG-080-kb-copy-link/`. Still `trust-boundary: true` (Q690): no route, parameter, field, request kind or stored value is added. A press writes one link the page builds itself to the clipboard.
+
+**The button (Q689)**
+- **AC-001-79**: When an article has loaded on `/kb/:number`, the title row shall show a secondary "Copy Link" button with a link icon (`aria-hidden`), before "Edit Article" when that's shown, for every reader, signed in or not. When pressed, the page shall write the article's link to the clipboard with `navigator.clipboard.writeText`: `window.location.origin` followed by `/kb/` and the loaded article's `number` (`KB` and 7 digits, AC-001-2), and nothing else, so a `#section` or query in the address isn't copied and no host is written into the code. The press sends no request and stores nothing. The loading, not-found and error states show no button. At 390 px the buttons wrap below the H1 with the title row's existing `flex-wrap`, with no horizontal scroll.
+
+**The result (Q690)**
+- **AC-001-80**: Each press shall first empty the result line and remove any failure message, then:
+  - when the write succeeds, show "Link copied." under the buttons, in a `role="status"` region that's always rendered (empty until the first press), so assistive technology announces it, again on each later press
+  - when it fails, because `navigator.clipboard` isn't available (a page served over plain HTTP from a host other than `localhost`) or `writeText` rejects (the browser refused), show under the buttons, in `role="alert"`, "Couldn’t copy the link. Here it is to copy yourself:" followed by the link in the Mono style, wrapping anywhere so it fits at 390 px
+  - in both cases, focus stays on the button, and the line stays until the next press or until the reader opens another article (the page is keyed by its number, so a new article starts empty)
+
+  The texts follow the content style guide: plain, no joke (they report a result, like "Thanks for your feedback.").
+
+**The suite (Q691)**
+- **AC-001-81** (E2E): The Playwright suite (`e2e/kb-copy-link.spec.ts`), in the `mobile` and `desktop` projects, signed out, with the `clipboard-read` and `clipboard-write` permissions granted, shall:
+  - open `/kb/KB0000001`, follow "Resolution" in "On this page" (so the address ends in `#resolution`), press "Copy Link", see "Link copied." and focus on the button, and read the clipboard as exactly `new URL('/kb/KB0000001', page.url()).href`, with no `#`; at 390 px, see no horizontal scroll; run axe (WCAG 2.2 AA tags) in light and dark with the line showing
+  - open the article with `navigator.clipboard.writeText` replaced by one that rejects (an init script), press "Copy Link", see the alert with the link; run axe in light and dark with the alert showing
+
+**Modified:** AC-001-26 (the title row also shows "Copy Link", AC-001-79). Everything else the page shows is unchanged.
+
+### Design (CHG-080)
+- **What's copied (Q689).** The article's canonical link and nothing else: the origin is the page's own, so the link is right on any host and needs no change when the domain moves; the number is the loaded article's. No `#section`, no title.
+- **Where it sits (Q689).** In the title row, before "Edit Article", secondary style, Title Case, a link icon.
+- **Saying what happened (Q690).** A status line that stays (no timer), not a changed button label. Emptying it at the start of each press makes a repeat press announce again and clears an earlier failure.
+- **When the clipboard says no (Q690).** The alert shows the link so the reader can select it. No `document.execCommand('copy')` fallback, no new dependency, nothing stored or sent.
+
+### Security (CHG-080)
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | A crafted link (a `?q=`, a `#fragment` or another path) makes the reader copy and pass on text the attacker chose | The copied text is `window.location.origin + '/kb/' + number`, where `number` is the loaded article's, checked against the page's `NUMBER` pattern before it loads anything; the query and fragment are never read | `KbArticlePage.test.tsx`: `AC-001-79 a press copies only the article's link`; `e2e/kb-copy-link.spec.ts`: `AC-001-81 Copy Link copies the article's link` |
+| Information disclosure | The copy carries something private: the reader's session, a ticket or a draft | The link names only the public article; no cookie, token, query or other page state is in it, and nothing is sent anywhere | `KbArticlePage.test.tsx`: `AC-001-79 a press copies only the article's link`, `AC-001-79 a press sends no request` |
+| Spoofing | The page writes to the clipboard without the reader asking | Only a press of the button writes; nothing writes on load, focus or hover | `KbArticlePage.test.tsx`: `AC-001-79 nothing is copied until the button is pressed` |
+| Repudiation, Denial of service, Elevation of privilege | None: no request, record, role or limit changes | No change | None needed |
+
+### Tests (CHG-080)
+| AC | Tests |
+|---|---|
+| AC-001-79 | `KbArticlePage.test.tsx`: `AC-001-79 Copy Link shows on a loaded article for every reader`, `AC-001-79 Copy Link shows before Edit Article for an editor`, `AC-001-79 no button while loading, not found or failed`, `AC-001-79 nothing is copied until the button is pressed`, `AC-001-79 a press copies only the article's link`, `AC-001-79 a press sends no request`; `e2e/kb-copy-link.spec.ts`: `AC-001-81 Copy Link copies the article's link` |
+| AC-001-80 | `KbArticlePage.test.tsx`: `AC-001-80 a copy says Link copied and keeps focus`, `AC-001-80 a repeat press announces again`, `AC-001-80 a refused copy shows the link`, `AC-001-80 no clipboard shows the link`, `AC-001-80 a new article starts with no line`, `AC-001-80 has no axe violations in the %s theme with the line and the alert`; `e2e/kb-copy-link.spec.ts`: `AC-001-81 a refused copy shows the link` |
+| AC-001-81 | `e2e/kb-copy-link.spec.ts`: `AC-001-81 Copy Link copies the article's link`, `AC-001-81 a refused copy shows the link` |
+| AC-001-26 | the AC-001-79 tests; the existing `AC-001-26` tests, unchanged and passing |
+
+**Implementation (CHG-080):** `apps/web/src/pages/KbArticlePage.tsx`: `useCopyLink(number)`, `CopyLinkButton` and `CopyLinkResult` (the `role="status"` region, `data-testid="kb-copy-status"`, and the failure `role="alert"` with the link in `text-mono break-all`). The title row's buttons sit in their own `flex flex-wrap gap-2` group. No route, API, migration or stored value.
+
+**Left out (Q692):** "Copy Link" on Ticket Detail, Bot Profile, revisions or the compare page; in the search palette or the chat's Knowledge Base card; copying the number, the title or a Markdown link; a link to a section; a share sheet or links to other sites; a short link or QR code; counting copies; a toast or a changing button label; a `document.execCommand('copy')` fallback. Each is its own change.
