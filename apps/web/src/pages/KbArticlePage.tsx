@@ -6,6 +6,7 @@ import { canEditKb } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
 import { fetchArticle, NotFoundError, sendFeedback, type KbArticleDetail } from '@/lib/kb-api'
 import { readAnswer, rememberAnswer } from '@/lib/kb-feedback'
+import { linkArticleNumbers } from '@/lib/kb-number-links'
 import { LoadingLine } from '@/components/app/LoadingLine'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: KbArticleDetail }
@@ -218,7 +219,7 @@ function Article({ article }: { article: KbArticleDetail }) {
               <div className="mt-3 flex flex-col gap-3">
                 {paragraphs(article[s.field]).map((p, i) => (
                   <p key={i} className="text-body">
-                    {p}
+                    {linkArticleNumbers(p, article.number)}
                   </p>
                 ))}
               </div>
@@ -230,7 +231,7 @@ function Article({ article }: { article: KbArticleDetail }) {
               <div className="mt-2 flex flex-col gap-3">
                 {paragraphs(article.note).map((p, i) => (
                   <p key={i} className="text-body">
-                    {p}
+                    {linkArticleNumbers(p, article.number)}
                   </p>
                 ))}
               </div>
