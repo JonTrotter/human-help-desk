@@ -85,6 +85,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Shipped |
 | [CHG-081](#chg-081-finding-a-knowledge-base-article-by-its-number) | Finding a Knowledge Base article by its number: when the search is a whole article number in any letter case ("KB0000001", "kb0000001"), `GET /api/kb/articles` puts that published article first, then the usual matches (such as the articles that cite it) without it again, so `/kb`, Home's search and the palette find a cited number; API only, no new parameter, no web code change, nothing stored | SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78 | Shipped |
 | [CHG-082](#chg-082-article-numbers-in-an-articles-text-link-to-the-article) | Article numbers in an article's text link to the article: on a loaded article, each `KB` + 7-digit number in Symptoms, Cause, Resolution or the Note (such as `KB0000003`'s "apply KB0000001") becomes an in-app link to `/kb/<number>`; the rest stays plain text, the article's own number isn't linked, and nothing is checked or sent; web only, no API change, nothing stored | SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44 | Specced |
+| [CHG-083](#chg-083-the-status-page-refreshes-itself) | The Status page refreshes itself: while `/status` is open, visible and online, it loads `GET /api/status` again every minute (and at once when the tab comes back or the browser goes online), updates the banner, rows and incidents in place, announces a change of the overall state, and on a failed refresh keeps the last status with "Couldn’t refresh. Showing the status from <time>."; web only, no API change, nothing stored | SPEC-005, AC-005-9 and AC-005-10; modifies AC-005-7 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -1056,6 +1057,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/lib/kb-number-links.test.tsx` and `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-85, axe in both themes); E2E: `apps/web/e2e/kb-number-links.spec.ts` (AC-001-86, both viewports, signed out, `KB0000003` and `KB0000014` link `KB0000001`, with axe in both themes)
 - **Decisions:** Q183, Q248, Q699 (this change next), Q700 (what's linked, and how it looks), Q701 (where the code goes, the trust boundary and the Privacy Policy), Q702 (how it's tested), Q703 (what's left out)
+
+## CHG-083: The Status page refreshes itself
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, API change, migration, stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file or spec with the CHG-079 build (PR #272), the merged CHG-081 build (PR #278), the CHG-082 build (PR #284) or the flaky-test fix (PR #279).
+
+- **Spec:** SPEC-005, AC-005-9 and AC-005-10; modifies AC-005-7
+- **Change:** `changes/CHG-083-status-auto-refresh/`
+- **API:** none; the page repeats `GET /api/status`, whose 30-second cache and `no-store` are unchanged
+- **Frontend (planned):** `apps/web/src/pages/StatusPage.tsx` (`REFRESH_MS = 60_000`; a refresh while visible and online, at once on `visibilitychange` to visible and on `online`, one in flight with the old aborted; the data replaced in place; the caption "Updates every minute while this page is open." or the stale note "Couldn’t refresh. Showing the status from <time>. Trying again every minute."; a visually hidden polite `role="status"` region for "Status changed: <banner text>." and "Couldn’t refresh the status.")
+- **Data:** none
+- **Tests (planned):** `apps/web/src/pages/StatusPage.test.tsx` (AC-005-9, fake timers, axe in both themes with the caption and the note); E2E: `apps/web/e2e/status-refresh.spec.ts` (AC-005-10, both viewports, signed out, Playwright's clock and a routed `GET /api/status`: an outage after a minute, a `503` showing the note with axe in both themes, then recovery)
+- **Decisions:** Q104, Q187, Q630, Q704 (this change next), Q705 (when it refreshes), Q706 (what the reader sees and hears, the trust boundary and the Privacy Policy), Q707 (how it's tested), Q708 (what's left out)
 
 ## How to keep this current
 
