@@ -630,3 +630,235 @@ describe('ChatPanel Knowledge Base card (CHG-067)', () => {
     }
   })
 })
+
+describe('ChatPanel This fixed it (CHG-073)', () => {
+  const COFFEE = { number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 'never shown', views: 12408 }
+  const OTHER = { number: 'KB0000014', title: 'Coffee machine down', category: 'not-a-listed-slug', summary: 'never shown', views: 1 }
+  const withArticles = (messages: ChatMessage[], articles: KbArticle[], available = true): ChatState => {
+    const s = state(messages, available)
+    return { ...s, conversation: { ...s.conversation!, articles } }
+  }
+  const exchange = [msg('1', 'user', 'My human will not boot'), msg('2', 'agent', 'Try coffee.')]
+  const region = () => screen.getByRole('region', { name: 'From the Knowledge Base' })
+  // jsdom puts a space before the visually hidden ": <title>", so the name is matched with or without it.
+  const named = (label: string) => (name: string) => name.replace(/ :/, ':') === label
+  const fixedFor = (title: string) => screen.findByRole('button', { name: named(`This fixed it: ${title}`) })
+  const COUNTED = 'We counted it as a yes for that article. Ticket deflected. Somewhere, a dashboard improved.'
+  const FAILED = 'We couldn’t record that. Check your connection and try again.'
+  const isFeedback = (url: string) => url.startsWith('/api/kb/articles/')
+
+  /** GET /api/chat answers with the card; feedback answers with `vote()`; anything else (DELETE) with 204. */
+  function api(chat: ChatState, vote: () => Promise<Response> | Response = () => new Response(null, { status: 204 })) {
+    return vi.fn(async (url: string, init?: RequestInit) => {
+      if (isFeedback(url)) return vote()
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return json(chat)
+    })
+  }
+
+  afterEach(() => localStorage.clear())
+
+  it('AC-010-57 each article has This fixed it naming it as text', async () => {
+    const evil = { ...OTHER, title: '<img src=x onerror=alert(1)><b>bold</b>' }
+    const view = await openPanel(api(withArticles(exchange, [COFFEE, evil])))
+    const first = await fixedFor(COFFEE.title)
+    const second = screen.getByRole('button', { name: named(`This fixed it: ${evil.title}`) })
+    for (const [b, a] of [
+      [first, COFFEE],
+      [second, evil],
+    ] as const) {
+      expect(b).toHaveAttribute('type', 'button')
+      expect(b.textContent).toBe(`This fixed it: ${a.title}`)
+      expect(b.querySelector('.sr-only')?.textContent).toBe(`: ${a.title}`)
+      // After the number and category line, in the same list item.
+      const li = b.closest('li')!
+      expect(li).toHaveTextContent(a.number)
+      const line = within(li).getByText(a.number).closest('p')!
+      expect(line.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(view.container.querySelector('img, b')).toBeNull()
+  })
+
+  it('AC-010-57 the buttons show in the Unavailable state and under a refused reply', async () => {
+    for (const [refusal, status, available] of [
+      ['user_daily', 'refused', true],
+      ['paused', 'refused', false],
+      [null, 'complete', false],
+    ] as const) {
+      localStorage.setItem('hhd.kb.feedback.KB0000001', 'yes')
+      const view = await openPanel(api(withArticles([msg('1', 'user', 'q'), msg('2', 'agent', 'x', { status, refusal })], [COFFEE], available)))
+      expect(await fixedFor(COFFEE.title)).toBeEnabled()
+      view.unmount()
+    }
+  })
+
+  it('AC-010-57 one press at a time', async () => {
+    let release: (r: Response) => void = () => {}
+    const fetchMock = api(withArticles(exchange, [COFFEE, OTHER]), () => new Promise<Response>((r) => (release = r)))
+    await openPanel(fetchMock)
+    await userEvent.click(await fixedFor(COFFEE.title))
+    const pressed = screen.getByRole('button', { name: named(`Recording…: ${COFFEE.title}`) })
+    expect(pressed).toBeDisabled()
+    expect(screen.getByRole('button', { name: named(`This fixed it: ${OTHER.title}`) })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: named(`This fixed it: ${OTHER.title}`) }))
+    expect(fetchMock.mock.calls.filter(([u]) => isFeedback(u as string))).toHaveLength(1)
+    await act(async () => release(new Response(null, { status: 204 })))
+    expect(await screen.findByText(/^Glad “/)).toBeInTheDocument()
+  })
+
+  it('AC-010-58 a press sends only the vote and nothing from the chat', async () => {
+    const fetchMock = api(withArticles(exchange, [COFFEE]))
+    await openPanel(fetchMock)
+    await userEvent.click(await fixedFor(COFFEE.title))
+    await screen.findByText(/^Glad “/)
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit | undefined][]
+    // The panel's load, then exactly one vote: no chat route after the press.
+    expect(calls.map(([u]) => u)).toEqual(['/api/chat', '/api/kb/articles/KB0000001/feedback'])
+    const [url, init] = calls[1]
+    expect(init?.method).toBe('POST')
+    expect(init?.credentials).toBe('omit')
+    expect(init?.body).toBe('{"helpful":true}')
+    const sent = JSON.stringify([url, init])
+    for (const chat of ['My human will not boot', 'Try coffee.', 'tessellate', 'complete', COFFEE.title]) expect(sent).not.toContain(chat)
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe('yes')
+  })
+
+  it('AC-010-59 the confirmation is focused, the buttons go and the links stay', async () => {
+    await openPanel(api(withArticles(exchange, [COFFEE, OTHER])))
+    await userEvent.click(await fixedFor(COFFEE.title))
+    const line = await screen.findByText(/^Glad “/)
+    expect(line.tagName).toBe('P')
+    expect(line.textContent).toBe(`Glad “${COFFEE.title}” fixed it. ${COUNTED}`)
+    expect(line).toHaveAttribute('tabindex', '-1')
+    expect(line).toHaveClass('text-small')
+    await waitFor(() => expect(line).toHaveFocus())
+    expect(within(region()).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(region()).getAllByRole('link').map((l) => l.textContent)).toEqual([COFFEE.title, OTHER.title])
+    expect(screen.getByRole('heading', { level: 3, name: 'From the Knowledge Base' })).toBeInTheDocument()
+    expect(within(region()).getByRole('list').compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The rest of the panel is unchanged.
+    expect(screen.getByRole('button', { name: 'Turn into a ticket' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeInTheDocument()
+  })
+
+  it('AC-010-58 already answered, a press sends nothing and shows no counting sentence', async () => {
+    localStorage.setItem('hhd.kb.feedback.KB0000001', 'no')
+    const fetchMock = api(withArticles(exchange, [COFFEE]))
+    await openPanel(fetchMock)
+    await userEvent.click(await fixedFor(COFFEE.title))
+    const line = await screen.findByText(/^Glad “/)
+    expect(line.textContent).toBe(`Glad “${COFFEE.title}” fixed it.`)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000001')).toBe('no')
+  })
+
+  it('AC-010-58 a failure shows the alert under that article and a retry works', async () => {
+    const answers: (() => Response | Promise<Response>)[] = [
+      () => new Response(null, { status: 500 }),
+      () => Promise.reject(new TypeError('offline')),
+      () => new Response(null, { status: 204 }),
+    ]
+    let n = 0
+    await openPanel(api(withArticles(exchange, [COFFEE, OTHER]), () => answers[n++]()))
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(await fixedFor(OTHER.title))
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(FAILED)
+      expect(alert.closest('li')).toHaveTextContent(OTHER.number)
+      expect(screen.getByRole('button', { name: named(`This fixed it: ${COFFEE.title}`) })).toBeEnabled()
+      expect(screen.getByRole('button', { name: named(`This fixed it: ${OTHER.title}`) })).toBeEnabled()
+      expect(localStorage.getItem('hhd.kb.feedback.KB0000014')).toBeNull()
+    }
+    await userEvent.click(await fixedFor(OTHER.title))
+    expect(await screen.findByText(/^Glad “/)).toHaveTextContent(`Glad “${OTHER.title}” fixed it. ${COUNTED}`)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(localStorage.getItem('hhd.kb.feedback.KB0000014')).toBe('yes')
+  })
+
+  it('AC-010-59 start and Clear chat remove the confirmation with the card', async () => {
+    // Clear chat.
+    const view = await openPanel(api(withArticles(exchange, [COFFEE])))
+    await userEvent.click(await fixedFor(COFFEE.title))
+    await screen.findByText(/^Glad “/)
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
+    expect(await screen.findByText('No messages yet.')).toBeInTheDocument()
+    expect(screen.queryByText(/^Glad “/)).not.toBeInTheDocument()
+    view.unmount()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    // start, then end with the same article: the new card has its button again.
+    await openPanel(
+      vi.fn(async (url: string) => {
+        if (url === '/api/chat') return json(withArticles(exchange, [COFFEE]))
+        if (isFeedback(url)) return new Response(null, { status: 204 })
+        return sse([
+          frame('start', { userMessage: msg('3', 'user', 'more'), agentMessage: msg('4', 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+          frame('end', { status: 'complete', refusal: null, body: 'Try tea.', articles: [COFFEE] }),
+        ])
+      }),
+    )
+    await userEvent.click(await fixedFor(COFFEE.title))
+    await screen.findByText(/^Glad “/)
+    await userEvent.type(screen.getByLabelText('Message'), 'more{Enter}')
+    await screen.findByText('Try tea.')
+    expect(await fixedFor(COFFEE.title)).toBeInTheDocument()
+    expect(screen.queryByText(/^Glad “/)).not.toBeInTheDocument()
+  })
+
+  it('AC-010-59 a link still opens the article after a press', async () => {
+    const fetchMock = api(withArticles(exchange, [COFFEE]))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RoutedHarness />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    await userEvent.click(await fixedFor(COFFEE.title))
+    await screen.findByText(/^Glad “/)
+    await userEvent.click(screen.getByRole('link', { name: COFFEE.title }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(where().path).toBe('/kb/KB0000001')
+    // Reopened: the card has its button again (the confirmation was for that page view).
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    expect(await fixedFor(COFFEE.title)).toBeInTheDocument()
+  })
+
+  it('AC-010-59 the announcement is unchanged', async () => {
+    await openPanel(
+      vi.fn(async (url: string) => {
+        if (url === '/api/chat') return json(state(null))
+        if (isFeedback(url)) return new Response(null, { status: 204 })
+        return sse([
+          frame('start', { userMessage: msg('u', 'user', 'q'), agentMessage: msg('a', 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+          frame('end', { status: 'complete', refusal: null, body: 'Reply.', articles: [COFFEE] }),
+        ])
+      }),
+    )
+    await userEvent.type(await screen.findByLabelText('Message'), 'q{Enter}')
+    const live = () => document.querySelector('[aria-live="polite"]')?.textContent
+    await waitFor(() => expect(live()).toBe('Tessellate replied: Reply. 1 matching Knowledge Base article.'))
+    await userEvent.click(await fixedFor(COFFEE.title))
+    await screen.findByText(/^Glad “/)
+    expect(live()).toBe('Tessellate replied: Reply. 1 matching Knowledge Base article.')
+  })
+
+  it('AC-010-59 axe in both themes at both widths with the buttons, the alert and the confirmation', async () => {
+    for (const width of [390, 1440]) {
+      for (const dark of [false, true]) {
+        vi.stubGlobal('innerWidth', width)
+        document.documentElement.classList.toggle('dark', dark)
+        let n = 0
+        const view = await openPanel(api(withArticles(exchange, [COFFEE, OTHER]), () => new Response(null, { status: n++ === 0 ? 500 : 204 })))
+        await fixedFor(COFFEE.title)
+        expect(await axe(view.container)).toHaveNoViolations()
+        await userEvent.click(await fixedFor(COFFEE.title))
+        await screen.findByRole('alert')
+        expect(await axe(view.container)).toHaveNoViolations()
+        await userEvent.click(await fixedFor(COFFEE.title))
+        await screen.findByText(/^Glad “/)
+        expect(await axe(view.container)).toHaveNoViolations()
+        view.unmount()
+        vi.unstubAllGlobals()
+        localStorage.clear()
+      }
+    }
+  })
+})

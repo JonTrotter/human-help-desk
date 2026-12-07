@@ -314,7 +314,7 @@ describe('CHG-045 This fixed it in the legal text', () => {
   it('AC-011-5 the Privacy Policy says This fixed it counts as a yes', () => {
     const cookies = sectionText(LEGAL_DOCUMENTS.privacy, 'cookies')
     expect(cookies).toContain(
-      'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+      'If you press “This fixed it” on an article while submitting a ticket or in the chat, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket or your chat is sent with it. We store only the count, not who voted.',
     )
   })
 })
@@ -461,5 +461,22 @@ describe('Moderation edits in the legal text (CHG-061)', () => {
     expect(appeals).toContain('If you appeal an edit, a Moderator who didn’t make it, or an Admin, either restores your original text or keeps the edit.')
     expect(policy.summary).toHaveLength(5)
     expect(policy.updated).toBe('2026-12-06')
+  })
+})
+
+describe('CHG-073 This fixed it in the chat in the legal text', () => {
+  it('AC-011-5 the Privacy Policy says This fixed it in the chat sends nothing from the chat', () => {
+    const doc = LEGAL_DOCUMENTS.privacy
+    const cookies = doc.sections.find((s) => s.id === 'cookies')!
+    const items = cookies.blocks.flatMap((b) => (b.kind === 'ul' ? b.items : []))
+    const i = items.indexOf(
+      'If you press “This fixed it” on an article while submitting a ticket or in the chat, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket or your chat is sent with it. We store only the count, not who voted.',
+    )
+    // Same place: after the "Was this helpful?" bullet, before the / shortcut and theme bullets.
+    expect(i).toBeGreaterThan(-1)
+    expect(items[i - 1]).toMatch(/^If you answer “Was this helpful\?”/)
+    expect(items[i + 1]).toMatch(/^If you turn off the \/ shortcut/)
+    expect(sectionText(doc, 'cookies')).not.toContain('while submitting a ticket, it counts')
+    expect(doc.updated).toBe('2026-12-07')
   })
 })
