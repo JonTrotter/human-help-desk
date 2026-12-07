@@ -1723,7 +1723,7 @@ Folded in from `changes/archive/CHG-079-unsent-text-warning/proposal.md`. Web on
   - while `canReply` is `false` there's no form and nothing is asked
 
 **The suite (Q686)**
-- **AC-006-149** (E2E): The Playwright suite (`e2e/unsent-text-warning.spec.ts`), in the `desktop` project only (the behavior doesn't depend on the width, and no page looks different), signed in as the seeded `user`, with a `dialog` listener that records each dialog's type and dismisses it, shall:
+- **AC-006-149** (E2E): The Playwright suite (`e2e/unsent-text-warning.spec.ts`), in the `mobile` and `desktop` projects (the behavior doesn't depend on the width; the suite runs at both because the test integrity gate rejects `test.skip`, and the ticket summary carries the project name so the two runs don't collide), signed in as the seeded `user`, with a `dialog` listener that records each dialog's type and dismisses it, shall:
   - open `/tickets/new?type=incident`, click Summary and type a summary (a click and key presses, so the page has the user activation browsers require); reload (`page.reload()`, which rejects when the dialog is dismissed) and see one `beforeunload` dialog, the URL unchanged and Summary still holding the text; select Summary's text and delete it, reload, and see no dialog and the page reloaded
   - fill the form and press "Submit Ticket", land on `/tickets/:number`, and reload with no dialog; click the Reply field and type a reply, reload, and see one `beforeunload` dialog with the text still in the field; press "Send", see the reply in Activity and the field empty, then reload with no dialog
 
@@ -1754,6 +1754,7 @@ flowchart LR
 - **Not in-app navigation (Q685).** The app uses `BrowserRouter`; React Router's `useBlocker`, which would ask before a nav link or the palette changes the page, needs a data router (`createBrowserRouter`), a change to `App.tsx` and every route's wiring, and a custom dialog of the site's own, with its own focus and wording. That's its own change (Q687). Inside the app the page doesn't unload, so this change neither helps nor gets in the way there.
 - **Sign out.** "Sign out" ends the session, then loads the address the sign-out call returns (CHG-057), so with unsent text the browser asks after the session has ended. Staying keeps the text to copy, though it can't be sent until the reader signs in again. Asking before signing out is left out (Q687).
 - **Not remembered.** Nothing is stored on the device or the account. No Privacy Policy change.
+- **A test fix outside the feature (build).** `useIsDesktop` in `TicketQueuePage.tsx` and `AdminAgentsPage.tsx` now checks `window.matchMedia` again inside its effect, and its effect has no dependencies. Before, the effect trusted the render-time check, and CI failed on `AdminAgentsPage.test.tsx` `AC-003-73 the button follows Filter and doesn't submit` with `TypeError: window.matchMedia is not a function` when the effect ran after test teardown had removed `matchMedia`. The hook's result is unchanged in a browser, which always has `matchMedia`; no criterion changes.
 
 ### Security (CHG-079)
 

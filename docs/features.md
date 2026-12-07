@@ -1017,7 +1017,7 @@ Shipped. It touches no gated path and needs no keys, cloud, domain or Keycloak c
 - **API:** none
 - **Frontend:** `apps/web/src/lib/use-leave-warning.ts` (`useLeaveWarning(active)`: a `beforeunload` listener that calls `preventDefault()` and sets `returnValue = ''`, registered only while `active`), `apps/web/src/pages/NewTicketPage.tsx` (`TicketFormView`: `hasText` over Name, Role, Tenure, Summary and Description, and `useLeaveWarning(hasText && fixed === null)`), `apps/web/src/pages/ticket/TicketActivity.tsx` (`ReplyForm`: `useLeaveWarning(text.trim() !== '')`), `apps/web/src/pages/KbEditorPage.tsx` (its `beforeunload` effect is now `useLeaveWarning(dirty)`)
 - **Data:** none
-- **Tests:** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
+- **Tests:** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, mobile and desktop projects, no axe: no page looks different)
 - **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
 
 ## CHG-080: A "Copy Link" button on Knowledge Base articles
