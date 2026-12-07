@@ -80,6 +80,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
 | [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Shipped |
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Specced |
+| [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -988,6 +989,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/pages/TicketQueuePage.test.tsx` (AC-006-144, AC-006-145); E2E: `apps/web/e2e/queue-clear-filters.spec.ts` (AC-006-146, both viewports, with axe), and `apps/web/e2e/ticket-queue.spec.ts`'s `filter` helper made `exact: true`
 - **Decisions:** Q430, Q451, Q528 to Q530, Q539 to Q543, Q672 (this change next), Q673 (what it clears, and when it shows), Q674 (focus, layout, the trust boundary and the Privacy Policy), Q675 (how it's tested), Q676 (what's left out)
+
+## CHG-078: "Clear filter" on Agent access
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-077 build (PR #264) or the CHG-076 build (issue #265).
+
+- **Spec:** SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60
+- **Change:** `changes/CHG-078-agent-access-clear-filter/`
+- **API:** none; a press makes the page send the existing `GET /api/admin/agents` without `q` or `page`
+- **Frontend (planned):** `apps/web/src/pages/AdminAgentsPage.tsx` ("Clear filter" after "Filter" in the search form while `q` is applied; keeps `status`, drops `q` and `page`, empties the field and focuses it)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/pages/AdminAgentsPage.test.tsx` (AC-003-73); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
+- **Decisions:** Q451, Q483, Q484, Q491, Q673, Q676, Q678 (this change next), Q679 (what it clears, and when it shows), Q680 (where it sits, focus, the trust boundary and the Privacy Policy), Q681 (how it's tested), Q682 (what's left out)
 
 ## How to keep this current
 
