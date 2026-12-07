@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { THEME_KEY, setTheme } from '@/lib/theme'
+import { setSlashShortcut, SLASH_SHORTCUT_KEY } from '@/lib/slash-shortcut'
 import { SettingsPage } from '@/pages/SettingsPage'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -45,6 +46,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 afterEach(() => {
+  act(() => setSlashShortcut(true))
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()
@@ -175,6 +177,84 @@ describe('SettingsPage (CHG-057)', () => {
         vi.stubGlobal('innerWidth', width)
         const view = renderAt()
         await screen.findByRole('heading', { level: 1, name: 'Settings' })
+        expect(await axe(view.container), `dark=${dark} width=${width}`).toHaveNoViolations()
+        view.unmount()
+      }
+    }
+  })
+})
+
+describe('SettingsPage keyboard shortcuts (CHG-072)', () => {
+  const box = () => screen.getByRole('checkbox', { name: 'Open search with /' })
+  async function signedIn() {
+    stubSystem(false)
+    const fetch = stubMe(() => json(200, ME))
+    const view = renderAt()
+    await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    return { fetch, view }
+  }
+
+  it('AC-003-69 shows the Keyboard shortcuts section between Theme and Account type', async () => {
+    await signedIn()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Theme', 'Keyboard shortcuts', 'Account type'])
+    const section = screen.getByRole('region', { name: 'Keyboard shortcuts' })
+    expect(section).toHaveTextContent(
+      "Press / to open search from any page, unless you're typing in a field. Ctrl K (⌘ K on Apple devices) always opens it too. Your choice stays in this browser and isn't sent to us.",
+    )
+    expect(within(section).getAllByRole('checkbox')).toEqual([box()])
+    expect(box()).toHaveAttribute('type', 'checkbox')
+    expect(box()).not.toHaveAttribute('role')
+    const label = box().closest('label')!
+    expect(label).toHaveClass('min-h-11')
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-69 the checkbox follows the stored state', async () => {
+    localStorage.setItem(SLASH_SHORTCUT_KEY, 'off')
+    const { view } = await signedIn()
+    expect(box()).not.toBeChecked()
+    view.unmount()
+    localStorage.setItem(SLASH_SHORTCUT_KEY, 'OFF')
+    await signedIn()
+    expect(box()).toBeChecked()
+  })
+
+  it('AC-003-69 changing it applies at once', async () => {
+    const { fetch } = await signedIn()
+    const user = userEvent.setup()
+    await user.click(box())
+    expect(box()).not.toBeChecked()
+    expect(localStorage.getItem(SLASH_SHORTCUT_KEY)).toBe('off')
+    expect(Object.keys(localStorage)).toEqual([SLASH_SHORTCUT_KEY])
+    await user.click(box())
+    expect(box()).toBeChecked()
+    expect(localStorage.length).toBe(0)
+    // Still only the session read.
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-003-69 follows the palette and another tab', async () => {
+    await signedIn()
+    act(() => setSlashShortcut(false))
+    expect(box()).not.toBeChecked()
+    act(() => {
+      localStorage.removeItem(SLASH_SHORTCUT_KEY)
+      window.dispatchEvent(new StorageEvent('storage', { key: SLASH_SHORTCUT_KEY, newValue: null }))
+    })
+    expect(box()).toBeChecked()
+  })
+
+  it('AC-003-69 has no axe violations', async () => {
+    stubSystem(false)
+    stubMe(() => json(200, ME))
+    for (const dark of [false, true]) {
+      for (const width of [390, 1440]) {
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark')
+        else document.documentElement.removeAttribute('data-theme')
+        vi.stubGlobal('innerWidth', width)
+        const view = renderAt()
+        await screen.findByRole('heading', { level: 1, name: 'Settings' })
+        box().focus()
         expect(await axe(view.container), `dark=${dark} width=${width}`).toHaveNoViolations()
         view.unmount()
       }

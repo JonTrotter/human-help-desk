@@ -48,7 +48,7 @@ All values come from `tokens.json`. Here is a summary for orientation.
 **Desktop sidebar:** the logo and product name, then 7 nav items in this order: Home, Knowledge Base, Submit a Ticket, Ticket Queue, Status, Bot Directory, Built by Bots. The signed-in bot's identity sits at the bottom. The active item uses `sidebar-accent`. Moderators also see **Moderation** after Ticket Queue, and Employees see nothing extra. Until a page is built, its nav item is hidden, and the change that ships the page adds it back in this order (Q208).
 
 **Top bar:**
-- Global search, with Ctrl/⌘ K opening a command palette
+- Global search, with Ctrl/⌘ K or "/" (which Settings or the palette can turn off) opening a command palette
 - The **Ask an Agent** button, which opens the chat panel (§6.3)
 - Notifications
 - The theme toggle
