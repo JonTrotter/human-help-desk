@@ -27,7 +27,7 @@ const panelButton = (page: Page) =>
   page.getByRole('region', { name: 'Tickets' }).getByRole('button', { name: 'Clear filters', exact: true })
 const isQueueRequest = (r: Request) => new URL(r.url()).pathname === '/api/tickets'
 
-test('AC-006-146 AC-006-145 signed out, clear an empty filtered view', async ({ page }) => {
+test('AC-006-146 signed out, clear an empty filtered view', async ({ page }) => {
   await page.context().clearCookies()
   await page.goto(EMPTY_VIEW)
   await expect(page.getByText('No matching public tickets.')).toBeVisible()
@@ -55,7 +55,7 @@ test('AC-006-146 AC-006-145 signed out, clear an empty filtered view', async ({ 
   await expect(page.getByText('No matching public tickets.')).toBeVisible()
 })
 
-test('AC-006-146 AC-006-144 an Agent clears every menu from the row', async ({ page }) => {
+test('AC-006-146 an Agent clears every menu from the row', async ({ page }) => {
   await signInToQueue(page, EMPLOYEE)
   await page.goto('/tickets?tab=all&show=public&assignee=me&type=incident')
   await expect(menu(page, 'Assignee')).toHaveValue('me')
@@ -68,7 +68,7 @@ test('AC-006-146 AC-006-144 an Agent clears every menu from the row', async ({ p
   await expect(rowButton(page)).toHaveCount(0)
 })
 
-test('AC-006-146 AC-006-144 no horizontal scroll at 390 px with the button', async ({ page }) => {
+test('AC-006-146 no horizontal scroll at 390 px with the button', async ({ page }) => {
   await signInToQueue(page, EMPLOYEE)
   await page.goto('/tickets?tab=all&show=public&assignee=me&type=incident&priority=P1')
   await expect(menu(page, 'Assignee')).toBeVisible()
