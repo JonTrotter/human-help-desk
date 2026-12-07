@@ -13,6 +13,7 @@ import {
   type KbCategory,
 } from '@/lib/kb-api'
 import { cn } from '@/lib/utils'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 const POPULAR_COUNT = 5
 const SKELETON_ROWS = 5
@@ -65,24 +66,27 @@ function ArticleRow({ article, categoryName }: { article: KbArticle; categoryNam
 
 function SkeletonRows() {
   return (
-    <div aria-busy="true">
-      <p className="sr-only" role="status">
-        Loading articles…
-      </p>
-      <ul aria-hidden className="divide-y rounded-lg border bg-card">
-        {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-          <li
-            key={i}
-            data-testid="kb-skeleton-row"
-            className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none"
-          >
-            <span className="h-4 w-24 rounded-sm bg-muted" />
-            <span className="h-4 flex-1 rounded-sm bg-muted" />
-            <span className="hidden h-4 w-32 rounded-sm bg-muted md:block" />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <LoadingLine />
+      <div aria-busy="true">
+        <p className="sr-only" role="status">
+          Loading articles…
+        </p>
+        <ul aria-hidden className="divide-y rounded-lg border bg-card">
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+            <li
+              key={i}
+              data-testid="kb-skeleton-row"
+              className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none"
+            >
+              <span className="h-4 w-24 rounded-sm bg-muted" />
+              <span className="h-4 flex-1 rounded-sm bg-muted" />
+              <span className="hidden h-4 w-32 rounded-sm bg-muted md:block" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
   )
 }
 

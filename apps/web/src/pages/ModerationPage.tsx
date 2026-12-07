@@ -21,6 +21,24 @@ import { useMe } from '@/lib/use-me'
 import { Pagination } from './TicketQueuePage'
 import { fetchAppeals, ForbiddenError, type AppealItem, type AppealsPage } from '@/lib/moderation-api'
 import { AppealCard, type AppealOutcome } from './moderation/AppealCard'
+import { LoadingLine } from '@/components/app/LoadingLine'
+
+/** The page's waiting state: the line after 1 s, and a status for screen readers (AC-002-41). */
+function ModerationSkeleton({ status, rows = 3 }: { status: string; rows?: number }) {
+  return (
+    <>
+      <LoadingLine />
+      <div data-testid="moderation-skeleton" aria-busy="true" className="flex flex-col gap-4">
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} aria-hidden className="h-40 animate-pulse rounded-lg bg-muted" />
+        ))}
+      </div>
+    </>
+  )
+}
 
 const CONTROL =
   'w-full rounded-md border border-input bg-card px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 aria-invalid:border-destructive'
@@ -379,13 +397,7 @@ function Queue() {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      {load.status === 'loading' && (
-        <div data-testid="moderation-skeleton" aria-busy="true" className="flex flex-col gap-4">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-lg bg-muted" />
-          ))}
-        </div>
-      )}
+      {load.status === 'loading' && <ModerationSkeleton status="Loading the moderation queue…" />}
       {load.status === 'signed-out' && <SignInPrompt />}
       {load.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
       {load.status === 'ok' && (
@@ -474,13 +486,7 @@ function Appeals() {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      {load.status === 'loading' && (
-        <div data-testid="moderation-skeleton" aria-busy="true" className="flex flex-col gap-4">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-lg bg-muted" />
-          ))}
-        </div>
-      )}
+      {load.status === 'loading' && <ModerationSkeleton status="Loading appeals…" />}
       {load.status === 'signed-out' && <SignInPrompt />}
       {load.status === 'forbidden' && <Permission appeals />}
       {load.status === 'error' && <ErrorState onRetry={() => setAttempt((n) => n + 1)} />}
@@ -555,7 +561,7 @@ export function ModerationPage() {
           : 'Held by the Spicy box, oldest first. Approved items are published. Rejected items stay visible only to their author and moderators.'}
       </p>
       {me === undefined ? (
-        <div data-testid="moderation-skeleton" aria-busy="true" className="h-40 animate-pulse rounded-lg bg-muted" />
+        <ModerationSkeleton rows={1} status="Checking your sign-in…" />
       ) : me === null ? (
         <SignInPrompt />
       ) : appeals ? (

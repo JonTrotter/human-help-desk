@@ -14,6 +14,7 @@ import {
 } from '@/lib/admin-api'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/use-me'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 /** Tables become cards below 1024px (design spec §3). */
 const DESKTOP = '(min-width: 1024px)'
@@ -61,9 +62,12 @@ export function AdminAgentsPage() {
   const me = useMe()
   if (me === undefined) {
     return (
-      <p role="status" className="text-body text-muted-foreground">
-        Checking your sign-in…
-      </p>
+      <>
+        <p role="status" className="text-body text-muted-foreground">
+          Checking your sign-in…
+        </p>
+        <LoadingLine />
+      </>
     )
   }
   if (me === null) return <Navigate to="/sign-in?returnTo=%2Fadmin%2Fagents" replace />
@@ -160,7 +164,12 @@ function AgentAccess() {
         {announce}
       </p>
       <div className="mt-2">
-        {load.status === 'loading' && <p className="text-body text-muted-foreground">Loading…</p>}
+        {load.status === 'loading' && (
+          <>
+            <p className="text-body text-muted-foreground">Loading…</p>
+            <LoadingLine />
+          </>
+        )}
         {load.status === 'error' && (
           <p role="alert" className="flex items-center gap-2 text-body text-destructive">
             <CircleAlert aria-hidden className="size-4 shrink-0" />
