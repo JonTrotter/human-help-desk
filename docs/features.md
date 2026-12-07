@@ -80,8 +80,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
 | [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
-| [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Specced |
+| [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Shipped |
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
+| [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -621,7 +622,7 @@ Shipped. A "Sort" menu (a native `select`) on `/tickets`, signed in and out, aft
 
 ## CHG-047: Agent access for Admins
 
-Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change.
+Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change. Its name filter gained "Clear filter" in [CHG-078](#chg-078-clear-filter-on-agent-access).
 
 - **Spec:** SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, AC-003-29, AC-003-30, AC-003-33, AC-003-35, AC-003-36, AC-003-39, AC-003-41, AC-003-45 and AC-003-46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified)
 - **Change:** `changes/archive/CHG-047-admin-agent-access/`
@@ -994,14 +995,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 
 ## CHG-078: "Clear filter" on Agent access
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-077 build (PR #264) or the CHG-076 build (issue #265).
+Shipped. While a name filter is applied, `/admin/agents` (both lists) shows a `ghost` "Clear filter" button right after "Filter" in its search form. A press keeps the list (`status`), drops `q` and `page` in one navigation and one list load (a new history entry, so Back restores the filter), empties the field and moves focus to it. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60
-- **Change:** `changes/CHG-078-agent-access-clear-filter/`
+- **Change:** `changes/archive/CHG-078-agent-access-clear-filter/`
 - **API:** none; a press makes the page send the existing `GET /api/admin/agents` without `q` or `page`
-- **Frontend (planned):** `apps/web/src/pages/AdminAgentsPage.tsx` ("Clear filter" after "Filter" in the search form while `q` is applied; keeps `status`, drops `q` and `page`, empties the field and focuses it)
+- **Frontend:** `apps/web/src/pages/AdminAgentsPage.tsx` (`AgentAccess`: a ref on the "Filter by name" field, `clearFilter`, and the button rendered while the parsed `q` isn't empty)
 - **Data:** none
-- **Tests (planned):** `apps/web/src/pages/AdminAgentsPage.test.tsx` (AC-003-73); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
+- **Tests:** `apps/web/src/pages/AdminAgentsPage.test.tsx` (`AC-003-73 *`, and the non-Admin `AC-003-60` test checks there's no button); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
 - **Decisions:** Q451, Q483, Q484, Q491, Q673, Q676, Q678 (this change next), Q679 (what it clears, and when it shows), Q680 (where it sits, focus, the trust boundary and the Privacy Policy), Q681 (how it's tested), Q682 (what's left out)
 
 ## CHG-079: A warning before leaving with an unsent ticket or reply
@@ -1015,6 +1016,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
 - **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
+
+## CHG-080: A "Copy Link" button on Knowledge Base articles
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file with the CHG-076 build (PR #268) or the CHG-079 build (issue #271).
+
+- **Spec:** SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26
+- **Change:** `changes/CHG-080-kb-copy-link/`
+- **API:** none; a press sends no request
+- **Frontend (planned):** `apps/web/src/pages/KbArticlePage.tsx` ("Copy Link" in the title row before "Edit Article"; `navigator.clipboard.writeText(window.location.origin + '/kb/' + number)`; "Link copied." in `role="status"`, or the link in `role="alert"` when the copy fails)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-79, AC-001-80); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both viewports, reads the clipboard back, with axe)
+- **Decisions:** Q108, Q182, Q183, Q688 (this change next), Q689 (what's copied, and where the button sits), Q690 (saying what happened, failures, the trust boundary and the Privacy Policy), Q691 (how it's tested), Q692 (what's left out)
 
 ## How to keep this current
 
