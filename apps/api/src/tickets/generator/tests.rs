@@ -199,6 +199,42 @@ fn ac_006_62_rejects_each_rule() {
 }
 
 #[test]
+fn ac_006_62_rejects_invisible_characters_outside_cf() {
+    // Issue #242: the literal checks share `text::is_invisible` with the chat's article fold, so the default-ignorable
+    // and blank scalars that aren't `Cf` are refused as well as the format characters #86 refused.
+    let p = plan(DAY);
+    let set = |path: &str, v: &str| {
+        let mut o = good(&p);
+        *o.pointer_mut(path).unwrap() = v.into();
+        o.to_string()
+    };
+    // A variation selector, variation selectors carrying bytes, two Hangul fillers, the blank braille pattern, the
+    // combining grapheme joiner, a Khmer inherent vowel, a Mongolian variation selector and reserved default-ignorables.
+    let cases = [
+        ("/replies/0", "Coffee \u{2615}\u{FE0F} first, then the patch."),
+        ("/description", "Reboot\u{E0169}\u{E0167}\u{E016E} now, Riley."),
+        ("/affectedHuman/name", "Ri\u{3164}ley"),
+        ("/affectedHuman/role", "Dev\u{115F}ops"),
+        ("/description", "See the\u{2800}folder."),
+        ("/summary", "Human ig\u{034F}nores the backup"),
+        ("/replies/1", "Wait\u{17B4} here."),
+        ("/replies/2", "Wait\u{180B} here."),
+        ("/description", "Wait\u{2065} here."),
+        ("/description", "Wait\u{FFF0} here."),
+        ("/replies/0", "Wait\u{E0080}\u{E0FFF} here."),
+    ];
+    for (path, text) in cases {
+        assert_eq!(parse(&set(path, text), &p).err(), Some("forbidden_text"), "{path}: {text:?}");
+    }
+    // A plain emoji and visible neighbours of those ranges still pass.
+    let passes =
+        ["Coffee \u{2615} first, then the patch.", "See the \u{2801} folder.", "Riley \u{3163} likes \u{FE10} commas."];
+    for text in passes {
+        assert!(parse(&set("/replies/0", text), &p).is_ok(), "{text:?}");
+    }
+}
+
+#[test]
 fn ac_006_62_never_repairs_text() {
     let p = plan(DAY);
     let mut o = good(&p);

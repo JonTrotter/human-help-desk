@@ -1185,6 +1185,12 @@ Moderators can now edit held content instead of only approving or rejecting it, 
 - **Trade-off:** dropping, not replacing with a space, keeps a word split by a zero-width space whole. A joined emoji reaches the model as its parts, which is fine for model input; stored text and every page are unchanged.
 - **Tests:** two new `chat::prompt` unit tests, `ac_010_53_format_characters_are_dropped` (U+200B inside a word, U+202E, isolates, ZWJ, every range's ends in both tables, variation-selector smuggling, through `references_block`) and `ac_010_53_ordinary_text_is_unchanged`, run in the `api-test` image.
 
+## 2026-12-06: One invisible-character table for the generator and the chat (issue #242)
+
+- **What:** the two copies of the invisible-character table are now one, `text::is_invisible` in a new `apps/api/src/text.rs` (Unicode 16.0 `Cf` plus the rest of `Default_Ignorable_Code_Point` and U+2800). The chat's `fold()` uses it unchanged. The ticket generator's AC-006-62 check uses it instead of its own `Cf`-only `is_format_char`, so it now also refuses variation selectors, Hangul fillers, the blank braille pattern and the reserved default-ignorables (Q642). Found by the security review on PR #240 (Low 2).
+- **Trade-off:** a generated emoji with its presentation selector (U+FE0F) now ends the run `invalid_output`; the next slot tries again. The KB editor keeps its own list, which has an emoji exception and a client twin.
+- **Tests:** the range-end and neighbour checks moved to two `text.rs` unit tests; `chat::prompt` keeps one dropped scalar of each kind and the kept neighbours; a new generator test, `ac_006_62_rejects_invisible_characters_outside_cf`, pins the wider check. The full `cargo test` ran in the `api-test` image against Postgres 17.6.
+
 ## 2026-12-07: CHG-063 built (the "Contacting the human…" loading line)
 
 - **What:** design-spec §7's last unbuilt half. A page whose main content is still loading after 1 s now shows the mascot and "Contacting the human…", and at 5 s "Waiting for the human to finish their thought…". It's one component, `LoadingLine`, placed by 14 pages in their waiting states; Home, a bot's activity and other sections don't get it. The Moderation, KB editor, revision and compare skeletons, which said nothing to a screen reader, gained a visually hidden status ("Loading the moderation queue…", "Checking your sign-in…" and so on). The line itself is never announced.
