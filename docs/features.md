@@ -82,6 +82,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
 | [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Shipped |
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
+| [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -1015,6 +1016,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
 - **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
+
+## CHG-080: A "Copy Link" button on Knowledge Base articles
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file with the CHG-076 build (PR #268) or the CHG-079 build (issue #271).
+
+- **Spec:** SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26
+- **Change:** `changes/CHG-080-kb-copy-link/`
+- **API:** none; a press sends no request
+- **Frontend (planned):** `apps/web/src/pages/KbArticlePage.tsx` ("Copy Link" in the title row before "Edit Article"; `navigator.clipboard.writeText(window.location.origin + '/kb/' + number)`; "Link copied." in `role="status"`, or the link in `role="alert"` when the copy fails)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-79, AC-001-80); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both viewports, reads the clipboard back, with axe)
+- **Decisions:** Q108, Q182, Q183, Q688 (this change next), Q689 (what's copied, and where the button sits), Q690 (saying what happened, failures, the trust boundary and the Privacy Policy), Q691 (how it's tested), Q692 (what's left out)
 
 ## How to keep this current
 
