@@ -1270,6 +1270,14 @@ Moderators can now edit held content instead of only approving or rejecting it, 
 - **What changed:** the decision log (Q18 is now ✅ with the real domain, Q40, Q41, Q285, Q288, Q298, Q311, Q355, Q361, Q365 and D2 follow it, Q698 records the choice), the CHG-030, CHG-031 and CHG-034 proposals and the cost research. Every hostname keeps its shape (`aws.`, `aws-auth.`, `auth.` and so on); only the TLD moved. The discovery rounds keep Jon's original answers as a transcript.
 - **Still open:** the AWS stack (PR #72) picks up the new names in its own branch; the Cloudflare API token is created against the new zone.
 
+## 2026-12-07: CHG-081 built (finding a Knowledge Base article by its number)
+
+- **What:** a search that is a whole article number in any letter case ("KB0000001", "kb0000001", padded with spaces) now lists that published article first, followed by the usual matches without it again. Before, `/kb?q=KB0000001` listed only `KB0000003` and `KB0000014`, the articles that cite it. `/kb`, Home's hero search and the palette's "Knowledge Base" group pick it up with no web change.
+- **Why this shape:** `number_in_query` trims, ASCII-uppercases and hands the text to the existing `parse_number`, so only `KB` plus exactly 7 ASCII digits reaches the new `NUMBER_SQL`, as a bound integer. It's a separate primary-key read rather than an edit to `SEARCH_SQL`, so CHG-069's oracle and plan tests stand byte for byte; `number_first` merges the row in front and drops its duplicate. The in-memory repository applies the same rule, so the contract test covers both.
+- **What went wrong:** little. Running Prettier on the new E2E file applied its defaults (the repo has no Prettier config and uses single quotes without semicolons), so that commit was reverted; ESLint is the repo's check. The approved test plan used one test name for two checks; the build split the parse rule (unit) from the "today's answer" comparison (Postgres) and noted it in SPEC-001.
+- **Tests:** the full Rust workspace (1222 API tests plus startup and checker) passes against Postgres 17.6, including the new `ac_001_82_*`, `ac_001_83_*` and `ac_001_78_number_plan_uses_the_primary_key` (an `Index Scan` on `kb_article_pkey`, custom and generic). Against `docker compose up --build`, `e2e/kb-search-by-number.spec.ts` plus the unchanged `kb.spec.ts` and `global-search.spec.ts` pass in both projects (18 tests).
+- **Still open:** Q693 to Q697 for Jon to override, in particular Q694 (only a whole number, in any case, listed first with the citing articles still below).
+
 ## 2026-12-07: CHG-082 built (article numbers in an article's text link to the article)
 
 - **What:** on a loaded `/kb/:number`, every `KB` + 7-digit number in the Symptoms, Cause, Resolution and Note text is now an underlined in-app link to that article. `KB0000003`'s "Next morning, apply KB0000001." and `KB0000014`'s "See KB0000001 …" can finally be followed with one click instead of copy, search, paste.
