@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -7,8 +7,9 @@ import { axe } from 'vitest-axe'
 import { ChatPanel } from '@/components/app/ChatPanel'
 import type { Me } from '@/lib/auth-api'
 import type { ChatMessage, ChatState } from '@/lib/chat-api'
+import type { KbArticle } from '@/lib/kb-api'
 
-let me: Me | null | undefined = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: false }
+let me: Me | null | undefined = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
 vi.mock('@/lib/use-me', () => ({ useMe: () => me }))
 
 const msg = (id: string, role: 'user' | 'agent', body: string, over: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -105,7 +106,7 @@ async function openPanel(fetchMock: ReturnType<typeof vi.fn>) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  me = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, signedInRecently: false }
+  me = { name: 'Bot', email: 'b@x', roles: ['user'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
   document.documentElement.classList.remove('dark')
 })
 
@@ -136,7 +137,7 @@ describe('ChatPanel', () => {
     expect(screen.getByText('Sign in to chat with an agent.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', expect.stringContaining('/api/auth/login?returnTo='))
     unmount()
-    me = { name: 'Mod', email: 'm@x', roles: ['moderator'], accountType: null, accountTypeLocked: false, signedInRecently: false }
+    me = { name: 'Mod', email: 'm@x', roles: ['moderator'], accountType: null, accountTypeLocked: false, agentRevoked: false, signedInRecently: false }
     await openPanel(fetchMock)
     expect(screen.getByText("You don't have access to this.")).toBeInTheDocument()
     expect(screen.getByText('Chat needs the User or Agent role.')).toBeInTheDocument()
@@ -452,6 +453,180 @@ describe('ChatPanel', () => {
       await screen.findByRole('button', { name: 'Turn into a ticket' })
       expect(await axe(view.container)).toHaveNoViolations()
       view.unmount()
+    }
+  })
+})
+
+describe('ChatPanel Knowledge Base card (CHG-067)', () => {
+  const COFFEE = { number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 'never shown', views: 12408 }
+  const OTHER = { number: 'KB0000014', title: 'Coffee machine down', category: 'not-a-listed-slug', summary: 'never shown', views: 1 }
+  const withArticles = (messages: ChatMessage[], articles: KbArticle[], available = true): ChatState => {
+    const s = state(messages, available)
+    return { ...s, conversation: { ...s.conversation!, articles } }
+  }
+  const card = () => screen.queryByRole('region', { name: 'From the Knowledge Base' })
+  const exchange = [msg('1', 'user', 'My human will not boot'), msg('2', 'agent', 'Try coffee.')]
+
+  it('AC-010-51: shows the card under the latest reply only', async () => {
+    await openPanel(vi.fn(async () => json(withArticles(exchange, [COFFEE, OTHER]))))
+    const region = await screen.findByRole('region', { name: 'From the Knowledge Base' })
+    expect(screen.getByRole('heading', { level: 3, name: 'From the Knowledge Base' })).toHaveClass('text-label')
+    expect(screen.getByText('These articles might help.')).toHaveClass('text-caption', 'text-muted-foreground')
+    const links = within(region).getAllByRole('link')
+    expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Human will not boot before coffee', '/kb/KB0000001'],
+      ['Coffee machine down', '/kb/KB0000014'],
+    ])
+    expect(links[0]).toHaveClass('text-label', 'text-primary', 'underline', 'min-h-6', 'min-w-6')
+    expect(region).toHaveTextContent('KB0000001 · Power & Caffeine')
+    expect(region).toHaveTextContent('KB0000014 · not-a-listed-slug', { normalizeWhitespace: true })
+    expect(within(region).getByText('KB0000001')).toHaveClass('text-mono')
+    expect(region).not.toHaveTextContent('never shown')
+    expect(region).toHaveClass('mt-1', 'w-full', 'max-w-[85%]', 'rounded-md', 'border', 'p-3')
+    expect(region.closest('li')).toHaveTextContent('Try coffee.')
+    // The last message isn't an agent's: no card.
+    vi.unstubAllGlobals()
+    cleanup()
+    await openPanel(vi.fn(async () => json(withArticles([...exchange, msg('3', 'user', 'again')], [COFFEE]))))
+    await screen.findByText('again')
+    expect(card()).not.toBeInTheDocument()
+    // Without articles (the existing fixtures): no card.
+    cleanup()
+    await openPanel(vi.fn(async () => json(state(exchange))))
+    await screen.findByText('Try coffee.')
+    expect(card()).not.toBeInTheDocument()
+  })
+
+  it('AC-010-51: titles render as text and links stay on /kb/', async () => {
+    const evil = { ...COFFEE, number: '../../evil?x=1#y', title: '<img src=x onerror=alert(1)><b>bold</b>' }
+    const view = await openPanel(vi.fn(async () => json(withArticles(exchange, [evil]))))
+    const link = await screen.findByRole('link', { name: '<img src=x onerror=alert(1)><b>bold</b>' })
+    expect(link.getAttribute('href')).toBe(`/kb/${encodeURIComponent('../../evil?x=1#y')}`)
+    expect(link.getAttribute('href')).toMatch(/^\/kb\/[^/?#]+$/)
+    expect(view.container.querySelector('img, b')).toBeNull()
+  })
+
+  it('AC-010-51: start removes the card and end shows the new one', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const enc = new TextEncoder()
+    await openPanel(
+      vi.fn(async (url: string) => {
+        if (url === '/api/chat') return json(withArticles(exchange, [COFFEE]))
+        return new Response(
+          new ReadableStream({
+            async start(c) {
+              c.enqueue(enc.encode(frame('start', { userMessage: msg('3', 'user', 'more'), agentMessage: msg('4', 'agent', '', { status: 'streaming' }), persona: 'tessellate' })))
+              await gate
+              c.enqueue(enc.encode(frame('end', { status: 'complete', refusal: null, body: 'Try tea.', articles: [OTHER] })))
+              c.close()
+            },
+          }),
+          { status: 200 },
+        )
+      }),
+    )
+    expect(await screen.findByRole('link', { name: COFFEE.title })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Message'), 'more{Enter}')
+    await waitFor(() => expect(card()).not.toBeInTheDocument())
+    await act(async () => release())
+    const link = await screen.findByRole('link', { name: OTHER.title })
+    expect(link.closest('li')?.parentElement?.closest('li')).toHaveTextContent('Try tea.')
+    expect(screen.queryByRole('link', { name: COFFEE.title })).not.toBeInTheDocument()
+  })
+
+  it('AC-010-51: a send that fails before start keeps the card', async () => {
+    let call = 0
+    const replies = [() => json({ error: 'Wait for the agent to finish replying.' }, 429), () => json({ error: 'full' }, 409), () => json({}, 401), () => json({}, 500)]
+    await openPanel(vi.fn(async (url: string) => (url === '/api/chat' ? json(withArticles(exchange, [COFFEE])) : replies[call++]())))
+    await screen.findByRole('link', { name: COFFEE.title })
+    const field = screen.getByLabelText('Message')
+    for (let i = 0; i < replies.length; i++) {
+      await userEvent.clear(field)
+      await userEvent.type(field, 'x{Enter}')
+      await screen.findByRole('alert')
+      await waitFor(() => expect(call).toBe(i + 1))
+      expect(screen.getByRole('link', { name: COFFEE.title })).toBeInTheDocument()
+    }
+  })
+
+  it('AC-010-51: Clear chat removes the card', async () => {
+    await openPanel(
+      vi.fn(async (_url: string, init?: RequestInit) => (init?.method === 'DELETE' ? new Response(null, { status: 204 }) : json(withArticles(exchange, [COFFEE])))),
+    )
+    await screen.findByRole('link', { name: COFFEE.title })
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }))
+    expect(await screen.findByText('No messages yet.')).toBeInTheDocument()
+    expect(card()).not.toBeInTheDocument()
+  })
+
+  it('AC-010-51: choosing an article closes the panel and opens it', async () => {
+    const fetchMock = vi.fn(async () => json(withArticles(exchange, [COFFEE])))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RoutedHarness />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    await userEvent.click(await screen.findByRole('link', { name: COFFEE.title }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(where().path).toBe('/kb/KB0000001')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // Reopening shows the card again from GET /api/chat.
+    await userEvent.click(screen.getByRole('button', { name: 'Ask an Agent' }))
+    expect(await screen.findByRole('link', { name: COFFEE.title })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-010-51: announces the count after the reply', async () => {
+    let n = 0
+    const ends = [[COFFEE], [COFFEE, OTHER], []]
+    await openPanel(
+      vi.fn(async (url: string) => {
+        if (url === '/api/chat') return json(state(null))
+        const i = n++
+        return sse([
+          frame('start', { userMessage: msg(`u${i}`, 'user', 'q'), agentMessage: msg(`a${i}`, 'agent', '', { status: 'streaming' }), persona: 'tessellate' }),
+          frame('end', { status: 'complete', refusal: null, body: `Reply ${i}.`, articles: ends[i] }),
+        ])
+      }),
+    )
+    const field = await screen.findByLabelText('Message')
+    const live = () => document.querySelector('[aria-live="polite"]')?.textContent
+    await userEvent.type(field, 'q{Enter}')
+    await waitFor(() => expect(live()).toBe('Tessellate replied: Reply 0. 1 matching Knowledge Base article.'))
+    await userEvent.type(field, 'q{Enter}')
+    await waitFor(() => expect(live()).toBe('Tessellate replied: Reply 1. 2 matching Knowledge Base articles.'))
+    await userEvent.type(field, 'q{Enter}')
+    await waitFor(() => expect(live()).toBe('Tessellate replied: Reply 2.'))
+  })
+
+  it('AC-010-51: the card comes after the bubble', async () => {
+    await openPanel(vi.fn(async () => json(withArticles(exchange, [COFFEE]))))
+    const region = await screen.findByRole('region', { name: 'From the Knowledge Base' })
+    const li = region.closest('li')!
+    const bubble = li.querySelector(':scope > div')!
+    expect(bubble).toHaveTextContent('Try coffee.')
+    expect(li.lastElementChild).toBe(region)
+    expect(bubble.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(li.querySelector('a[href="/kb/KB0000001"]')).not.toBeNull()
+  })
+
+  it('AC-010-51: shows the card in the Unavailable state too', async () => {
+    await openPanel(vi.fn(async () => json(withArticles([msg('1', 'user', 'q'), msg('2', 'agent', 'x', { status: 'refused', refusal: 'paused' })], [COFFEE], false))))
+    expect(await screen.findByRole('link', { name: COFFEE.title })).toBeInTheDocument()
+    expect(screen.getByText('Chat is unavailable right now.')).toBeInTheDocument()
+  })
+
+  it('AC-010-51: axe in both themes at both widths with the card', async () => {
+    for (const width of [390, 1440]) {
+      for (const dark of [false, true]) {
+        vi.stubGlobal('innerWidth', width)
+        document.documentElement.classList.toggle('dark', dark)
+        const view = await openPanel(vi.fn(async () => json(withArticles(exchange, [COFFEE, OTHER]))))
+        await screen.findByRole('region', { name: 'From the Knowledge Base' })
+        expect(await axe(view.container)).toHaveNoViolations()
+        view.unmount()
+        vi.unstubAllGlobals()
+      }
     }
   })
 })

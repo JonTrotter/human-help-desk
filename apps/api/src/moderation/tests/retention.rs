@@ -130,6 +130,7 @@ fn counts(tickets: u64, replies: u64, kb_revisions: u64, kb_articles: u64) -> rt
         kb_revisions,
         kb_articles,
         appeals: 0,
+        edits: 0,
     }
 }
 
@@ -618,8 +619,7 @@ async fn ac_009_35_purge_logs_counts_never_text() {
         .json()
         .with_writer(move || writer.clone())
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let pool = db::connect_and_migrate(&db.url).await.unwrap();
     let h = H {

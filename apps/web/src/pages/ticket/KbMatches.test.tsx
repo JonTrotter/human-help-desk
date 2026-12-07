@@ -1,11 +1,11 @@
 import { act, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { axe } from 'vitest-axe'
 import { KbMatches, MATCH_CACHE_MAX } from './KbMatches'
 
 type Answer = { status: number; body: unknown } | 'network-error'
 let answers: Answer[]
-let fetchMock: ReturnType<typeof vi.fn>
+let fetchMock: Mock<typeof fetch>
 const pending: (() => void)[] = []
 let hold = false
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   answers = []
   hold = false
   pending.length = 0
-  fetchMock = vi.fn(() => {
+  fetchMock = vi.fn<typeof fetch>(() => {
     const a = answers.shift() ?? { status: 200, body: { articles: [COFFEE] } }
     if (hold) return new Promise<Response>((resolve, reject) => pending.push(() => void respond(a).then(resolve, reject)))
     return respond(a)

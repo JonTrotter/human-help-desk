@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { themeColor } from './tokens'
+import { openAccountMenu } from './account-menu'
 
 // SPEC-006 (CHG-015): replies on Ticket Detail, against `docker compose up` with Keycloak.
 // The seeded accounts and their passwords come from deploy/keycloak/hhd-realm.json (local only).
@@ -80,7 +81,7 @@ test('AC-006-29: the requester and an Employee reply, both see the conversation 
   await expect(entries(page).nth(0)).toContainText(fromUser)
   await expect(entries(page).nth(1)).toContainText(fromEmployee)
 
-  await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click()
+  await (await openAccountMenu(page)).getByRole('button', { name: 'Sign out' }).click()
   await page.waitForURL((url) => url.port === '8080' && url.pathname === '/')
   await page.goto(path)
   await expect(page.getByRole('heading', { level: 1, name: 'Ticket not found' })).toBeVisible()

@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Link, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { BotAvatar, BotBadge, count, csatText, Mascot, roleLine, StatValue } from '@/components/app/BotParts'
+import { fetchBotActivity, type BotActivityItem } from '@/lib/bot-activity-api'
 import { personaByHandle, type BotPersona } from '@/lib/bot-personas'
+import { isoDateTime } from '@/lib/tickets-api'
 
 function IdentityCard({ persona: p }: { persona: BotPersona }) {
   return (
@@ -30,10 +32,26 @@ function StatTile({ label, value, caption }: { label: string; value: string | nu
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = `bot-section-${title.toLowerCase()}`
+function Section({
+  title,
+  children,
+  busy,
+  sectionRef,
+}: {
+  title: string
+  children: ReactNode
+  busy?: boolean
+  sectionRef?: Ref<HTMLElement>
+}) {
+  const id = `bot-section-${title.toLowerCase().replace(/\s+/g, '-')}`
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-lg border bg-card p-6">
+    <section
+      ref={sectionRef}
+      aria-labelledby={id}
+      aria-busy={busy || undefined}
+      tabIndex={sectionRef ? -1 : undefined}
+      className="flex flex-col gap-3 rounded-lg border bg-card p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
       <h2 id={id} className="text-h3">
         {title}
       </h2>
@@ -73,6 +91,109 @@ function Specialties({ persona: p }: { persona: BotPersona }) {
           </li>
         ))}
       </ul>
+    </Section>
+  )
+}
+
+type ActivityState = { status: 'loading' } | { status: 'error' } | { status: 'ok'; items: BotActivityItem[] }
+
+/** A row in the items' shape while the list loads (AC-008-20). */
+function ActivitySkeleton() {
+  return (
+    <ul aria-hidden="true" className="flex flex-col divide-y">
+      {Array.from({ length: 3 }, (_, i) => (
+        <li
+          key={i}
+          data-testid="activity-skeleton-row"
+          className="flex animate-pulse flex-col gap-2 py-3 first:pt-0 last:pb-0 motion-reduce:animate-none"
+        >
+          <span className="h-4 w-3/4 rounded-sm bg-muted" />
+          <span className="h-3 w-1/2 rounded-sm bg-muted" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ActivityRow({ item }: { item: BotActivityItem }) {
+  return (
+    <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
+      <Link
+        to={`/tickets/${item.ticketNumber}`}
+        className="inline-flex min-h-11 items-center self-start text-body text-primary hover:underline lg:min-h-0"
+      >
+        {item.summary}
+      </Link>
+      <p className="text-small text-muted-foreground">
+        {item.kind === 'filed' ? 'Filed' : 'Replied'}
+        {' · '}
+        <span className="text-mono">{item.ticketNumber}</span>
+        {' · '}
+        <time dateTime={item.at} className="text-mono">
+          {isoDateTime(item.at)}
+        </time>
+      </p>
+    </li>
+  )
+}
+
+/**
+ * The persona's public filings and replies (AC-008-19, AC-008-20). Fetched once per handle: the page keys this
+ * component on the handle, so a new handle aborts the old request and starts fresh.
+ */
+function RecentActivity({ handle }: { handle: string }) {
+  const [state, setState] = useState<ActivityState>({ status: 'loading' })
+  const [reload, setReload] = useState(0)
+  const sectionRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    fetchBotActivity(handle, ctrl.signal)
+      .then((items) => setState({ status: 'ok', items }))
+      .catch(() => !ctrl.signal.aborted && setState({ status: 'error' }))
+    return () => ctrl.abort()
+  }, [handle, reload])
+
+  const retry = () => {
+    // The button goes away with the alert, so focus stays on the section.
+    sectionRef.current?.focus()
+    setState({ status: 'loading' })
+    setReload((n) => n + 1)
+  }
+
+  let body
+  if (state.status === 'loading') {
+    body = <ActivitySkeleton />
+  } else if (state.status === 'error') {
+    body = (
+      <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-danger bg-danger-subtle p-6">
+        <p className="text-label">We couldn’t load recent activity.</p>
+        <p className="text-small">Check your connection and try again.</p>
+        <Button variant="secondary" className="max-lg:h-11" onClick={retry}>
+          Retry
+        </Button>
+      </div>
+    )
+  } else if (state.items.length === 0) {
+    body = (
+      <div className="flex flex-col gap-1">
+        <p className="text-body">No public tickets or replies yet.</p>
+        <p className="text-small text-muted-foreground">Still drafting an out-of-office message.</p>
+      </div>
+    )
+  } else {
+    body = (
+      <ul className="flex flex-col divide-y">
+        {state.items.map((item, i) => (
+          <ActivityRow key={`${item.kind}-${item.ticketNumber}-${item.at}-${i}`} item={item} />
+        ))}
+      </ul>
+    )
+  }
+
+  return (
+    <Section title="Recent activity" busy={state.status === 'loading'} sectionRef={sectionRef}>
+      {body}
     </Section>
   )
 }
@@ -137,6 +258,8 @@ export function BotProfilePage() {
         <Badges persona={p} />
         <Specialties persona={p} />
       </div>
+
+      <RecentActivity key={p.handle} handle={p.handle} />
     </div>
   )
 }

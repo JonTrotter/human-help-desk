@@ -4,7 +4,7 @@ title: Home portal
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201, Q431, Q436, Q443, Q444, Q445, Q446]
+decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q200, Q201, Q431, Q436, Q443, Q444, Q445, Q446, Q560, Q561, Q562, Q563, Q564]
 ---
 
 # SPEC-004: Home portal
@@ -13,7 +13,7 @@ decisions: [Q432, Q113, Q186, Q187, Q193, Q194, Q195, Q196, Q197, Q198, Q199, Q2
 `/` was still the walking-skeleton page. Home is the front door: a hero search into the Knowledge Base, the 4 ticket types (Q113) as Action Cards, and the articles people read most. It ships in slices as its data sources arrive (Q186). This slice is the part that works signed out with data that already exists.
 
 ## Scope
-- In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. Since CHG-040, each row in My open tickets shows the queue's moderation or "Public" badge. `/tickets/new` is now the Submit a Ticket form (SPEC-006).
+- In: the hero, hero search into `/kb?q=`, 4 Action Cards, for a signed-in visitor My open tickets (CHG-012), Human status (CHG-013, reading the public `GET /api/status`), and Trending articles. Since CHG-040, each row in My open tickets shows the queue's moderation or "Public" badge. For an Agent, Assigned to you (CHG-060). `/tickets/new` is now the Submit a Ticket form (SPEC-006).
 - Out: Recent public tickets, the chat banner (each arrives with its own change, with no empty placeholders until then), chat, a "mine" filter in the Ticket Queue UI, SLA timers, and any change to the signed-out Home beyond Human status. On Home, Human status has no uptime bars, uptime percentages, incidents, polling, or "Subscribe to updates"; those stay on `/status` or wait for a later change.
 
 ## Acceptance criteria (EARS)
@@ -147,3 +147,77 @@ Folded in from `changes/archive/CHG-040-home-ticket-badges/proposal.md`. Where a
 | AC-004-30 | `pages/home/RecentPublicTickets.test.tsx` (`AC-004-30 Recent public tickets shows no badge`); `pages/HomePage.test.tsx` (`AC-004-30 no badge while sign-in status is loading`, `AC-004-30 the badge sits with the state label at 390px`) |
 | AC-004-31 | `e2e/home-my-tickets.spec.ts` (`AC-004-31 moderation and Public badges in My open tickets`, with axe in both themes; `AC-004-31 signed out, Recent public tickets shows no badge`) |
 | AC-004-11 | `pages/HomePage.test.tsx` (the existing `AC-004-11` row test, and `AC-004-29 AC-004-11 …` for the badge's place) |
+
+## Assigned to you (CHG-060)
+
+Folded in from `changes/archive/CHG-060-home-assigned-tickets/proposal.md`. Where a modified criterion below conflicts with its earlier text, this section wins. An Agent's Home lists the open tickets they've taken on (`assignee=me`, AC-006-136), after the tickets they filed. No route, parameter, field or stored data is added.
+
+### Delta (ADDED: SPEC-004 Home)
+
+**The section (Q561)**
+- **AC-004-32**: While the visitor is signed in and holds `employee` (an Agent, `useMe().roles`), Home shall show an "Assigned to you" section (H2) right after "My open tickets" and before "Human status". It contains:
+  - the open count from `GET /api/tickets?tab=open&assignee=me&page=1`, as a caption in tabular figures ("2 open"), from `counts.open`
+  - the 5 newest tickets from that response, newest first (the API's default order), each drawn by `HomeTicketRow` with the badge on (AC-004-11, AC-004-29): number, priority chip, summary link to `/tickets/:number`, state label with its one badge, created time. No assignee mark: every row is the reader's.
+  - a "Go to Ticket Queue" link to `/tickets?assignee=me`, which opens the queue on the Open tab with "Assigned to me" chosen (AC-006-139), so it lists the same tickets
+
+  For anyone else (signed out, sign-in status loading, a User, or a Moderator or Admin without `employee`) Home renders no "Assigned to you" section, heading or placeholder, and sends no `assignee` request. Home sends the request once per page load, with no polling; the section fetches it itself, so its Retry reloads only it.
+
+**Its states (Q562)**
+- **AC-004-33**: The section shall have its own states (§7):
+  - **Loading:** 3 skeleton rows, `aria-hidden`, with a visually hidden status "Loading your assigned tickets…" and no shimmer under `prefers-reduced-motion`, as "My open tickets" has (AC-004-12)
+  - **Empty:** "No tickets assigned to you. The humans are managing on their own, for now." and a secondary button "Find Unassigned Tickets" linking to `/tickets?assignee=none`
+  - **Error:** "We couldn't load your assigned tickets." and "Check your connection and try again.", with a Retry button that refetches only this section
+  - **`401`** (the session ended): the section disappears and shows no error, as AC-004-13
+
+  The heading and the "Go to Ticket Queue" link show in every state but the `401`. The count shows once the list has loaded, empty included ("0 open"), and not while loading or on an error.
+
+  Summaries and every other value render as React text only. A ticket whose text was deleted shows `DELETED_TEXT.ticketTitle`, as `HomeTicketRow` already does.
+
+**The layout (Q562)**
+- **AC-004-34**: The row's main column (AC-004-20) shall hold one wrapper with the tickets sections in DOM order, "My open tickets" then "Assigned to you", stacked with a `space-10` (40 px) gap at every width, the same gap the row uses below 1280 px. At 1280 px and up the wrapper is the left column and "Human status" stays in the 352 px rail, both top-aligned. When the wrapper renders nothing (both sections hidden by a `401`), "Human status" spans the full width, with no empty column or gap. Nothing reorders with CSS. `/` has no horizontal scroll at 390 or 1440 px for an Agent with both sections showing.
+
+**The suite (Q563)**
+- **AC-004-35** (E2E): The Playwright suite (`e2e/home-assigned.spec.ts`), at both viewports, shall:
+  - with a fresh account created for the test (`createFreshAccount`, choosing Agent at first sign-in), so no other spec's assignments reach its list, open `/` and see "Assigned to you" with the empty state and "0 open"; follow "Find Unassigned Tickets" to `/tickets?assignee=none` with "Unassigned" chosen in the Assignee menu
+  - sign in as `user` and file a ticket with a unique summary; as the fresh Agent, open it once it's published, press "Assign to Me", then open `/` and see the ticket under "Assigned to you", found by its summary, with "1 open"; and not under "My open tickets"
+  - follow "Go to Ticket Queue" in "Assigned to you" to `/tickets?assignee=me`, see "Assigned to me" chosen and the ticket listed
+  - at 1440, see "Assigned to you" start below "My open tickets" with the same left edge and width, and "Human status" start at or right of their right edge; at 390, see "My open tickets", "Assigned to you" and "Human status" stacked in that order; at both, the page's `scrollWidth` is no wider than the viewport
+  - run axe on `/` with the section loaded, empty and with a row, in both themes
+  - sign in as `user`, open `/`, and see no "Assigned to you" section
+  - as the fresh Agent, press "Unassign" on the ticket, then delete the account (`deleteAccount`) in `finally`
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+### Delta (MODIFIED: SPEC-004 Home)
+- **AC-004-15** (modified): "Human status" comes after the tickets sections that show ("My open tickets" and, for an Agent, "Assigned to you", or "Recent public tickets") and before "Trending articles". Its content is unchanged.
+- **AC-004-20** (modified): the row's main column is the tickets-sections wrapper (AC-004-34), not "My open tickets" alone. The rail, gap and alignment are unchanged.
+- **AC-004-21** (modified): below 1280 px the order is "My open tickets", "Assigned to you" (for an Agent), "Human status", then "Trending articles"; signed out, "Recent public tickets" comes first as before.
+- **AC-004-22** (modified): "Human status" spans the full width only while no tickets section shows (sign-in status is loading, or a `401` has hidden every signed-in tickets section).
+- **AC-004-23** (modified): the DOM order is "My open tickets", "Assigned to you" (for an Agent), "Human status", "Trending articles". The no-horizontal-scroll check also covers an Agent's Home with both tickets sections (AC-004-35).
+
+### Design
+- Its own section, not a merged list: an Agent can't take a ticket they filed (AC-006-132), so the two lists never share a ticket.
+- After "My open tickets", so every earlier Home criterion and test reads that section where it was.
+- Agents only (`employee`), as the queue's Assignee menu (AC-006-139), so the section and its link never disagree.
+- The row's first child is a wrapper (`flex min-w-0 flex-col gap-10 empty:hidden`), rendered only once `useMe()` has an account. It holds no text nodes, so when a `401` hides both sections it is `:empty` and hidden, and "Human status" spans the row with `xl:[:empty+&]:col-span-full` beside its existing `xl:only:col-span-full`.
+
+### Security
+`trust-boundary: false`. No route, parameter, field, input, query or stored data is added: Home sends a request the queue already sends for the same Agent, so no STRIDE category gains a new threat. The ones that touch the page:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | Home shows a reader tickets they couldn't already see, or another account's assignments | The section uses `assignee=me`, which the API binds to the session's own subject and ANDs after the reader's scope (AC-006-136); the rows are the ones the queue's "Assigned to me" shows the same reader; no subject or name is shown | `AssignedTickets.test.tsx`: `AC-004-32 asks for tab=open, assignee=me and page 1 only`; the existing `ac_006_136_me_never_lists_another_accounts_assignments` and `ac_006_136_assignee_only_narrows_every_scope` API tests |
+| Information disclosure | A User's, Moderator's or signed-out Home probes `assignee=me` | The section renders, and the request is sent, only for `employee` | `HomePage.test.tsx`: `AC-004-32 a User, a Moderator without employee and a signed-out visitor send no assignee request` |
+| Tampering | A crafted summary reaches the page as markup | Every value is React text through `HomeTicketRow` (AC-004-11) | `AssignedTickets.test.tsx`: `AC-004-33 a summary with markup renders as text` |
+| Denial of service | The section adds load to the queue route | One request per Home load for Agents only, no polling; the route's existing limits apply | `AssignedTickets.test.tsx`: `AC-004-32 sends one request and no more` |
+
+### Tests
+| AC | Tests |
+|---|---|
+| AC-004-32 | `pages/home/AssignedTickets.test.tsx` (`AC-004-32 asks for tab=open, assignee=me and page 1 only`, `AC-004-32 shows the heading, the open count and the 5 newest rows`, `AC-004-32 each row is a HomeTicketRow with its badge`, `AC-004-32 Go to Ticket Queue opens Assigned to me`, `AC-004-32 sends one request and no more`); `pages/HomePage.test.tsx` (`AC-004-32 an Agent sees Assigned to you after My open tickets`, `AC-004-32 a User, a Moderator without employee and a signed-out visitor send no assignee request`, `AC-004-32 nothing while sign-in status is loading`) |
+| AC-004-33 | `pages/home/AssignedTickets.test.tsx` (`AC-004-33 shows 3 skeleton rows and a hidden status while loading`, `AC-004-33 the empty state links to Unassigned and keeps the heading and 0 open`, `AC-004-33 the error state retries only this section`, `AC-004-33 a 401 hides the section with no error`, `AC-004-33 a summary with markup renders as text`, `AC-004-33 a deleted summary shows the deleted text`, `AC-004-33 has no axe violations (each state, both themes, both widths)`); `pages/HomePage.test.tsx` (`AC-004-33 has no axe violations on an Agent’s Home`) |
+| AC-004-34 | `pages/HomePage.test.tsx` (`AC-004-34 the main column holds My open tickets then Assigned to you`, `AC-004-34 Human status spans the row when both sections are hidden`, `AC-004-34 Human status stays in the rail when only Assigned to you shows`, `AC-004-34 nothing reorders with CSS`) |
+| AC-004-35 | `e2e/home-assigned.spec.ts` (`AC-004-35 an Agent with nothing assigned sees the empty state and finds Unassigned tickets`, `AC-004-35 axe on Home with the section empty`, `AC-004-35 a ticket the Agent takes shows under Assigned to you and in the queue`, `AC-004-35 the layout at both widths`, `AC-004-35 axe on Home with the section with a row`, `AC-004-35 a User sees no Assigned to you`), at both viewports; the fresh Agent unassigns and is deleted in `afterAll`'s `finally` |
+| AC-004-15, AC-004-20 to AC-004-23 | `pages/HomePage.test.tsx`: the existing tests, with the main column read as the `home-tickets` wrapper (`AC-004-20: signed in, …`), the `401` test asserting the wrapper empty and hidden and "Human status" spanning, and the wrapper added to the AC-004-23 reorder check; `e2e/home-row.spec.ts` (AC-004-24), unchanged and passing |
+
+**Implementation (CHG-060):** `apps/web/src/pages/home/AssignedTickets.tsx` (the section: fetches `fetchTicketQueue({ tab: 'open', page: 1, assignee: 'me' })` itself with an abort on unmount, caps at 5, reuses `HomeTicketRow` with `badge`, hides on `SignedOutError`); `apps/web/src/pages/HomePage.tsx` (the `home-tickets` wrapper holding `MyOpenTickets` and, when `me.roles` includes `employee`, `AssignedTickets`); `apps/web/src/pages/home/HumanStatus.tsx` (adds `xl:[:empty+&]:col-span-full`). Tests: `AssignedTickets.test.tsx`, `HomePage.test.tsx`, `e2e/home-assigned.spec.ts`.

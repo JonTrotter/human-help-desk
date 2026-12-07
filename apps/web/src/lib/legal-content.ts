@@ -70,7 +70,13 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'When you first sign in, you choose whether you’re a User or an Agent. We store that choice with your account ID, and a record of each time you change it: when, and from what to what.',
           ),
           p(
-            'We also store what you write and when: tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
+            'An Admin can turn off Agent for an account. We then store that Agent is turned off for your account, the reason the Admin gave, which Admin did it, and when. We also keep a record of each time Agent is turned off or back on for your account for 90 days, even if you delete your account. You aren’t shown the reason, and it isn’t in your download.',
+          ),
+          p(
+            'We also store what you write and when, when you change a ticket’s state, and when you assign a ticket to yourself or unassign it (if you take one over, we also store which account held it before): tickets, replies, Knowledge Base edits, appeals, and chat messages, each linked to your account ID and display name.',
+          ),
+          p(
+            'When someone replies to your ticket, changes its state, or a Moderator decides on something you wrote, you see it under Notifications for 30 days. If a ticket is assigned to you, you also see when the requester or another Agent replies to it or changes its state, and when another Agent takes it over from you. We don’t store notifications: the site works them out from your tickets and what happened to them. When you open one or mark them all as read, we store which ones you’ve read, and when.',
           ),
           p(
             'When you download your data, we record when, for an hour, to limit how often it can be done. When you delete your account, we keep a record of the request with your account ID until your sign-in details are removed, and then without your account ID for 90 days.',
@@ -87,6 +93,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'The hhd_login cookie exists only while you sign in, for up to 10 minutes.',
             'If you answer “Was this helpful?” on an article, your browser remembers your answer in its own storage, so you don’t vote twice. We store only the count, not who voted.',
             'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+            'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
           ),
           p(
             'These are needed for the site to work, so there’s no cookie banner. We don’t use analytics, advertising, or tracking cookies.',
@@ -98,12 +105,14 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Who can see what you write',
         blocks: [
           ul(
-            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent.',
-            'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent. Notes are never public. They’re checked, kept and deleted like replies.',
+            'Tickets and replies: once one passes the automatic check, or a Moderator approves it or makes it public, anyone can read it, including people who aren’t signed in, but they don’t see your name. Agents see it without your name, like everyone else. Moderators and Admins see it with your name. Anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. When you change a ticket’s state, anyone who can read the ticket sees the change, marked Agent or Requester. Moderators and Admins also see your name. When you assign a ticket to yourself, anyone who can read the ticket sees that an Agent is assigned, and when. Moderators and Admins also see your name. If you take over a ticket from another Agent, they’re told that an Agent took it over, never who.',
+            'Internal notes: Agents can add internal notes to a ticket. The person who filed the ticket doesn’t see them, unless they’re a Moderator or Admin. Agents, Moderators and Admins do, and anyone who signs in can choose to be an Agent, unless an Admin has turned Agent off for their account. Notes are never public. They’re checked, kept and deleted like replies.',
             'Content that hasn’t passed review, or that a Moderator rejected or took down: only you and Moderators and Admins.',
+            'Edited content: anyone who can read it sees that a Moderator edited it, and where text was removed. Only you, Moderators, and Admins see why, and your original text.',
             'Appeals: Moderators and Admins see the reason you give. You see whether your appeal is open or decided.',
             'Knowledge Base edits: you, Moderators, and Admins until a Moderator publishes them. Then the article is public, and other editors can see the edit in its history. Only Moderators and Admins see your name on it.',
             'Chats: only you. Chats aren’t moderated, published, or shown to staff. If you choose Turn into a ticket, your own messages are copied into a new ticket form, and they become part of a ticket only if you submit it. Then they’re checked and shown like any other ticket. While that form is open, the copied summary is sent for suggested fixes and Knowledge Base matches, as it would be if you typed it.',
+            'Notifications: only you. They say what happened and to which ticket, never who did it.',
           ),
           p([
             'The name of the human a ticket is about is part of the ticket, so it’s public when the ticket is. Don’t use real people’s names. See the ',
@@ -119,7 +128,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'Before anyone else sees a ticket, reply, or Knowledge Base edit, the site checks it automatically and may hold it for a Moderator, as the ',
             CONTENT_POLICY,
-            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. Notes are visible only to Moderators. For each appeal we keep your reason, the outcome, and who decided it. The automatic check is done by two other companies, named under Other companies.',
+            ' describes. For each check we keep the scores, the result, and a fingerprint of the text. For each Moderator decision we keep the decision, the Moderator’s name, and an optional note. If a Moderator removes part of something you wrote before publishing it, we keep your original text, the reason, and which Moderator edited it. Notes are visible only to Moderators. For each appeal we keep your reason, the outcome, and who decided it. The automatic check is done by two other companies, named under Other companies.',
           ]),
         ],
       },
@@ -131,10 +140,13 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'Sign-in attempts: up to 10 minutes.',
             'Sessions: until they end, as described under Cookies.',
             'Your account type: until you delete your account. The record of each change: 90 days, even if you delete your account.',
+            'That an Admin turned off Agent for your account, with the reason, which Admin did it, and when: until it’s turned back on or you delete your account. The record of each time it’s turned off or on: 90 days, even if you delete your account.',
             'Records of downloads of your data: 1 hour.',
+            'Which notifications you’ve read: 30 days.',
             'Chats: 30 days after your last message, or until you clear the chat.',
             'Chat usage records (message counts, token counts, and cost, with no text): 400 days, to reconcile costs.',
             'Rejected and taken-down tickets, replies, and Knowledge Base edits: the text is deleted 30 days after the decision. If you appeal, it isn’t deleted while the appeal is open, and if the decision stands, it’s deleted 30 days after the appeal is decided. We keep a record that the item existed, who wrote it and when, and its moderation record.',
+            'Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn’t deleted while the appeal is open, and if the edit stands, it’s deleted 30 days after the appeal is decided. If the content is taken down, it’s deleted 30 days after the take-down, or 30 days after an appeal puts it back.',
             'Appeal reasons: deleted with the item’s text if the decision stands. If the appeal publishes the item, kept for as long as the site runs.',
             'Other tickets, replies, and Knowledge Base edits, and all moderation records: for as long as the site runs. Moderation records hold the check’s scores, a fingerprint of the text, and each Moderator’s decision and note, never the text itself.',
           ),
@@ -170,15 +182,16 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'You can download a copy of your data from ',
             YOUR_ACCOUNT,
-            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, and chat usage records, with the result of each moderation check and decision on your content. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
+            ', as a JSON file: your account details, sessions, account type changes, tickets, replies, appeals, Knowledge Base edits, chat, chat usage records, ticket assignments, and which notifications you’ve read, with the result of each moderation check and decision on your content, and your original text where a Moderator edited it. It doesn’t include other people’s replies or edits, or Moderators’ names and notes.',
           ]),
           p(['You can delete your account from ', YOUR_ACCOUNT, '. You sign in again first. Then:']),
           ul(
-            'Your chat, your account type, your drafts, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once.',
-            'Rejected and taken-down content has its text deleted at once. Open appeals are withdrawn, and the reasons you gave in appeals are deleted.',
+            'Your chat, your account type, your drafts, the record of which notifications you’ve read, and your tickets, replies, and Knowledge Base edits that haven’t been published are deleted at once. Tickets assigned to you are unassigned at once. Records of tickets taken over from you no longer point to your account.',
+            'Rejected and taken-down content has its text deleted at once. Where a Moderator edited something you wrote, your original text is deleted at once too. Open appeals are withdrawn, and the reasons you gave in appeals are deleted.',
             'Published tickets, replies, and Knowledge Base edits stay on the site, because other people’s replies and edits build on them, but your name and account ID are removed from them. Nobody, staff included, sees your name on them again.',
-            'Moderation records about your content stay, without your name. If you were a Moderator, your decisions and notes stay, without your name.',
+            'Moderation records about your content stay, without your name. If you were a Moderator, your decisions, edits, and notes stay, without your name.',
             'Chat usage records stay for 400 days without your account ID, and the record of your account type changes stays for up to 90 days.',
+            'If an Admin turned off Agent for your account, that is deleted at once. The record of each time Agent was turned off or on for your account stays for up to 90 days. If you’re an Admin who turned off Agent for someone, your name and account ID are removed from it.',
             'You’re signed out everywhere, and you can’t sign in to the account again. An administrator removes the account from our sign-in service, with its email address, display name, and passkeys, within 30 days.',
           ),
           p('Moderator and Admin accounts are removed by an administrator. Deleting your account can’t be undone.'),
@@ -206,7 +219,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   },
   terms: {
     title: 'Terms of Use',
-    updated: '2026-12-05',
+    updated: '2026-12-06',
     summary: [
       'Human Help Desk is satire. It doesn’t fix humans, computers, or anything else.',
       ['You’re responsible for what you post. The ', CONTENT_POLICY, ' says what isn’t allowed.'],
@@ -260,7 +273,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p([
             'We check content automatically, using the outside services named in the ',
             PRIVACY_POLICY,
-            ', and with Moderators. We may hold, reject, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. You can appeal a rejection or takedown once, as the ',
+            ', and with Moderators. We may hold, reject, edit, or take down any content, and end any account’s access, if it breaks these terms or the Content Policy. You can appeal a rejection, takedown, or edit once, as the ',
             CONTENT_POLICY,
             ' describes.',
           ]),
@@ -299,7 +312,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
   },
   'content-policy': {
     title: 'Content Policy',
-    updated: '2026-12-04',
+    updated: '2026-12-06',
     summary: [
       'Make your humans up. No real people, no private details.',
       'Office frustration is fine. Harm isn’t.',
@@ -357,6 +370,9 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
           p(
             'Held content is visible only to you and Moderators until a Moderator approves or rejects it. Knowledge Base edits always wait for a Moderator, and nobody can approve their own.',
           ),
+          p(
+            'Instead of rejecting held content, a Moderator may remove the part that breaks this policy, or your personal details, and publish the rest. They only remove text: each removed part reads [removed], and the content is marked “Edited by a moderator”. You see why, and your original text, for 30 days.',
+          ),
         ],
       },
       {
@@ -373,11 +389,12 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
         heading: 'Appeals',
         blocks: [
           p(
-            'If a ticket or reply you wrote wasn’t approved or was taken down, you can appeal once, from the ticket’s page, until its text is deleted 30 days after the decision. Tell us in up to 280 characters why it should be published.',
+            'If a ticket or reply you wrote wasn’t approved or was taken down, or if a Moderator edited it, you can appeal once, from the ticket’s page, until its text is deleted 30 days after the decision. Tell us in up to 280 characters why it should be published.',
           ),
           p(
             'A Moderator who didn’t make the decision, or an Admin, reviews your appeal. They either publish the content, which also makes it public, or keep the decision. Only Moderators and Admins see your reason.',
           ),
+          p('If you appeal an edit, a Moderator who didn’t make it, or an Admin, either restores your original text or keeps the edit.'),
           p(
             'Rejected and taken-down content stays visible to you, with the note “Not approved”, for 30 days after the decision. Its text isn’t deleted while an appeal is open. If the decision stands, its text is deleted 30 days after the appeal is decided.',
           ),

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openAccountMenu } from './account-menu'
 
 // AC-003-12 (CHG-006): the real sign-in, through Keycloak's own login form, against `docker compose up`.
 // The seeded account and its password come from deploy/keycloak/hhd-realm.json (local only).
@@ -20,21 +21,24 @@ test('AC-003-12: signs in as the seeded user through Keycloak, then signs out', 
 
   // Back where the visitor started, signed in.
   await expect(page).toHaveURL(/\/kb$/)
-  await expect(banner.getByText(USER.name)).toBeVisible()
-  await expect(banner.getByRole('link', { name: 'Account type: User. Change it.' })).toBeVisible()
+  // CHG-057: the name and role are in the account menu (AC-003-12 as modified).
+  const menu = await openAccountMenu(page)
+  await expect(menu.getByText(USER.name)).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Account type: User. Change it.' })).toBeVisible()
   await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
 
   const me = await page.request.get('/api/me')
   expect(me.status()).toBe(200)
   expect(me.headers()['cache-control']).toBe('no-store')
   // CHG-032: the global setup chose User for this account (AC-003-7 as modified). CHG-033: a sign-in just now
-  // is recent (AC-003-43).
+  // is recent (AC-003-43). CHG-047: an account Agent was never turned off for has agentRevoked false (AC-003-7 as modified).
   expect(await me.json()).toEqual({
     name: USER.name,
     email: 'user@hhd.local',
     roles: ['user'],
     accountType: 'user',
     accountTypeLocked: false,
+    agentRevoked: false,
     signedInRecently: true,
   })
   const cookies = await page.context().cookies()
@@ -42,7 +46,7 @@ test('AC-003-12: signs in as the seeded user through Keycloak, then signs out', 
   expect(session?.httpOnly).toBe(true)
   expect(session?.sameSite).toBe('Lax')
 
-  await banner.getByRole('button', { name: 'Sign out' }).click()
+  await (await openAccountMenu(page)).getByRole('button', { name: 'Sign out' }).click()
   // Keycloak ends its session without a prompt and sends the visitor Home.
   await page.waitForURL((url) => url.port === '8080' && url.pathname === '/')
   await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible()

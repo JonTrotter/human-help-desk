@@ -25,7 +25,7 @@ function Alert({ children }: { children: string }) {
 }
 
 /** Waits for `GET /api/me` and sends a signed-out visitor to sign in (AC-003-50, AC-003-51). */
-function SignedIn({ returnTo, children }: { returnTo: string; children: (me: Me) => React.ReactNode }) {
+export function SignedIn({ returnTo, children }: { returnTo: string; children: (me: Me) => React.ReactNode }) {
   const me = useMe()
   if (me === undefined) {
     return (
