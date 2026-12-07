@@ -4,7 +4,7 @@ title: Identity and sign-in
 status: implemented
 touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568, Q635]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568, Q635, Q649, Q650, Q651, Q652, Q653]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -13,7 +13,7 @@ decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, 
 Every remaining page needs to know who is signed in. Sign-in works fully locally, in Compose and in CI: Keycloak runs as a container with a committed realm, the API is the OIDC client, and the browser only ever holds a session cookie (ADR 0002).
 
 ## Scope
-- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, the onboarding account type (User or Agent, CHG-032), and the account menu and the Settings page (CHG-057).
+- In: the local Keycloak and its `hhd` realm, sign-in and sign-out through the API, Postgres sessions, `GET /api/me`, the `CurrentUser` extractor, the `/sign-in` page, the top bar's account area, the onboarding account type (User or Agent, CHG-032), and the account menu and the Settings page (CHG-057), the desktop sidebar's identity (CHG-074).
 - Out: GitHub and Google brokering, passkey step-up for Moderators and Admins (Q149), and bot bearer tokens.
 
 ## Acceptance criteria (EARS)
@@ -240,6 +240,7 @@ The choice lives in the app's `account_type` table, never in Keycloak (Q372). `a
 
 ## History
 
+- CHG-074 (2026-12-07): who's signed in, at the foot of the desktop sidebar. Added AC-003-70 to AC-003-72 (see "The sidebar's identity (CHG-074)" below); modified no criterion. Scope: "the desktop sidebar's identity" In.
 - CHG-057 (2026-12-06): the account menu and a Settings page. Added AC-003-65 to AC-003-68; modified AC-003-10, -12, -35, -38 and -63 (see "The account menu and Settings (CHG-057)" below). Scope: "the account menu and the Settings page" moved In; "account pages" left Out (CHG-033 built them).
 - CHG-047 (2026-12-06): Agent access for Admins. Added AC-003-55 to AC-003-64 (AC-003-64 and the AC-003-57, -60 and -62 clauses that point to it came from the PR #138 security review, Q491); modified AC-003-7, -29, -30, -33, -35, -36, -39, -41, -45 and -46 (see "Agent access for Admins (CHG-047)" below).
 - CHG-033 (2026-12-04): account deletion and data export. Added AC-003-39 to AC-003-54. Modified:
@@ -521,3 +522,63 @@ Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
 ## Modified by CHG-072
 
 Archived in `changes/archive/CHG-072-slash-search-shortcut/`. Decision Q635. Added AC-003-69 (the Settings page's "Keyboard shortcuts" section, the "/" shortcut's off switch; SPEC-002, AC-002-60 to AC-002-63) and modified AC-003-67 in place (three sections). Tests: `pages/SettingsPage.test.tsx`: `AC-003-69 shows the Keyboard shortcuts section between Theme and Account type`, `AC-003-69 the checkbox follows the stored state`, `AC-003-69 changing it applies at once`, `AC-003-69 follows the palette and another tab`, `AC-003-69 has no axe violations`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 Settings turns it off and on`, `AC-002-63 axe on Settings and the palette with the shortcut action, in both themes`. CHG-057's `AC-003-67` tests and `e2e/account-menu.spec.ts` pass unchanged. **Implementation (CHG-072):** `apps/web/src/pages/SettingsPage.tsx` (a native checkbox bound to `useSlashShortcut()` and `setSlashShortcut`).
+
+## The sidebar's identity (CHG-074)
+
+Archived in `changes/archive/CHG-074-sidebar-identity/`. Decisions Q649 to Q653. Web only: no route, request, field, stored value or Privacy Policy change.
+
+**The identity (Q650)**
+- **AC-003-70**: While signed in, from 1280 px, the desktop sidebar shall end with the account's identity, after the `Main` nav and outside it, at the sidebar's foot (pushed down by `mt-auto`, with a `sidebar-border` top border and the sidebar's own padding):
+  - it's one link to `/account`, as wide as the nav items and at least 44 px tall, with the nav items' `rounded-md`, `hover:bg-muted` and focus ring; while `/account` is shown it has `aria-current="page"` and the current nav item's `sidebar-accent` colors
+  - inside it, in a row: a 32 by 32 px round avatar showing `initials(name)` (AC-003-65's rule, `secondary` colors, Lucide `User` when the name has no letter), `aria-hidden`; then, stacked, the display name (`text-label`; a long name wraps, it isn't cut) and the highest role's label (`roleLabel`, style guide §6: "User", "Agent", "Moderator" or "Admin"; `text-caption`, `muted-foreground`)
+  - its accessible name is "Your account: <display name>, <role label>": visually hidden "Your account: " before the name and ", " between name and label, so a screen reader hears where it goes and the visible words are in the name in order (WCAG 2.2 SC 2.5.3)
+  - the name and the label are React text, never HTML; the email is never shown
+  - while signed out, and while `GET /api/me` is pending, nothing is there: no placeholder and no second "Sign in" (the top bar has it, AC-003-9)
+  - below 1280 px there's no sidebar, so there's no identity: the drawer is unchanged and the avatar is the account's place (AC-003-65)
+  - when the sidebar's content is taller than the window, the sidebar scrolls (`overflow-y-auto`), so the identity never covers a nav item
+
+  Tokens only, no animation; axe reports no violations in either theme.
+
+**What it reads and when it changes (Q651)**
+- **AC-003-71**: The identity shall:
+  - read the account the sidebar already reads: the sidebar calls `useMe()` once and gives the account to its nav and its identity, so a page sends no more `GET /api/me` requests than before, in the same order
+  - follow a change at once: after an account type change on `/account-type` (AC-003-36's submit, which sends the account-changed event) the label reads the new type without a reload; after "Sign out" the page leaves for Keycloak and Home (AC-003-8) and the identity isn't there
+  - change nothing else: the nav (AC-002-9), the top bar's avatar and menu (AC-003-65, AC-003-66) and the drawer are as before
+
+**The suite (Q652)**
+- **AC-003-72** (E2E): The Playwright suite (`e2e/sidebar-identity.spec.ts`) shall:
+  - at desktop, signed out on `/`, see no link named `/^Your account:/` in the page
+  - at desktop, sign in as the seeded `moderator` through Keycloak's form, and see in the sidebar (`complementary` landmark), after the `Main` nav, the link "Your account: Test Moderator, Moderator" showing "TM", "Test Moderator" and "Moderator"; follow it, land on `/account` (H1 "Your account"), and see `aria-current="page"` on it; run axe (the AC-002-2 tags) on `/account` in both themes
+  - at desktop, with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in, as `chat-kb-matches.spec.ts` does), see "Your account: <name>, User"; change the type to Agent on `/account-type` (from the account menu, as AC-003-38 does) and see the link become "Your account: <name>, Agent" without a reload
+  - at mobile, signed in as the seeded `moderator`, see no link named `/^Your account:/` in the page, with the drawer closed and open
+
+  The desktop steps are skipped in the mobile project and the mobile step in the desktop one. Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). Nothing is sent in the chat, and the seeded accounts' types aren't changed.
+
+**Design notes**
+- **A link to the account, not a second menu (Q650).** The avatar already opens the account menu; the identity says who's signed in and takes you to `/account` in one tab stop.
+- **Desktop only (Q650).** Below 1280 px the top bar holds the avatar and the drawer's foot the theme toggle (AC-002-31).
+- **The menu's words, the menu's rule (Q650).** `initials` (`AccountMenu.tsx`) and `roleLabel` (`lib/auth-api.ts`), so the sidebar and the menu can't disagree.
+- **No new request (Q651).** `Sidebar` reads `useMe()` once and passes it to `NavList` and `SidebarIdentity`; the drawer, which mounts only when opened, reads its own as before.
+- **How the name is built (build note).** "Your account: " is `sr-only`. The ", " is an inline, transparent (`opacity-0`, `select-none`) comma at the end of the name's line, not `sr-only`: an `sr-only` span is absolutely positioned, which the accessible-name algorithm treats as a block, so browsers read "Test Moderator , Moderator". An `aria-label` was tried and fails axe's `label-content-name-mismatch`. While `/account` is shown the role label takes `sidebar-accent-foreground`, the current nav item's text color, rather than `muted-foreground` on the accent background.
+
+**Security** (`trust-boundary: true`, SPEC-003's)
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The sidebar shows account details to a shoulder-surfer or screen share, or another account's | Only the display name and the role label, as the top bar showed before CHG-057 and the menu shows now; never the email (Q545); only the session's own account, from `useMe()`, and nothing signed out or while pending (AC-003-70) | `SidebarIdentity.test.tsx`: `AC-003-70 shows the name and role, never the email`; `AppShell.test.tsx`: `AC-003-70 nothing signed out or while pending`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 signed out there's no identity` |
+| Spoofing | A display name crafted to look like a role, another account or markup ("Admin", `<b>`) misleads | The name is React text, never HTML; the role comes from `roles` through `roleLabel`, never from the name, and sits on its own line in its own style (AC-003-70) | `SidebarIdentity.test.tsx`: `AC-003-70 renders a name with markup as text`, `AC-003-70 the role comes from roles, not the name` |
+| Elevation of privilege | The label shows a role the account doesn't have | The label is `roleLabel(me.roles)`, the effective roles `GET /api/me` returns (AC-003-30), and follows a change at once (AC-003-71); every page still checks roles on the server | `SidebarIdentity.test.tsx`: `AC-003-70 shows the highest role's label`; `AppShell.test.tsx`: `AC-003-71 the label follows an account type change`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the label follows an account type change` |
+| Denial of service | The identity adds a request per page or covers the nav on a short window | One `useMe()` for the sidebar, so the request count is unchanged; the sidebar scrolls (AC-003-70, AC-003-71) | `AppShell.test.tsx`: `AC-003-71 the sidebar sends no more GET /api/me than before` |
+| Tampering, Repudiation | None: nothing is written, sent or stored | No change | None needed |
+
+**Test map**
+
+| AC | Tests |
+|---|---|
+| AC-003-70 | `components/app/SidebarIdentity.test.tsx`: `AC-003-70 links to your account with the name and role`, `AC-003-70 shows the name and role, never the email`, `AC-003-70 shows the highest role's label for …` (×5), `AC-003-70 the role comes from roles, not the name`, `AC-003-70 renders a name with markup as text`, `AC-003-70 a long name wraps, it is not cut`, `AC-003-70 falls back to the icon with no letters`, `AC-003-70 is current on /account only`, `AC-003-70 has no axe violations in either theme`; `components/app/AppShell.test.tsx`: `AC-003-70 sits at the sidebar's foot after the nav`, `AC-003-70 nothing signed out or while pending`, `AC-003-70 not in the drawer`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the identity links to your account` |
+| AC-003-71 | `components/app/AppShell.test.tsx`: `AC-003-71 the sidebar sends no more GET /api/me than before`, `AC-003-71 the label follows an account type change`; `e2e/sidebar-identity.spec.ts`: `AC-003-72 the label follows an account type change` |
+| AC-003-72 | `e2e/sidebar-identity.spec.ts`: `AC-003-72 signed out there's no identity`, `AC-003-72 the identity links to your account`, `AC-003-72 the label follows an account type change` (desktop), `AC-003-72 no identity at mobile width` (mobile), with axe in both themes |
+
+Existing tests scoped (they found the name twice once the sidebar showed it): `AppShell.test.tsx` `AC-003-60 Agent access shows only for admin, after Moderation` and `AC-009-14: no Moderation item for …` now wait for "Bot" in the `banner`. No E2E needed a change.
+
+**Implementation (CHG-074):** `apps/web/src/components/app/SidebarIdentity.tsx` (the link), `components/app/AppShell.tsx` (`Sidebar`: one `useMe()` for `NavList` and `SidebarIdentity`; the `aside` has `overflow-y-auto`; `NavList` takes `me` as a prop, and `NavDrawer` reads its own); `apps/web/src/test/inline-spans.ts` (a test-only sheet that draws spans inline and flex items as blocks, so jsdom's accessible names match a browser's).
