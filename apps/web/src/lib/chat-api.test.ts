@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { readChatStream, type ChatEvent } from '@/lib/chat-api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchChat, readChatStream, type ChatEvent } from '@/lib/chat-api'
+
+const ARTICLE = { number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 's', views: 3 }
+
+afterEach(() => vi.unstubAllGlobals())
 
 function streamOf(chunks: string[]) {
   const enc = new TextEncoder()
@@ -36,5 +40,23 @@ describe('readChatStream', () => {
       (e) => events.push(e),
     )
     expect(events.map((e) => (e.type === 'end' ? e.refusal : null))).toEqual(['screened', 'withheld'])
+  })
+
+  it('AC-010-50: readChatStream passes end.articles through', async () => {
+    const events: ChatEvent[] = []
+    await readChatStream(
+      streamOf([`event: end\ndata: ${JSON.stringify({ status: 'complete', refusal: null, body: 'b', articles: [ARTICLE] })}\n\n`]),
+      (e) => events.push(e),
+    )
+    expect(events).toEqual([{ type: 'end', status: 'complete', refusal: null, body: 'b', articles: [ARTICLE] }])
+  })
+})
+
+describe('fetchChat', () => {
+  it('AC-010-50: fetchChat keeps conversation.articles', async () => {
+    const body = { available: true, conversation: { persona: 'tessellate', messages: [], articles: [ARTICLE] }, limits: { maxChars: 1000 } }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const got = await fetchChat()
+    expect(got.conversation?.articles).toEqual([ARTICLE])
   })
 })

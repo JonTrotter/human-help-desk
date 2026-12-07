@@ -15,9 +15,9 @@ async function visibleNav(page: Page) {
 }
 
 for (const path of UNKNOWN) {
-  test(`AC-002-11: ${path} loads with 200 and shows the Not Found page with no nav item current`, async ({ page }) => {
+  test(`AC-002-11: ${path} loads with 404 and shows the Not Found page with no nav item current`, async ({ page }) => {
     const res = await page.goto(path)
-    expect(res?.status()).toBe(200)
+    expect(res?.status()).toBe(404)
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible()
     await expect(page.locator('[aria-current]')).toHaveCount(0)
   })

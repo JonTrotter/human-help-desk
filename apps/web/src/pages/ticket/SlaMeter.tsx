@@ -14,11 +14,15 @@ const ANNOUNCE: Partial<Record<SlaState, string>> = { 'at-risk': 'SLA at risk.',
 
 /**
  * The SLA meter on Ticket Detail (SPEC-006, AC-006-36, AC-006-37). It counts down once a second from the response's
- * snapshot and never refetches. The timer isn't announced; crossing 50% or 100% is, once, in a polite live region.
+ * snapshot and never refetches. While the ticket is closed it's stopped: frozen, muted, and silent (AC-006-119), and
+ * its caption says "ticket closed" for a `rejected` ticket, else "ticket resolved" (AC-006-125).
+ * The timer isn't announced; crossing 50% or 100% is, once, in a polite live region.
  */
-export function SlaMeter({ sla, className }: { sla: Sla; className?: string }) {
+export function SlaMeter({ sla, state, className }: { sla: Sla; state?: string; className?: string }) {
   const headingId = useId()
-  const paused = sla.pausedNote !== null
+  const stopped = sla.stopped === true
+  const paused = stopped || sla.pausedNote !== null
+  const stoppedCaption = state === 'rejected' ? 'SLA stopped: ticket closed.' : 'SLA stopped: ticket resolved.'
   const [ticks, setTicks] = useState(0)
   useEffect(() => {
     if (paused) return
@@ -37,9 +41,11 @@ export function SlaMeter({ sla, className }: { sla: Sla; className?: string }) {
   useEffect(() => {
     if (status === lastStatus.current) return
     lastStatus.current = status
+    // A stopped meter announces nothing (AC-006-119).
+    if (stopped) return
     const text = ANNOUNCE[status]
     if (text) setAnnouncement(text)
-  }, [status])
+  }, [status, stopped])
 
   return (
     <section aria-labelledby={headingId} className={cn('h-fit rounded-lg border bg-card p-4', className)}>
@@ -60,7 +66,7 @@ export function SlaMeter({ sla, className }: { sla: Sla; className?: string }) {
         <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${value}%` }} />
       </div>
       <p data-testid="sla-caption" className="mt-2 text-caption text-muted-foreground">
-        {percent}% elapsed <span aria-hidden>·</span> {paused ? sla.pausedNote : label}
+        {percent}% elapsed <span aria-hidden>·</span> {stopped ? stoppedCaption : paused ? sla.pausedNote : label}
       </p>
       <p data-testid="sla-announcement" aria-live="polite" className="sr-only">
         {announcement}

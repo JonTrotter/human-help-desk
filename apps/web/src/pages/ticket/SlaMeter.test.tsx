@@ -129,3 +129,57 @@ describe('SLA meter countdown', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('stopped (CHG-050)', () => {
+  beforeEach(() => vi.useFakeTimers())
+
+  it("AC-006-119 a stopped meter doesn't tick and says so", () => {
+    render(<SlaMeter sla={sla(4 * H, { stopped: true })} />)
+    const before = timer().textContent
+    act(() => vi.advanceTimersByTime(5000))
+    expect(timer().textContent).toBe(before)
+    expect(timer().className).toContain('text-muted-foreground')
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket resolved.')
+    expect(caption()).not.toHaveTextContent('breach expected')
+  })
+
+  it('AC-006-119 a stopped breached meter stays negative', () => {
+    render(<SlaMeter sla={sla(9 * H, { stopped: true })} />)
+    expect(timer()).toHaveTextContent('-01:00:00')
+    act(() => vi.advanceTimersByTime(3000))
+    expect(timer()).toHaveTextContent('-01:00:00')
+    expect(bar().getAttribute('aria-valuenow')).toBe('100')
+  })
+
+  it('AC-006-119 nothing is announced while stopped', () => {
+    render(<SlaMeter sla={sla(4 * H - 1, { stopped: true })} />)
+    act(() => vi.advanceTimersByTime(5000))
+    expect(live()).toHaveTextContent('')
+  })
+})
+
+describe("Won't Do (CHG-052)", () => {
+  afterEach(() => document.documentElement.classList.remove('dark'))
+
+  it('AC-006-125 a stopped rejected meter says ticket closed', () => {
+    render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="rejected" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket closed.')
+    expect(caption()).not.toHaveTextContent('resolved')
+    expect(timer().className).toContain('text-muted-foreground')
+  })
+
+  it('AC-006-125 a stopped resolved meter still says ticket resolved', () => {
+    const { unmount } = render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="resolved" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket resolved.')
+    unmount()
+    render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="resolved_disputed" />)
+    expect(caption()).toHaveTextContent('50% elapsed · SLA stopped: ticket resolved.')
+  })
+
+  it('AC-006-125 has no axe violations', async () => {
+    const { container } = render(<SlaMeter sla={sla(4 * H, { stopped: true })} state="rejected" />)
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+  })
+})

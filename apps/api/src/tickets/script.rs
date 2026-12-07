@@ -127,6 +127,20 @@ pub struct Sla {
     pub elapsed_seconds: i64,
     /// Step 4's text while the SLA is paused.
     pub paused_note: Option<String>,
+    /// True while the reported state is closed (AC-006-117).
+    pub stopped: bool,
+}
+
+/// The closed states: a ticket's SLA doesn't run in them (AC-006-117, AC-006-123).
+pub fn is_closed(state: &str) -> bool {
+    matches!(state, "resolved" | "resolved_disputed" | "rejected")
+}
+
+/// One recorded state change, as the script needs it (AC-006-117): the state it moved to and when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change<'a> {
+    pub to: &'a str,
+    pub at: i64,
 }
 
 /// Computes the script (AC-006-30, AC-006-31). The 12 draws happen in the order AC-006-30 lists.
@@ -214,6 +228,51 @@ pub fn sla_at(s: &Script, now_epoch: i64) -> Sla {
         target_seconds: s.target,
         elapsed_seconds: wall - paused_passed,
         paused_note: paused.then(|| s.steps[3].text.clone()),
+        stopped: false,
+    }
+}
+
+/// The cutoff (AC-006-117): the first state change's time, if there is one. `changes` are oldest first.
+pub fn cutoff(changes: &[Change<'_>]) -> Option<i64> {
+    changes.first().map(|c| c.at)
+}
+
+/// The steps due at the earlier of `now_epoch` and the cutoff, in step order (AC-006-117).
+pub fn due_events_until<'a>(s: &'a Script, now_epoch: i64, changes: &[Change<'_>]) -> impl Iterator<Item = &'a Step> {
+    let until = cutoff(changes).map_or(now_epoch, |c| c.min(now_epoch));
+    due_events(s, until)
+}
+
+/// The SLA at `now_epoch` with the ticket's state changes, oldest first (AC-006-117). With none it's `sla_at`.
+/// The scripted pause counts only before the earlier of now and the cutoff, and closed spans don't count at all, so
+/// a closed ticket's elapsed time is frozen and a reopened one resumes from it. Closed spans start at or after the
+/// cutoff, so they never overlap the counted pause.
+pub fn sla_with_changes(s: &Script, changes: &[Change<'_>], now_epoch: i64, reported_state: &str) -> Sla {
+    let Some(cut) = cutoff(changes) else { return sla_at(s, now_epoch) };
+    let until = cut.min(now_epoch);
+    let wall = (now_epoch - s.created).max(0);
+    let paused_passed = (until - s.pause_start).clamp(0, s.pause_end - s.pause_start);
+    let (mut closed, mut since) = (0, None);
+    for c in changes.iter().filter(|c| c.at <= now_epoch) {
+        match (is_closed(c.to), since) {
+            (true, None) => since = Some(c.at),
+            (false, Some(start)) => {
+                closed += c.at - start;
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = since {
+        closed += (now_epoch - start).max(0);
+    }
+    let stopped = is_closed(reported_state);
+    let paused = !stopped && now_epoch < cut && (s.pause_start..s.pause_end).contains(&now_epoch);
+    Sla {
+        target_seconds: s.target,
+        elapsed_seconds: wall - paused_passed - closed,
+        paused_note: paused.then(|| s.steps[3].text.clone()),
+        stopped,
     }
 }
 
@@ -447,7 +506,8 @@ mod tests {
             Sla {
                 target_seconds: 4 * 3600,
                 elapsed_seconds: 0,
-                paused_note: None
+                paused_note: None,
+                stopped: false
             }
         );
         assert_eq!(at(T0 + 61).elapsed_seconds, 61);
@@ -469,7 +529,8 @@ mod tests {
             Sla {
                 target_seconds: 4 * 3600,
                 elapsed_seconds: before,
-                paused_note: None
+                paused_note: None,
+                stopped: false
             }
         );
         assert_eq!(at(s.pause_end + 10).elapsed_seconds, before + 10);
@@ -504,5 +565,105 @@ mod tests {
         assert_eq!(iso_utc(951_782_400 + 3661), "2000-02-29T01:01:01Z");
         assert_eq!(iso_utc(1_798_761_599), "2026-12-31T23:59:59Z");
         assert_eq!(iso_utc(-1), "1969-12-31T23:59:59Z");
+    }
+
+    fn ch(to: &str, at: i64) -> Change<'_> {
+        Change { to, at }
+    }
+
+    #[test]
+    fn ac_006_117_events_stop_at_the_cutoff() {
+        let s = script("INC0000001", "P1", T0);
+        let cut = s.steps[2].at + 5;
+        let changes = [ch("resolved", cut)];
+        let late = s.steps[7].at + 1000;
+        let shown: Vec<u8> = due_events_until(&s, late, &changes).map(|e| e.step).collect();
+        assert_eq!(shown, [1, 2, 3], "nothing after the cutoff");
+        // Before the cutoff it's the plain list.
+        assert_eq!(due_events_until(&s, s.steps[1].at, &changes).count(), 2);
+        // A step due exactly at the cutoff shows.
+        assert_eq!(due_events_until(&s, late, &[ch("triaged", s.steps[3].at)]).count(), 4);
+        assert_eq!(due_events_until(&s, late, &[]).count(), 8, "no changes, no cutoff");
+    }
+
+    #[test]
+    fn ac_006_117_pause_counts_only_before_the_cutoff() {
+        let s = script("INC0000001", "P1", T0);
+        let len = s.pause_end - s.pause_start;
+        // Cut in the middle of the pause: only the half before the cutoff is taken off.
+        let cut = s.pause_start + len / 2;
+        let changes = [ch("in_progress", cut)];
+        let now = s.pause_end + 3600;
+        let sla = sla_with_changes(&s, &changes, now, "in_progress");
+        assert_eq!(sla.elapsed_seconds, (now - T0) - len / 2);
+        assert_eq!(sla.paused_note, None, "no paused note after the cutoff");
+        assert!(!sla.stopped);
+        // Cut before the pause: none of it counts.
+        let sla = sla_with_changes(&s, &[ch("triaged", T0 + 60)], now, "triaged");
+        assert_eq!(sla.elapsed_seconds, now - T0);
+        // No changes: exactly `sla_at`.
+        assert_eq!(sla_with_changes(&s, &[], now, "waiting_on_human"), sla_at(&s, now));
+    }
+
+    #[test]
+    fn ac_006_117_closed_spans_dont_count() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("in_progress", T0 + 100), ch("resolved", T0 + 200)];
+        for now in [T0 + 200, T0 + 300, T0 + 99_999] {
+            let sla = sla_with_changes(&s, &changes, now, "resolved");
+            assert_eq!(sla.elapsed_seconds, 200, "frozen while closed at {now}");
+        }
+        // Resolved to disputed stays closed.
+        let changes = [ch("resolved", T0 + 200), ch("resolved_disputed", T0 + 400)];
+        assert_eq!(sla_with_changes(&s, &changes, T0 + 900, "resolved_disputed").elapsed_seconds, 200);
+    }
+
+    #[test]
+    fn ac_006_117_reopened_clock_resumes() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("resolved", T0 + 200), ch("reopened", T0 + 1200), ch("resolved", T0 + 1500), ch("reopened", T0 + 2000)];
+        let sla = sla_with_changes(&s, &changes, T0 + 2100, "reopened");
+        assert_eq!(sla.elapsed_seconds, 200 + 300 + 100);
+        assert!(!sla.stopped);
+    }
+
+    #[test]
+    fn ac_006_117_stopped_while_closed() {
+        let s = script("INC0000001", "P1", T0);
+        let resolved = [ch("resolved", s.pause_start + 10)];
+        let sla = sla_with_changes(&s, &resolved, s.pause_start + 20, "resolved");
+        assert!(sla.stopped);
+        assert_eq!(sla.paused_note, None, "no paused note while stopped");
+        assert!(sla_with_changes(&s, &[ch("resolved_disputed", T0 + 5)], T0 + 9, "resolved_disputed").stopped);
+        assert!(!sla_with_changes(&s, &[ch("in_progress", T0 + 5)], T0 + 9, "in_progress").stopped);
+        assert!(!sla_at(&s, T0 + 9).stopped);
+    }
+
+    #[test]
+    fn ac_006_123_rejected_is_a_closed_span() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("in_progress", T0 + 100), ch("rejected", T0 + 200)];
+        for now in [T0 + 200, T0 + 300, T0 + 99_999] {
+            let sla = sla_with_changes(&s, &changes, now, "rejected");
+            assert_eq!(sla.elapsed_seconds, 200, "frozen while rejected at {now}");
+        }
+    }
+
+    #[test]
+    fn ac_006_123_stopped_while_rejected() {
+        let s = script("INC0000001", "P1", T0);
+        let rejected = [ch("rejected", s.pause_start + 10)];
+        let sla = sla_with_changes(&s, &rejected, s.pause_start + 20, "rejected");
+        assert!(sla.stopped);
+        assert_eq!(sla.paused_note, None, "no paused note while stopped");
+    }
+
+    #[test]
+    fn ac_006_123_reopened_after_rejected_resumes() {
+        let s = script("INC0000001", "P1", T0);
+        let changes = [ch("rejected", T0 + 200), ch("reopened", T0 + 1200)];
+        let sla = sla_with_changes(&s, &changes, T0 + 1300, "reopened");
+        assert_eq!(sla.elapsed_seconds, 200 + 100);
+        assert!(!sla.stopped);
     }
 }

@@ -304,6 +304,29 @@ where
     TestDb::create().await.run(|url| async move { test(Harness::new(&url, public_url).await).await }).await
 }
 
+// ---- The two session lookups (#241) ----
+
+/// Both lookups are static literals that must apply the same session checks and read the same columns (AC-003-6,
+/// AC-002-58): only the statement differs, so a change to one copy that misses the other fails here.
+#[test]
+fn ac_002_58_session_lookups_share_one_predicate_and_column_list() {
+    let predicate = "WHERE s.id_hash = $1 \
+                     AND s.created_at > now() - make_interval(secs => $2) \
+                     AND s.last_seen_at > now() - make_interval(secs => $3)";
+    let (touch_head, touch_rest) = SESSION_LOOKUP_TOUCH.split_once(" WHERE ").expect("touching lookup has a WHERE");
+    let (touch_where, touch_columns) = touch_rest.split_once(" RETURNING ").expect("touching lookup returns columns");
+    let (read_head, read_where) = SESSION_LOOKUP_READ.split_once(" FROM auth_session s ").expect("read lookup reads auth_session");
+    let read_columns = read_head.strip_prefix("SELECT ").expect("read lookup is a SELECT");
+
+    assert_eq!(format!("WHERE {touch_where}"), predicate);
+    assert_eq!(read_where, predicate);
+    assert!(SESSION_LOOKUP_TOUCH.contains(predicate) && SESSION_LOOKUP_READ.contains(predicate));
+    assert_eq!(touch_columns, read_columns);
+    assert_eq!(touch_head, "UPDATE auth_session s SET last_seen_at = now()");
+    // Only the touching lookup writes.
+    assert!(!SESSION_LOOKUP_READ.contains("UPDATE") && !SESSION_LOOKUP_READ.contains("SET "));
+}
+
 // ---- Configuration ----
 
 #[test]
@@ -612,7 +635,7 @@ async fn ac_003_7_me_returns_name_email_roles_and_account_type_with_no_store() {
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(
             body,
-            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"], "accountType": null, "accountTypeLocked": false, "signedInRecently": false })
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user"], "accountType": null, "accountTypeLocked": false, "agentRevoked": false, "signedInRecently": false })
         );
         h.choose(&cookie, "employee").await;
         let (_, _, body) = h.me(Some(&cookie)).await;
@@ -764,7 +787,7 @@ fn ac_003_30_effective_roles_never_adds_a_staff_role() {
     ];
     for token in token_sets {
         for chosen in [None, Some("user"), Some("employee"), Some("moderator"), Some("admin"), Some("Employee"), Some("")] {
-            let roles = account_type::effective_roles(&strs(token), chosen);
+            let roles = account_type::effective_roles(&strs(token), chosen, false);
             for staff in ["moderator", "admin"] {
                 assert_eq!(roles.iter().any(|r| r == staff), token.contains(&staff), "{token:?} {chosen:?}");
             }
@@ -781,20 +804,45 @@ fn ac_003_30_effective_roles_never_adds_a_staff_role() {
 fn ac_003_30_a_choice_never_removes_a_token_role() {
     for token in [&["employee"][..], &["user", "employee"], &["moderator"], &["admin", "employee"]] {
         for chosen in [Some("user"), Some("employee"), None] {
-            let roles = account_type::effective_roles(&strs(token), chosen);
+            let roles = account_type::effective_roles(&strs(token), chosen, false);
             for t in token {
                 assert!(roles.iter().any(|r| r == t), "{token:?} {chosen:?} lost {t}");
             }
         }
     }
-    assert_eq!(account_type::effective_roles(&strs(&["employee"]), Some("user")), strs(&["employee", "user"]));
-    assert_eq!(account_type::effective_roles(&strs(&["user"]), Some("user")), strs(&["user"]), "no duplicates");
+    assert_eq!(account_type::effective_roles(&strs(&["employee"]), Some("user"), false), strs(&["employee", "user"]));
+    assert_eq!(account_type::effective_roles(&strs(&["user"]), Some("user"), false), strs(&["user"]), "no duplicates");
 }
 
 #[test]
 fn ac_003_30_no_choice_adds_nothing() {
     for token in [&[][..], &["user"], &["moderator"]] {
-        assert_eq!(account_type::effective_roles(&strs(token), None), strs(token));
+        assert_eq!(account_type::effective_roles(&strs(token), None, false), strs(token));
+    }
+}
+
+#[test]
+fn ac_003_56_effective_roles_skips_only_a_chosen_employee() {
+    let token_sets: [&[&str]; 8] = [
+        &[], &["user"], &["employee"], &["moderator"], &["admin"], &["user", "moderator"], &["user", "employee"], &["user", "employee", "moderator", "admin"],
+    ];
+    for token in token_sets {
+        for chosen in [None, Some("user"), Some("employee"), Some("moderator"), Some("admin")] {
+            let revoked = account_type::effective_roles(&strs(token), chosen, true);
+            let free = account_type::effective_roles(&strs(token), chosen, false);
+            // Every token role is kept and no staff role is added.
+            for t in token {
+                assert!(revoked.iter().any(|r| r == t), "{token:?} {chosen:?} lost {t}");
+            }
+            for staff in ["moderator", "admin"] {
+                assert_eq!(revoked.iter().any(|r| r == staff), token.contains(&staff), "{token:?} {chosen:?}");
+            }
+            if chosen == Some("employee") {
+                assert_eq!(revoked, strs(token), "{token:?}: a chosen employee adds nothing while revoked");
+            } else {
+                assert_eq!(revoked, free, "{token:?} {chosen:?}: only a chosen employee changes");
+            }
+        }
     }
 }
 
@@ -926,7 +974,7 @@ async fn ac_003_32_choosing_employee_stores_and_returns_the_new_roles() {
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(
             body,
-            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user", "employee"], "accountType": "employee", "accountTypeLocked": false, "signedInRecently": false })
+            json!({ "name": "Ada User", "email": "user@hhd.local", "roles": ["user", "employee"], "accountType": "employee", "accountTypeLocked": false, "agentRevoked": false, "signedInRecently": false })
         );
         let (subject, t): (String, String) = sqlx::query_as("SELECT subject, account_type FROM account_type").fetch_one(&h.pool).await.unwrap();
         assert_eq!((subject.as_str(), t.as_str()), ("user-1", "employee"));
@@ -1130,8 +1178,7 @@ async fn ac_003_34_each_change_is_recorded_and_logged_without_personal_data() {
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::callsite::rebuild_interest_cache();
+    let _guard = crate::test_tracing::set_default(subscriber);
     let db = TestDb::create().await;
     let h = Harness::new(&db.url, "http://localhost:8080").await;
     let cookie = h.sign_in().await;
@@ -1249,3 +1296,38 @@ async fn ac_009_30_agents_do_not_see_author_names() {
 }
 
 mod account;
+mod agent_access;
+
+/// CHG-050 (AC-006-112): who changes a ticket's state as an Agent. The `can_add_note` rule.
+#[test]
+fn ac_006_112_can_change_state_by_role() {
+    let as_user = |subject: &str, roles: &[&str]| CurrentUser {
+        subject: subject.into(),
+        roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Default::default()
+    };
+    // (roles, is the ticket's author, can change state as an Agent)
+    let cases: [(&[&str], bool, bool); 12] = [
+        (&["user"], false, false),
+        (&["user"], true, false),
+        (&["employee"], false, true),
+        (&["employee"], true, false),
+        (&["moderator"], false, false),
+        (&["admin"], false, false),
+        (&["moderator", "employee"], false, true),
+        (&["admin", "employee"], false, true),
+        (&["moderator", "employee"], true, false),
+        (&["user", "employee"], false, true),
+        (&[], false, false),
+        (&[], true, false),
+    ];
+    for (roles, own, can) in cases {
+        let author = if own { "s1" } else { "someone-else" };
+        assert_eq!(as_user("s1", roles).can_change_state(author), can, "{roles:?} own={own}");
+    }
+    // An Agent turned off (AC-003-56) has no `employee` from the account type, so it isn't one.
+    let roles = account_type::effective_roles(&[], Some("employee"), true);
+    assert!(!CurrentUser { subject: "s1".into(), roles, ..Default::default() }.can_change_state("someone-else"));
+    let roles = account_type::effective_roles(&[], Some("employee"), false);
+    assert!(CurrentUser { subject: "s1".into(), roles, ..Default::default() }.can_change_state("someone-else"));
+}

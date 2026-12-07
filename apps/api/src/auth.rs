@@ -152,6 +152,31 @@ pub struct Auth {
     provider: RwLock<Option<Arc<Provider>>>,
 }
 
+// The two session lookups (#241). Each is a whole `&'static str` literal, so nothing can be interpolated into
+// either and both read the same at review time. They differ only in the statement: the first refreshes
+// `last_seen_at` (every request), the second reads without touching it (the unread count, AC-002-58). The `WHERE`
+// predicate (the session's hash, then the absolute and idle limits, AC-003-6) and the column list are copied, not
+// shared, and `ac_002_58_session_lookups_share_one_predicate_and_column_list` fails if the copies drift. Binds: $1
+// the ID's hash, $2 the absolute limit, $3 the idle limit, $4 the recent sign-in window.
+const SESSION_LOOKUP_TOUCH: &str = "UPDATE auth_session s SET last_seen_at = now() \
+    WHERE s.id_hash = $1 \
+    AND s.created_at > now() - make_interval(secs => $2) \
+    AND s.last_seen_at > now() - make_interval(secs => $3) \
+    RETURNING s.subject, s.name, s.email, s.roles, \
+    (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+    EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
+    coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
+    to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
+const SESSION_LOOKUP_READ: &str = "SELECT s.subject, s.name, s.email, s.roles, \
+    (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
+    EXISTS (SELECT 1 FROM agent_revocation v WHERE v.subject = s.subject), \
+    coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
+    to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') \
+    FROM auth_session s \
+    WHERE s.id_hash = $1 \
+    AND s.created_at > now() - make_interval(secs => $2) \
+    AND s.last_seen_at > now() - make_interval(secs => $3)";
+
 impl Auth {
     pub fn new(settings: Option<OidcSettings>, pool: PgPool) -> Self {
         Self::build(settings, Some(pool))
@@ -226,33 +251,38 @@ impl Auth {
 
     /// The signed-in visitor for a session ID, if the session exists and hasn't expired. Touches `last_seen_at`.
     pub async fn session_user(&self, session_id: &str) -> Option<CurrentUser> {
+        self.lookup(session_id, true).await
+    }
+
+    /// The signed-in visitor for a request's session cookie, checking both session limits (AC-003-6) without
+    /// touching `last_seen_at`. Background polling (the unread count, AC-002-58) isn't activity, so it never keeps
+    /// an idle session alive.
+    pub async fn user_from_headers_untouched(&self, headers: &HeaderMap) -> Option<CurrentUser> {
+        self.lookup(cookie(headers, SESSION_COOKIE)?, false).await
+    }
+
+    async fn lookup(&self, session_id: &str, touch: bool) -> Option<CurrentUser> {
         let pool = self.pool.as_ref()?;
         // The account type is read in the same query, so a change applies to every session's next request
         // (AC-003-30).
-        type Row = (String, String, String, Vec<String>, Option<String>, bool, Option<String>);
-        let row: Option<Row> = sqlx::query_as(
-            "UPDATE auth_session s SET last_seen_at = now() \
-             WHERE id_hash = $1 \
-               AND created_at > now() - make_interval(secs => $2) \
-               AND last_seen_at > now() - make_interval(secs => $3) \
-             RETURNING s.subject, s.name, s.email, s.roles, \
-                       (SELECT t.account_type FROM account_type t WHERE t.subject = s.subject), \
-                       coalesce(s.authenticated_at > now() - make_interval(secs => $4), false), \
-                       to_char(s.authenticated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
-        )
-        .bind(hash(session_id))
-        .bind(SESSION_ABSOLUTE_SECS as f64)
-        .bind(SESSION_IDLE_SECS as f64)
-        .bind(RECENT_SIGN_IN_SECS as f64)
-        .fetch_optional(pool)
-        .await
-        .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
-        .ok()?;
-        row.map(|(subject, name, email, token_roles, chosen, signed_in_recently, authenticated_at)| CurrentUser {
+        // So is the revocation (AC-003-56).
+        type Row = (String, String, String, Vec<String>, Option<String>, bool, bool, Option<String>);
+        let sql = if touch { SESSION_LOOKUP_TOUCH } else { SESSION_LOOKUP_READ };
+        let row: Option<Row> = sqlx::query_as(sql)
+            .bind(hash(session_id))
+            .bind(SESSION_ABSOLUTE_SECS as f64)
+            .bind(SESSION_IDLE_SECS as f64)
+            .bind(RECENT_SIGN_IN_SECS as f64)
+            .fetch_optional(pool)
+            .await
+            .inspect_err(|e| tracing::error!(error = %e, "session lookup failed"))
+            .ok()?;
+        row.map(|(subject, name, email, token_roles, chosen, agent_revoked, signed_in_recently, authenticated_at)| CurrentUser {
             subject,
             name,
             email,
-            roles: account_type::effective_roles(&token_roles, chosen.as_deref()),
+            roles: account_type::effective_roles(&token_roles, chosen.as_deref(), agent_revoked),
+            agent_revoked,
             account_type_locked: account_type::locked(&token_roles),
             account_type: chosen,
             signed_in_recently,
@@ -346,6 +376,8 @@ pub struct CurrentUser {
     pub account_type: Option<String>,
     /// True when the ID token carried `employee`, so the choice can't be changed here (AC-003-7, AC-003-33).
     pub account_type_locked: bool,
+    /// True while an Admin has turned Agent off for this account (AC-003-56).
+    pub agent_revoked: bool,
     /// The person authenticated at the identity provider in the last 10 minutes (AC-003-7, AC-003-43).
     pub signed_in_recently: bool,
     /// The session's `authenticated_at`, RFC 3339 UTC. Only the export sends it (AC-003-6).
@@ -422,10 +454,21 @@ impl CurrentUser {
         self.has("employee") && !self.is_author(ticket_author_subject)
     }
 
+    /// Changing a ticket's state as an Agent (AC-006-112, Q499): the `can_add_note` rule. Moderators and Admins act
+    /// as Agents only with `employee`, and an Agent on their own ticket acts only as its requester (Q464).
+    pub fn can_change_state(&self, ticket_author_subject: &str) -> bool {
+        self.can_add_note(ticket_author_subject)
+    }
+
     /// Who reads a ticket's internal notes (AC-006-98, Q464): Moderators and Admins, and Agents who didn't file
     /// it. The ticket's own author never does, unless they're a Moderator or Admin.
     pub fn reads_notes(&self, ticket_author_subject: &str) -> bool {
         self.sees_unpublished() || self.can_add_note(ticket_author_subject)
+    }
+
+    /// Only Admins list accounts and turn Agent off or back on (AC-003-57).
+    pub fn can_manage_agents(&self) -> bool {
+        self.has("admin")
     }
 
     /// Whether this visitor wrote a row. Never true for a deleted account's rows (AC-003-46).
@@ -470,6 +513,9 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/api/me/account-type", post(account_type::set_account_type))
         .route("/api/me/export", post(crate::account::export_route))
         .route("/api/me/deletion", post(crate::account::deletion_route))
+        .route("/api/admin/agents", get(agent_access::list))
+        .route("/api/admin/agents/revocations", post(agent_access::revoke))
+        .route("/api/admin/agents/restorations", post(agent_access::restore))
         .with_state(auth)
 }
 
@@ -788,6 +834,7 @@ pub fn end_session_url(endpoint: &str, id_token: &str, s: &OidcSettings) -> Stri
 }
 
 pub mod account_type;
+pub mod agent_access;
 
 #[cfg(test)]
 mod tests;

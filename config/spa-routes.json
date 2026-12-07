@@ -1,0 +1,29 @@
+{
+  "routes": [
+    "/",
+    "/kb",
+    "/kb/new",
+    "/kb/:number",
+    "/kb/:number/edit",
+    "/kb/:number/revisions/:rev",
+    "/kb/:number/compare",
+    "/status",
+    "/tickets",
+    "/tickets/new",
+    "/tickets/:number",
+    "/moderation",
+    "/admin/agents",
+    "/bots",
+    "/bots/:handle",
+    "/sign-in",
+    "/account-type",
+    "/account",
+    "/settings",
+    "/notifications",
+    "/account/delete",
+    "/account/deleted",
+    "/legal/privacy",
+    "/legal/terms",
+    "/legal/content-policy"
+  ]
+}

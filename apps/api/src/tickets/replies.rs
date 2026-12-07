@@ -106,6 +106,9 @@ pub struct ReplyDto {
     /// The appeal state, for the reply's author only (AC-009-48). `null` for everyone else.
     #[sqlx(skip)]
     pub appeal: Option<crate::moderation::appeals::AuthorAppeal>,
+    /// A Moderator's edit, as AC-009-77 lets the reader see it. `null` when there's none.
+    #[sqlx(skip)]
+    pub moderator_edit: Option<crate::moderation::edits::ModeratorEdit>,
 }
 
 const REPLY_COLUMNS: &str = "id, body, author_name, author_role, moderation_status, is_public, internal, \

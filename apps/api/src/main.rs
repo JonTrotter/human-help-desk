@@ -8,7 +8,12 @@ mod db;
 mod kb;
 mod llm;
 mod moderation;
+mod notifications;
+mod security_headers;
+mod spa;
 mod status;
+#[cfg(test)]
+mod test_tracing;
 mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
@@ -22,7 +27,7 @@ use axum::{
     Json, Router,
 };
 use serde::Serialize;
-use tower_http::{services::{ServeDir, ServeFile}, trace::TraceLayer};
+use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Serialize)]
@@ -113,12 +118,15 @@ async fn catch_panic(req: Request, next: Next) -> Response {
     }
 }
 
-/// The router's middleware, innermost first: the request timeout, the panic handler, then the trace (AC-002-19).
+/// The router's middleware, innermost first: the request timeout, the panic handler, the trace (AC-002-19), then the
+/// security headers, outermost so every response gets them, the timeout's `408` and the panic's `500` included
+/// (AC-002-50).
 fn with_layers(router: Router, limit: Duration) -> Router {
     router
         .layer(middleware::from_fn_with_state(limit, timeout))
         .layer(middleware::from_fn(catch_panic))
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::map_response(security_headers::add))
 }
 
 /// Any `/api` path that matches no API route: a JSON `404`, never the SPA's `index.html` (AC-002-10). Known paths
@@ -138,7 +146,7 @@ pub fn app<R: kb::KbRepository>(static_dir: &str, kb_repo: Arc<R>, auth: Arc<aut
 
 /// Builds the router over the Knowledge Base and status repositories (Postgres in production) and sign-in, with a
 /// request timeout of `limit`. `static_dir` is the built SPA. Unknown `/api` paths get a JSON `404`, and every
-/// other unknown path falls back to `index.html`.
+/// other path that isn't a file gets `index.html`, with `404` unless it matches a page route (AC-002-45).
 pub fn app_with_timeout<R: kb::KbRepository, S: status::StatusRepository>(
     static_dir: &str,
     kb_repo: Arc<R>,
@@ -166,8 +174,9 @@ fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
     let suggest_backend = chat_backend.as_ref().and_then(|(provider, _, screen)| {
         llm::SuggestConfig::load(llm::CONFIG_JSON, provider.backend()).ok().map(|cfg| (provider.clone(), cfg, screen.clone()))
     });
-    let spa = ServeDir::new(static_dir)
-        .fallback(ServeFile::new(format!("{static_dir}/index.html")));
+    // Real files, or `index.html` with `200` for a page route and `404` otherwise (AC-002-45). `main` checks at
+    // startup that the route list loads (AC-002-43).
+    let spa = spa::service(static_dir).expect("config/spa-routes.json loads");
     let routes = Router::new()
         .route("/api/health", get(health))
         .route("/api/version", get(version))
@@ -176,6 +185,7 @@ fn app_with_extra_routes<R: kb::KbRepository, S: status::StatusRepository>(
         .merge(tickets::router(auth.clone()))
         .merge(tickets::suggest::router(auth.clone(), suggest_backend))
         .merge(moderation::router(auth.clone()))
+        .merge(notifications::router(auth.clone()))
         .merge(kb::editor::router(auth.clone()))
         .merge(chat::router(auth.clone(), chat_backend))
         .merge(auth::router(auth))
@@ -322,6 +332,12 @@ async fn main() -> ExitCode {
     // New public tickets from the model, at most once per 6-hour slot (AC-006-57, AC-006-58).
     if let Some((provider, cfg)) = seed_generator {
         tickets::generator::spawn_generator(pool.clone(), provider, cfg);
+    }
+
+    // The SPA's route list (AC-002-43). A bad pattern is a startup error naming it.
+    if let Err(e) = spa::Routes::load(spa::ROUTES_JSON) {
+        tracing::error!(error = %e, "startup failed, not serving requests");
+        return ExitCode::FAILURE;
     }
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
@@ -479,7 +495,7 @@ mod tests {
             .with_ansi(false)
             .with_max_level(tracing::Level::ERROR)
             .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let _guard = crate::test_tracing::set_default(subscriber);
         assert_panic_500(get(panicking_router(), "/boom?q=1").await).await;
         let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
         assert!(text.contains("ERROR"), "{text}");
@@ -545,17 +561,285 @@ mod tests {
         assert_eq!(get(test_app("./static"), "/api/kb/articles/KB0000001").await.status(), 200);
     }
 
+    const INDEX: &str = "<!doctype html><title>HHD</title><div id=\"root\"></div>";
+
+    /// A static directory holding `index.html`, one asset and one subdirectory, unique to `name`.
+    fn static_dir(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("hhd-spa-{name}"));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), INDEX).unwrap();
+        std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
+        dir.to_str().unwrap().to_owned()
+    }
+
+    async fn send(app: Router, req: Request<Body>) -> (Response, String) {
+        let res = app.oneshot(req).await.unwrap();
+        let (parts, body) = res.into_parts();
+        let bytes = body.collect().await.unwrap().to_bytes();
+        (Response::from_parts(parts, Body::empty()), String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    async fn assert_index_404(app: Router, req: Request<Body>, label: &str) {
+        let (res, body) = send(app, req).await;
+        assert_eq!(res.status(), 404, "{label}");
+        assert_eq!(res.headers()["content-type"], "text/html; charset=utf-8", "{label}");
+        assert_eq!(res.headers()["cache-control"], "no-store", "{label}");
+        assert!(res.headers().get("etag").is_none() && res.headers().get("last-modified").is_none(), "{label}");
+        assert_eq!(body, INDEX, "{label}");
+    }
+
     #[tokio::test]
-    async fn ac_002_10_other_unknown_paths_still_get_index_with_200() {
-        let dir = std::env::temp_dir().join("hhd-spa-test-404");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("index.html"), "<!doctype html><title>HHD</title>").unwrap();
-        for path in ["/no-such-page", "/bots", "/apix", "/api-docs"] {
-            let res = get(test_app(dir.to_str().unwrap()), path).await;
-            assert_eq!(res.status(), 200, "{path}");
-            let body = res.into_body().collect().await.unwrap().to_bytes();
-            assert!(std::str::from_utf8(&body).unwrap().contains("<title>HHD</title>"), "{path}");
+    async fn ac_002_10_other_unknown_paths_get_index_not_json() {
+        let dir = static_dir("ac-002-10");
+        for path in ["/no-such-page", "/apix", "/api-docs"] {
+            assert_index_404(test_app(&dir), Request::get(path).body(Body::empty()).unwrap(), path).await;
         }
+        let (res, body) = send(test_app(&dir), Request::get("/bots").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(body, INDEX);
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_every_route_gets_index_with_200() {
+        let dir = static_dir("ac-002-45-routes");
+        let table: serde_json::Value = serde_json::from_str(include_str!("spa_cases.json")).unwrap();
+        let mut paths: Vec<&str> = table["every_pattern"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap()).collect();
+        paths.extend(["/KB", "/kb/", "/kb/not-a-number", "/tickets/INC123", "/bots/no-such-bot", "/kb?q=1"]);
+        for path in paths {
+            let (res, body) = send(test_app(&dir), Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 200, "{path}");
+            assert_eq!(body, INDEX, "{path}");
+            assert_ne!(res.headers().get("cache-control").map(|v| v.as_bytes()), Some(&b"no-store"[..]), "{path}");
+            if path != "/" {
+                // ServeFile's validators, as before this change (AC-002-4).
+                assert!(res.headers().get("last-modified").is_some(), "{path}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_unknown_paths_get_index_with_404_and_no_store() {
+        let dir = static_dir("ac-002-45-unknown");
+        for path in [
+            "/no-such-page/at-all",
+            "/kb/KB0000001/history",
+            "/ticket",
+            "/built-by-bots",
+            "/kb//edit",
+            "/assets/index-old.js",
+            "/%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+            "/%0d%0aSet-Cookie:x=1?q=%0d%0a",
+        ] {
+            let (res, body) = send(test_app(&dir), Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 404, "{path}");
+            assert_eq!(res.headers()["cache-control"], "no-store", "{path}");
+            assert_eq!(body, INDEX, "{path}");
+            for (name, value) in res.headers() {
+                // AC-002-50's headers are fixed strings (the policy names `script-src`); check they're exactly that.
+                if let Some((_, fixed)) = security_headers::HEADERS.iter().find(|(n, _)| n == name) {
+                    assert_eq!(value, fixed, "{path}: {name}");
+                    continue;
+                }
+                let value = value.to_str().unwrap_or("").to_ascii_lowercase();
+                assert!(!value.contains("script") && !value.contains("set-cookie"), "{path}: {name}");
+            }
+            assert!(res.headers().get("set-cookie").is_none(), "{path}");
+        }
+        assert_index_404(test_app(&dir), Request::get("/no-such-page").body(Body::empty()).unwrap(), "plain").await;
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_a_conditional_get_on_an_unknown_path_is_still_404() {
+        let dir = static_dir("ac-002-45-conditional");
+        let (first, _) = send(test_app(&dir), Request::get("/kb").body(Body::empty()).unwrap()).await;
+        let last_modified = first.headers()["last-modified"].clone();
+        // The same validator turns a page route into a 304, as before.
+        let req = Request::get("/kb").header("if-modified-since", last_modified.clone()).body(Body::empty()).unwrap();
+        assert_eq!(send(test_app(&dir), req).await.0.status(), 304);
+        let req = Request::get("/no-such-page")
+            .header("if-modified-since", last_modified)
+            .header("if-none-match", "*")
+            .header("range", "bytes=0-3")
+            .body(Body::empty())
+            .unwrap();
+        assert_index_404(test_app(&dir), req, "conditional").await;
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_head_answers_like_get() {
+        let dir = static_dir("ac-002-45-head");
+        let (res, body) = send(test_app(&dir), Request::head("/no-such-page").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 404);
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        assert_eq!(res.headers()["content-type"], "text/html; charset=utf-8");
+        assert!(body.is_empty());
+        let (res, body) = send(test_app(&dir), Request::head("/kb").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert!(body.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_static_files_are_unchanged_and_missing_ones_are_404() {
+        let dir = static_dir("ac-002-45-files");
+        let (res, body) = send(test_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(body, "console.log(1)");
+        assert!(res.headers()["content-type"].to_str().unwrap().contains("javascript"));
+        // A directory without its trailing slash keeps ServeDir's redirect.
+        let (res, _) = send(test_app(&dir), Request::get("/assets").body(Body::empty()).unwrap()).await;
+        assert!(res.status().is_redirection(), "{}", res.status());
+        assert_index_404(test_app(&dir), Request::get("/assets/no-such-file.js").body(Body::empty()).unwrap(), "asset").await;
+        let (res, body) = send(test_app(&dir), Request::get("/").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(body, INDEX);
+        // With no index.html, the answer is ServeFile's 404, as before, for both cases.
+        let empty = std::env::temp_dir().join("hhd-spa-ac-002-45-no-index");
+        std::fs::create_dir_all(&empty).unwrap();
+        for path in ["/kb", "/no-such-page"] {
+            let (res, body) = send(test_app(empty.to_str().unwrap()), Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 404, "{path}");
+            assert!(body.is_empty(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_45_other_methods_are_unchanged() {
+        let dir = static_dir("ac-002-45-methods");
+        for path in ["/kb", "/no-such-page"] {
+            let (res, _) = send(test_app(&dir), Request::post(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 405, "{path}");
+        }
+        let (res, _) = send(test_app(&dir), Request::get("/api/no-such-route").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 404);
+        assert_eq!(res.headers()["content-type"], "application/json");
+    }
+
+    /// Asserts `res` carries each AC-002-50 header once, with its exact value.
+    fn assert_security_headers(res: &Response, label: &str) {
+        let expected = [
+            ("content-security-policy", security_headers::CONTENT_SECURITY_POLICY),
+            ("x-frame-options", "DENY"),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "same-origin"),
+            ("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()"),
+            ("cross-origin-opener-policy", "same-origin"),
+            ("cross-origin-resource-policy", "same-origin"),
+        ];
+        for (name, value) in expected {
+            let all: Vec<_> = res.headers().get_all(name).iter().collect();
+            assert_eq!(all, [value], "{label}: {name}");
+        }
+        assert!(res.headers().get("strict-transport-security").is_none(), "{label}");
+    }
+
+    async fn slow() -> &'static str {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        "late"
+    }
+
+    async fn own_nosniff() -> Response {
+        let mut res = "mine".into_response();
+        res.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        res
+    }
+
+    /// The production router with routes that panic, set their own `nosniff`, and stream.
+    fn headers_app(dir: &str) -> Router {
+        app_with_extra_routes(
+            dir,
+            Arc::new(kb::InMemoryKbRepository::seeded()),
+            Arc::new(status::InMemoryStatusRepository::default()),
+            Arc::new(auth::Auth::disabled()),
+            None,
+            REQUEST_TIMEOUT,
+            Router::new()
+                .route("/api/test-panic", axum::routing::get(panics))
+                .route("/api/test-nosniff", axum::routing::get(own_nosniff)),
+        )
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_every_kind_of_response_carries_the_headers() {
+        let dir = static_dir("ac-002-50-kinds");
+        let cases: Vec<(Request<Body>, u16)> = vec![
+            (Request::get("/api/health").body(Body::empty()).unwrap(), 200),
+            (Request::get("/api/kb/articles").body(Body::empty()).unwrap(), 200),
+            (Request::get("/api/no-such-route").body(Body::empty()).unwrap(), 404),
+            (Request::post("/api/health").body(Body::empty()).unwrap(), 405),
+            (Request::get("/api/tickets/mine").body(Body::empty()).unwrap(), 0),
+            (Request::get("/api/auth/login").body(Body::empty()).unwrap(), 0),
+            (Request::get("/").body(Body::empty()).unwrap(), 200),
+            (Request::get("/kb").body(Body::empty()).unwrap(), 200),
+            (Request::get("/no-such-page").body(Body::empty()).unwrap(), 404),
+            (Request::get("/assets/app.js").body(Body::empty()).unwrap(), 200),
+            (Request::get("/assets/no-such-file.js").body(Body::empty()).unwrap(), 404),
+            (Request::get("/assets").body(Body::empty()).unwrap(), 0),
+            (Request::post("/kb").body(Body::empty()).unwrap(), 405),
+            (Request::head("/kb").body(Body::empty()).unwrap(), 200),
+        ];
+        for (req, status) in cases {
+            let label = format!("{} {}", req.method(), req.uri());
+            let (res, _) = send(headers_app(&dir), req).await;
+            if status != 0 {
+                assert_eq!(res.status().as_u16(), status, "{label}");
+            }
+            assert_security_headers(&res, &label);
+        }
+        // A static file's 304 carries them too.
+        let (first, _) = send(headers_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        let req = Request::get("/assets/app.js")
+            .header("if-modified-since", first.headers()["last-modified"].clone())
+            .body(Body::empty())
+            .unwrap();
+        let (res, _) = send(headers_app(&dir), req).await;
+        assert_eq!(res.status(), 304);
+        assert_security_headers(&res, "304");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_timeouts_and_panics_carry_the_headers() {
+        let (res, _) = send(headers_app("./static"), Request::get("/api/test-panic").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 500);
+        assert_security_headers(&res, "panic");
+        let app = with_layers(Router::new().route("/slow", axum::routing::get(slow)), std::time::Duration::from_millis(20));
+        let (res, _) = send(app, Request::get("/slow").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 408);
+        assert_security_headers(&res, "timeout");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_a_route_that_sets_nosniff_keeps_one() {
+        let (res, body) = send(headers_app("./static"), Request::get("/api/test-nosniff").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(body, "mine");
+        assert_eq!(res.headers().get_all(header::X_CONTENT_TYPE_OPTIONS).iter().count(), 1);
+        assert_security_headers(&res, "own nosniff");
+    }
+
+    #[tokio::test]
+    async fn ac_002_50_status_body_and_cache_headers_are_unchanged() {
+        let dir = static_dir("ac-002-50-unchanged");
+        let (res, body) = send(headers_app(&dir), Request::get("/api/health").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, r#"{"status":"ok"}"#));
+        assert_eq!(res.headers()["content-type"], "application/json");
+        let (res, body) = send(headers_app(&dir), Request::get("/api/no-such-route").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 404);
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        assert_eq!(body, r#"{"error":"No API route matches this path. Check the path."}"#);
+        let (res, body) = send(headers_app(&dir), Request::get("/kb").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, INDEX));
+        assert!(res.headers().get("last-modified").is_some());
+        assert_ne!(res.headers().get("cache-control").map(|v| v.as_bytes()), Some(&b"no-store"[..]));
+        let (res, body) = send(headers_app(&dir), Request::get("/no-such-page").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (404, INDEX));
+        assert_eq!(res.headers()["content-type"], "text/html; charset=utf-8");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let (res, body) = send(headers_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, "console.log(1)"));
+        assert!(res.headers()["content-type"].to_str().unwrap().contains("javascript"));
+        let (res, _) = send(headers_app(&dir), Request::get("/api/test-panic").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        assert_eq!(res.headers()["content-type"], "application/json");
     }
 
     #[tokio::test]

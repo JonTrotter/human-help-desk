@@ -381,26 +381,33 @@ const LIST_SQL: &str = r"SELECT a.id, a.title, a.category, a.summary, a.views, a
     ORDER BY a.views DESC, a.id";
 
 /// The KB list with full-text terms (AC-001-69, AC-001-70): as `LIST_SQL`, plus `$3` the joined `match_terms`.
+/// It reads the stored `search_doc` (AC-001-76, AC-001-77) and never builds a document. The full-text test is a
+/// plain arm of one `OR` with the two `ILIKE` tests, so the `search_doc` and trigram indexes can serve it as a
+/// `BitmapOr` (AC-001-78). It runs only when `q` gives terms, so `$2` is always bound. In the sort key, `coalesce`
+/// keeps a stop-words-only query's `NULL` sorting as `false`.
 const SEARCH_SQL: &str = r"WITH parsed AS (SELECT websearch_to_tsquery('english', $3::text) AS query),
          q AS (SELECT CASE WHEN numnode(query) > 0 THEN query END AS query FROM parsed)
     SELECT a.id, a.title, a.category, a.summary, a.views, a.published
     FROM kb_article a
     CROSS JOIN q
-    CROSS JOIN LATERAL (
-        SELECT setweight(to_tsvector('english', a.title), 'A')
-            || setweight(to_tsvector('english', a.summary), 'B')
-            || setweight(to_tsvector('english', a.symptoms), 'C')
-            || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D')
-            AS doc
-    ) d
-    CROSS JOIN LATERAL (SELECT coalesce(d.doc @@ q.query, false) AS full_text) m
+    CROSS JOIN LATERAL (SELECT coalesce(a.search_doc @@ q.query, false) AS full_text) m
     WHERE a.published
       AND ($1::text IS NULL OR a.category = $1)
-      AND ($2::text IS NULL OR m.full_text OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
+      AND (a.search_doc @@ q.query OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
     ORDER BY m.full_text DESC,
-             CASE WHEN m.full_text THEN ts_rank(d.doc, q.query) ELSE 0 END DESC,
+             CASE WHEN m.full_text THEN ts_rank(a.search_doc, q.query) ELSE 0 END DESC,
              a.views DESC,
              a.id";
+
+/// The match lookup (AC-001-60, AC-001-77): `$1` the `match_terms` joined by " or ", `$2` the limit. It reads the
+/// stored `match_doc` (AC-001-76), served by `kb_article_match_doc` (AC-001-78).
+const MATCH_SQL: &str = r"WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+    SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+    FROM kb_article a
+    CROSS JOIN q
+    WHERE a.published AND a.match_doc @@ q.query
+    ORDER BY ts_rank(a.match_doc, q.query) DESC, a.views DESC, a.id
+    LIMIT $2";
 
 impl KbRepository for PgKbRepository {
     /// One query over the live content of published articles (AC-001-46, AC-001-69, AC-001-70). Full text uses
@@ -494,23 +501,10 @@ impl KbRepository for PgKbRepository {
         Ok(found.is_some())
     }
 
-    /// One full-text query over the live content of published articles (AC-001-46, AC-001-60). The terms are one
-    /// bound parameter, parsed by `websearch_to_tsquery`, which never raises a syntax error.
+    /// One full-text query over the live content of published articles (AC-001-46, AC-001-60, AC-001-77). The terms
+    /// are one bound parameter, parsed by `websearch_to_tsquery`, which never raises a syntax error.
     async fn matching_articles(&self, terms: &[String]) -> Result<Vec<Article>, RepoError> {
-        let rows: Vec<ArticleRow> = sqlx::query_as(
-            r"WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
-              SELECT a.id, a.title, a.category, a.summary, a.views, a.published
-              FROM kb_article a
-              CROSS JOIN q
-              CROSS JOIN LATERAL (
-                  SELECT setweight(to_tsvector('english', a.title), 'A')
-                      || setweight(to_tsvector('english', a.summary), 'B')
-                      || setweight(to_tsvector('english', a.symptoms), 'C') AS doc
-              ) d
-              WHERE a.published AND d.doc @@ q.query
-              ORDER BY ts_rank(d.doc, q.query) DESC, a.views DESC, a.id
-              LIMIT $2",
-        )
+        let rows: Vec<ArticleRow> = sqlx::query_as(MATCH_SQL)
         .bind(terms.join(" or "))
         .bind(MATCH_LIMIT as i64)
         .fetch_all(&self.pool)
@@ -2435,7 +2429,8 @@ mod tests {
                     let got = repo.articles(&f).await.unwrap();
                     let full_text: Vec<ArticleRow> = sqlx::query_as(SEARCH_SQL)
                         .bind(f.category.as_deref())
-                        .bind(f.q.as_deref().map(like_contains))
+                        // SEARCH_SQL always has a bound pattern (AC-001-77); "%%" matches every title.
+                        .bind(like_contains(f.q.as_deref().unwrap_or("")))
                         .bind(None::<String>)
                         .fetch_all(&pool)
                         .await
@@ -2457,6 +2452,416 @@ mod tests {
                 let plan = plan.join("\n");
                 for word in ["to_tsvector", "ts_rank", "websearch_to_tsquery"] {
                     assert!(!plan.contains(word), "{word} in the plan:\n{plan}");
+                }
+            })
+            .await
+        }
+
+        // ---- CHG-069: the full-text index (AC-001-76 to AC-001-78) ----
+
+        /// Today's (pre-CHG-069) match statement, kept as the oracle for AC-001-77.
+        const OLD_MATCH_SQL: &str = r"WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+              SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+              FROM kb_article a
+              CROSS JOIN q
+              CROSS JOIN LATERAL (
+                  SELECT setweight(to_tsvector('english', a.title), 'A')
+                      || setweight(to_tsvector('english', a.summary), 'B')
+                      || setweight(to_tsvector('english', a.symptoms), 'C') AS doc
+              ) d
+              WHERE a.published AND d.doc @@ q.query
+              ORDER BY ts_rank(d.doc, q.query) DESC, a.views DESC, a.id
+              LIMIT $2";
+
+        /// Today's (pre-CHG-069) search statement, kept as the oracle for AC-001-77.
+        const OLD_SEARCH_SQL: &str = r"WITH parsed AS (SELECT websearch_to_tsquery('english', $3::text) AS query),
+         q AS (SELECT CASE WHEN numnode(query) > 0 THEN query END AS query FROM parsed)
+    SELECT a.id, a.title, a.category, a.summary, a.views, a.published
+    FROM kb_article a
+    CROSS JOIN q
+    CROSS JOIN LATERAL (
+        SELECT setweight(to_tsvector('english', a.title), 'A')
+            || setweight(to_tsvector('english', a.summary), 'B')
+            || setweight(to_tsvector('english', a.symptoms), 'C')
+            || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D')
+            AS doc
+    ) d
+    CROSS JOIN LATERAL (SELECT coalesce(d.doc @@ q.query, false) AS full_text) m
+    WHERE a.published
+      AND ($1::text IS NULL OR a.category = $1)
+      AND ($2::text IS NULL OR m.full_text OR a.title ILIKE $2 ESCAPE '\' OR a.summary ILIKE $2 ESCAPE '\')
+    ORDER BY m.full_text DESC,
+             CASE WHEN m.full_text THEN ts_rank(d.doc, q.query) ELSE 0 END DESC,
+             a.views DESC,
+             a.id";
+
+        /// Rows whose stored documents differ from the expressions today's statements build.
+        const STALE_DOCS_SQL: &str = r"SELECT count(*) FROM kb_article a
+            WHERE a.match_doc IS DISTINCT FROM (setweight(to_tsvector('english', a.title), 'A')
+                    || setweight(to_tsvector('english', a.summary), 'B')
+                    || setweight(to_tsvector('english', a.symptoms), 'C'))
+               OR a.search_doc IS DISTINCT FROM (setweight(to_tsvector('english', a.title), 'A')
+                    || setweight(to_tsvector('english', a.summary), 'B')
+                    || setweight(to_tsvector('english', a.symptoms), 'C')
+                    || setweight(to_tsvector('english', concat_ws(' ', a.applies_to, a.cause, a.resolution, a.note)), 'D'))";
+
+        const INDEX_MIGRATION: i64 = 20261227000001;
+
+        /// Extra articles beside the seed: with and without a note, an empty note, empty sections, unpublished.
+        async fn add_varied_articles(pool: &PgPool) {
+            pool.execute(
+                r"INSERT INTO kb_article (title, summary, category, views, published, applies_to, symptoms, cause, resolution, note) VALUES
+                    ('Coffee machine sulks', 'The human waits for coffee.', 'power-and-caffeine', 40, true, 'Kitchens', 'Hissing.', 'Scale.', 'Descale it.', NULL),
+                    ('Monitor glare', 'Too bright at noon.', 'peripherals', 40, true, '', '', '', '', ''),
+                    ('Booting the human', 'A slow boot every morning.', 'power-and-caffeine', 7, true, 'Mornings', 'Booting stalls.', 'Sleep debt.', 'Coffee, then wait.', 'Decaf will not help.'),
+                    ('Secret coffee draft', 'Unpublished coffee notes.', 'power-and-caffeine', 99999, false, '', 'coffee', 'coffee', 'coffee', 'coffee'),
+                    ('The \_% wildcard', 'Percent % and underscore _ in text.', 'peripherals', 3, true, 'x', 'y', 'z', 'w', NULL)",
+            )
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn ac_001_76_documents_equal_todays_expressions() {
+            seeded_pg(|_, pool| async move {
+                add_varied_articles(&pool).await;
+                let stale: i64 = sqlx::query_scalar(STALE_DOCS_SQL).fetch_one(&pool).await.unwrap();
+                assert_eq!(stale, 0, "every stored document equals today's expression");
+                let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM kb_article WHERE match_doc IS NOT NULL AND search_doc IS NOT NULL")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(rows, 19, "the 14 seed articles and 5 more, each with both documents");
+                // No code can write the columns.
+                assert!(pool.execute("UPDATE kb_article SET match_doc = to_tsvector('x') WHERE id = 1").await.is_err());
+                assert!(pool.execute("UPDATE kb_article SET search_doc = to_tsvector('x') WHERE id = 1").await.is_err());
+            })
+            .await
+        }
+
+        async fn kb_shape(pool: &PgPool) -> (Vec<(i32, String, String)>, Vec<(String, String)>, Vec<(String, String)>) {
+            let docs = sqlx::query_as("SELECT id, match_doc::text, search_doc::text FROM kb_article ORDER BY id")
+                .fetch_all(pool)
+                .await
+                .unwrap();
+            let indexes = sqlx::query_as(
+                "SELECT indexname::text, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'kb_article' ORDER BY 1",
+            )
+            .fetch_all(pool)
+            .await
+            .unwrap();
+            let columns = sqlx::query_as(
+                "SELECT column_name::text, coalesce(generation_expression, '') FROM information_schema.columns \
+                 WHERE table_schema = current_schema() AND table_name = 'kb_article' ORDER BY 1",
+            )
+            .fetch_all(pool)
+            .await
+            .unwrap();
+            (docs, indexes, columns)
+        }
+
+        #[tokio::test]
+        async fn ac_001_76_the_migration_replays_cleanly() {
+            seeded_pg(|_, pool| async move {
+                add_varied_articles(&pool).await;
+                let before = kb_shape(&pool).await;
+                let migration = MIGRATOR.iter().find(|m| m.version == INDEX_MIGRATION).expect("the index migration");
+                sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
+                sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
+                assert_eq!(kb_shape(&pool).await, before);
+                let stale: i64 = sqlx::query_scalar(STALE_DOCS_SQL).fetch_one(&pool).await.unwrap();
+                assert_eq!(stale, 0);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_76_indexes_are_partial_on_published() {
+            seeded_pg(|_, pool| async move {
+                let (_, indexes, _) = kb_shape(&pool).await;
+                let def = |name: &str| {
+                    indexes.iter().find(|(n, _)| n == name).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("{name} missing: {indexes:?}"))
+                };
+                let m = def("kb_article_match_doc");
+                assert!(m.contains("USING gin (match_doc) WHERE published"), "{m}");
+                let s = def("kb_article_search_doc");
+                assert!(s.contains("USING gin (search_doc) WHERE published"), "{s}");
+                let t = def("kb_article_title_summary_trgm");
+                assert!(t.contains("USING gin (title public.gin_trgm_ops, summary public.gin_trgm_ops) WHERE published"), "{t}");
+                let schema: String = sqlx::query_scalar("SELECT n.nspname::text FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(schema, "public", "the extension lives outside the test's schema");
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_76_documents_follow_approval_and_restore() {
+            seeded_pg(|app, pool| async move {
+                let repo = PgKbRepository::new(pool.clone());
+                let find = |text: &'static str| {
+                    let repo = repo.clone();
+                    async move { repo.matching_articles(&match_terms(text)).await.unwrap().iter().map(Article::number).collect::<Vec<_>>() }
+                };
+                // Two revisions of KB0000002, each with its own word in the summary (matches) and the cause (search).
+                let revision = |n: i32, summary: &'static str, cause: &'static str| {
+                    let pool = pool.clone();
+                    async move {
+                        sqlx::query_scalar::<_, i64>(
+                            "INSERT INTO kb_revision (article_id, revision, author_subject, author_name, title, category, \
+                                                      summary, applies_to, symptoms, cause, resolution, status) \
+                             SELECT id, $1, 'test:author', 'Author', title, category, $2, applies_to, symptoms, $3, \
+                                    resolution, 'pending' FROM kb_article WHERE id = 2 RETURNING id",
+                        )
+                        .bind(n)
+                        .bind(summary)
+                        .bind(cause)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap()
+                    }
+                };
+                let first = revision(2, "A quokkaflux summary.", "Platypoidal cause.").await;
+                let second = revision(3, "A wombatique summary.", "Echidnoid cause.").await;
+                // Approval and restore both copy a revision's text into the article, as moderation does.
+                let make_live = |id: i64| {
+                    let pool = pool.clone();
+                    async move {
+                        sqlx::query(
+                            "UPDATE kb_article a SET title = r.title, category = r.category, summary = r.summary, \
+                                    applies_to = r.applies_to, symptoms = r.symptoms, cause = r.cause, \
+                                    resolution = r.resolution, note = r.note, published = true, live_revision_id = r.id, \
+                                    updated_at = now() \
+                             FROM kb_revision r WHERE r.id = $1 AND a.id = r.article_id",
+                        )
+                        .bind(id)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    }
+                };
+                let live = |app: Router| async move {
+                    let mut words = Vec::new();
+                    for (m, s) in [("quokkaflux", "platypoidal"), ("wombatique", "echidnoid")] {
+                        words.push((!find(m).await.is_empty(), !search(&app, s).await.is_empty()));
+                    }
+                    words
+                };
+                assert_eq!(live(app.clone()).await, [(false, false), (false, false)], "pending text never matches");
+                make_live(first).await;
+                assert_eq!(find("quokkaflux").await, ["KB0000002"]);
+                assert_eq!(search(&app, "platypoidal").await, ["KB0000002"]);
+                assert_eq!(live(app.clone()).await, [(true, true), (false, false)], "approved");
+                make_live(second).await;
+                assert_eq!(live(app.clone()).await, [(false, false), (true, true)], "a later approval replaces the text");
+                make_live(first).await;
+                assert_eq!(live(app.clone()).await, [(true, true), (false, false)], "restored");
+                let stale: i64 = sqlx::query_scalar(STALE_DOCS_SQL).fetch_one(&pool).await.unwrap();
+                assert_eq!(stale, 0);
+                // A view or feedback leaves the documents as they are.
+                let doc = "SELECT search_doc::text FROM kb_article WHERE id = 2";
+                let before: String = sqlx::query_scalar(doc).fetch_one(&pool).await.unwrap();
+                repo.view_article(2).await.unwrap().unwrap();
+                assert!(repo.record_feedback(2, true).await.unwrap());
+                let after: String = sqlx::query_scalar(doc).fetch_one(&pool).await.unwrap();
+                assert_eq!(before, after);
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_77_indexed_statements_return_what_the_old_ones_did() {
+            seeded_pg(|_, pool| async move {
+                add_varied_articles(&pool).await;
+                // Ties in views, so the tiebreaks are compared too.
+                pool.execute("UPDATE kb_article SET views = 7 WHERE id IN (2, 5, 9, 12)").await.unwrap();
+                let repo = PgKbRepository::new(pool.clone());
+                let twelve = "coffee human boot printer monitor password meeting caffeine reboot email update wifi";
+                let texts = [
+                    "My human will not boot before coffee",
+                    "booting boots booted",
+                    "the and of it is",
+                    "coffee & !human | (boot) \"printer\" <-> 'wifi':*",
+                    twelve,
+                    &format!("zzzqx {twelve}") as &str,
+                    "eeting roo",
+                    "zzzqx nothing matches here",
+                    "Secret coffee draft",
+                    "coffee human",
+                    "decaf",
+                    "wildcard % _",
+                ];
+                for text in texts {
+                    let terms = match_terms(text);
+                    let old: Vec<ArticleRow> = sqlx::query_as(OLD_MATCH_SQL)
+                        .bind(terms.join(" or "))
+                        .bind(MATCH_LIMIT as i64)
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                    let old: Vec<Article> = old.into_iter().map(|r| article_from_row(r).unwrap()).collect();
+                    if !terms.is_empty() {
+                        assert_eq!(repo.matching_articles(&terms).await.unwrap(), old, "match {text:?}");
+                    }
+                    for category in [None, Some("power-and-caffeine"), Some("peripherals")] {
+                        let filter = ArticleFilter { q: Some(text.to_owned()), category: category.map(str::to_owned) };
+                        let joined = Some(terms.join(" ")).filter(|_| !terms.is_empty());
+                        let old: Vec<ArticleRow> = sqlx::query_as(OLD_SEARCH_SQL)
+                            .bind(category)
+                            .bind(like_contains(text))
+                            .bind(joined)
+                            .fetch_all(&pool)
+                            .await
+                            .unwrap();
+                        let old: Vec<Article> = old.into_iter().map(|r| article_from_row(r).unwrap()).collect();
+                        assert_eq!(repo.articles(&filter).await.unwrap(), old, "search {text:?} in {category:?}");
+                    }
+                }
+            })
+            .await
+        }
+
+        /// The JSON plan of `sql`: custom (bound values, extended protocol) or generic (`GENERIC_PLAN`, unbound).
+        async fn custom_plan<'q>(pool: &PgPool, query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>) -> Value {
+            use sqlx::Row;
+            let row = query.fetch_one(pool).await.unwrap();
+            serde_json::from_str(&row.try_get_unchecked::<String, _>(0).unwrap()).unwrap()
+        }
+
+        async fn generic_plan(pool: &PgPool, sql: &str) -> Value {
+            use sqlx::Row;
+            let row = sqlx::raw_sql(&format!("EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) {sql}")).fetch_one(pool).await.unwrap();
+            serde_json::from_str(&row.try_get_unchecked::<String, _>(0).unwrap()).unwrap()
+        }
+
+        /// Every plan node, depth first.
+        fn plan_nodes(plan: &Value) -> Vec<Value> {
+            fn walk(node: &Value, out: &mut Vec<Value>) {
+                out.push(node.clone());
+                for child in node["Plans"].as_array().into_iter().flatten() {
+                    walk(child, out);
+                }
+            }
+            let mut out = Vec::new();
+            walk(&plan[0]["Plan"], &mut out);
+            out
+        }
+
+        fn index_scans(node: &Value) -> Vec<String> {
+            plan_nodes(&serde_json::json!([{ "Plan": node }]))
+                .iter()
+                .filter(|n| n["Node Type"] == "Bitmap Index Scan")
+                .map(|n| n["Index Name"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        }
+
+        fn assert_no_scan_or_document(plan: &Value) {
+            let text = plan.to_string();
+            assert!(!text.contains("to_tsvector"), "a document is built: {text}");
+            for n in plan_nodes(plan) {
+                assert!(!(n["Node Type"] == "Seq Scan" && n["Relation Name"] == "kb_article"), "a Seq Scan on kb_article: {text}");
+            }
+        }
+
+        /// 2,000 synthetic published articles and 200 unpublished, from the seed's words and rarer ones, then VACUUM ANALYZE.
+        async fn synthetic_kb<F, Fut>(test: F)
+        where
+            F: FnOnce(PgPool) -> Fut + Send + 'static,
+            Fut: std::future::Future<Output = ()> + Send + 'static,
+        {
+            seeded_pg(|_, pool| async move {
+                pool.execute(
+                    r"WITH words AS (
+                          SELECT array_agg(DISTINCT w ORDER BY w) AS w
+                          FROM kb_article, regexp_split_to_table(lower(title || ' ' || summary || ' ' || symptoms), '[^a-z]+') AS w
+                          WHERE length(w) >= 3
+                      ),
+                      cats AS (SELECT array_agg(slug ORDER BY slug) AS c FROM kb_category)
+                      INSERT INTO kb_article (title, summary, category, views, published, applies_to, symptoms, cause, resolution, note)
+                      SELECT 'Synthetic ' || CASE WHEN g % 4 = 0 THEN w[1 + g % array_length(w, 1)] ELSE 'r' || md5(g || 't') END
+                                 || ' r' || md5(g::text),
+                             'About r' || md5(g || 's') || ' and '
+                                 || CASE WHEN g % 4 = 1 THEN w[1 + (g * 7) % array_length(w, 1)] ELSE 'r' || md5(g || 'u') END || '.',
+                             c[1 + g % array_length(c, 1)],
+                             g % 97,
+                             g <= 2000,
+                             'r' || md5(g || 'a'),
+                             'r' || md5(g || 'y') || ' ' || CASE WHEN g % 4 = 2 THEN w[1 + (g * 13) % array_length(w, 1)] ELSE 'r' || md5(g || 'v') END,
+                             -- About 1,300 characters an article, as in the proposal's measurements.
+                             (SELECT string_agg('r' || md5(g || 'c' || k), ' ') FROM generate_series(1, 18) AS k),
+                             (SELECT string_agg('r' || md5(g || 'e' || k), ' ') FROM generate_series(1, 18) AS k),
+                             CASE WHEN g % 3 = 0 THEN NULL ELSE 'r' || md5(g || 'n') END
+                      FROM generate_series(1, 2200) AS g, words, cats",
+                )
+                .await
+                .unwrap();
+                // VACUUM moves the new rows out of the GIN pending lists (as autovacuum does), and ANALYZE counts them.
+                pool.execute("VACUUM ANALYZE kb_article").await.unwrap();
+                test(pool).await
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_78_match_plan_uses_the_match_index() {
+            synthetic_kb(|pool| async move {
+                let terms = match_terms("My human will not boot before coffee").join(" or ");
+                let explain = format!("EXPLAIN (VERBOSE, FORMAT JSON) {MATCH_SQL}");
+                let custom = custom_plan(
+                    &pool,
+                    sqlx::query(&explain)
+                        .bind(terms)
+                        .bind(MATCH_LIMIT as i64),
+                )
+                .await;
+                let generic = generic_plan(&pool, MATCH_SQL).await;
+                for (kind, plan) in [("custom", &custom), ("generic", &generic)] {
+                    let scans = index_scans(&plan[0]["Plan"]);
+                    assert!(scans.contains(&"kb_article_match_doc".to_owned()), "{kind}: {plan}");
+                    assert_no_scan_or_document(plan);
+                }
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_78_search_plan_uses_the_search_and_trigram_indexes() {
+            synthetic_kb(|pool| async move {
+                let q = "coffee human";
+                let explain = format!("EXPLAIN (VERBOSE, FORMAT JSON) {SEARCH_SQL}");
+                let custom = custom_plan(
+                    &pool,
+                    sqlx::query(&explain)
+                        .bind(None::<String>)
+                        .bind(like_contains(q))
+                        .bind(match_terms(q).join(" ")),
+                )
+                .await;
+                let generic = generic_plan(&pool, SEARCH_SQL).await;
+                for (kind, plan) in [("custom", &custom), ("generic", &generic)] {
+                    let or = plan_nodes(plan).into_iter().find(|n| n["Node Type"] == "BitmapOr").unwrap_or_else(|| panic!("{kind}: no BitmapOr: {plan}"));
+                    let scans = index_scans(&or);
+                    assert!(scans.contains(&"kb_article_search_doc".to_owned()), "{kind}: {scans:?}");
+                    assert!(scans.contains(&"kb_article_title_summary_trgm".to_owned()), "{kind}: {scans:?}");
+                    assert_no_scan_or_document(plan);
+                }
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn ac_001_77_no_statement_builds_a_document() {
+            for sql in [MATCH_SQL, SEARCH_SQL] {
+                assert!(!sql.contains("to_tsvector"), "{sql}");
+                assert!(!sql.contains("$2::text IS NULL"), "{sql}");
+            }
+            assert!(!SEARCH_SQL.contains("coalesce(a.search_doc @@ q.query, false) OR"), "the WHERE has no coalesce");
+            seeded_pg(|_, pool| async move {
+                for sql in [MATCH_SQL, SEARCH_SQL] {
+                    let plan = generic_plan(&pool, sql).await;
+                    assert!(!plan.to_string().contains("to_tsvector"), "{plan}");
                 }
             })
             .await
@@ -2486,7 +2891,7 @@ mod tests {
                 .with_max_level(tracing::Level::TRACE)
                 .with_writer(move || writer.clone())
                 .finish();
-            let _guard = tracing::subscriber::set_default(subscriber);
+            let _guard = crate::test_tracing::set_default(subscriber);
             let marker = "zebraquokkamarker";
             TestDb::create()
                 .await
@@ -2530,7 +2935,7 @@ mod tests {
                 .with_max_level(tracing::Level::TRACE)
                 .with_writer(move || writer.clone())
                 .finish();
-            let _guard = tracing::subscriber::set_default(subscriber);
+            let _guard = crate::test_tracing::set_default(subscriber);
             let marker = "zebraquokkasearch";
             TestDb::create()
                 .await

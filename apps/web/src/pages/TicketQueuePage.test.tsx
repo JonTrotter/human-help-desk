@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
@@ -75,9 +75,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 let location = ''
+let go: ReturnType<typeof useNavigate> = () => {}
 function Where() {
   const l = useLocation()
   location = l.pathname + l.search
+  go = useNavigate()
   return null
 }
 
@@ -104,7 +106,7 @@ describe('Ticket Queue (/tickets)', () => {
     expect(within(tabs).getByRole('link', { name: 'All (3)' })).toBeInTheDocument()
     expect(screen.getByLabelText('Filter tickets')).toBeInTheDocument()
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers).toEqual(['Number', 'Priority', 'Type', 'Summary', 'State', 'Created'])
+    expect(headers).toEqual(['Number', 'Priority', 'Type', 'Summary', 'State', 'Assignee', 'Created'])
     const row = within(table).getAllByRole('row')[1]
     const cells = within(row).getAllByRole('cell')
     expect(cells[0]).toHaveTextContent('INC0000001')
@@ -113,7 +115,8 @@ describe('Ticket Queue (/tickets)', () => {
     expect(cells[2]).toHaveTextContent('Incident')
     expect(cells[3]).toHaveTextContent('Human issue number 1')
     expect(cells[4]).toHaveTextContent('Awaiting Human Feelings')
-    expect(cells[5]).toHaveTextContent('2026-12-01 09:14 UTC')
+    expect(cells[5]).toHaveTextContent('Unassigned')
+    expect(cells[6]).toHaveTextContent('2026-12-01 09:14 UTC')
     expect(within(row).getByRole('link', { name: /Human issue number 1/ })).toHaveAttribute('href', '/tickets/INC0000001')
     expect(listCalls()[0].search).toBe('?tab=open&page=1')
   })
@@ -124,7 +127,7 @@ describe('Ticket Queue (/tickets)', () => {
     const list = await screen.findByRole('list', { name: 'Tickets' })
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     const card = within(list).getAllByRole('listitem')[0]
-    expect(card.textContent).toMatch(/INC0000001.*P2.*High.*Incident.*Human issue number 1.*Awaiting Human Feelings.*2026-12-01 09:14 UTC/)
+    expect(card.textContent).toMatch(/INC0000001.*P2.*High.*Incident.*Human issue number 1.*Awaiting Human Feelings.*Assignee: Unassigned.*2026-12-01 09:14 UTC/)
     expect(within(card).getByRole('link', { name: /Human issue number 1/ })).toHaveAttribute('href', '/tickets/INC0000001')
   })
 
@@ -295,9 +298,9 @@ describe('Ticket Queue: the Show menu and the Public badge (SPEC-006, CHG-037)',
       'Not public',
     ])
     expect(menu).toHaveValue('all')
-    // It comes before the filter input in the filter row.
-    const filter = screen.getByLabelText('Filter tickets')
-    expect(menu.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // First in the menu row above the filter input (AC-006-129).
+    expect(within(screen.getByTestId('queue-menus')).getAllByRole('combobox')[0]).toBe(menu)
+    expect(screen.getByTestId('queue-menus')).not.toContainElement(screen.getByLabelText('Filter tickets'))
   })
 
   it.each([
@@ -560,6 +563,610 @@ describe('Ticket Queue: moderation badges (SPEC-006, CHG-038)', () => {
     withStatuses()
     const { container } = renderAt('/tickets?tab=all&show=mine')
     await screen.findByText('Not approved', { selector: 'span' })
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.add('dark')
+    expect((await axe(container)).violations).toEqual([])
+    document.documentElement.classList.remove('dark')
+  })
+})
+
+describe('Ticket Queue: the Sort menu (SPEC-006, CHG-046)', () => {
+  const sortMenu = () => screen.findByRole('combobox', { name: 'Sort' })
+
+  it.each([true, false])('AC-006-107 the Sort menu has three options in order, signed in and out (signed in %s)', async (signedIn) => {
+    if (!signedIn) me = null
+    renderAt('/tickets')
+    await screen.findByRole('table')
+    const menu = await sortMenu()
+    expect(menu.tagName).toBe('SELECT')
+    expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Newest first',
+      'Oldest first',
+      'Highest priority',
+    ])
+    expect(menu).toHaveValue('newest')
+    // Last in the menu row, after the Priority menu (AC-006-129).
+    expect(within(screen.getByTestId('queue-menus')).getAllByRole('combobox').at(-1)).toBe(menu)
+    const show = screen.queryByRole('combobox', { name: 'Show' })
+    if (signedIn) {
+      expect(show!.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    } else {
+      expect(show).not.toBeInTheDocument()
+    }
+    expect(listCalls().at(-1)?.searchParams.has('sort')).toBe(false)
+  })
+
+  it.each([
+    ['', null, 'newest'],
+    ['&sort=oldest', 'oldest', 'oldest'],
+    ['&sort=priority', 'priority', 'priority'],
+  ])('AC-006-107 each sort sends its parameter (%s)', async (sort, sent, shown) => {
+    renderAt(`/tickets?tab=all${sort}`)
+    await screen.findByRole('table')
+    expect(listCalls().at(-1)?.searchParams.get('sort')).toBe(sent)
+    expect(await sortMenu()).toHaveValue(shown)
+  })
+
+  it('AC-006-107 choosing a sort updates the URL, resets the page and keeps focus', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?tab=all&q=coffee&show=public&page=2')
+    const menu = await sortMenu()
+    await screen.findByRole('table')
+    await user.selectOptions(menu, 'Highest priority')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&sort=priority'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public&sort=priority'))
+    expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('priority')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Oldest first')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('sort')).toBe('oldest'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Newest first')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public'))
+  })
+
+  it('AC-006-107 choosing a sort is a new history entry, and Show and Sort keep each other', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('table')
+    await user.selectOptions(await sortMenu(), 'Oldest first')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&sort=oldest'))
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('newest'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Oldest first')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&sort=oldest'))
+    // Show after sort keeps it; sort after show keeps show.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'My tickets')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&show=mine&sort=oldest'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Highest priority')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&show=mine&sort=priority'))
+  })
+
+  it('AC-006-107 tab links, pagination, the filter and Show keep sort', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?sort=oldest')
+    await screen.findByRole('table')
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved&sort=oldest')
+    const nav = screen.getByRole('navigation', { name: 'Pagination' })
+    expect(within(nav).getByRole('link', { name: 'Page 2' })).toHaveAttribute('href', '/tickets?sort=oldest&page=2')
+    await user.type(screen.getByLabelText('Filter tickets'), 'coffee')
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(location).toBe('/tickets?q=coffee&sort=oldest'))
+    await user.clear(screen.getByLabelText('Filter tickets'))
+    await waitFor(() => expect(location).toBe('/tickets?sort=oldest'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'Public')
+    await waitFor(() => expect(location).toBe('/tickets?show=public&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&visibility=public&sort=oldest'))
+  })
+
+  it('AC-006-107 an unknown sort is Newest first and isn\'t sent', async () => {
+    renderAt('/tickets?sort=bogus')
+    const menu = await sortMenu()
+    await screen.findByRole('table')
+    expect(menu).toHaveValue('newest')
+    expect(listCalls().every((u) => !u.searchParams.has('sort'))).toBe(true)
+    expect(screen.queryByText('bogus')).not.toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved')
+  })
+
+  it('AC-006-107 Load more appends pages in the chosen order', async () => {
+    const user = userEvent.setup()
+    desktop = false
+    total = 45
+    renderAt('/tickets?sort=priority&page=2')
+    const list = await screen.findByRole('list', { name: 'Tickets' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(40))
+    expect(listCalls().map((u) => [u.searchParams.get('page'), u.searchParams.get('sort')])).toEqual([
+      ['1', 'priority'],
+      ['2', 'priority'],
+    ])
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(45))
+    expect(location).toBe('/tickets?sort=priority&page=3')
+    expect(listCalls().map((u) => u.searchParams.get('sort'))).toEqual(['priority', 'priority', 'priority'])
+    // A new sort starts again from page 1.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Oldest first')
+    await waitFor(() => expect(location).toBe('/tickets?sort=oldest'))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Tickets' })).getAllByRole('listitem')).toHaveLength(20))
+    expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&sort=oldest')
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-107 has no axe violations with the menu shown (desktop %s, %s)', async (wide, theme) => {
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container, unmount } = renderAt('/tickets?tab=all&sort=priority')
+      await sortMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(container)).toHaveNoViolations()
+      unmount()
+      me = null
+      const out = renderAt('/tickets?tab=all&sort=priority')
+      await sortMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(out.container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+})
+
+describe('Ticket Queue: the Type and Priority menus (SPEC-006, CHG-054)', () => {
+  const typeMenu = () => screen.findByRole('combobox', { name: 'Type' })
+  const priorityMenu = () => screen.findByRole('combobox', { name: 'Priority' })
+
+  it.each([true, false])(
+    'AC-006-129 the Type and Priority menus have their options in order, signed in and out (signed in %s)',
+    async (signedIn) => {
+      if (!signedIn) me = null
+      renderAt('/tickets')
+      await screen.findByRole('table')
+      const type = await typeMenu()
+      const priority = await priorityMenu()
+      expect(type.tagName).toBe('SELECT')
+      expect(priority.tagName).toBe('SELECT')
+      expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'All types',
+        'Incident',
+        'Service Request',
+        'Problem',
+        'Change',
+      ])
+      expect(within(priority).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'All priorities',
+        'P1 · Critical',
+        'P2 · High',
+        'P3 · Moderate',
+        'P4 · Low',
+      ])
+      expect(type).toHaveValue('')
+      expect(priority).toHaveValue('')
+      const call = listCalls().at(-1)!
+      expect(call.searchParams.has('type') || call.searchParams.has('priority')).toBe(false)
+    },
+  )
+
+  it.each([true, false])('AC-006-129 the menus come in order above the filter input (signed in %s)', async (signedIn) => {
+    if (!signedIn) me = null
+    renderAt('/tickets')
+    await screen.findByRole('table')
+    await typeMenu()
+    const row = screen.getByTestId('queue-menus')
+    const names = within(row)
+      .getAllByRole('combobox')
+      .map((c) => c.getAttribute('id') && document.querySelector(`label[for="${c.id}"]`)?.textContent)
+    expect(names).toEqual(signedIn ? ['Show', 'Type', 'Priority', 'Sort'] : ['Type', 'Priority', 'Sort'])
+    expect(row.className).toContain('flex-wrap')
+    const filter = screen.getByLabelText('Filter tickets')
+    expect(row).not.toContainElement(filter)
+    expect(row.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    ['', null, null, '', ''],
+    ['&type=incident', 'incident', null, 'incident', ''],
+    ['&type=request', 'request', null, 'request', ''],
+    ['&type=problem', 'problem', null, 'problem', ''],
+    ['&type=change', 'change', null, 'change', ''],
+    ['&priority=P1', null, 'P1', '', 'P1'],
+    ['&priority=P2', null, 'P2', '', 'P2'],
+    ['&priority=P3', null, 'P3', '', 'P3'],
+    ['&priority=P4', null, 'P4', '', 'P4'],
+    ['&type=change&priority=P1', 'change', 'P1', 'change', 'P1'],
+  ])('AC-006-129 each option sends its parameter (%s)', async (query, type, priority, shownType, shownPriority) => {
+    renderAt(`/tickets?tab=all${query}`)
+    await screen.findByRole('table')
+    const call = listCalls().at(-1)!
+    expect(call.searchParams.get('type')).toBe(type)
+    expect(call.searchParams.get('priority')).toBe(priority)
+    expect(await typeMenu()).toHaveValue(shownType)
+    expect(await priorityMenu()).toHaveValue(shownPriority)
+  })
+
+  it('AC-006-129 choosing a type or priority updates the URL, resets the page and keeps focus', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?tab=all&q=coffee&show=public&sort=oldest&page=2')
+    await screen.findByRole('table')
+    await user.selectOptions(await typeMenu(), 'Change')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&sort=oldest'))
+    await waitFor(() =>
+      expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public&sort=oldest&type=change'),
+    )
+    expect(screen.getByRole('combobox', { name: 'Type' })).toHaveFocus()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P1 · Critical')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&priority=P1&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('priority')).toBe('P1'))
+    expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveFocus()
+    // A new history entry each time.
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&type=change&sort=oldest'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue(''))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'All types')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&q=coffee&show=public&sort=oldest'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&q=coffee&visibility=public&sort=oldest'))
+  })
+
+  it('AC-006-129 tab links, pagination, the filter, Show and Sort keep type and priority', async () => {
+    const user = userEvent.setup()
+    total = 45
+    renderAt('/tickets?type=problem&priority=P2')
+    await screen.findByRole('table')
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute(
+      'href',
+      '/tickets?tab=resolved&type=problem&priority=P2',
+    )
+    const nav = screen.getByRole('navigation', { name: 'Pagination' })
+    expect(within(nav).getByRole('link', { name: 'Page 2' })).toHaveAttribute('href', '/tickets?type=problem&priority=P2&page=2')
+    await user.type(screen.getByLabelText('Filter tickets'), 'coffee')
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(location).toBe('/tickets?q=coffee&type=problem&priority=P2'))
+    await user.clear(screen.getByLabelText('Filter tickets'))
+    await waitFor(() => expect(location).toBe('/tickets?type=problem&priority=P2'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'My tickets')
+    await waitFor(() => expect(location).toBe('/tickets?show=mine&type=problem&priority=P2'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Highest priority')
+    await waitFor(() => expect(location).toBe('/tickets?show=mine&type=problem&priority=P2&sort=priority'))
+    await waitFor(() =>
+      expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&mine=true&sort=priority&type=problem&priority=P2'),
+    )
+  })
+
+  it("AC-006-129 unknown type and priority are All and aren't sent", async () => {
+    renderAt('/tickets?type=bogus&priority=p1')
+    await screen.findByRole('table')
+    expect(await typeMenu()).toHaveValue('')
+    expect(await priorityMenu()).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('type') && !u.searchParams.has('priority'))).toBe(true)
+    expect(screen.queryByText('bogus')).not.toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved')
+  })
+
+  it('AC-006-129 Load more appends pages with the filters', async () => {
+    const user = userEvent.setup()
+    desktop = false
+    total = 45
+    renderAt('/tickets?type=change&priority=P1&page=2')
+    const list = await screen.findByRole('list', { name: 'Tickets' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(40))
+    const sent = () => listCalls().map((u) => [u.searchParams.get('page'), u.searchParams.get('type'), u.searchParams.get('priority')])
+    expect(sent()).toEqual([
+      ['1', 'change', 'P1'],
+      ['2', 'change', 'P1'],
+    ])
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(45))
+    expect(location).toBe('/tickets?type=change&priority=P1&page=3')
+    expect(sent().at(-1)).toEqual(['3', 'change', 'P1'])
+    // A new filter starts again from page 1.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P2 · High')
+    await waitFor(() => expect(location).toBe('/tickets?type=change&priority=P2'))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Tickets' })).getAllByRole('listitem')).toHaveLength(20))
+    expect(listCalls().at(-1)?.search).toBe('?tab=open&page=1&type=change&priority=P2')
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-129 has no axe violations with every menu shown (desktop %s, %s)', async (wide, theme) => {
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container, unmount } = renderAt('/tickets?tab=all&type=change&priority=P1')
+      await screen.findByRole('combobox', { name: 'Show' })
+      await typeMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(container)).toHaveNoViolations()
+      unmount()
+      me = null
+      const out = renderAt('/tickets?tab=all&type=change&priority=P1')
+      await priorityMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(out.container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+
+  it.each(['', '&show=mine'])(
+    'AC-006-130 signed in, an empty filtered view says no tickets match these filters (%s)',
+    async (show) => {
+      total = 0
+      const { unmount } = renderAt(`/tickets?type=change${show}`)
+      expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
+      expect(screen.getByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+      expect(screen.queryByText(/match “/)).not.toBeInTheDocument()
+      unmount()
+      renderAt(`/tickets?priority=P4${show}`)
+      expect(await screen.findByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+    },
+  )
+
+  it('AC-006-130 with q the existing line wins', async () => {
+    total = 0
+    renderAt('/tickets?type=change&priority=P1&q=coffee')
+    expect(await screen.findByText('Nothing in this tab matches “coffee”.')).toBeInTheDocument()
+    expect(screen.queryByText('No tickets in this tab match these filters.')).not.toBeInTheDocument()
+  })
+
+  it('AC-006-130 signed out, an empty filtered view says no matching public tickets', async () => {
+    me = null
+    total = 0
+    const { container } = renderAt('/tickets?tab=all&type=incident&q=coffee')
+    expect(await screen.findByText('No matching public tickets.')).toBeInTheDocument()
+    expect(screen.getByText('No public tickets in this tab match these filters.')).toBeInTheDocument()
+    expect(screen.queryByText('No public tickets yet.')).not.toBeInTheDocument()
+    expect(screen.getByTestId('queue-empty-mascot')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Submit a Ticket' })).toHaveAttribute('href', '/tickets/new')
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  const AGENT = { name: 'Andy Agent', email: 'agent@hhd.local', roles: ['employee'] }
+  const assigneeMenu = () => screen.findByRole('combobox', { name: 'Assignee' })
+  const menuNames = () =>
+    within(screen.getByTestId('queue-menus'))
+      .getAllByRole('combobox')
+      .map((c) => document.querySelector(`label[for="${c.id}"]`)?.textContent)
+
+  it('AC-006-139 Agents see the Assignee menu after Show', async () => {
+    me = AGENT
+    renderAt('/tickets?tab=all')
+    await screen.findByRole('table')
+    const menu = await assigneeMenu()
+    expect(menuNames()).toEqual(['Show', 'Assignee', 'Type', 'Priority', 'Sort'])
+    expect(within(menu).getAllByRole('option').map((o) => [o.getAttribute('value'), o.textContent])).toEqual([
+      ['', 'Anyone'],
+      ['me', 'Assigned to me'],
+      ['none', 'Unassigned'],
+    ])
+    expect(menu).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it.each([['user'], ['moderator'], ['admin'], [null]])('AC-006-139 others see no menu and send no assignee (%s)', async (role) => {
+    me = role ? { ...ME, roles: [role] } : null
+    renderAt('/tickets?tab=all&assignee=me')
+    await screen.findByRole('table')
+    await typeMenu()
+    expect(screen.queryByRole('combobox', { name: 'Assignee' })).toBeNull()
+    expect(listCalls().length).toBeGreaterThan(0)
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it('AC-006-139 choosing updates the URL and keeps focus', async () => {
+    const user = userEvent.setup()
+    me = AGENT
+    total = 45
+    renderAt('/tickets?tab=all&type=change&page=2')
+    await screen.findByRole('table')
+    await user.selectOptions(await assigneeMenu(), 'Assigned to me')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=me&type=change'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&type=change&assignee=me'))
+    expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveFocus()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Assignee' }), 'Unassigned')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=none&type=change'))
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&assignee=me&type=change'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Assignee' }), 'Anyone')
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&type=change'))
+  })
+
+  it('AC-006-139 links and other menus keep assignee', async () => {
+    const user = userEvent.setup()
+    me = AGENT
+    total = 45
+    renderAt('/tickets?assignee=none')
+    await screen.findByRole('table')
+    await assigneeMenu()
+    const tabs = screen.getByRole('navigation', { name: 'Ticket tabs' })
+    expect(within(tabs).getByRole('link', { name: /Resolved/ })).toHaveAttribute('href', '/tickets?tab=resolved&assignee=none')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'P1 · Critical')
+    await waitFor(() => expect(location).toBe('/tickets?assignee=none&priority=P1'))
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('assignee')).toBe('none'))
+  })
+
+  it('AC-006-139 unknown values are Anyone', async () => {
+    me = AGENT
+    renderAt('/tickets?tab=all&assignee=agent-2')
+    await screen.findByRole('table')
+    expect(await assigneeMenu()).toHaveValue('')
+    expect(listCalls().every((u) => !u.searchParams.has('assignee'))).toBe(true)
+  })
+
+  it('AC-006-139 empty filtered list line', async () => {
+    me = AGENT
+    total = 0
+    renderAt('/tickets?tab=all&assignee=me')
+    expect(await screen.findByText('No tickets in this tab match these filters.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-139 has no axe violations with every menu shown (desktop %s, %s)', async (wide, theme) => {
+    me = AGENT
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container } = renderAt('/tickets?tab=all&assignee=me&type=change&priority=P1')
+      await assigneeMenu()
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      expect(await axe(container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+})
+
+describe('Ticket Queue: the assignee (SPEC-006, CHG-059)', () => {
+  const readings: Pick<QueueItem, 'assignee' | 'assigneeName'>[] = [
+    { assignee: 'you', assigneeName: 'Andy Agent' },
+    { assignee: 'agent', assigneeName: 'Olga Other' },
+    { assignee: 'agent', assigneeName: null },
+    { assignee: null, assigneeName: null },
+  ]
+  const withReadings = () => {
+    total = readings.length
+    patch = (t, i) => ({ ...t, ...readings[i] })
+  }
+  const rows = async () => {
+    const table = await screen.findByRole('table')
+    return within(table).getAllByRole('row').slice(1)
+  }
+  const cards = async () => within(await screen.findByRole('list', { name: 'Tickets' })).getAllByRole('listitem')
+  const assigneeCell = (row: HTMLElement) => within(row).getAllByRole('cell')[5]
+  const assigneeLine = (card: HTMLElement) => within(card).getByText('Assignee:').parentElement as HTMLElement
+
+  it('AC-006-142 desktop has an Assignee column after State', async () => {
+    withReadings()
+    renderAt('/tickets')
+    const table = await screen.findByRole('table')
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers.indexOf('Assignee')).toBe(headers.indexOf('State') + 1)
+    expect(headers.indexOf('Created')).toBe(headers.indexOf('Assignee') + 1)
+    expect(within(table).getByRole('columnheader', { name: 'Assignee' })).toHaveAttribute('scope', 'col')
+  })
+
+  it.each([true, false])('AC-006-142 each reading: You, a name, An Agent, Unassigned (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    renderAt('/tickets')
+    const texts = wide
+      ? (await rows()).map((r) => assigneeCell(r).textContent)
+      : (await cards()).map((c) => assigneeLine(c).textContent)
+    const want = ['You', 'Olga Other', 'An Agent', 'Unassigned']
+    expect(texts).toEqual(wide ? want : want.map((w) => `Assignee: ${w}`))
+  })
+
+  it('AC-006-142 You is medium weight and Unassigned is muted', async () => {
+    withReadings()
+    renderAt('/tickets')
+    const cells = (await rows()).map(assigneeCell)
+    expect(within(cells[0]).getByText('You')).toHaveClass('text-label')
+    for (const [i, text] of [[1, 'Olga Other'], [2, 'An Agent']] as const) {
+      const el = within(cells[i]).getByText(text)
+      expect(el).toHaveClass('text-small')
+      expect(el).not.toHaveClass('text-muted-foreground')
+    }
+    const un = within(cells[3]).getByText('Unassigned')
+    expect(un).toHaveClass('text-small')
+    expect(un).toHaveClass('text-muted-foreground')
+  })
+
+  it('AC-006-142 cards show Assignee between the state and the time', async () => {
+    desktop = false
+    withReadings()
+    renderAt('/tickets')
+    const card = (await cards())[0]
+    expect(card.textContent).toMatch(/Awaiting Human Feelings.*Assignee: You.*2026-12-01 09:14 UTC/)
+    const line = assigneeLine(card)
+    expect(line).toHaveClass('text-caption')
+    expect(within(line).getByText('Assignee:')).toHaveClass('text-muted-foreground')
+    expect(within(line).getByText('You')).toHaveClass('text-label')
+    expect(within(assigneeLine((await cards())[3])).getByText('Unassigned')).toHaveClass('text-muted-foreground')
+  })
+
+  it.each([true, false])('AC-006-142 a missing field reads Unassigned (desktop %s)', async (wide) => {
+    desktop = wide
+    renderAt('/tickets')
+    if (wide) {
+      for (const r of await rows()) expect(assigneeCell(r)).toHaveTextContent('Unassigned')
+    } else {
+      for (const c of await cards()) expect(assigneeLine(c)).toHaveTextContent('Assignee: Unassigned')
+    }
+  })
+
+  it.each([true, false])('AC-006-142 a name with markup renders as text (desktop %s)', async (wide) => {
+    desktop = wide
+    total = 1
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: '<img src=x onerror=alert(1)>Admin' })
+    const { container } = renderAt('/tickets')
+    expect(await screen.findByText('<img src=x onerror=alert(1)>Admin')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it.each([true, false])('AC-006-142 a long name wraps (desktop %s)', async (wide) => {
+    desktop = wide
+    total = 1
+    const long = 'Bartholomew'.repeat(12)
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: long })
+    renderAt('/tickets')
+    const el = await screen.findByText(long)
+    expect(el).toHaveClass('break-words')
+    expect(el.textContent).toBe(long)
+    expect(el.closest('td') ?? el).not.toHaveClass('whitespace-nowrap')
+  })
+
+  it.each([true, false])('AC-006-142 the assignee is text, not a link or control (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    renderAt('/tickets')
+    const places = wide ? (await rows()).map(assigneeCell) : (await cards()).map(assigneeLine)
+    for (const p of places) {
+      expect(within(p).queryByRole('link')).toBeNull()
+      expect(within(p).queryByRole('button')).toBeNull()
+    }
+  })
+
+  it('AC-006-142 no horizontal scroll at 390 px', async () => {
+    desktop = false
+    total = 1
+    patch = (t) => ({ ...t, assignee: 'agent', assigneeName: 'Bartholomew'.repeat(12) })
+    renderAt('/tickets')
+    const line = assigneeLine((await cards())[0])
+    // The card's last line wraps, and the name may break anywhere, so nothing forces the card wider than 390 px.
+    expect(line.parentElement).toHaveClass('flex-wrap')
+    expect(line).toHaveClass('min-w-0')
+    expect(within(line).getByText('Bartholomew'.repeat(12))).toHaveClass('break-words')
+  })
+
+  it.each([true, false])('AC-006-142 has no axe violations, in both themes (desktop %s)', async (wide) => {
+    desktop = wide
+    withReadings()
+    const { container } = renderAt('/tickets')
+    await screen.findAllByText('You')
     expect((await axe(container)).violations).toEqual([])
     document.documentElement.classList.add('dark')
     expect((await axe(container)).violations).toEqual([])
