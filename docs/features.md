@@ -81,7 +81,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
 | [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Specced |
-| [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
+| [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -182,6 +182,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 - **Frontend:** `/tickets/new` route, `pages/NewTicketPage.tsx` (`TicketFormView`, `Field`, `LevelSelect`); `/tickets/:number` route, `pages/TicketPage.tsx` (`TicketView`, `NotFound`, `ErrorState`); `lib/tickets-api.ts` (`validateTicket`, `priorityFor`, `createTicket`, `fetchTicket`, `MESSAGES`), `lib/use-me.ts`
 - **Data:** `apps/api/migrations/20261202000001_tickets.sql`: `ticket`, `ticket_number_seq`, `ticket_author_created_idx`
 - **Tests:** `tickets/tests.rs` (`ac_006_1` to `ac_006_6`, `ac_006_11`), `pages/NewTicketPage.test.tsx` (AC-006-6 to AC-006-9, AC-004-5, AC-004-9). The Ticket Detail page tests are in `NewTicketPage.test.tsx`. `TicketPage.tsx` has no test file of its own. E2E: `e2e/tickets.spec.ts`, and `e2e/a11y.spec.ts` (AC-006-10).
+- **Leave warning:** since CHG-079, while the form holds text, leaving the page shows the browser's own confirmation (`useLeaveWarning`, see [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply)).
 - **Decisions:** Q21, Q43 (Users and Employees file tickets), Q90 (spicy content is held), Q113 (types), Q114 (P1 to P4), Q115 (states), Q135 (demo-functional), Q188 (every new ticket is held until the Spicy classifier exists)
 
 ## CHG-010: Ticket Queue
@@ -249,6 +250,7 @@ Shipped.
 - **Frontend:** `pages/ticket/TicketActivity.tsx` (the Activity section and the reply form), rendered by `pages/TicketPage.tsx`
 - **Data:** `apps/api/migrations/20261204000001_ticket_replies.sql`: `ticket_reply`
 - **Tests:** `tickets/tests.rs` (`ac_006_20` to `ac_006_24`), `pages/ticket/TicketActivity.test.tsx` (AC-006-25 to AC-006-28). E2E: `e2e/ticket-replies.spec.ts` (AC-006-29).
+- **Leave warning:** since CHG-079, while the reply or note field holds text, leaving the page shows the browser's own confirmation (`useLeaveWarning`, see [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply)).
 - **Decisions:** Q135 (replies are real), Q188, Q202 (this feature next), Q203 (replies are held with the ticket's audience), Q204 (who can reply), Q205 (limits), Q206 (Activity layout and order), Q207 (API shape)
 
 ## CHG-016: Not Found page and nav
@@ -315,6 +317,7 @@ Shipped.
 - **Frontend:** `/kb/new`, `/kb/:number/edit` (`pages/KbEditorPage.tsx`: `EditorForm`, `PublishingPanel`, `RevisionHistory`, `Preview`) and `/kb/:number/revisions/:rev` (`pages/KbRevisionPage.tsx`), `lib/kb-editor-api.ts`, the shared `components/app/ArticleBody.tsx`, "Edit Article" in `KbArticlePage.tsx`, "New Article" in `KnowledgeBasePage.tsx`, and the KB edit card in `ModerationPage.tsx`
 - **Data:** `apps/api/migrations/20261207000001_kb_revisions.sql`: `kb_revision`, `kb_article.live_revision_id` and `created_by_subject`, revision 1 for every seed article, the id sequence moved past the seed, and `kb_revision_id` on `moderation_verdict` and `moderation_decision`
 - **Tests:** `kb/editor/tests/mod.rs` (`ac_001_39` to `ac_001_48`), `moderation/tests.rs` (`ac_009_21` to `ac_009_23`), `KbEditorPage.test.tsx` (also covers the revision page), `KbArticlePage.test.tsx`, `KnowledgeBasePage.test.tsx`, `lib/kb-editor-api.test.ts` (AC-001-44, AC-001-49 to AC-001-56), `ModerationPage.test.tsx` (AC-009-24). E2E: `e2e/kb-editor.spec.ts` (AC-001-57), and `e2e/a11y.spec.ts` (AC-001-58).
+- **Leave warning:** since CHG-079, the unsaved-changes confirmation (AC-001-51) comes from the shared `lib/use-leave-warning.ts`; behavior unchanged.
 - **Decisions:** Q141, Q150, Q183, Q229, Q231, Q245 (this feature next), Q246 (who edits), Q247 (every KB edit needs another Moderator), Q248 (fields and format), Q249 (drafts and revisions), Q250 (numbers, no slugs), Q251 (optimistic locking), Q252 (history), Q253 (seed articles), Q254 (the page versus Penpot), Q255 (KB edits in the Spicy box)
 
 ## CHG-022: Public tickets
@@ -1006,14 +1009,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-079: A warning before leaving with an unsent ticket or reply
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-076 build (PR #268) or the CHG-078 build (PR #269).
+Shipped. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
 
-- **Spec:** SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103
-- **Change:** `changes/CHG-079-unsent-text-warning/`
+- **Spec:** SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 (SPEC-001's AC-001-51 notes the shared hook)
+- **Change:** `changes/archive/CHG-079-unsent-text-warning/`
 - **API:** none
-- **Frontend (planned):** `apps/web/src/lib/use-leave-warning.ts` (`useLeaveWarning(active)`: a `beforeunload` listener only while `active`), `apps/web/src/pages/NewTicketPage.tsx` (while a text field holds text and the form is shown), `apps/web/src/pages/ticket/TicketActivity.tsx` (while the reply or note field holds text), `apps/web/src/pages/KbEditorPage.tsx` (its existing confirmation moves onto the hook, unchanged)
+- **Frontend:** `apps/web/src/lib/use-leave-warning.ts` (`useLeaveWarning(active)`: a `beforeunload` listener that calls `preventDefault()` and sets `returnValue = ''`, registered only while `active`), `apps/web/src/pages/NewTicketPage.tsx` (`TicketFormView`: `hasText` over Name, Role, Tenure, Summary and Description, and `useLeaveWarning(hasText && fixed === null)`), `apps/web/src/pages/ticket/TicketActivity.tsx` (`ReplyForm`: `useLeaveWarning(text.trim() !== '')`), `apps/web/src/pages/KbEditorPage.tsx` (its `beforeunload` effect is now `useLeaveWarning(dirty)`)
 - **Data:** none
-- **Tests (planned):** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
+- **Tests:** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
 - **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
 
 ## How to keep this current
