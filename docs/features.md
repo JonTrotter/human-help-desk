@@ -78,6 +78,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Shipped |
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry goes from 618.5 kB to about 433 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Specced |
+| [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -961,6 +962,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/lib/lazy-page.test.tsx` (AC-002-64, AC-002-66), `components/app/PageLoading.test.tsx` (AC-002-65), `test/code-splitting.test.tsx` (AC-002-64 to AC-002-66), `test/chunk-budget.test.ts` (AC-002-67); `test/setup.ts` preloads every page for the existing tests; E2E: `apps/web/e2e/code-splitting.spec.ts` (AC-002-68, with axe in both themes)
 - **Decisions:** Q108, Q451, Q579 to Q582, Q596, Q598, Q661 (this change next), Q662 (which code loads when), Q663 (waiting for a page's code, and when it fails), Q664 (the size limit, the trust boundary and the Privacy Policy), Q665 (how it's tested), Q666 (what's left out)
+
+## CHG-076: How long browsers keep the app's files
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one web test: no route, request, response body, migration, new stored value or Privacy Policy change. **Its build waits for the CHG-075 build (issue #258) to merge**, because both edit SPEC-002 and this one's test reads `vite.config.ts`. It shares no file with the CHG-074 build (PR #256).
+
+- **Spec:** SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45
+- **Change:** `changes/CHG-076-static-file-caching/`
+- **API (planned):** `apps/api/src/spa.rs` (`cache_control(path, status)` and a layer around the static service: `public, max-age=31536000, immutable` for `/assets/` files, `no-cache` for `index.html` and every other file, on `200`, `206` and `304` only; the `index` fallback sets its own `no-cache`). No route changes.
+- **Frontend:** none. A new test keeps unhashed files out of `dist/assets/`.
+- **Data:** none
+- **Tests (planned):** `apps/api/src/spa.rs` and `apps/api/src/main.rs` (AC-002-69); `apps/web/src/test/static-files.test.ts` (AC-002-70); E2E: `apps/web/e2e/static-caching.spec.ts` (AC-002-71, desktop project only, no axe: no page changes)
+- **Decisions:** Q287, Q587, Q588, Q596, Q598, Q662, Q663, Q666, Q667 (this change next), Q668 (what each static answer says about caching), Q669 (where it's set, the trust boundary and the Privacy Policy), Q670 (how it's tested), Q671 (what's left out)
 
 ## How to keep this current
 
