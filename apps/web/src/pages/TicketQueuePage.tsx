@@ -412,6 +412,21 @@ export function TicketQueuePage() {
     setParams(new URLSearchParams(queueHref({ ...wanted.current, tab, page: 1 }).split('?')[1] ?? ''), options)
   }
 
+  // A filter the page reads and uses (AC-006-144): ignored values were already dropped by `readParams` and the
+  // Agent check, so the button can't appear for one the page ignored. Sort and the tab hide nothing.
+  const filtersApplied = q !== '' || show !== 'all' || !!type || !!priority || !!assignee
+  const firstMenu = useRef<HTMLSelectElement>(null)
+
+  /**
+   * Clears the filter text, Show, Assignee, Type and Priority in one new history entry and one list load, keeping the
+   * tab and Sort (AC-006-144, AC-006-145). The button goes away, so focus moves to the first menu in the row.
+   */
+  function clearFilters() {
+    setInput('')
+    update({ q: '', show: 'all', assignee: undefined, type: undefined, priority: undefined })
+    firstMenu.current?.focus()
+  }
+
   function setFilter(next: string, options?: { replace?: boolean }) {
     update({ q: next }, options)
   }
@@ -493,6 +508,7 @@ export function TicketQueuePage() {
                 Show
               </label>
               <select
+                ref={firstMenu}
                 id={showId}
                 value={show}
                 onChange={(e) => update({ show: e.target.value as QueueShow })}
@@ -533,6 +549,7 @@ export function TicketQueuePage() {
               Type
             </label>
             <select
+              ref={me ? undefined : firstMenu}
               id={typeId}
               value={type ?? ''}
               onChange={(e) => update({ type: QUEUE_TYPES.find((t) => t.value === e.target.value)?.value })}
@@ -582,6 +599,12 @@ export function TicketQueuePage() {
               ))}
             </select>
           </div>
+          {filtersApplied && (
+            // Last in the row, after Sort (AC-006-144). `type="button"`: it must not submit the search form.
+            <Button type="button" variant="ghost" onClick={clearFilters} className="self-start sm:self-auto">
+              Clear filters
+            </Button>
+          )}
         </div>
         <div className="flex gap-2">
           <label htmlFor={filterId} className="sr-only">
@@ -637,6 +660,12 @@ export function TicketQueuePage() {
                 </p>
               </>
             )}
+            {filtersApplied && (
+              // A next action for an over-filtered view (AC-006-145).
+              <Button type="button" variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
             <Button asChild variant="secondary">
               <Link to="/tickets/new">Submit a Ticket</Link>
             </Button>
@@ -653,6 +682,12 @@ export function TicketQueuePage() {
                     ? `No tickets in this tab match “${QUEUE_SHOWS.find((s) => s.value === show)?.label}”.`
                     : 'Your humans are behaving. Suspicious, but noted.'}
             </p>
+            {filtersApplied && (
+              // A next action for an over-filtered view (AC-006-145).
+              <Button type="button" variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
             <Button asChild variant="secondary">
               <Link to="/tickets/new">Submit a Ticket</Link>
             </Button>
