@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchChat, readChatStream, type ChatEvent } from '@/lib/chat-api'
+import { chatLength, fetchChat, readChatStream, type ChatEvent } from '@/lib/chat-api'
 
 const ARTICLE = { number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 's', views: 3 }
 
@@ -58,5 +58,19 @@ describe('fetchChat', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })))
     const got = await fetchChat()
     expect(got.conversation?.articles).toEqual([ARTICLE])
+  })
+})
+
+describe('chatLength', () => {
+  it('AC-010-61 chatLength counts code points of the trimmed text', () => {
+    expect(chatLength('')).toBe(0)
+    expect(chatLength('   \n\t  ')).toBe(0)
+    expect(chatLength(' \t\nhi there\r\n ')).toBe(8)
+    expect(chatLength('🙂')).toBe(1)
+    expect(chatLength('𝒜')).toBe(1)
+    // "e" plus a combining acute accent: two code points.
+    expect(chatLength('e\u0301')).toBe(2)
+    expect(chatLength('🙂'.repeat(1000))).toBe(1000)
+    expect(chatLength('x'.repeat(995) + '🙂'.repeat(5))).toBe(1000)
   })
 })

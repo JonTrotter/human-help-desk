@@ -3,7 +3,7 @@ id: SPEC-010
 title: Chat
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605, Q613, Q614, Q622-Q627, Q643-Q648]
+decisions: [Q22, Q44, Q48, Q49, Q50, Q97, Q109, Q117, Q119, Q156, Q157, Q186, Q218, Q225, Q233-Q244, Q293, Q333-Q343, Q406-Q416, Q145, Q447-Q452, Q601-Q605, Q613, Q614, Q622-Q627, Q643-Q648, Q709-Q713]
 ---
 
 # SPEC-010: Chat ("Ask an Agent")
@@ -163,9 +163,9 @@ Living spec. Created by CHG-020 (`changes/archive/CHG-020-llm-chat/`).
   - `stopped` messages end with the caption "Stopped.", and `failed` ones with "Reply interrupted." and a "Retry" button on the latest one (it sends the same user text again as a new message)
 
   Message bodies render as React text only, with line breaks kept, never as HTML or Markdown and never auto-linked.
-  The composer is a `textarea` with the visible label "Message" and the helper "Only you can see this chat. It's deleted 30 days after your last message.", then "Send" (Primary). Enter sends and Shift+Enter adds a line. "Clear chat" (Ghost) sits in the header when there are messages.
+  The composer is a `textarea` with the visible label "Message", the count (AC-010-61, added by CHG-084) and the helper "Only you can see this chat. It's deleted 30 days after your last message.", then "Send" (Primary). Enter sends and Shift+Enter adds a line. "Clear chat" (Ghost) sits in the header when there are messages.
 - **AC-010-21**: When the bot sends a message, the panel shall:
-  - check it on the client first: empty gives "Type a message first."; over 1,000 characters gives "Keep messages to 1,000 characters or fewer." Both show inline under the field, tied with `aria-describedby` and `aria-invalid`, with focus on the field, and send nothing.
+  - check it on the client first: empty gives "Type a message first."; over 1,000 characters as `chatLength` counts them (AC-010-61, modified by CHG-084) gives "Keep messages to 1,000 characters or fewer." Both show inline under the field, tied with `aria-describedby` and `aria-invalid`, with focus on the field, and send nothing.
   - on `start`: add the user message, clear the field, and add the agent message with "Agent is typing…" until the first delta. "Send" becomes "Stop" (Secondary) while the reply streams.
   - on each `delta`: append the text. The transcript keeps the newest message in view while the reader is at the bottom, and doesn't move if they've scrolled up.
   - on `end`: show the final body and status, and announce "Tessellate replied: …" with the full text (or the refusal caption) once in a polite, visually hidden live region. Tokens are never announced one by one (design-spec §8).
@@ -772,3 +772,57 @@ sequenceDiagram
 ### Implementation (CHG-073)
 
 `apps/web/src/lib/kb-feedback.ts`: `recordFixedIt`. `apps/web/src/components/app/ChatPanel.tsx`: `KbCard` (the buttons, `recording`, `failed`, `fixed` and the focused confirmation, all in the card's own state so they go with the card). `apps/web/src/lib/chat-api.ts`: `CHAT_MESSAGES.fixedIt`, `recording`, `fixedFailed`, `counted`. `apps/web/src/lib/legal-content.ts`: the Privacy Policy bullet. Tests: `kb-feedback.test.ts`, `ChatPanel.test.tsx` ("ChatPanel This fixed it (CHG-073)"), `legal-content.test.ts`, `apps/web/e2e/chat-kb-fixed-it.spec.ts`.
+
+## The message count (CHG-084)
+
+Added by CHG-084 (`changes/archive/CHG-084-chat-character-count/`). Web only: no route, request, parameter, field, migration or stored value. The count is worked out in the browser from the text already in the field, and the API's own limit (AC-010-8) stays the authority.
+
+**The count (Q710, Q711)**
+- **AC-010-61**: Whenever the panel shows the composer (AC-010-20), it shall show how long the message is:
+  - **Counting:** `chatLength(text)` in `lib/chat-api.ts` is the number of Unicode code points in the trimmed text (`Array.from(text.trim()).length`), the API's rule (AC-010-8, Unicode scalars of the trimmed body). The count and the client check (AC-010-21) both use it, so an emoji counts as 1 and leading and trailing spaces and line breaks count as 0.
+  - **The line:** under the field, after the inline error when one shows and before the helper, a paragraph (`text-caption text-muted-foreground`) reads "<n> of 1,000 characters", <n> formatted `en-US` ("0", "642", "1,000"), updated on every change to the field, including a paste or a send clearing it on `start`. Its `id` joins the field's `aria-describedby`, after the error's and before the helper's. It isn't a live region, and it isn't rendered where the composer isn't (signed out, no permission, Unavailable).
+  - **Over the limit** (<n> over 1,000): the line reads "<n> of 1,000 characters, <n − 1,000> too many" (for example "1,024 of 1,000 characters, 24 too many") in `text-destructive`, so the words carry it, not only the color. Typing and pasting are never blocked or cut (no `maxLength`), and the field isn't marked `aria-invalid` until a Send attempt, as before. When <n> goes from 1,000 or fewer to over 1,000, the panel's existing polite live region (AC-010-21) says "Over the 1,000-character limit." once; it says nothing on each keystroke, nothing while the count stays over, and nothing when it comes back under, but coming back under empties the region if it still holds that line, so a second crossing is heard again.
+
+  The panel stays keyboard operable with nothing new to focus, has no horizontal scroll at 390 px, and is axe-clean in both themes at both widths with the count under and over the limit.
+
+**The suite (Q712)**
+- **AC-010-62** (E2E): The Playwright suite (`e2e/chat-character-count.spec.ts`), in the `mobile` and `desktop` projects, with a fresh account created for the test (`createFreshAccount`, choosing User at first sign-in), sending no chat message, shall:
+  - open the panel and see "0 of 1,000 characters" under the field; fill the field with 995 `x` characters and 5 emoji (`🙂`) and see "1,000 of 1,000 characters"
+  - type one more character and see "1,001 of 1,000 characters, 1 too many" and the live region "Over the 1,000-character limit."; at 390 px, see no horizontal scroll; run axe (WCAG 2.2 AA tags) on the open panel in light and dark
+  - press Send and see "Keep messages to 1,000 characters or fewer." with no `POST /api/chat/messages` sent; delete one character and see "1,000 of 1,000 characters" in the muted style
+
+**Modified**
+- **AC-010-20** (modified): "The composer is a `textarea` with the visible label "Message" and the helper …" becomes "… the visible label "Message", the count (AC-010-61) and the helper …". The rest is unchanged.
+- **AC-010-21** (modified): "over 1,000 characters gives …" becomes "over 1,000 characters as `chatLength` counts them (AC-010-61) gives …". The rest is unchanged.
+
+### Design notes (CHG-084)
+- **Always shown, and the same as Agent access (Q710).** The line shows from "0 of 1,000 characters", so the limit is known before it matters. "<n> of <max> characters" in the caption style matches Agent access's reason form (AC-003-60).
+- **Over the limit says by how much (Q710),** in the inline error's destructive color, with the words carrying the meaning.
+- **Not blocking (Q710).** `maxLength` would cut a pasted log silently at 1,000 UTF-16 units and count emoji as 2.
+- **Heard once, not per keystroke (Q710).** The count is in `aria-describedby`, heard with the field on focus. Crossing the limit is the state change, announced once through the panel's one live region. Coming back under empties the region if it still holds the line, because a live region given the same text again isn't re-read.
+- **One count for the panel and the API (Q711).** JavaScript's `trim()` also strips U+FEFF, which Rust's `trim()` keeps, so a message with a leading byte-order mark could count one less in the panel than in the API; the API's `400` still answers that case (AC-010-8). Accepted.
+
+### Security (CHG-084)
+`trust-boundary: true` (SPEC-010's). No route, request, field or stored value is added.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | A client skips or changes the count and sends a longer message | The count is only a guide; the API's own check (AC-010-8: over 1,000 Unicode scalars is `400`) is unchanged and still decides | The existing `ac_010_8` API tests, unchanged |
+| Information disclosure | The count sends or keeps something about the message | It's computed on render from the field's text; nothing is sent, and nothing is written to `localStorage`, `sessionStorage`, cookies or the URL | `ChatPanel.test.tsx`: `AC-010-61 counting sends and stores nothing` |
+| Spoofing, Repudiation, Denial of service, Elevation of privilege | None: no request, account or role is involved | No change | None needed |
+
+### Test map (CHG-084)
+
+| AC | Tests |
+|---|---|
+| AC-010-61 | `chat-api.test.ts`: `AC-010-61 chatLength counts code points of the trimmed text`; `ChatPanel.test.tsx`: `AC-010-61 shows the count from 0 and follows the field`, `AC-010-61 the count describes the field`, `AC-010-61 over the limit says by how much`, `AC-010-61 announces crossing the limit once, and again after coming back under`, `AC-010-61 emoji count once and send`, `AC-010-61 no count without the composer`, `AC-010-61 counting sends and stores nothing`, `AC-010-61 has no axe violations in the %s theme under and over the limit` (light and dark, at 390 and 1440 px); `e2e/chat-character-count.spec.ts` |
+| AC-010-62 | `e2e/chat-character-count.spec.ts`: `AC-010-62 the count follows the message and the limit`, at both viewports |
+| AC-010-20, AC-010-21 (modified) | the AC-010-61 tests; the existing `AC-010-20` and `AC-010-21` tests, unchanged and passing |
+
+No existing test needed rework.
+
+### Implementation (CHG-084)
+`apps/web/src/lib/chat-api.ts`: `chatLength`, `chatCountText` and `CHAT_MESSAGES.overLimit`. `apps/web/src/components/app/ChatPanel.tsx`: `over` derived from `text`, the `wasOver` ref and its effect, the count paragraph, `aria-describedby`, and the Send check through `chatLength`. The count's class is a plain template string rather than `cn`, because `tailwind-merge` treats `text-caption` and a `text-*` color as one group and drops the type style.
+
+### Left out (Q713)
+A count on Submit a Ticket, the reply and internal-note forms, the appeal form, the moderation edit form or the KB editor; blocking or cutting text at the limit; a "characters left" wording, a progress ring or a warning before the limit; counting words or tokens, or an estimate of cost; announcing the count while typing, or coming back under the limit; trimming or splitting the message; any change to the API's limit, its counting or its errors.

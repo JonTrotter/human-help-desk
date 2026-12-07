@@ -48,12 +48,13 @@ function useIsDesktop() {
   const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   const [desktop, setDesktop] = useState(() => (supported ? window.matchMedia(DESKTOP).matches : true))
   useEffect(() => {
-    if (!supported) return
+    // Check again here: the effect can run after the render that saw `matchMedia`, and it may be gone by then.
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const media = window.matchMedia(DESKTOP)
     const onChange = () => setDesktop(media.matches)
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)
-  }, [supported])
+  }, [])
   return desktop
 }
 

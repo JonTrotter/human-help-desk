@@ -19,6 +19,7 @@ import {
 } from '@/lib/tickets-api'
 import { CHAT_DRAFT_NOTE, readChatDraft } from '@/lib/chat-to-ticket'
 import { useMe } from '@/lib/use-me'
+import { useLeaveWarning } from '@/lib/use-leave-warning'
 import { SuggestedFixes } from '@/pages/ticket/SuggestedFixes'
 import { KbMatches } from '@/pages/ticket/KbMatches'
 import type { KbArticle } from '@/lib/kb-api'
@@ -114,6 +115,11 @@ function TicketFormView() {
   const [fixed, setFixed] = useState<{ article: KbArticle; voted: boolean } | null>(null)
   const [refocusSummary, setRefocusSummary] = useState(0)
   const priority = priorityFor(form.impact, form.urgency)
+
+  // AC-006-147 (CHG-079): while the shown form holds any text, leaving the page asks the browser to confirm. The
+  // type, Impact and Urgency are choices, not text; "No ticket needed" turns it off until "File a ticket anyway".
+  const hasText = [form.name, form.role, form.tenureYears, form.summary, form.description].some((v) => v.trim() !== '')
+  useLeaveWarning(hasText && fixed === null)
 
   const set = <K extends keyof TicketForm>(key: K, value: TicketForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 

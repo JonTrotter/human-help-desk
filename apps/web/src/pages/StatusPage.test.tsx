@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppRoutes } from '@/App'
+import { REFRESH_MS } from '@/pages/StatusPage'
 import type { StatusResponse, StatusService } from '@/lib/status-api'
 
 const days = (percent: number | null) =>
@@ -80,7 +81,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+  setVisibility('visible')
+  setOnline(true)
 })
 
 function renderStatus() {
@@ -173,5 +177,241 @@ describe('Status page (/status)', () => {
     await banner()
     expect(screen.getAllByRole('link', { name: /Status/ }).some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
     expect(await axe(container)).toHaveNoViolations()
+  })
+})
+
+// CHG-083: the page refreshes itself (AC-005-9).
+
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+function setOnline(online: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
+  window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+}
+
+const CAPTION = 'Updates every minute while this page is open.'
+const FAILED = 'Couldn’t refresh the status.'
+const statusCalls = () => (fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.filter(([u]) => u === '/api/status')
+const live = () => screen.getByTestId('status-live')
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+/** Renders the page with fake timers and waits for the first load. */
+async function renderLoaded() {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-01T12:00:00Z') })
+  const view = renderStatus()
+  await banner()
+  return view
+}
+
+describe('Status page refresh (AC-005-9)', () => {
+  it('AC-005-9 refreshes every 60 s while visible', async () => {
+    await renderLoaded()
+    expect(screen.getByText(CAPTION)).toHaveClass('text-small', 'text-muted-foreground')
+    expect(statusCalls()).toHaveLength(1)
+    await tick(REFRESH_MS - 1000)
+    expect(statusCalls()).toHaveLength(1)
+    await tick(1000)
+    expect(statusCalls()).toHaveLength(2)
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(3)
+    // The same credential-free GET as the first load.
+    expect(statusCalls()[2][1]).toMatchObject({ cache: 'no-store' })
+    expect(statusCalls()[2][1]).not.toHaveProperty('credentials', 'include')
+  })
+
+  it('AC-005-9 a refresh updates the page in place', async () => {
+    await renderLoaded()
+    const h1 = screen.getByRole('heading', { level: 1, name: 'System Status' })
+    h1.setAttribute('tabindex', '-1')
+    h1.focus()
+    let busy = false
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('[aria-busy="true"]') || screen.queryAllByTestId('status-skeleton-row').length) busy = true
+    })
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true })
+    respond = () => json(DOWN)
+    await tick(REFRESH_MS)
+    await waitFor(() => expect(screen.getByTestId('status-banner')).toHaveTextContent('Major outage in progress'))
+    seen.disconnect()
+    expect(busy).toBe(false)
+    expect(screen.getAllByTestId('status-row')[0]).toHaveTextContent('Outage')
+    expect(screen.getByRole('region', { name: 'Active incidents' })).toHaveTextContent('Core Consciousness is unresponsive')
+    expect(screen.getByRole('region', { name: 'Past incidents' })).toHaveTextContent('No incidents in the last 30 days.')
+    expect(document.activeElement).toBe(h1)
+    respond = () => json(EMPTY)
+    await tick(REFRESH_MS)
+    await screen.findByText('No checks have run yet.')
+  })
+
+  it('AC-005-9 announces a change of the overall state only', async () => {
+    await renderLoaded()
+    expect(live()).toHaveAttribute('role', 'status')
+    expect(live()).toHaveClass('sr-only')
+    expect(live()).toHaveTextContent('')
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(2)
+    expect(live()).toHaveTextContent('')
+    respond = () => json(DOWN)
+    await tick(REFRESH_MS)
+    await waitFor(() => expect(live()).toHaveTextContent('Status changed: Major outage in progress.'))
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(4)
+    expect(live()).toHaveTextContent('')
+  })
+
+  it('AC-005-9 a failed refresh keeps the status and shows when it’s from', async () => {
+    await renderLoaded()
+    respond = () => json({ error: 'x' }, 503)
+    await tick(REFRESH_MS)
+    const note = await screen.findByText(/^Couldn’t refresh\. Showing the status from/)
+    expect(note).toHaveTextContent('Couldn’t refresh. Showing the status from Dec 1, 2026, 12:00 UTC. Trying again every minute.')
+    expect(note).toHaveClass('text-small', 'text-muted-foreground')
+    expect(note.querySelector('time')).toHaveAttribute('dateTime', expect.stringMatching(/^2026-12-01T12:00:/))
+    expect(screen.queryByText(CAPTION)).not.toBeInTheDocument()
+    expect(screen.getByTestId('status-banner')).toHaveTextContent('All systems operational')
+    expect(screen.getAllByTestId('status-row')).toHaveLength(4)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    respond = () => Promise.reject(new TypeError('network'))
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(3)
+    expect(screen.getByText(/^Couldn’t refresh\./)).toHaveTextContent('from Dec 1, 2026, 12:00 UTC')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByTestId('status-banner')).toHaveTextContent('All systems operational')
+  })
+
+  it('AC-005-9 announces the first failure in a run only', async () => {
+    await renderLoaded()
+    respond = () => json({ error: 'x' }, 503)
+    await tick(REFRESH_MS)
+    await waitFor(() => expect(live()).toHaveTextContent(FAILED))
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(3)
+    expect(live()).toHaveTextContent('')
+  })
+
+  it('AC-005-9 a success after a failure brings the caption back', async () => {
+    await renderLoaded()
+    respond = () => json({ error: 'x' }, 503)
+    await tick(REFRESH_MS)
+    await screen.findByText(/^Couldn’t refresh\./)
+    respond = () => json(HEALTHY)
+    await tick(REFRESH_MS)
+    await screen.findByText(CAPTION)
+    expect(screen.queryByText(/^Couldn’t refresh\./)).not.toBeInTheDocument()
+    expect(live()).toHaveTextContent('')
+    // A later failure after the success is a new run, so it's announced again.
+    respond = () => json({ error: 'x' }, 503)
+    await tick(REFRESH_MS)
+    await waitFor(() => expect(live()).toHaveTextContent(FAILED))
+  })
+
+  it('AC-005-9 sends nothing while hidden and refreshes at once when visible', async () => {
+    await renderLoaded()
+    act(() => setVisibility('hidden'))
+    await tick(REFRESH_MS * 5)
+    expect(statusCalls()).toHaveLength(1)
+    act(() => setVisibility('visible'))
+    expect(statusCalls()).toHaveLength(2)
+    await tick(REFRESH_MS - 1000)
+    expect(statusCalls()).toHaveLength(2)
+    await tick(1000)
+    expect(statusCalls()).toHaveLength(3)
+  })
+
+  it('AC-005-9 sends nothing offline and refreshes at once online', async () => {
+    await renderLoaded()
+    act(() => setOnline(false))
+    await tick(REFRESH_MS * 3)
+    expect(statusCalls()).toHaveLength(1)
+    act(() => setOnline(true))
+    await waitFor(() => expect(statusCalls()).toHaveLength(2))
+    await tick(REFRESH_MS - 1000)
+    expect(statusCalls()).toHaveLength(2)
+    await tick(1000)
+    expect(statusCalls()).toHaveLength(3)
+  })
+
+  it('AC-005-9 one request at a time', async () => {
+    await renderLoaded()
+    let release: (r: Response) => void = () => {}
+    respond = () => new Promise<Response>((r) => (release = r))
+    await tick(REFRESH_MS)
+    const late = release
+    respond = () => json(HEALTHY)
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(3)
+    expect(statusCalls()[1][1].signal?.aborted).toBe(true)
+    expect(statusCalls()[2][1].signal?.aborted).toBe(false)
+    await act(async () => {
+      late(await json(DOWN))
+    })
+    await tick(10)
+    expect(screen.getByTestId('status-banner')).toHaveTextContent('All systems operational')
+    expect(live()).toHaveTextContent('')
+  })
+
+  it('AC-005-9 no refresh while loading or in the error state', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    respond = () => new Promise<Response>(() => {})
+    const view = renderStatus()
+    await tick(REFRESH_MS * 2)
+    expect(statusCalls()).toHaveLength(1)
+    expect(screen.queryByText(CAPTION)).not.toBeInTheDocument()
+    view.unmount()
+    respond = () => json({ error: 'x' }, 503)
+    renderStatus()
+    const alert = await screen.findByRole('alert')
+    await tick(REFRESH_MS * 2)
+    expect(statusCalls()).toHaveLength(2)
+    expect(screen.queryByText(CAPTION)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('status-live')).not.toBeInTheDocument()
+    respond = () => json(HEALTHY)
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(await banner()).toHaveTextContent('All systems operational')
+    expect(screen.getByText(CAPTION)).toBeInTheDocument()
+  })
+
+  it('AC-005-9 leaving the page stops refreshing', async () => {
+    const view = await renderLoaded()
+    respond = () => new Promise<Response>(() => {})
+    await tick(REFRESH_MS)
+    expect(statusCalls()).toHaveLength(2)
+    view.unmount()
+    expect(statusCalls()[1][1].signal?.aborted).toBe(true)
+    await tick(REFRESH_MS * 3)
+    expect(statusCalls()).toHaveLength(2)
+  })
+
+  it('AC-005-9 stores nothing in the browser', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    await renderLoaded()
+    respond = () => json({ error: 'x' }, 503)
+    await tick(REFRESH_MS)
+    await screen.findByText(/^Couldn’t refresh\./)
+    respond = () => json(DOWN)
+    await tick(REFRESH_MS)
+    await waitFor(() => expect(screen.getByTestId('status-banner')).toHaveTextContent('Major outage in progress'))
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(window.location.search).toBe('')
+  })
+
+  it.each(['light', 'dark'])('AC-005-9 has no axe violations in the %s theme with the caption and the note', async (theme) => {
+    if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
+    try {
+      const { container } = await renderLoaded()
+      expect(screen.getByText(CAPTION)).toBeInTheDocument()
+      expect(await axe(container)).toHaveNoViolations()
+      respond = () => json({ error: 'x' }, 503)
+      await tick(REFRESH_MS)
+      await screen.findByText(/^Couldn’t refresh\./)
+      expect(await axe(container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.removeAttribute('data-theme')
+    }
   })
 })

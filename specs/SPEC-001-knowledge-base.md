@@ -148,7 +148,7 @@ Living criteria are added here by change folders in `changes/`.
   - a right rail with the Publishing panel and Revision history (AC-001-53); below 1280px it stacks after the actions (design-spec §3)
 
   The form starts from the caller's draft if there is one, otherwise the live content, otherwise blank.
-- **AC-001-51**: The page shall save drafts like this:
+- **AC-001-51**: The page shall save drafts like this: *(Since CHG-079, the leave confirmation comes through the shared `useLeaveWarning` hook; behavior unchanged.)*
   - "Save Draft" sends AC-001-43's `PUT` (or AC-001-42's `POST` on `/kb/new`). After the first save of a new article, the page replaces the URL with `/kb/<number>/edit` without adding a history entry.
   - Once a draft exists, the page autosaves every 10 seconds while the form has unsaved changes, and never while a request is running. It never autosaves `/kb/new` before the first save, so typing alone never creates an article.
   - The caption under the H1 reads "Not saved yet." before the first save, then "Draft saved 2026-12-02 09:14 UTC. Autosave is on, because humans forget." (the time in Mono, inside `<time dateTime>`). It isn't a live region, so autosave never announces. "Save Draft" announces "Draft saved." in a polite live region.
