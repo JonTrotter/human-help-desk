@@ -39,7 +39,7 @@ SPEC-013 names no cloud service. "The stack" is whichever cloud's stack serves t
 - **AC-013-5**: For every probe, whether or not recording its result succeeds, the checker shall write one line `{"timestamp":…,"level":"INFO","target":"hhd_checker","fields":{"message":"probe","service":<key>,"ok":<bool>,"latency_ms":<n>}}`, with `level` `WARN` when `ok` is false. All its other lines shall use the same shape, with `level` in upper case (`INFO`, `WARN`, `ERROR`) and the text in `fields.message`, so one set of filters reads both programs.
 
 **Signals (Q401, Q658)**
-- **AC-013-6**: Each stack shall derive these five signals, under these names or the closest its cloud allows, from the lines of the service that runs the app and the checker (`web`), using the cloud's own log-based metrics:
+- **AC-013-6**: Each stack shall derive these five signals, under these names or the closest its cloud allows, from the stack's log lines (the first four from the service that runs the app and the checker, `web`; `LogBytes` from every service), using the cloud's own log-based metrics or log queries (no agent or SDK in the app):
 
   | Signal | What it measures | Lines it reads | Value |
   |---|---|---|---|
