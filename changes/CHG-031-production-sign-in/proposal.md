@@ -5,10 +5,10 @@
 - Depends on: CHG-006 (sign-in), merged. Nothing else to build or test: everything runs in Docker in CI, with no cloud account and no real GitHub or Google app. **Order with CHG-030 (not yet approved):** the SPEC-012 modifications are built by whichever of the two builds runs second. If CHG-030's build merges first, this build changes `infra/aws/` (gated). If this one builds first, its build PR also edits `changes/CHG-030-aws-stack/proposal.md` so CHG-030's criteria already include the modifications below, and touches no `infra/`.
 - **Records not yet on `main`:** SPEC-012, AC-012-1 to AC-012-38 and Q344 to Q358 come from CHG-030's proposal, open as PR #59 (branch `spec/CHG-030-aws`), which is why this log jumps from Q343 to Q359. **Merge PR #59 before this PR.** If CHG-030 is rejected or changed, the "Delta (MODIFIED: SPEC-012)" section drops or follows it, and everything else here still stands, because the SPEC-003 criteria rely only on the assumptions listed under "Assumptions from CHG-030".
 - To **run** it in production, Jon registers one GitHub App and one Google OAuth client and pastes their secrets into Parameter Store ("Needs Jon"). Building and testing need neither.
-- Decisions: Q10, Q35 and Q158 (one self-hosted Keycloak 26.x), Q43, Q45 and Q89 (account types, open sign-up, invite-only Moderators), Q51 and Q292 (accounts per stack, Keycloak in every stack in production mode), Q98, Q303 and Q352 (secrets), Q148 (GitHub, Google and passkeys), Q149 (phishing-resistant MFA for Moderators and Admins), Q184 and Q185 (the API is the OIDC client; brokering waits for Jon's apps), Q204 (roles keep to their jobs), Q266 (the Privacy Policy names every company), Q285 and Q288 (humanhelpdesk.com follows the active stack; the GitHub callback limit), Q311 (switching clouds), Q355 (AWS hostnames, the production realm, the admin console off the internet), and Q359 to Q369 (this change). Research: `docs/research/oidc-provider.md`.
+- Decisions: Q10, Q35 and Q158 (one self-hosted Keycloak 26.x), Q43, Q45 and Q89 (account types, open sign-up, invite-only Moderators), Q51 and Q292 (accounts per stack, Keycloak in every stack in production mode), Q98, Q303 and Q352 (secrets), Q148 (GitHub, Google and passkeys), Q149 (phishing-resistant MFA for Moderators and Admins), Q184 and Q185 (the API is the OIDC client; brokering waits for Jon's apps), Q204 (roles keep to their jobs), Q266 (the Privacy Policy names every company), Q285 and Q288 (humanhelpdesk.fyi follows the active stack; the GitHub callback limit), Q311 (switching clouds), Q355 (AWS hostnames, the production realm, the admin console off the internet), and Q359 to Q369 (this change). Research: `docs/research/oidc-provider.md`.
 
 ## Why
-Sign-in only works locally. `deploy/keycloak/hhd-realm.json` seeds five accounts with `*-local-only` passwords, holds the client secret in plain text, and Keycloak runs `start-dev` and imports it once at first start. None of that can reach a cloud (Q355). Q148 promised GitHub, Google and passkeys, Q149 promised passkeys for Moderators and Admins, and Q185 deferred both "until Jon registers the OAuth apps". CHG-030 runs Keycloak in production mode at `aws-auth.humanhelpdesk.com` but leaves the realm itself and social sign-in to this change (Q355, Q358).
+Sign-in only works locally. `deploy/keycloak/hhd-realm.json` seeds five accounts with `*-local-only` passwords, holds the client secret in plain text, and Keycloak runs `start-dev` and imports it once at first start. None of that can reach a cloud (Q355). Q148 promised GitHub, Google and passkeys, Q149 promised passkeys for Moderators and Admins, and Q185 deferred both "until Jon registers the OAuth apps". CHG-030 runs Keycloak in production mode at `aws-auth.humanhelpdesk.fyi` but leaves the realm itself and social sign-in to this change (Q355, Q358).
 
 This change writes the production realm as code, decides how it reaches a running Keycloak without ever touching accounts, configures GitHub and Google as identity providers with secrets from the environment, enforces passkeys for staff in Keycloak's own flows, and proves the whole thing in CI: a production-mode Keycloak with this realm, behind a proxy that applies the tunnel's path rules, signing in to the real app image.
 
@@ -20,7 +20,7 @@ This change writes the production realm as code, decides how it reaches a runnin
 
 ## Assumptions from CHG-030 (PR #59, not yet merged)
 The SPEC-003 criteria below assume only these, all from CHG-030's proposal and its decisions Q352, Q355 and Q358:
-1. Each cloud stack runs Keycloak in production mode with its own database, and the app and Keycloak have separate public hostnames (`aws.humanhelpdesk.com`, `aws-auth.humanhelpdesk.com` on AWS).
+1. Each cloud stack runs Keycloak in production mode with its own database, and the app and Keycloak have separate public hostnames (`aws.humanhelpdesk.fyi`, `aws-auth.humanhelpdesk.fyi` on AWS).
 2. The edge (a Cloudflare Tunnel) sends only `/realms/hhd` and `/resources` on the auth hostname to Keycloak, returns `404` for everything else, and reaches Keycloak over plain HTTP with `X-Forwarded-*` headers.
 3. The admin console is on a loopback admin hostname, reached only by Jon through SSM port forwarding.
 4. Runtime secrets come from Parameter Store slots under `/hhd/prod/`, with outside keys pasted once by Jon into placeholder slots, and reach containers only as task secrets.
@@ -36,7 +36,7 @@ AC-003-17, AC-003-18 and AC-003-27 restate assumptions 1 to 3 as testable criter
 - **AC-003-16**: If any variable named in AC-003-13 is unset or empty when `keycloak-config` starts, then its entrypoint shall exit non-zero before contacting Keycloak, naming the missing variables (never values), and the app shall not start in that stack (Compose `service_completed_successfully`; on AWS, AC-012-22's check).
 
 **Production mode (Q292, Q355, Q366)**
-- **AC-003-17**: The Dockerfile's `keycloak` target shall build `FROM` Keycloak 26.8.2 pinned by digest, run `kc.sh build` with `--db=postgres --health-enabled=true --metrics-enabled=true`, copy in no realm file, and run `start --optimized`. Its runtime settings shall be: `KC_HOSTNAME` the stack's full public auth URL (a variable, for example `https://aws-auth.humanhelpdesk.com`); `KC_HOSTNAME_ADMIN` a loopback URL; `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`; `KC_PROXY_HEADERS=xforwarded` with `KC_PROXY_TRUSTED_ADDRESSES` set to the network the edge connector reaches it from (a variable); `KC_HTTP_ENABLED=true` (TLS ends at Cloudflare, and the tunnel carries the hop to the instance); `KC_LOG_CONSOLE_OUTPUT=json`. Health and metrics shall be served only on the management port (9000), which no stack publishes and no edge route reaches.
+- **AC-003-17**: The Dockerfile's `keycloak` target shall build `FROM` Keycloak 26.8.2 pinned by digest, run `kc.sh build` with `--db=postgres --health-enabled=true --metrics-enabled=true`, copy in no realm file, and run `start --optimized`. Its runtime settings shall be: `KC_HOSTNAME` the stack's full public auth URL (a variable, for example `https://aws-auth.humanhelpdesk.fyi`); `KC_HOSTNAME_ADMIN` a loopback URL; `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`; `KC_PROXY_HEADERS=xforwarded` with `KC_PROXY_TRUSTED_ADDRESSES` set to the network the edge connector reaches it from (a variable); `KC_HTTP_ENABLED=true` (TLS ends at Cloudflare, and the tunnel carries the hop to the instance); `KC_LOG_CONSOLE_OUTPUT=json`. Health and metrics shall be served only on the management port (9000), which no stack publishes and no edge route reaches.
 - **AC-003-18**: Through the edge (the tunnel in a cloud; the CI edge proxy that copies its rules, AC-003-27), only paths under `/realms/hhd/` and `/resources/` shall reach Keycloak. `/admin/`, `/realms/master/`, `/metrics`, `/health` and every other path shall return `404`, and the `hhd` realm shall work fully within those paths: sign-in, every identity-provider callback, passkey registration and assertion, the account console and sign-out.
 
 **Sign-in methods and sign-up (Q148, Q361, Q362, Q367)**
@@ -47,7 +47,7 @@ AC-003-17, AC-003-18 and AC-003-27 restate assumptions 1 to 3 as testable criter
 
 **Passkeys for Moderators and Admins (Q149, Q363, Q364, Q365)**
 - **AC-003-23**: The `moderator` and `admin` realm roles shall be composites that include `requires-passkey`. While an account holds `requires-passkey` (directly or through a composite), every sign-in that creates a new Keycloak session, whether through GitHub, Google or the sign-in page, shall complete only after a passkey assertion with user verification in that sign-in. If the account has no passkey yet, it shall register one before the sign-in completes. There shall be no skip, cancel or fallback that issues a code without it. A sign-in that starts with a passkey satisfies the requirement in that one step, because the browser flow's only credential is a passkey. `hhd staff passkey` shall be one conditional sub-flow (`Condition - user role` on `requires-passkey`, then the WebAuthn passwordless authenticator, `REQUIRED`), so an account with both roles is asked once.
-- **AC-003-24**: The WebAuthn passwordless policy shall require user verification and a discoverable credential (resident key), ask for no attestation (`none`), allow both platform and roaming authenticators (passkeys and security keys, Q149), and use the relying-party ID `$(env:KC_WEBAUTHN_RP_ID)`, which every cloud stack sets to `humanhelpdesk.com`, so a passkey keeps working when a stack's auth hostname changes from `aws-auth.` to `auth.` (Q288, Q365).
+- **AC-003-24**: The WebAuthn passwordless policy shall require user verification and a discoverable credential (resident key), ask for no attestation (`none`), allow both platform and roaming authenticators (passkeys and security keys, Q149), and use the relying-party ID `$(env:KC_WEBAUTHN_RP_ID)`, which every cloud stack sets to `humanhelpdesk.fyi`, so a passkey keeps working when a stack's auth hostname changes from `aws-auth.` to `auth.` (Q288, Q365).
 - **AC-003-25**: `docs/production-sign-in.md` shall give exact steps for: inviting a Moderator (the person signs in once; an Admin grants `moderator` in the admin console reached through SSM port forwarding, then signs the account out of every session so the next sign-in asks for a passkey), making the first Admin, removing a lost passkey after an out-of-band check, rotating the GitHub, Google and `hhd-web` secrets, and what changes when a stack's hostnames change.
 
 **Sessions, lockout and events (Q366)**
@@ -74,7 +74,7 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-028 and CHG-029 h
 ## Delta (MODIFIED: SPEC-012 AWS stack, CHG-030)
 - **AC-012-12** (modified): adds the ECR repository `hhd/keycloak-config`, with the same settings.
 - **AC-012-14** (modified): the `keycloak` target is AC-003-17's (no realm file in it). A new `keycloak-config` target, built and signed by the release workflow like the others, holds keycloak-config-cli, `deploy/keycloak/hhd-realm.prod.json` and the entrypoint. AC-012-14's "no users, no credentials and no client secret" check stays and AC-003-13's tests cover it.
-- **AC-012-22** (modified): the `keycloak` service's task gains a non-essential `keycloak-config` container that starts after the `keycloak` container is `HEALTHY` and talks to it over the task's own network. Its environment comes from stack variables: `public_url` (default `https://aws.humanhelpdesk.com`), `auth_url` (default `https://aws-auth.humanhelpdesk.com`, also `KC_HOSTNAME`), `webauthn_rp_id` (default `humanhelpdesk.com`), `github_client_id` and `google_client_id` (from `aws-infra` environment variables, not secrets), and `KC_PROXY_TRUSTED_ADDRESSES` (default `172.17.0.0/16`, the bridge cloudflared reaches it from). Its secrets (`OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET`, and the bootstrap admin's password for the admin API) come only through `secrets.valueFrom`. `web`'s `PUBLIC_URL` and `OIDC_ISSUER` come from the same `public_url` and `auth_url` variables, so Q311's switch changes variables, not code. The deploy job and `start` shall fail if the newest `keycloak-config` container exited non-zero.
+- **AC-012-22** (modified): the `keycloak` service's task gains a non-essential `keycloak-config` container that starts after the `keycloak` container is `HEALTHY` and talks to it over the task's own network. Its environment comes from stack variables: `public_url` (default `https://aws.humanhelpdesk.fyi`), `auth_url` (default `https://aws-auth.humanhelpdesk.fyi`, also `KC_HOSTNAME`), `webauthn_rp_id` (default `humanhelpdesk.fyi`), `github_client_id` and `google_client_id` (from `aws-infra` environment variables, not secrets), and `KC_PROXY_TRUSTED_ADDRESSES` (default `172.17.0.0/16`, the bridge cloudflared reaches it from). Its secrets (`OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET`, and the bootstrap admin's password for the admin API) come only through `secrets.valueFrom`. `web`'s `PUBLIC_URL` and `OIDC_ISSUER` come from the same `public_url` and `auth_url` variables, so Q311's switch changes variables, not code. The deploy job and `start` shall fail if the newest `keycloak-config` container exited non-zero.
 - **AC-012-29** (modified): adds two outside-key slots, `/hhd/prod/oidc/github-client-secret` and `/hhd/prod/oidc/google-client-secret`, created with the placeholder `unset` and `ignore_changes`, like the others.
 - **AC-012-30** (modified): `start` also refuses while either new slot holds `unset`, or while `github_client_id` or `google_client_id` is empty.
 
@@ -82,8 +82,8 @@ In `apps/web/src/lib/legal-content.ts`, on top of whatever CHG-028 and CHG-029 h
 
 ```mermaid
 flowchart LR
-  browser[Browser] -- "https://aws.humanhelpdesk.com" --> edge[Cloudflare + tunnel]
-  browser -- "https://aws-auth.humanhelpdesk.com/realms/hhd/*, /resources/*" --> edge
+  browser[Browser] -- "https://aws.humanhelpdesk.fyi" --> edge[Cloudflare + tunnel]
+  browser -- "https://aws-auth.humanhelpdesk.fyi/realms/hhd/*, /resources/*" --> edge
   edge --> app[app :8080]
   edge -- "path allowlist, X-Forwarded-*" --> kc[Keycloak start --optimized :8081]
   app -- "OIDC_INTERNAL_URL (backchannel)" --> kc
@@ -108,12 +108,12 @@ flowchart LR
 
 | Stack | `PUBLIC_URL` | `KC_HOSTNAME` | GitHub and Google callbacks |
 |---|---|---|---|
-| Active (Q288) | `https://humanhelpdesk.com` | `https://auth.humanhelpdesk.com` | `https://auth.humanhelpdesk.com/realms/hhd/broker/{github,google}/endpoint` |
-| AWS | `https://aws.humanhelpdesk.com` | `https://aws-auth.humanhelpdesk.com` | `https://aws-auth.humanhelpdesk.com/realms/hhd/broker/{github,google}/endpoint` |
-| GCP (later) | `https://gcp.humanhelpdesk.com` | `https://gcp-auth.humanhelpdesk.com` | `https://gcp-auth.humanhelpdesk.com/realms/hhd/broker/{github,google}/endpoint` |
-| Azure (later) | `https://azure.humanhelpdesk.com` | `https://azure-auth.humanhelpdesk.com` | `https://azure-auth.humanhelpdesk.com/realms/hhd/broker/{github,google}/endpoint` |
+| Active (Q288) | `https://humanhelpdesk.fyi` | `https://auth.humanhelpdesk.fyi` | `https://auth.humanhelpdesk.fyi/realms/hhd/broker/{github,google}/endpoint` |
+| AWS | `https://aws.humanhelpdesk.fyi` | `https://aws-auth.humanhelpdesk.fyi` | `https://aws-auth.humanhelpdesk.fyi/realms/hhd/broker/{github,google}/endpoint` |
+| GCP (later) | `https://gcp.humanhelpdesk.fyi` | `https://gcp-auth.humanhelpdesk.fyi` | `https://gcp-auth.humanhelpdesk.fyi/realms/hhd/broker/{github,google}/endpoint` |
+| Azure (later) | `https://azure.humanhelpdesk.fyi` | `https://azure-auth.humanhelpdesk.fyi` | `https://azure-auth.humanhelpdesk.fyi/realms/hhd/broker/{github,google}/endpoint` |
 
-All eight callbacks are registered once, up front, so a switch needs no visit to GitHub or Google. The `hhd-web` redirect URI follows `PUBLIC_URL` at the next `keycloak-config` run, and the old one is removed (AC-003-15). The passkey relying party is `humanhelpdesk.com` everywhere (AC-003-24), so a stack that becomes active keeps its staff's passkeys.
+All eight callbacks are registered once, up front, so a switch needs no visit to GitHub or Google. The `hhd-web` redirect URI follows `PUBLIC_URL` at the next `keycloak-config` run, and the old one is removed (AC-003-15). The passkey relying party is `humanhelpdesk.fyi` everywhere (AC-003-24), so a stack that becomes active keeps its staff's passkeys.
 
 **GitHub App, not OAuth Apps (Q361).** A GitHub OAuth App has exactly one callback URL, so per-host sign-in would need four OAuth Apps and four secrets, and a switch would have to move the `auth.` app's secret between stacks. A GitHub App allows up to 10 callback URLs, each matched exactly, with one client ID and one secret. Its user sign-in uses the same `/login/oauth/authorize` and `/login/oauth/access_token` endpoints, so Keycloak's GitHub provider works unchanged. Keycloak reads the address from `GET /user/emails`, which needs the App's "Email addresses" account permission (read-only); the App has no repository permissions and no webhook, so installing it grants nothing. GitHub ignores OAuth scopes for Apps, so Keycloak's default `user:email` scope is harmless. One shared secret across stacks is the cost: a leak in one stack means rotating it in all, which the runbook covers (AC-003-25).
 
@@ -135,7 +135,7 @@ All eight callbacks are registered once, up front, so a switch needs no visit to
 | Spoofing | Someone takes over an existing account by signing in with a second provider that claims the same email | No automatic linking; linking needs re-authentication to the existing account; duplicate emails off; GitHub emails untrusted (AC-003-20, AC-003-21) | `AC-003-21: a second provider with the same email can't sign in without re-authenticating`, `AC-003-21: first broker login never links automatically` |
 | Spoofing | A Moderator or Admin signs in with only a stolen GitHub or Google session | `requires-passkey` composite; the browser flow's only credential is a passkey, and every provider's post-login flow requires one for that role; no skip (AC-003-23) | `AC-003-23: a moderator signing in through a provider must use their passkey`, `AC-003-23: without the passkey, a moderator gets no session`, `AC-003-23: an admin is asked once` |
 | Spoofing | A stolen provider session is used to register the attacker's passkey for a new Moderator before the real person does | **Accepted, narrowed:** the runbook grants the role only after an out-of-band check and has the person sign in at once (AC-003-25); recovery is a manual Admin reset after another check | `AC-003-25: runbook sections` |
-| Spoofing | A passkey is phished on a look-alike domain | WebAuthn binds assertions to the relying party `humanhelpdesk.com`; user verification required (AC-003-24). **Accepted:** every `*.humanhelpdesk.com` host can request assertions; we host no third-party content on any subdomain | `AC-003-24: passkey policy` |
+| Spoofing | A passkey is phished on a look-alike domain | WebAuthn binds assertions to the relying party `humanhelpdesk.fyi`; user verification required (AC-003-24). **Accepted:** every `*.humanhelpdesk.fyi` host can request assertions; we host no third-party content on any subdomain | `AC-003-24: passkey policy` |
 | Tampering | A realm change or a re-run deletes or alters accounts, role grants or passkeys | keycloak-config-cli never manages users; the file has none; remote state limits deletions to what it created (AC-003-13, AC-003-15) | `AC-003-15: a second run leaves accounts, roles, passkeys and links unchanged` |
 | Tampering | After a switch, the realm still redirects codes to the old host | Cache off, so every run applies the substituted file; exactly one redirect URI (AC-003-14, AC-003-15) | `AC-003-15: a new PUBLIC_URL replaces the redirect URIs` |
 | Tampering | A missing variable leaves a literal `$(env:…)` as a secret or redirect URI | The entrypoint refuses to run with any variable unset or empty; the app doesn't start (AC-003-16) | `AC-003-16: a missing variable stops keycloak-config and the app` |
@@ -193,28 +193,28 @@ Building and testing need only approving this spec and merging the build PR (gat
 
 1. **Approve this spec** (merge this PR) and later the build PR.
 2. **Register one GitHub App** (github.com → Settings → Developer settings → GitHub Apps → New GitHub App), on your personal account:
-   - Name: `Human Help Desk` (GitHub App names are global; if it's taken, `Human Help Desk sign-in`). Homepage URL: `https://humanhelpdesk.com`.
+   - Name: `Human Help Desk` (GitHub App names are global; if it's taken, `Human Help Desk sign-in`). Homepage URL: `https://humanhelpdesk.fyi`.
    - Callback URLs (add all four; leave wildcard matching off):
-     - `https://auth.humanhelpdesk.com/realms/hhd/broker/github/endpoint`
-     - `https://aws-auth.humanhelpdesk.com/realms/hhd/broker/github/endpoint`
-     - `https://gcp-auth.humanhelpdesk.com/realms/hhd/broker/github/endpoint`
-     - `https://azure-auth.humanhelpdesk.com/realms/hhd/broker/github/endpoint`
+     - `https://auth.humanhelpdesk.fyi/realms/hhd/broker/github/endpoint`
+     - `https://aws-auth.humanhelpdesk.fyi/realms/hhd/broker/github/endpoint`
+     - `https://gcp-auth.humanhelpdesk.fyi/realms/hhd/broker/github/endpoint`
+     - `https://azure-auth.humanhelpdesk.fyi/realms/hhd/broker/github/endpoint`
    - "Expire user authorization tokens": leave on. "Request user authorization (OAuth) during installation": off. "Enable Device Flow": off.
    - Webhook: untick "Active".
    - Permissions: Repository permissions none. Account permissions → **Email addresses: Read-only**. Nothing else.
    - "Where can this GitHub App be installed?": **Any account** (anyone signing in authorizes it; it has no repository access).
    - Create it, copy the **Client ID**, then "Generate a new client secret" and copy it. No private key is needed.
 3. **Register one Google OAuth client** (console.cloud.google.com, no billing needed):
-   - Create a project `hhd-sign-in`. Google Auth Platform → Branding: app name `Human Help Desk`, your support email, authorized domain `humanhelpdesk.com` (if asked, verify it in Search Console with the TXT record it gives you, added in Cloudflare DNS), developer contact email.
+   - Create a project `hhd-sign-in`. Google Auth Platform → Branding: app name `Human Help Desk`, your support email, authorized domain `humanhelpdesk.fyi` (if asked, verify it in Search Console with the TXT record it gives you, added in Cloudflare DNS), developer contact email.
    - Audience: **External**, then **Publish app** (In production). Data access: `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile` only.
    - Clients → Create client → **Web application**, name `hhd-keycloak`, no JavaScript origins, Authorized redirect URIs:
-     - `https://auth.humanhelpdesk.com/realms/hhd/broker/google/endpoint`
-     - `https://aws-auth.humanhelpdesk.com/realms/hhd/broker/google/endpoint`
-     - `https://gcp-auth.humanhelpdesk.com/realms/hhd/broker/google/endpoint`
-     - `https://azure-auth.humanhelpdesk.com/realms/hhd/broker/google/endpoint`
+     - `https://auth.humanhelpdesk.fyi/realms/hhd/broker/google/endpoint`
+     - `https://aws-auth.humanhelpdesk.fyi/realms/hhd/broker/google/endpoint`
+     - `https://gcp-auth.humanhelpdesk.fyi/realms/hhd/broker/google/endpoint`
+     - `https://azure-auth.humanhelpdesk.fyi/realms/hhd/broker/google/endpoint`
    - Copy the **Client ID** and **Client secret** when they're shown (Google shows the secret once).
 4. **Where they go (AWS; Q303, Q352):**
    - Client IDs are not secrets: add them as `aws-infra` environment variables `GITHUB_APP_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_ID` (repo → Settings → Environments → `aws-infra` → Variables).
    - Secrets, after `apply-base` creates the empty slots: `aws ssm put-parameter --name /hhd/prod/oidc/github-client-secret --type SecureString --overwrite --value '<GitHub client secret>'` and the same for `/hhd/prod/oidc/google-client-secret`. Never in the repo, an issue, a PR or a chat.
    - GCP and Azure get the same four values in their own stores when their stacks are built.
-5. **First Admin**, after the first `start`: sign in once at `https://aws.humanhelpdesk.com` with GitHub or Google, then follow "Make the first Admin" in the runbook (SSM port forwarding to the admin console, grant `admin`, sign your account out, sign in again and register your passkey). Grant yourself `moderator` too only if you'll moderate (Q204, Q230).
+5. **First Admin**, after the first `start`: sign in once at `https://aws.humanhelpdesk.fyi` with GitHub or Google, then follow "Make the first Admin" in the runbook (SSM port forwarding to the admin console, grant `admin`, sign your account out, sign in again and register your passkey). Grant yourself `moderator` too only if you'll moderate (Q204, Q230).
