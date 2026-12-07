@@ -843,6 +843,117 @@ mod tests {
         assert_eq!(res.headers()["content-type"], "application/json");
     }
 
+    const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+    /// `static_dir` plus a root `theme-init.js`, like `apps/web/public/`'s.
+    fn cache_dir(name: &str) -> String {
+        let dir = static_dir(name);
+        std::fs::write(format!("{dir}/theme-init.js"), "document.documentElement.dataset.theme='light'").unwrap();
+        dir
+    }
+
+    /// Asserts `res` has exactly one `Cache-Control`, equal to `value`.
+    fn assert_cache(res: &Response, value: &str, label: &str) {
+        let all: Vec<_> = res.headers().get_all("cache-control").iter().collect();
+        assert_eq!(all, [value], "{label}");
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_assets_are_immutable() {
+        let dir = cache_dir("ac-002-69-assets");
+        let (res, body) = send(headers_app(&dir), Request::get("/assets/app.js").body(Body::empty()).unwrap()).await;
+        assert_eq!((res.status().as_u16(), body.as_str()), (200, "console.log(1)"));
+        assert_cache(&res, IMMUTABLE, "GET");
+        assert!(res.headers().get("last-modified").is_some());
+        let (res, body) = send(headers_app(&dir), Request::head("/assets/app.js").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert!(body.is_empty());
+        assert_cache(&res, IMMUTABLE, "HEAD");
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_index_html_revalidates_at_every_path() {
+        let dir = cache_dir("ac-002-69-index");
+        for path in ["/", "/index.html", "/kb", "/kb/KB0000001", "/status", "/KB", "/kb/"] {
+            for req in [Request::get(path), Request::head(path)] {
+                let (res, _) = send(headers_app(&dir), req.body(Body::empty()).unwrap()).await;
+                assert_eq!(res.status(), 200, "{path}");
+                assert_cache(&res, "no-cache", path);
+                assert!(res.headers().get("last-modified").is_some(), "{path}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_other_files_revalidate() {
+        let dir = cache_dir("ac-002-69-other");
+        let (res, body) = send(headers_app(&dir), Request::get("/theme-init.js").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert!(body.contains("dataset.theme"));
+        assert_cache(&res, "no-cache", "theme-init.js");
+        assert!(res.headers().get("last-modified").is_some());
+        // A percent-encoded path to an asset takes the safe answer.
+        let (res, _) = send(headers_app(&dir), Request::get("/%61ssets/app.js").body(Body::empty()).unwrap()).await;
+        if res.status() == 200 {
+            assert_cache(&res, "no-cache", "%61ssets");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_304_and_206_keep_the_header() {
+        let dir = cache_dir("ac-002-69-304");
+        for (path, value) in [("/kb", "no-cache"), ("/", "no-cache"), ("/theme-init.js", "no-cache"), ("/assets/app.js", IMMUTABLE)] {
+            let (first, _) = send(headers_app(&dir), Request::get(path).body(Body::empty()).unwrap()).await;
+            let req = Request::get(path)
+                .header("if-modified-since", first.headers()["last-modified"].clone())
+                .body(Body::empty())
+                .unwrap();
+            let (res, _) = send(headers_app(&dir), req).await;
+            assert_eq!(res.status(), 304, "{path}");
+            assert_cache(&res, value, path);
+        }
+        for (path, value) in [("/assets/app.js", IMMUTABLE), ("/kb", "no-cache")] {
+            let req = Request::get(path).header("range", "bytes=0-6").body(Body::empty()).unwrap();
+            let (res, _) = send(headers_app(&dir), req).await;
+            assert_eq!(res.status(), 206, "{path}");
+            assert_cache(&res, value, path);
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_api_answers_and_404s_are_unchanged() {
+        let dir = cache_dir("ac-002-69-unchanged");
+        let (res, _) = send(headers_app(&dir), Request::get("/api/health").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 200);
+        assert!(res.headers().get("cache-control").is_none());
+        let (res, _) = send(headers_app(&dir), Request::get("/api/no-such-route").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 404);
+        assert_cache(&res, "no-store", "/api/no-such-route");
+        let (res, _) = send(headers_app(&dir), Request::get("/api/assets/x.js").body(Body::empty()).unwrap()).await;
+        assert_cache(&res, "no-store", "/api/assets/x.js");
+        for path in ["/no-such-page", "/assets/no-such-file.js"] {
+            let (res, _) = send(headers_app(&dir), Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 404, "{path}");
+            assert_cache(&res, "no-store", path);
+        }
+        let (res, _) = send(headers_app(&dir), Request::get("/assets").body(Body::empty()).unwrap()).await;
+        assert!(res.status().is_redirection(), "{}", res.status());
+        assert!(res.headers().get("cache-control").is_none());
+        let (res, _) = send(headers_app(&dir), Request::post("/kb").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), 405);
+        assert!(res.headers().get("cache-control").is_none());
+    }
+
+    #[tokio::test]
+    async fn ac_002_69_security_headers_are_unchanged() {
+        let dir = cache_dir("ac-002-69-security");
+        for path in ["/", "/kb", "/theme-init.js", "/assets/app.js"] {
+            let (res, _) = send(headers_app(&dir), Request::get(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(res.status(), 200, "{path}");
+            assert_security_headers(&res, path);
+        }
+    }
+
     #[tokio::test]
     async fn version_reports_package_name() {
         let res = test_app("./static")
