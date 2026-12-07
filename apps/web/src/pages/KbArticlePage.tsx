@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Pencil } from 'lucide-react'
+import { Link as LinkIcon, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { canEditKb } from '@/lib/kb-editor-api'
 import { useMe } from '@/lib/use-me'
@@ -87,6 +87,55 @@ function Feedback({ number }: { number: string }) {
   )
 }
 
+type CopyResult = 'none' | 'copied' | 'failed'
+
+/**
+ * "Copy Link" (AC-001-79, AC-001-80): writes the article's canonical link, built from the page's own origin and the
+ * loaded number, never from the address's query or fragment. The result line is always rendered so it's announced.
+ */
+function useCopyLink(number: string) {
+  const link = `${window.location.origin}/kb/${number}`
+  const [result, setResult] = useState<CopyResult>('none')
+
+  async function copy() {
+    setResult('none')
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(link)
+      setResult('copied')
+    } catch {
+      setResult('failed')
+    }
+  }
+
+  return { link, result, copy }
+}
+
+function CopyLinkButton({ onCopy }: { onCopy: () => void }) {
+  return (
+    <Button variant="secondary" onClick={onCopy}>
+      <LinkIcon aria-hidden className="size-4" />
+      Copy Link
+    </Button>
+  )
+}
+
+function CopyLinkResult({ link, result }: { link: string; result: CopyResult }) {
+  return (
+    <>
+      <div role="status" data-testid="kb-copy-status">
+        {result === 'copied' && <p className="mt-2 text-small">Link copied.</p>}
+      </div>
+      {result === 'failed' && (
+        <div role="alert" className="mt-2 text-small text-danger">
+          <p>Couldn’t copy the link. Here it is to copy yourself:</p>
+          <p className="mt-1 break-all text-mono text-foreground">{link}</p>
+        </div>
+      )}
+    </>
+  )
+}
+
 function RailCard({ title, children, as = 'section' }: { title: string; children: React.ReactNode; as?: 'section' | 'nav' }) {
   const headingId = useId()
   const Tag = as
@@ -112,6 +161,7 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
 function Article({ article }: { article: KbArticleDetail }) {
   const titleId = useId()
   const me = useMe()
+  const { link, result, copy } = useCopyLink(article.number)
   return (
     <>
       <nav aria-label="Breadcrumb">
@@ -132,15 +182,19 @@ function Article({ article }: { article: KbArticleDetail }) {
         <h1 id={titleId} className="text-h1">
           {article.title}
         </h1>
-        {canEditKb(me?.roles) && (
-          <Button asChild variant="secondary">
-            <Link to={`/kb/${article.number}/edit`}>
-              <Pencil aria-hidden className="size-4" />
-              Edit Article
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <CopyLinkButton onCopy={copy} />
+          {canEditKb(me?.roles) && (
+            <Button asChild variant="secondary">
+              <Link to={`/kb/${article.number}/edit`}>
+                <Pencil aria-hidden className="size-4" />
+                Edit Article
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
+      <CopyLinkResult link={link} result={result} />
       <p data-testid="kb-article-meta" className="mt-2 text-caption text-muted-foreground">
         <span className="text-mono">{article.number}</span> · Updated {isoDate(article.updatedAt)} ·{' '}
         {plural(article.views, 'view')}

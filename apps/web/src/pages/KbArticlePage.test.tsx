@@ -294,4 +294,198 @@ describe('KB article page (/kb/:number)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: BATTERY.title })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Yes' })).toBeInTheDocument())
   })
+
+  // CHG-080: Copy Link. `userEvent.setup()` installs its own clipboard stub, so each test replaces
+  // `navigator.clipboard` after `setup()`.
+  describe('Copy Link (CHG-080)', () => {
+    const copyButton = () => screen.getByRole('button', { name: 'Copy Link' })
+    const LINK = `${window.location.origin}/kb/KB0000001`
+    let writeText: ReturnType<typeof vi.fn>
+
+    function stubClipboard(impl: (text: string) => Promise<void> = () => Promise.resolve()) {
+      writeText = vi.fn(impl)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    }
+
+    function removeClipboard() {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    }
+
+    const statusLine = () => screen.getByTestId('kb-copy-status')
+
+    it('AC-001-79 Copy Link shows on a loaded article for every reader', async () => {
+      renderAt('/kb/KB0000001')
+      await loaded()
+      const button = copyButton()
+      expect(button).toHaveTextContent('Copy Link')
+      expect(button.querySelector('svg')).toHaveAttribute('aria-hidden')
+      // Same title row as the H1, which wraps (flex-wrap) at 390 px.
+      const row = screen.getByRole('heading', { level: 1 }).parentElement!
+      expect(row).toContainElement(button)
+      expect(row).toHaveClass('flex-wrap')
+    })
+
+    it('AC-001-79 Copy Link shows before Edit Article for an editor', async () => {
+      fetchMock.mockImplementation((input: RequestInfo | URL) => {
+        const { pathname } = new URL(String(input), 'http://localhost')
+        if (pathname === '/api/me') return json({ name: 'Ada', email: 'a@hhd.local', roles: ['employee'] })
+        if (pathname === '/api/kb/articles/KB0000001') return json(COFFEE)
+        return json({ error: 'not found' }, 404)
+      })
+      renderAt('/kb/KB0000001')
+      await loaded()
+      const edit = await screen.findByRole('link', { name: 'Edit Article' })
+      expect(copyButton().compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('AC-001-79 no button while loading, not found or failed', async () => {
+      mode = 'hang'
+      const { unmount } = renderAt('/kb/KB0000001')
+      expect(screen.getByTestId('kb-article-skeleton')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Copy Link' })).not.toBeInTheDocument()
+      unmount()
+
+      mode = 'ok'
+      const nf = renderAt('/kb/KB0009999')
+      await screen.findByRole('heading', { level: 1, name: 'Article not found' })
+      expect(screen.queryByRole('button', { name: 'Copy Link' })).not.toBeInTheDocument()
+      nf.unmount()
+
+      mode = 'fail'
+      renderAt('/kb/KB0000001')
+      await screen.findByText('We couldn’t load this article.')
+      expect(screen.queryByRole('button', { name: 'Copy Link' })).not.toBeInTheDocument()
+    })
+
+    it('AC-001-79 nothing is copied until the button is pressed', async () => {
+      const user = userEvent.setup()
+      stubClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await user.hover(copyButton())
+      copyButton().focus()
+      expect(writeText).not.toHaveBeenCalled()
+      expect(statusLine()).toBeEmptyDOMElement()
+    })
+
+    it("AC-001-79 a press copies only the article's link", async () => {
+      const user = userEvent.setup()
+      stubClipboard()
+      window.history.replaceState(null, '', '/kb/KB0000001?q=prize#cause')
+      try {
+        renderAt('/kb/KB0000001')
+        await loaded()
+        await user.click(copyButton())
+        expect(writeText).toHaveBeenCalledTimes(1)
+        expect(writeText).toHaveBeenCalledWith(LINK)
+        expect(LINK).toMatch(/^http:\/\/localhost(:\d+)?\/kb\/KB0000001$/)
+      } finally {
+        window.history.replaceState(null, '', '/')
+      }
+    })
+
+    it('AC-001-79 a press sends no request', async () => {
+      const user = userEvent.setup()
+      stubClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/me')).toBe(true))
+      const before = fetchMock.mock.calls.length
+      await user.click(copyButton())
+      await screen.findByText('Link copied.')
+      expect(fetchMock.mock.calls.length).toBe(before)
+      expect(localStorage.length).toBe(0)
+    })
+
+    it('AC-001-80 a copy says Link copied and keeps focus', async () => {
+      const user = userEvent.setup()
+      stubClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      expect(statusLine()).toHaveAttribute('role', 'status')
+      expect(statusLine()).toBeEmptyDOMElement()
+      await user.click(copyButton())
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      expect(copyButton()).toHaveFocus()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('AC-001-80 a repeat press announces again', async () => {
+      const user = userEvent.setup()
+      let release: () => void = () => {}
+      stubClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await user.click(copyButton())
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      writeText.mockImplementation(() => new Promise<void>((r) => (release = r)))
+      await user.click(copyButton())
+      expect(statusLine()).toBeEmptyDOMElement()
+      release()
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      expect(writeText).toHaveBeenCalledTimes(2)
+    })
+
+    it('AC-001-80 a refused copy shows the link', async () => {
+      const user = userEvent.setup()
+      stubClipboard(() => Promise.reject(new DOMException('Denied', 'NotAllowedError')))
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await user.click(copyButton())
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(`Couldn’t copy the link. Here it is to copy yourself:${LINK}`)
+      const link = within(alert).getByText(LINK)
+      expect(link).toHaveClass('text-mono', 'break-all')
+      expect(statusLine()).toBeEmptyDOMElement()
+      expect(copyButton()).toHaveFocus()
+
+      // A later successful press removes the alert.
+      writeText.mockImplementation(() => Promise.resolve())
+      await user.click(copyButton())
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('AC-001-80 no clipboard shows the link', async () => {
+      const user = userEvent.setup()
+      removeClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await user.click(copyButton())
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t copy the link. Here it is to copy yourself:')
+      expect(within(alert).getByText(LINK)).toBeInTheDocument()
+      expect(copyButton()).toHaveFocus()
+    })
+
+    it('AC-001-80 a new article starts with no line', async () => {
+      const user = userEvent.setup()
+      stubClipboard()
+      renderAt('/kb/KB0000001')
+      await loaded()
+      await user.click(copyButton())
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      const related = screen.getByRole('region', { name: 'Related' })
+      await user.click(within(related).getByRole('link', { name: /Human runs on 3% battery/ }))
+      await screen.findByRole('heading', { level: 1, name: BATTERY.title })
+      expect(statusLine()).toBeEmptyDOMElement()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it.each(['light', 'dark'])('AC-001-80 has no axe violations in the %s theme with the line and the alert', async (theme) => {
+      document.documentElement.dataset.theme = theme
+      const user = userEvent.setup()
+      stubClipboard()
+      const { container } = renderAt('/kb/KB0000001')
+      await loaded()
+      await user.click(copyButton())
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Link copied.'))
+      expect(await axe(container)).toHaveNoViolations()
+
+      writeText.mockImplementation(() => Promise.reject(new Error('refused')))
+      await user.click(copyButton())
+      await screen.findByRole('alert')
+      expect(await axe(container)).toHaveNoViolations()
+    })
+  })
 })
