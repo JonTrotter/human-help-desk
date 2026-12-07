@@ -366,6 +366,8 @@ struct TicketDto {
     content_deleted: bool,
     /// The appeal state, for the ticket's author only (AC-009-48). `null` for everyone else.
     appeal: Option<crate::moderation::appeals::AuthorAppeal>,
+    /// A Moderator's edit, as AC-009-77 lets the reader see it. `null` when there's none.
+    moderator_edit: Option<crate::moderation::edits::ModeratorEdit>,
     /// ISO 8601, UTC.
     created_at: String,
     /// `null` for readers `shows_author_name` rejects (AC-006-41 as modified by CHG-032, Q258, Q378).
@@ -447,6 +449,18 @@ async fn get_ticket(
         Ok(a) => a,
         Err(e) => return unavailable(e),
     };
+    // Moderator edits: one query for the ticket and its replies, then each as the viewer may see it (AC-009-77).
+    let mut edits = match crate::moderation::edits::item_edits(pool, &row.number).await {
+        Ok(e) => e,
+        Err(e) => return unavailable(e),
+    };
+    for reply in replies.iter_mut() {
+        if let Some((author, edit)) = edits.remove(&Some(reply.id)) {
+            reply.moderator_edit = Some(crate::moderation::edits::for_viewer(viewer, &author, edit));
+        }
+    }
+    let moderator_edit =
+        edits.remove(&None).map(|(author, edit)| crate::moderation::edits::for_viewer(viewer, &author, edit));
     let can_reply = viewer.is_some_and(|u| u.can_reply_to(&row.author_subject));
     let can_add_note = viewer.is_some_and(|u| u.can_add_note(&row.author_subject));
     // State changes are read only after the read check passes, like replies (AC-006-114).
@@ -496,6 +510,7 @@ async fn get_ticket(
             is_public: row.is_public,
             content_deleted: deleted,
             appeal,
+            moderator_edit,
             created_at: row.created_at,
             author_name: shows_author_name(viewer, &row.author_subject).then_some(row.author_name),
             replies,
@@ -537,7 +552,7 @@ async fn author_appeals(
     let Some(user) = viewer else { return Ok(None) };
     let own: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT id FROM ticket_reply r WHERE r.ticket_number = $1 AND {} \
-           AND (r.moderation_status = 'rejected' \
+           AND (r.moderation_status = 'rejected' OR r.moderator_edited_at IS NOT NULL \
                 OR EXISTS (SELECT 1 FROM moderation_appeal a WHERE a.item_kind = 'reply' AND a.reply_id = r.id))",
         is_author_sql("r.author_subject", "$2")
     ))
@@ -1045,7 +1060,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
 
 mod activity;
 pub mod assign;
-mod replies;
+pub(crate) mod replies;
 pub mod state;
 pub mod demo;
 pub mod script;

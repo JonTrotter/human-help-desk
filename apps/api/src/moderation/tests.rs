@@ -1212,6 +1212,7 @@ async fn ac_009_18_ticket_and_replies_report_moderation() {
 }
 
 mod appeals;
+mod edits;
 mod jev;
 mod public;
 mod retention;

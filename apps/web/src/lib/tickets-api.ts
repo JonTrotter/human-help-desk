@@ -49,7 +49,13 @@ export type Ticket = {
   /** Its text was deleted 30 days after a rejection; the text fields are then `""` (AC-009-37). */
   contentDeleted?: boolean
   /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
-  appeal?: { status: 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'; decidedAt: string | null } | null
+  appeal?: {
+    status: 'available' | 'not_appealable' | 'closed' | 'open' | 'upheld' | 'overturned'
+    on?: 'rejection' | 'edit'
+    decidedAt: string | null
+  } | null
+  /** A Moderator's edit (AC-009-77). `reason` and `original` are null for other readers. */
+  moderatorEdit?: ModeratorEdit | null
   /** Oldest first (AC-006-23). */
   replies: Reply[]
   /** Whether the visitor may reply (AC-006-20). */
@@ -152,6 +158,7 @@ export type Reply = {
   contentDeleted?: boolean
   /** The appeal state, for its author only; `null` for everyone else (AC-009-48). */
   appeal?: Ticket['appeal']
+  moderatorEdit?: ModeratorEdit | null
   createdAt: string
   /** The moderation status (AC-009-18). */
   moderation: Moderation
@@ -623,4 +630,11 @@ export async function fetchSuggestions(type: string, summary: string, signal?: A
   } catch {
     return { status: 'error' }
   }
+}
+
+/** A Moderator's edit as Ticket Detail returns it (AC-009-77). */
+export type ModeratorEdit = {
+  editedAt: string
+  reason: 'personal_data' | 'content_policy' | null
+  original: { summary: string; description: string } | { body: string } | null
 }

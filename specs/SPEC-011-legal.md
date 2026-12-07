@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [web]
 trust-boundary: false
-decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450, Q532]
+decisions: [Q153, Q154, Q265, Q266, Q267, Q268, Q269, Q270, Q413, Q441, Q450, Q532, Q568, Q569]
 ---
 
 # SPEC-011: Legal pages
@@ -270,3 +270,26 @@ Built with CHG-035's sentence on `main`, so the Terms use the first variant. Bot
   - in the deletion statement, after CHG-056's sentence: "Records of tickets taken over from you no longer point to your account."
 
   "Notifications: only you. They say what happened and to which ticket, never who did it." stays true and unchanged. The `updated` date moves to the build's date.
+
+## Modified by CHG-061
+
+Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
+
+- **AC-011-5** (modified): the Privacy Policy says:
+  - in `moderation`, after the sentence on decisions: "If a Moderator removes part of something you wrote before publishing it, we keep your original text, the reason, and which Moderator edited it."
+  - in `who-can-see-it`, a new statement after "Content that hasn't passed review…": "Edited content: anyone who can read it sees that a Moderator edited it, and where text was removed. Only you, Moderators, and Admins see why, and your original text."
+  - in `retention`, after the rejected-content bullet: "Your original text, when a Moderator edited what you wrote: deleted 30 days after the edit. If you appeal, it isn't deleted while the appeal is open, and if the edit stands, it's deleted 30 days after the appeal is decided. If the content is taken down, it's deleted 30 days after the take-down, or 30 days after an appeal puts it back."
+  - in the download's list: "…with the result of each moderation check and decision on your content, and your original text where a Moderator edited it"
+  - in the deletion statement, a new sentence after the one on rejected content, which stays as it is: "Where a Moderator edited something you wrote, your original text is deleted at once too." This is about erasure only: outside erasure the original is kept as AC-009-76 says, which the `retention` bullet states. And "If you were a Moderator, your decisions, edits, and notes stay, without your name."
+
+  The `updated` date is the build's date, 2026-12-06.
+- **AC-011-6** (modified): the Terms of Use's `moderation` section reads "We may hold, reject, edit, or take down any content…" and "You can appeal a rejection, takedown, or edit once…". The `updated` date moves to 2026-12-06.
+- **AC-011-7** (modified): the Content Policy's `held` section gains a paragraph after "Held content is visible only…": "Instead of rejecting held content, a Moderator may remove the part that breaks this policy, or your personal details, and publish the rest. They only remove text: each removed part reads [removed], and the content is marked “Edited by a moderator”. You see why, and your original text, for 30 days." The `appeals` section's first paragraph adds "…or if a Moderator edited it, you can appeal once…", and a new paragraph after the one on who reviews: "If you appeal an edit, a Moderator who didn't make it, or an Admin, either restores your original text or keeps the edit." The summary bullets are unchanged. The `updated` date moves to 2026-12-06.
+
+| AC | Tests |
+|---|---|
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy covers moderator edits` |
+| AC-011-6 | `lib/legal-content.test.ts`: `AC-011-6 the Terms mention edits`, and the CHG-027 and CHG-035 Terms tests with the new wording and date |
+| AC-011-7 | `lib/legal-content.test.ts`: `AC-011-7 the Content Policy explains edits and their appeal` |
+
+**Implementation (CHG-061):** `apps/web/src/lib/legal-content.ts`.

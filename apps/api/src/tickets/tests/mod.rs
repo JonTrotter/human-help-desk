@@ -1663,7 +1663,8 @@ async fn ac_006_23_replies_come_oldest_first_with_can_reply() {
                     "id",
                     "internal",
                     "isPublic",
-                    "moderation"
+                    "moderation",
+                    "moderatorEdit"
                 ]
             );
         }

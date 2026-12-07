@@ -5,7 +5,7 @@ status: implemented
 owner-role: spec-writer
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507, Q508, Q509, Q510, Q511, Q512, Q513, Q514, Q515, Q506, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q549, Q550, Q551, Q552, Q553, Q554]
+decisions: [Q89, Q90, Q115, Q132, Q154, Q204, Q258, Q266, Q290, Q371, Q378, Q485, Q498, Q501, Q507, Q508, Q509, Q510, Q511, Q512, Q513, Q514, Q515, Q506, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q549, Q550, Q551, Q552, Q553, Q554, Q570]
 ---
 
 # SPEC-014: Notifications
@@ -291,3 +291,23 @@ flowchart LR
 ### Left out (Q554)
 
 Telling the requester when an Agent takes or releases their ticket; telling an assignee about internal notes, Moderator decisions on the ticket, scripted events or a takedown; keeping assignee items after you let a ticket go; notifying Agents about tickets they don't hold, or every Agent about new tickets; telling an Agent when an Admin turns Agent off (Q485); naming the requester or the other Agent; grouping several replies on one ticket into one item; email, push or any outside delivery; notification preferences or muting a ticket; a "Notifications" filter for assigned items; an assignee mark in queue rows; assigning to someone else. Each is its own change.
+
+## Modified by CHG-061
+
+Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
+
+- **AC-014-2** (modified): `decision` may also be `edit_approve`, `appeal_restore` or `appeal_keep`. They reach the author through the existing decision parts of `feed`, with no change to its SQL.
+- **AC-014-8** (modified): the sentence table adds:
+
+  | Item | Sentence |
+  |---|---|
+  | `decision` `edit_approve` | "A Moderator edited and published <your thing>." |
+  | `decision` `appeal_restore` | "Your appeal was accepted: your original text on <your thing> is back." |
+  | `decision` `appeal_keep` | "Your appeal was decided: the edit to <your thing> stands." |
+
+| AC | Tests |
+|---|---|
+| AC-014-2 | `notifications/tests/mod.rs`: `ac_014_2_edit_and_edit_appeal_decisions_reach_the_author`; `moderation/tests/edits.rs`: `ac_014_2_edit_decisions_are_stored_for_the_feed` |
+| AC-014-8 | `NotificationsPage.test.tsx`: `AC-014-8 sentences for edits and edit appeals` |
+
+**Implementation (CHG-061):** `apps/web/src/lib/notifications-api.ts` (the decision type), `apps/web/src/pages/NotificationsPage.tsx` (the three sentences).

@@ -116,6 +116,27 @@ describe('NotificationsPage', () => {
     expect(within(ul).getAllByText('INC0000123')[0]).toHaveClass('text-mono')
   })
 
+  it('AC-014-8 sentences for edits and edit appeals', async () => {
+    const d = (id: number, decision: NotificationItem['decision'], itemKind: NotificationItem['itemKind']): NotificationItem => ({
+      id: `decision:${id}`,
+      kind: 'decision',
+      ticketNumber: 'INC0000123',
+      at: AT,
+      unread: false,
+      decision,
+      itemKind,
+      assigned: false,
+    })
+    stub(() => list([d(1, 'edit_approve', 'ticket'), d(2, 'appeal_restore', 'reply'), d(3, 'appeal_keep', 'ticket')]))
+    renderPage()
+    const ul = await screen.findByRole('list', { name: 'Notifications' })
+    expect(within(ul).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'A Moderator edited and published INC0000123.',
+      'Your appeal was accepted: your original text on your reply on INC0000123 is back.',
+      'Your appeal was decided: the edit to INC0000123 stands.',
+    ])
+  })
+
   it('AC-014-8 unread items show New and read ones don\'t', async () => {
     stub(() => list([STATE, REPLY]))
     renderPage()

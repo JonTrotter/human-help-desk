@@ -667,3 +667,37 @@ describe('Ticket Detail Activity: assignment entries (CHG-056)', () => {
     expect(screen.getByTestId('activity-entry')).toHaveTextContent(/^Assigned\. Agent · 2026-12-01 09:14 UTC$/)
   })
 })
+
+describe('Ticket Activity: moderator edits (CHG-061)', () => {
+  const edit = { editedAt: '2026-12-01T09:20:00Z', reason: 'content_policy', original: { body: 'You are awful at this' } } as const
+
+  it('AC-009-78 an edited reply shows the badge and note', async () => {
+    const { container } = renderActivity([
+      reply(1, {
+        body: 'You are [removed] at this',
+        moderation: 'published',
+        moderatorEdit: edit,
+        appeal: { status: 'open', on: 'edit', decidedAt: null },
+      }),
+    ])
+    const entry = screen.getByTestId('activity-entry')
+    const badge = within(entry).getByTestId('moderator-edit-badge')
+    expect(badge.closest('p')).toHaveTextContent('2026-12-01 09:14 UTC')
+    const body = within(entry).getByText('You are [removed] at this')
+    const note = within(entry).getByTestId('moderator-edit')
+    expect(body.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(note).getByRole('link', { name: 'Content Policy' })).toHaveAttribute('href', '/legal/content-policy#held')
+    expect(within(note).getByText('Show your original text')).toBeInTheDocument()
+    expect(within(note).getByText(/A different moderator will review the edit\./)).toBeInTheDocument()
+    for (const theme of ['light', 'dark']) {
+      document.documentElement.classList.toggle('dark', theme === 'dark')
+      expect(await axe(container)).toHaveNoViolations()
+    }
+  })
+
+  it('AC-009-78 other readers see only the badge on an edited reply', () => {
+    renderActivity([reply(1, { body: 'You are [removed] at this', moderation: 'published', moderatorEdit: { ...edit, reason: null, original: null } })])
+    expect(screen.getByTestId('moderator-edit-badge')).toBeInTheDocument()
+    expect(screen.queryByTestId('moderator-edit')).not.toBeInTheDocument()
+  })
+})
