@@ -92,7 +92,7 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
             'The hhd_session cookie keeps you signed in. It ends 8 hours after you sign in, or after 1 hour without a request, whichever comes first, and when you sign out.',
             'The hhd_login cookie exists only while you sign in, for up to 10 minutes.',
             'If you answer “Was this helpful?” on an article, your browser remembers your answer in its own storage, so you don’t vote twice. We store only the count, not who voted.',
-            'If you press “This fixed it” on an article while submitting a ticket, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket is sent with it. We store only the count, not who voted.',
+            'If you press “This fixed it” on an article while submitting a ticket or in the chat, it counts as a yes to “Was this helpful?” for that article, and your browser remembers it in the same storage. Nothing from your unsent ticket or your chat is sent with it. We store only the count, not who voted.',
             'If you turn off the / shortcut for search, your browser remembers that in its own storage, until you turn it back on. It isn’t sent to us.',
             'If you switch between the light and dark themes, your browser remembers your choice in its own storage, until you switch back to your device’s setting. It isn’t sent to us.',
           ),
