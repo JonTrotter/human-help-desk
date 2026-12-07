@@ -1263,6 +1263,13 @@ Moderators can now edit held content instead of only approving or rejecting it, 
 - **Tests:** 1343 web unit tests green (13 new `AC-001-79`/`AC-001-80` cases in `KbArticlePage.test.tsx`, no existing assertion changed), `tsc`, ESLint and `npm run build` clean. Against `docker compose up --build`, the new `e2e/kb-copy-link.spec.ts` (reads the clipboard back; axe in both themes with the line and with the alert) passes in both projects, as do the unchanged `e2e/kb-article.spec.ts`, `e2e/a11y.spec.ts` and `e2e/kb-editor.spec.ts`.
 - **Still open:** Q688 to Q692 for Jon to override, in particular Q689 (only the canonical link, built from the page's own origin).
 
+## 2026-12-07: Domain bought: humanhelpdesk.fyi
+
+- **What:** Jon bought `humanhelpdesk.fyi` in Cloudflare Registrar, so it's on Cloudflare DNS from day one. The plan had always said `humanhelpdesk.com`, but that turned out to be registered in 2019 and parked for sale by a domain investor.
+- **Why `.fyi`:** it was the cheapest reputable TLD Cloudflare sells, $5.20 a year with the same price at renewal. `.uk` ($5.30) was about the same, `.us` ($6.50) would have made Jon's WHOIS details public, `.bot` (about $50) isn't sold by Cloudflare, and the cheaper TLDs carry a spam reputation (Q698).
+- **What changed:** the decision log (Q18 is now ✅ with the real domain, Q40, Q41, Q285, Q288, Q298, Q311, Q355, Q361, Q365 and D2 follow it, Q698 records the choice), the CHG-030, CHG-031 and CHG-034 proposals and the cost research. Every hostname keeps its shape (`aws.`, `aws-auth.`, `auth.` and so on); only the TLD moved. The discovery rounds keep Jon's original answers as a transcript.
+- **Still open:** the AWS stack (PR #72) picks up the new names in its own branch; the Cloudflare API token is created against the new zone.
+
 ## 2026-12-07: CHG-081 built (finding a Knowledge Base article by its number)
 
 - **What:** a search that is a whole article number in any letter case ("KB0000001", "kb0000001", padded with spaces) now lists that published article first, followed by the usual matches without it again. Before, `/kb?q=KB0000001` listed only `KB0000003` and `KB0000014`, the articles that cite it. `/kb`, Home's hero search and the palette's "Knowledge Base" group pick it up with no web change.
