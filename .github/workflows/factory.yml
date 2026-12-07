@@ -19,48 +19,62 @@ permissions:
 jobs:
   gates:
     if: github.event_name == 'pull_request'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.6.8
     with:
-      factory-ref: v0.6.6
+      factory-ref: v0.6.8
     secrets: inherit
 
   review:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.6.8
     with:
-      factory-ref: v0.6.6
+      factory-ref: v0.6.8
       max-rounds: 3
       builder-app-slug: jontrotter-factory-builder
     secrets: inherit
 
   build:
     if: github.event_name == 'issues' && github.event.label.name == 'factory:build'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.6.8
     with:
-      factory-ref: v0.6.6
+      factory-ref: v0.6.8
     secrets: inherit
 
   respond:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
-    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.6.8
     with:
-      factory-ref: v0.6.6
+      factory-ref: v0.6.8
       reviewer-login: jontrotter-factory-reviewer[bot]
       max-rounds: 3
     secrets: inherit
 
   conflicts:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/resolve-conflicts.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/resolve-conflicts.yml@v0.6.8
     with:
-      factory-ref: v0.6.6
+      factory-ref: v0.6.8
       max-rounds: 3
     secrets: inherit
 
+  # A plain job, not a reusable workflow, so it reads the `telemetry` environment's secrets directly. It references
+  # only the two TELEMETRY_* secrets; the job's `secrets` context still holds the repository secrets, so this file
+  # being code-owner gated is what keeps it that way. The action refuses to run unless the environment is main-only.
+  # Keep `environment`, `permissions` and `concurrency` exactly as below: the action can't enforce them, and without
+  # `permissions` the job would get the repository's default token scope while it parses attacker-influenced logs.
   telemetry:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: telemetry   # holds TELEMETRY_APP_ID and TELEMETRY_APP_PRIVATE_KEY; deployment branches: main
+    concurrency:
+      group: factory-telemetry
+      cancel-in-progress: false
     permissions:
-      contents: read
+      contents: read    # fetch the branch (the push uses the telemetry App)
       actions: read     # read run logs
-    # No secrets here: the collector reads the telemetry App's key from the `telemetry` environment (main only).
+    steps:
+      - uses: JonTrotter/SoftwareFactory/.github/actions/telemetry@v0.6.8
+        with:
+          app-id: ${{ secrets.TELEMETRY_APP_ID }}
+          private-key: ${{ secrets.TELEMETRY_APP_PRIVATE_KEY }}
