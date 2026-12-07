@@ -22,6 +22,7 @@ import {
   TicketNotFoundError,
   type Ticket,
 } from '@/lib/tickets-api'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'not-found' } | { status: 'ok'; data: Ticket }
 
@@ -280,9 +281,12 @@ function TicketLoader({ number }: { number: string }) {
   switch (load.status) {
     case 'loading':
       return (
-        <p role="status" className="text-body text-muted-foreground">
-          Loading the ticket…
-        </p>
+        <>
+          <p role="status" className="text-body text-muted-foreground">
+            Loading the ticket…
+          </p>
+          <LoadingLine />
+        </>
       )
     case 'not-found':
       return <NotFound />

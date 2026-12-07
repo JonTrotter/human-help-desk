@@ -15,6 +15,7 @@ import {
 import { isoDateTime, stateLabel } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
 import { cn } from '@/lib/utils'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 /** How long opening an unread item waits for its mark before navigating (AC-014-9). */
 export const MARK_WAIT_MS = 2000
@@ -105,9 +106,12 @@ export function NotificationsPage() {
   const me = useMe()
   if (me === undefined) {
     return (
-      <p role="status" className="text-body text-muted-foreground">
-        Checking your sign-in…
-      </p>
+      <>
+        <p role="status" className="text-body text-muted-foreground">
+          Checking your sign-in…
+        </p>
+        <LoadingLine />
+      </>
     )
   }
   if (me === null) return <Navigate to={`/sign-in?returnTo=${encodeURIComponent('/notifications')}`} replace />
@@ -180,24 +184,27 @@ function Notifications() {
   let body: ReactNode
   if (load.status === 'loading') {
     body = (
-      <div aria-busy="true">
-        <p className="sr-only" role="status">
-          Loading notifications…
-        </p>
-        <ul aria-hidden className="divide-y rounded-lg border bg-card">
-          {Array.from({ length: 3 }, (_, i) => (
-            <li
-              key={i}
-              data-testid="notification-skeleton"
-              className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none"
-            >
-              <span className="size-4 rounded-sm bg-muted" />
-              <span className="h-4 flex-1 rounded-sm bg-muted" />
-              <span className="h-4 w-24 rounded-sm bg-muted" />
-            </li>
-          ))}
-        </ul>
-      </div>
+      <>
+        <LoadingLine />
+        <div aria-busy="true">
+          <p className="sr-only" role="status">
+            Loading notifications…
+          </p>
+          <ul aria-hidden className="divide-y rounded-lg border bg-card">
+            {Array.from({ length: 3 }, (_, i) => (
+              <li
+                key={i}
+                data-testid="notification-skeleton"
+                className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none"
+              >
+                <span className="size-4 rounded-sm bg-muted" />
+                <span className="h-4 flex-1 rounded-sm bg-muted" />
+                <span className="h-4 w-24 rounded-sm bg-muted" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </>
     )
   } else if (load.status === 'error') {
     body = load.signedOut ? (

@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q578, Q579, Q580, Q581, Q582, Q583, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632, Q633, Q634, Q635, Q636, Q637, Q638]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,7 +13,7 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, security headers on every response (CHG-066), and fixes for real violations axe finds.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), the "/" shortcut and its off switch (CHG-072), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, the loading line on slow page loads (CHG-063), security headers on every response (CHG-066), and fixes for real violations axe finds.
 - Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), offline caching or queued changes, and `Strict-Transport-Security` (the TLS edge's), CSP violation reports and Trusted Types (CHG-066).
 
 ## Acceptance criteria (EARS)
@@ -79,15 +79,16 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 **Opening it (Q494)**
 - **AC-002-22**: The app shell shall open the search palette, a modal dialog with the accessible name "Search", from every page:
-  - from 1280px, by the top bar's search trigger, which replaces CHG-003's inert field in the same place and size: a `button` styled as the field, with a `Search` icon (`aria-hidden`), the muted text "Search tickets, articles and bots…", and the shortcut hint "Ctrl K" (or "⌘ K" when the platform is macOS, iOS or iPadOS); its accessible name is "Search the help desk", with `aria-haspopup="dialog"` and `aria-keyshortcuts="Control+K Meta+K"`
-  - below 1280px, by a ghost icon button with the `Search` icon and the accessible name "Search the help desk", in the top bar before the account area
+  - from 1280px, by the top bar's search trigger, which replaces CHG-003's inert field in the same place and size: a `button` styled as the field, with a `Search` icon (`aria-hidden`), the muted text "Search tickets, articles and bots…", and the shortcut hint "Ctrl K" (or "⌘ K" when the platform is macOS, iOS or iPadOS); its accessible name is "Search the help desk", with `aria-haspopup="dialog"` and `aria-keyshortcuts` by AC-002-62 (`"Control+K Meta+K /"` while the "/" shortcut is on; modified by CHG-072)
+  - below 1280px, by a ghost icon button with the `Search` icon and the accessible name "Search the help desk" and the same `aria-keyshortcuts`, in the top bar before the account area
   - on any page and at any width, by Ctrl+K or ⌘+K (without Alt or Shift), even while focus is in a text field; the shell calls `preventDefault` so the browser's own shortcut doesn't run. The shortcut does nothing while the nav drawer or the chat panel is open, or when the event is already `defaultPrevented` or composing. Pressing it while the palette is open closes it.
+  - on any page and at any width, by "/" outside text fields and dialogs, while the "/" shortcut is on (AC-002-60, AC-002-61; added by CHG-072)
   - opening it puts focus in its search field, empty, every time.
 
 **What it searches (Q493)**
 - **AC-002-23**: The palette shall show options in up to five groups, in this order, each a `role="group"` with a visible heading:
   - **"Pages"**: the nav's own items for this reader (`navFor`, so "Moderation" and "Agent access" only for the roles that see them in the nav), each going to its page. With an empty query it lists all of them; otherwise those whose label contains the query, ignoring case.
-  - **"Actions"**: "Ask an Agent" and the theme switch, by AC-002-53's rule, each running its action (AC-002-54). (Added by CHG-068.)
+  - **"Actions"**: "Ask an Agent", the theme switch and the "/" shortcut's switch, by AC-002-53's rule, each running its action (AC-002-54, AC-002-62). (Added by CHG-068; modified by CHG-072.)
   - **"Tickets"**: from 2 characters of query, the first 5 rows of `GET /api/tickets?tab=all&q=<query>&page=1` through `fetchTicketQueue`, in the queue's order, each showing the summary (or "Ticket text deleted" when `contentDeleted`, AC-009-38), then the number, a priority chip and the state's label with, signed in, its one badge (AC-002-47), and going to `/tickets/<number>`; then, when there were any, "See all matching tickets", going to `/tickets?tab=all&q=<query>`.
   - **"Knowledge Base"**: from 2 characters, the first 5 articles of `GET /api/kb/articles?q=<query>` through `fetchArticles`, in the API's order (best match first, AC-001-70), each showing the number and the title, and going to `/kb/<number>`; then, when there were any, "See all matching articles", going to `/kb?q=<query>`.
   - **"Bots"**: from 2 characters, the first 5 of `filterPersonas(BOT_PERSONAS, 'all', query)`, each showing the name and the role label, and going to `/bots/<handle>`. Nothing is fetched (Q218).
@@ -112,7 +113,7 @@ The web unit tests run in jsdom, which can't check color contrast. The design sp
 
 **What it keeps (Q493)**
 - **AC-002-26**: The palette shall keep nothing once it closes and put nothing outside the page:
-  - its query, results and errors live in the component's state only and are dropped when it closes; it writes nothing to `localStorage`, `sessionStorage`, cookies or the URL, except that the theme action stores the theme exactly as the toggle does (`hhd.theme`, AC-002-54, modified by CHG-068), and has no recent searches
+  - its query, results and errors live in the component's state only and are dropped when it closes; it writes nothing to `localStorage`, `sessionStorage`, cookies or the URL, except that the theme action stores the theme exactly as the toggle does (`hhd.theme`, AC-002-54, modified by CHG-068) and the shortcut action stores the shortcut's state exactly as Settings does (`hhd.shortcut.slash`, AC-002-61, modified by CHG-072), and has no recent searches
   - every result is React text: summaries, titles, names and the query are never rendered as markup
   - every option other than an action (modified by CHG-068) goes to a path on this site built from a fixed pattern (`/tickets/`, `/kb/`, `/bots/` or a nav `href`) with the number or handle passed through `encodeURIComponent`, and "See all" paths build their query with `URLSearchParams`; no path or URL from a response is ever followed
 
@@ -196,11 +197,13 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-055 (archived in `changes/archive/CHG-055-theme-toggle/`): added AC-002-28 to AC-002-32, the theme toggle.
 - CHG-057 (archived in `changes/archive/CHG-057-account-menu-and-settings/`): modified AC-002-28 (`themeChoice` and `setThemeChoice`, the Settings page's three-way choice).
 - CHG-062 (archived in `changes/archive/CHG-062-page-titles-and-navigation/`): added AC-002-33 to AC-002-37, page titles and page changes, and moved per-page document titles from Scope "Out" to "In".
+- CHG-063 (archived in `changes/archive/CHG-063-loading-line/`): added AC-002-38 to AC-002-42, the "Contacting the human…" loading line, and added the loading line on slow page loads to the scope.
 - CHG-064 (archived in `changes/archive/CHG-064-unknown-page-status/`): added AC-002-43 to AC-002-46, modified AC-002-10 and AC-002-11, and moved the server-side `404` for unknown SPA paths into the scope.
 - CHG-065 (archived in `changes/archive/CHG-065-search-palette-ticket-badges/`): added AC-002-47 to AC-002-49, the priority chip and the one badge on the palette's ticket options, and modified AC-002-23 and AC-002-25.
 - CHG-066 (archived in `changes/archive/CHG-066-security-headers/`): added AC-002-50 to AC-002-52, security headers on every response, and modified AC-002-45.
 - CHG-068 (archived in `changes/archive/CHG-068-search-palette-actions/`): added AC-002-53 to AC-002-56, the palette's "Actions" group, modified AC-002-23 to AC-002-26, and added the palette's actions to the scope.
 - CHG-071 (archived in `changes/archive/CHG-071-unread-count-in-title/`): added AC-002-57 to AC-002-59, the unread count in the browser tab's title and a hidden tab's 5-minute poll, modified AC-002-33 and AC-002-34, and added the count in the title to the scope.
+- CHG-072 (archived in `changes/archive/CHG-072-slash-search-shortcut/`): added AC-002-60 to AC-002-63, the "/" shortcut for search and its off switch, modified AC-002-22, AC-002-23, AC-002-26 and AC-002-53 to AC-002-55, and added the "/" shortcut to the scope.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -381,6 +384,82 @@ Repudiation, denial of service and elevation of privilege: unchanged. Titles are
 | AC-002-37 | `e2e/page-changes.spec.ts`: `AC-002-37 each route's title`, `AC-002-37 a footer link scrolls to the top, focuses main and announces`, `AC-002-37 Back announces the previous page`, `AC-002-37 a nav link keeps focus`, `AC-002-37 a query change does nothing`, `AC-002-37 the error page's title`, `AC-002-37 axe after a page change`, at both viewports |
 
 **Implementation (CHG-062):** `apps/web/src/lib/page-title.ts` holds `SITE_NAME`, `documentTitle`, the page names for errors and unknown paths, the `KB_NUMBER` and `TICKET_NUMBER` patterns (repeated from `KbArticlePage.tsx`, `KbComparePage.tsx` and `TicketPage.tsx`, with a `?raw` test that they agree, so no page component changed), and the title builders `fixedTitle`, `articleTitle`, `revisionTitle` (number first, then `canonicalRev`), `ticketTitle` and `botTitle` (`personaByHandle`'s name, never the handle). Each `ROUTES` entry in `App.tsx` has a `title`; `AppRoutes` passes the matched page name (or "Page Not Found") to `AppShell` as `pageName`, and keys each route's element by its path so two routes with the same component (the legal pages) remount, and a followed in-page link leaves with the old page (Q584). `AppShell`'s `usePageChange` sets `document.title` in a layout effect on the page name and path, and, in a passive effect on a path change only, scrolls to the top on `PUSH`/`REPLACE` without a hash, sets the `data-testid="page-announcement"` region's text, keyed by `location.key` (the error page's name when `ServerErrorPage` has set the shell's `ErrorPageShownContext` ref, issue #208), and focuses `main` with `preventScroll` when focus is on `<body>`. `ServerErrorPage` sets its title in a mount effect, both in the shell and standalone. The footer stays across pages, so a footer link keeps its focus (AC-002-35); the AC-002-37 E2E checks focus on `main` by following the Terms of Use page's own Privacy Policy link (Q584). `src/test/setup.ts` stubs jsdom's `window.scrollTo` and resets `document.title` after each test.
+
+## The loading line (CHG-063)
+
+Design-spec §7: skeletons for lists and cards, and the mascot loading line ("Contacting the human…") on a page whose main content is still loading after 1 s. The style guide (§8, "Loading") gives the two lines.
+
+**The line (Q580)**
+- **AC-002-38**: While a page has been waiting for 1 s (1000 ms) or more (AC-002-40), its waiting state shall show the loading line: the mascot (the empty states' placeholder circle at `size-6`, decorative, `aria-hidden`) followed by the text "Contacting the human…" (with the ellipsis character), in `text-body text-muted-foreground`. At 5 s (5000 ms) the text shall change, once, to "Waiting for the human to finish their thought…", and stay. The line shall:
+  - render nothing at all before 1 s (no element, no reserved space), so a load under 1 s looks exactly as it does today
+  - sit directly above the waiting state's skeleton, or directly below its visible status text where it has one (Ticket Detail, the sign-in checks, the Agent Access list)
+  - go away with the waiting state, as the page renders its content, empty, error or other state, and leave no timer running
+
+**Where it shows (Q579)**
+- **AC-002-39**: The line shall show in exactly these waiting states, the ones that stand in for a page's main content:
+
+  | Route | Waiting state |
+  |---|---|
+  | `/kb` | the article list's skeleton (`SkeletonRows`) |
+  | `/kb/:number` | the article skeleton (`ArticleSkeleton`) |
+  | `/kb/new`, `/kb/:number/edit` | the editor skeleton (`kb-editor-skeleton`), while checking sign-in and while loading the article |
+  | `/kb/:number/revisions/:rev` | the revision skeleton (`kb-revision-skeleton`), both |
+  | `/kb/:number/compare` | the compare skeleton (`kb-compare-skeleton`), both |
+  | `/status` | the service list's skeleton (`SkeletonRows`) |
+  | `/tickets` | the queue's skeleton (`Skeleton`) |
+  | `/tickets/new` | "Checking your sign-in…" |
+  | `/tickets/:number` | "Loading the ticket…" |
+  | `/moderation` (both views) | the Moderation skeleton (`moderation-skeleton`), while checking sign-in and while loading the queue or the appeals |
+  | `/admin/agents` | "Checking your sign-in…", and the list's "Loading…" |
+  | `/notifications` | "Checking your sign-in…", and the list's skeleton |
+  | `/account`, `/account/delete`, `/settings` | `SignedIn`'s "Checking your sign-in…" |
+  | `/account-type` | "Checking your sign-in…" |
+
+  It shall not show anywhere else: not on Home or in its sections, the Bot Profile's Recent activity, the KB category cards, Suggested fixes, the queue's "Load more", Ticket Detail's refresh after a state change (AC-006-120), the chat panel, the search palette, or a button's own busy text. At most one line shows on a page at a time.
+
+**When it starts (Q580)**
+- **AC-002-40**: The 1 s and 5 s shall count from the start of the wait: the first waiting state shown for the current history entry (`location.key`). A page that goes straight from one waiting state to the next, with nothing else rendered in between (checking sign-in, then loading the queue), is one wait, and the line, once shown, stays through the hand-over. A new wait starts at 0: a Retry after an error, a query change that reloads the list (a queue tab, filter or page), or another page.
+
+**Screen readers and motion (Q581)**
+- **AC-002-41**: The line shall not be announced: it isn't a live region, has no `role` of `status` or `alert`, and sits outside every `aria-live` element, so it neither repeats nor interrupts the page's own loading status, and the `getByRole('status')` queries in existing tests still find what they find today. Its text stays in the page for a reader who browses to it. What's announced is each waiting state's own `role="status"` text, at once, as today; the waiting states that have none gain a visually hidden one:
+  - Moderation: "Checking your sign-in…" while checking sign-in, "Loading the moderation queue…" for the queue, "Loading appeals…" for the Appeals view
+  - the KB editor: "Checking your sign-in…", then "Loading the article…" on `/kb/:number/edit`
+  - a KB revision: "Checking your sign-in…", then "Loading the revision…"
+  - the compare page: "Checking your sign-in…", then "Loading the versions…"
+
+  The line and its mascot have no animation and no transition, in every motion setting: they appear and change in one frame (design-spec §9, "No other animation"). With `prefers-reduced-motion: reduce` the line behaves the same, and the skeletons beside it keep not shimmering (the global rule in `index.css`, design-spec §8).
+
+**The suite (Q582)**
+- **AC-002-42** (E2E): The Playwright suite (`e2e/loading-line.spec.ts`), at both viewports, with the page's clock installed (`page.clock.install()`) and the page's request held with `page.route` until the test releases it, shall:
+  - open `/status`, run the clock to 999 ms and see no "Contacting the human…"; run it to 1 s and see the line beside the skeleton; run it to 5 s and see "Waiting for the human to finish their thought…" in its place; release the request and see the services and no line
+  - open `/kb/KB0000001`, release the request before 1 s, run the clock past 5 s, and see the article and no line at any point (a `MutationObserver` added by `page.addInitScript` records whether the line's text was ever in the page)
+  - open a seeded demo ticket from the public queue with its ticket request held, run the clock to 1 s, and see the line below "Loading the ticket…"; release it and see the ticket's H1
+  - with `reducedMotion: 'reduce'`, open `/kb` with the article list held past 1 s, and see the line, the line's and the mascot's computed `animation-name` `none` and `transition-duration` `0s`, and the skeleton rows' `animation-name` `none`
+  - run axe on `/status` with the line showing, in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+### Design
+- **One component, placed by each page.** `LoadingLine` takes no props; each waiting state in AC-002-39 renders it next to its skeleton or status text. The shell isn't touched.
+- **"Full-page" means the page's main content (Q579).** Sections that load beside content already on screen (Home's sections, a bot's activity, the KB categories, Suggested fixes) get no line.
+- **The clock (AC-002-40).** A module-level record holds the current wait's `location.key`, its start time and how many lines are mounted for it. A line that mounts for the same key while another is mounted, or in the same commit as the last one unmounting, keeps the start; otherwise it starts a new wait.
+- **No reserved space, two lines, no cycle, not announced (Q580, Q581).** See CHG-063's proposal.
+- **The mascot is a placeholder** (Q122): the empty states' circle at `size-6`, one class string in `LoadingLine.tsx`.
+
+### Security
+`trust-boundary: false`. No route, request, parameter, field, input, query or stored data is added, and the line is fixed text, so no STRIDE category gains a threat. Its timers are cleared on unmount.
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-002-38 | `LoadingLine.test.tsx`: `AC-002-38 nothing before 1 s`, `AC-002-38 Contacting the human… at 1 s`, `AC-002-38 the second line at 5 s and nothing after`, `AC-002-38 the mascot is decorative`, `AC-002-38 unmounting clears the timers`; `loading-line.test.tsx`: `AC-002-38 the line is gone once the page loads`, `AC-002-38 the line sits below Ticket Detail’s status text` |
+| AC-002-39 | `loading-line.test.tsx`: `AC-002-39 each waiting state shows the line after 1 s` (one case per row and waiting state, 23 cases), `AC-002-39 Home and a Bot Profile show no line`, `AC-002-39 one line at a time on Moderation and Notifications` |
+| AC-002-40 | `LoadingLine.test.tsx`: `AC-002-40 a hand-over keeps the clock`, `AC-002-40 a gap starts a new wait`, `AC-002-40 a new location key starts a new wait`; `loading-line.test.tsx`: `AC-002-40 sign-in check then queue is one wait on Moderation`, `AC-002-40 Retry after an error starts at 0` |
+| AC-002-41 | `LoadingLine.test.tsx`: `AC-002-41 the line is not a live region or status`, `AC-002-41 no animation or transition classes`; `loading-line.test.tsx`: `AC-002-41 the four waiting states announce what is loading` |
+| AC-002-42 | `e2e/loading-line.spec.ts`: `AC-002-42 the line at 1 s and the second line at 5 s`, `AC-002-42 a fast load never shows the line`, `AC-002-42 Ticket Detail shows the line below its status`, `AC-002-42 reduced motion: no animation`, `AC-002-42 axe with the line showing in the light theme` and `… in the dark theme`, at both viewports |
+
+**Implementation (CHG-063):** `apps/web/src/components/app/LoadingLine.tsx` exports `SHOW_AFTER_MS` (1000), `SECOND_LINE_MS` (5000) and `LoadingLine`. Its clock is `{ key, start }` state taken from the module-level `wait` record when one is open for the same `location.key` (a line mounted, or released earlier in the same commit), else `Date.now()`; a `location.key` change while mounted resets it during render. A layout effect registers the line with the record and sets a timeout for each threshold still ahead; its cleanup clears them, and the last line to unmount marks the record releasing and closes it in a microtask, so a waiting state mounted in the same commit (sign-in check to data load) carries the clock and anything rendered in between ends it. The line is a `<p data-testid="loading-line">` (`flex items-center gap-2 py-2 text-body text-muted-foreground`) with an `aria-hidden` `size-6` mascot span and the text, outside every `role="status"` element. The skeleton pages render it before their `aria-busy` wrapper (`KnowledgeBasePage`'s and `StatusPage`'s `SkeletonRows`, `KbArticlePage`'s `ArticleSkeleton`, `TicketQueuePage`'s `Skeleton`, `NotificationsPage`'s list skeleton); the text states after their `role="status"` paragraph (`TicketPage`, `NewTicketPage`, `AdminAgentsPage` twice, `NotificationsPage`'s sign-in check, `AccountPages`' `SignedIn`, `AccountTypePage`). `ModerationPage.tsx` gains `ModerationSkeleton({ status, rows })`, `KbEditorPage.tsx` and `KbRevisionPage.tsx` a `PageSkeleton({ status })`, and `KbComparePage.tsx`'s `Skeleton` a `status` prop: each renders the line, then the `aria-busy` box (same test ID) with a visually hidden `role="status"` and `aria-hidden` shimmer blocks. The E2E pauses the page clock before loading (`install` then `pauseAt`), and resumes it before axe, which schedules its own timers. Tests: `components/app/LoadingLine.test.tsx` (10), `pages/loading-line.test.tsx` (30), `e2e/loading-line.spec.ts` (6 per viewport).
 
 ## A real 404 for unknown pages (CHG-064)
 
@@ -593,21 +672,22 @@ flowchart LR
 Archived in `changes/archive/CHG-068-search-palette-actions/`. The palette went to pages, tickets, articles and bots and did nothing else. Below 1280px the top bar has no "Ask an Agent" button and the theme toggle is inside the drawer, so the palette, which opens on every page at every width, now holds both as actions.
 
 **What the Actions group holds (Q613)**
-- **AC-002-53**: The palette shall show a group "Actions", a `role="group"` with that visible heading, right after "Pages" and before "Tickets", holding at most these two options, in this order:
+- **AC-002-53**: The palette shall show a group "Actions", a `role="group"` with that visible heading, right after "Pages" and before "Tickets", holding at most these three options, in this order (modified by CHG-072):
   - **"Ask an Agent"**, which opens the chat panel (AC-002-54); its keywords are `chat`
   - **"Switch to dark theme"** while the theme in effect is light, or **"Switch to light theme"** while it's dark (`useTheme`, AC-002-28, kept current while the palette is open); its keywords are `dark theme` and `light theme`
+  - **"Turn off the / shortcut"** or **"Turn on the / shortcut"**, by AC-002-62 (added by CHG-072)
 
-  With an empty query, both show. Otherwise an action shows when its label or one of its keywords contains the query, ignoring case: the same rule as "Pages" (AC-002-23), so "chat", "agent", "dark", "light" and "theme" each find one, and a query that matches neither leaves the group out, as any empty group is. The query is the palette's own (`searchQuery`, AC-002-23); like "Pages", "Actions" matches from the first character, without waiting for 2 characters or for any request. Both actions show for every reader, signed in, signed out or while sign-in status is loading: the chat panel says what a signed-out reader can do (AC-010-19), and the theme needs no account. The list and its keywords are fixed in the code (`paletteActions`, `matchActions` in `lib/site-search.ts`); nothing in a response, the URL or storage adds, removes or renames an action. No request is made to build the group.
+  With an empty query, all three show. Otherwise an action shows when its label or one of its keywords contains the query, ignoring case: the same rule as "Pages" (AC-002-23), so "chat", "agent", "dark", "light" and "theme" each find one, and a query that matches neither leaves the group out, as any empty group is. The query is the palette's own (`searchQuery`, AC-002-23); like "Pages", "Actions" matches from the first character, without waiting for 2 characters or for any request. All three show for every reader, signed in, signed out or while sign-in status is loading: the chat panel says what a signed-out reader can do (AC-010-19), and the theme needs no account. The list and its keywords are fixed in the code (`paletteActions`, `matchActions` in `lib/site-search.ts`; `paletteActions(theme, slashOn = true)` and `matchActions(theme, query, slashOn = true)` take the "/" shortcut's state, CHG-072); nothing in a response, the URL or storage adds, removes or renames an action. No request is made to build the group.
 
 **What an action does (Q614)**
 - **AC-002-54**: Choosing an action (Enter on it while it's active, a click or a tap, as with any option, AC-002-24) shall run it, not go to a path; the route, the page and its scroll position stay as they were:
   - **"Ask an Agent"** closes the palette and opens the chat panel exactly as the top bar's "Ask an Agent" button does (AC-010-18): focus moves into the panel by the panel's own rule, the palette's query is dropped (AC-002-26), and when the panel closes (Esc, "Close chat", the scrim), focus returns to what opened the palette, by AC-002-24's rule (the trigger, the icon button, or the element focused when Ctrl/⌘ K was pressed, if it's still in the page; otherwise the trigger for the current width). It works at every width, so below 1280px, where the top bar has no "Ask an Agent" button, every page can open the chat. Ctrl/⌘ K stays ignored while the panel is open (AC-002-22).
   - **"Switch to dark theme"** or **"Switch to light theme"** closes the palette, returns focus by AC-002-24's rule, and switches to that theme through `setTheme`, exactly as pressing the toggle does (AC-002-28, AC-002-30): the same `hhd.theme` key, written only while the choice differs from the system's and cleared when it matches, and applied for the page view if storage fails. The toggle's `aria-pressed` and icon follow, and the next time the palette opens the action names the other theme.
 
-  Neither action sends a request. The theme action's `hhd.theme` is the only thing either writes, and it's the value the theme toggle already writes and the Privacy Policy already describes (AC-011-5, CHG-055).
+  No action sends a request. The theme action's `hhd.theme` and the shortcut action's `hhd.shortcut.slash` (AC-002-62) are the only things they write (modified by CHG-072); `hhd.theme` is the value the theme toggle already writes (CHG-055), `hhd.shortcut.slash` the value Settings writes (AC-003-69), and the Privacy Policy describes both (AC-011-5).
 
 **How they look (Q615)**
-- **AC-002-55**: An action option shall look and behave like a "Pages" option (AC-002-25): at least 44 px tall, its label in `text-body` with no second line, the active option's `muted` background and 2 px `primary` start bar, and an `aria-hidden` icon: Lucide `MessageSquare` for "Ask an Agent", `Moon` for "Switch to dark theme" and `Sun` for "Switch to light theme" (the theme it switches to). It's a `role="option"` whose accessible name is its label, with no focusable or interactive child and no `aria-pressed`; it carries `data-action` (`ask-agent` or `theme`) and no `data-path`. The status message counts actions like any option (AC-002-24). Tokens only, no animation; axe reports no violations in either theme at either width with the group showing, on an inactive and the active action.
+- **AC-002-55**: An action option shall look and behave like a "Pages" option (AC-002-25): at least 44 px tall, its label in `text-body` with no second line, the active option's `muted` background and 2 px `primary` start bar, and an `aria-hidden` icon: Lucide `MessageSquare` for "Ask an Agent", `Moon` for "Switch to dark theme" and `Sun` for "Switch to light theme" (the theme it switches to), `KeyboardOff` for "Turn off the / shortcut" and `Keyboard` for "Turn on the / shortcut" (modified by CHG-072). It's a `role="option"` whose accessible name is its label, with no focusable or interactive child and no `aria-pressed`; it carries `data-action` (`ask-agent`, `theme` or `slash-shortcut`) and no `data-path`. The status message counts actions like any option (AC-002-24). Tokens only, no animation; axe reports no violations in either theme at either width with the group showing, on an inactive and the active action.
 
 **The suite (Q615)**
 - **AC-002-56** (E2E): The Playwright suite (`e2e/search-palette-actions.spec.ts`), at both viewports, shall:
@@ -729,3 +809,95 @@ Note (issue #241, Q640): `GET /api/notifications/count` uses an untouched sessio
 | AC-002-33, AC-002-34 | CHG-062's `AC-002-33` and `AC-002-34` tests in `page-title.test.ts` and `AppShell.test.tsx`, and `e2e/page-changes.spec.ts`, unchanged and passing |
 
 **Implementation (CHG-071):** `apps/web/src/lib/page-title.ts` adds `unreadPrefix(unread)` (`"(" + badgeText(unread) + ") "` for a whole number of 1 or more, else `""`) and gives `documentTitle` an optional `unread` (default 0) that it puts the prefix in front of. `NotificationBell.tsx` adds `HIDDEN_POLL_MS = 300_000`; its one interval now restarts on every `visibilitychange` with `POLL_MS` when visible or `HIDDEN_POLL_MS` when hidden (fetching at once only on becoming visible), and an optional `onUnreadChange` prop gets the count it holds (0 while signed out) from a layout effect, so the shell's title changes in the same frame as the badge and signing out drops it at once. `AppShell.tsx` keeps that count in state and passes it to `usePageChange`, whose title layout effect depends on the count too. Because `ServerErrorPage` clears the shell's `ErrorPageShownContext` ref in a passive cleanup, which runs after the shell's layout effect on the next path change, the effect remembers the path it last titled and keeps the error page's title only when the path is the same (a count change while the error page shows); a new path always gets its own title with the prefix. The announcement effect still runs on a path change only. Tests: `lib/page-title.test.ts` (3 new), `components/app/NotificationBell.test.tsx` (6 new, 1 renamed), `components/app/AppShell.test.tsx` (6 new), `e2e/title-unread-count.spec.ts` (5 per viewport).
+
+## The "/" shortcut (CHG-072)
+
+Archived in `changes/archive/CHG-072-slash-search-shortcut/`. Decisions Q633 to Q638. Many sites open search with a bare "/"; WCAG 2.2 SC 2.1.4 (Character Key Shortcuts) needs a way to turn a one-character shortcut off, so the shortcut ships with an off switch stored in this browser, in the palette (every reader) and on Settings (signed in).
+
+
+**The "/" shortcut (Q634)**
+- **AC-002-60**: While the "/" shortcut is on (AC-002-61), pressing "/" shall open the search palette exactly as Ctrl/⌘ K does (AC-002-22: focus in its field, empty; focus returns on close to the element focused when "/" was pressed, if it's still in the page, otherwise the trigger for the current width), on every page and at every width, signed in, signed out or while sign-in status is loading. The shell calls `preventDefault` only when it opens the palette. It does nothing, and the key reaches the page and the browser as usual, when any of these is true:
+  - the event's `key` isn't exactly `"/"`, or Ctrl, ⌘ (Meta) or Alt is held (Shift is allowed, since some layouts need it for "/"; `event.key` is used, not `event.code`, so "/" is matched on every layout)
+  - focus is somewhere text goes: the event's target is an `input` (any type), `textarea` or `select`, or `isContentEditable` is true for it (`isTypingTarget`, in `lib/slash-shortcut.ts`)
+  - a dialog is open: the palette, the nav drawer, the chat panel, or any other element with `aria-modal="true"` or an open `<dialog>` in the document
+  - the event is already `defaultPrevented`, is composing (`isComposing`), or is a held key repeating (`repeat`)
+  - the shortcut is off
+
+  So "/" typed in the palette's field, the chat's message field, the Knowledge Base search box, a ticket form or the KB editor is always just a "/", and it never opens the palette over another dialog. Unlike Ctrl/⌘ K, "/" never closes the palette.
+
+**The off switch (Q635)**
+- **AC-002-61**: `lib/slash-shortcut.ts` shall hold whether the shortcut is on, for this browser, signed in or out:
+  - it's on unless `localStorage["hhd.shortcut.slash"]` is exactly `"off"`; any other value, no value, or storage that throws on read means on
+  - `setSlashShortcut(false)` writes `"off"` under that key; `setSlashShortcut(true)` removes the key. Nothing else is ever written. If storage throws, the choice still applies until the page is reloaded, and the next load is on
+  - `useSlashShortcut()` gives the current state and follows a change made on this page (the palette action, Settings) or in another tab (the `storage` event for this key, or for a cleared storage) at once
+  - nothing about it is sent to the server, put in a cookie or `sessionStorage`, or put in the URL
+
+**Finding it and turning it off (Q635, Q636)**
+- **AC-002-62**: The shortcut shall be findable by every reader, and the off switch reachable without an account:
+  - **Triggers.** While it's on, the desktop search trigger's `aria-keyshortcuts` is `"Control+K Meta+K /"`, and the mobile "Search the help desk" icon button carries the same; while it's off, both are `"Control+K Meta+K"`. The visible hint stays "Ctrl K" or "⌘ K" (AC-002-22).
+  - **The palette's action.** The "Actions" group's third option is **"Turn off the / shortcut"** while it's on, or **"Turn on the / shortcut"** while it's off (`useSlashShortcut`, kept current while the palette is open), with keywords `slash`, `keyboard` and `shortcut`, matched by AC-002-53's rule, shown on an empty query and for every reader. Choosing it (Enter on it while it's active, a click or a tap) closes the palette, returns focus by AC-002-24's rule, and calls `setSlashShortcut` with the other state. The route, the page and its scroll position stay as they were; no request is sent. Its icon is `KeyboardOff` for "Turn off" and `Keyboard` for "Turn on" (`aria-hidden`), and it carries `data-action="slash-shortcut"`. Nothing is announced: the palette closing is the confirmation, as for the theme action (Q616), and the next palette shows the other label.
+  - **Settings.** Signed in, Settings has a "Keyboard shortcuts" section (AC-003-69).
+
+**The suite (Q637)**
+- **AC-002-63** (E2E): The Playwright suite (`e2e/slash-shortcut.spec.ts`), at both viewports, shall:
+  - signed out on `/kb`, with focus on `main`, press "/" and see the palette open with focus in its empty field and the URL unchanged; press Escape and see focus back on `main`
+  - on `/kb`, focus the Knowledge Base search box and type "a/b": the box holds "a/b" and no palette opens
+  - open the chat panel ("Ask an Agent" at desktop, the palette's "Ask an Agent" at mobile), type "/" in its message field, and see "/" in the field and no palette; nothing is sent
+  - signed out, open the palette (Control+K at desktop, the icon button at mobile), choose "Turn off the / shortcut", and see the palette gone, focus back on the opener and `localStorage["hhd.shortcut.slash"]` `"off"`; press "/" with focus on `main` and see no palette; reload and see the same; at desktop, see the trigger's `aria-keyshortcuts` without "/"; open the palette, choose "Turn on the / shortcut", see the key gone, and see "/" open the palette again
+  - signed in as `user` on `/settings`, see "Open search with /" checked, uncheck it, see `"off"` stored, go to `/tickets` and see "/" do nothing; return, check it, and see the key gone
+  - run axe (the AC-002-2 tags) on `/settings` (signed in) and with the palette open on an empty query (so the action shows), in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). Nothing is sent in the chat, so no test uses the chat's daily limit.
+
+**Modified by CHG-072:** AC-002-22, AC-002-23, AC-002-26, AC-002-53, AC-002-54 and AC-002-55, in place above (each marked "modified by CHG-072").
+
+### Design
+
+```mermaid
+flowchart LR
+  K["keydown on document<br/>(AppShell's listener)"] --> C{"key is /, no Ctrl/Meta/Alt,<br/>not typing, no dialog,<br/>not repeat or composing"}
+  C -- no --> N["nothing: the key goes<br/>to the page and browser"]
+  C -- yes --> O{"useSlashShortcut()"}
+  O -- off --> N
+  O -- on --> P["preventDefault,<br/>openSearch(activeElement)"]
+  A["palette action<br/>Turn off / on"] --> S["setSlashShortcut"]
+  T["Settings checkbox"] --> S
+  S --> L["localStorage<br/>hhd.shortcut.slash = off<br/>(or no key)"]
+  L --> O
+```
+
+- **One listener (Q634).** The shell already has a `document` `keydown` listener for Ctrl/⌘ K. The "/" branch goes in the same handler, after the Ctrl/⌘ K branch, and reuses `openSearch`, so focus return, the opener and the trigger fallback are the palette's existing rules. The shell already knows whether the palette, drawer and chat panel are open; the `[aria-modal="true"], dialog[open]` check covers any dialog a page adds later.
+- **Not while typing (Q634).** `isTypingTarget` checks the event's target: `input`, `textarea`, `select`, or `isContentEditable`. Every input type counts, checkboxes and radios included, so "/" on a focused Settings checkbox doesn't open search; it's simpler and matches GitHub. A focused link or button doesn't count, so "/" works after tabbing through the page.
+- **Never over the chat (Q634).** The chat panel is a modal dialog (`aria-modal="true"`), so "/" does nothing while it's open, whether focus is in its message field (the "/" is typed into the message; the chat has no slash commands) or on one of its buttons. When the panel closes, focus returns to what opened it and "/" works again from there. The palette's "Ask an Agent" and Ctrl/⌘ K's rule while the panel is open are unchanged.
+- **On by default (Q635).** 2.1.4 allows a shortcut that's on by default when it can be turned off. GitHub ships "/" on, with the switch in its accessibility settings; most readers who'd use "/" wouldn't go looking for a setting to turn it on.
+- **Stored only when off (Q635).** Like `hhd.theme`, which is written only when it differs from the default, the key exists only while the shortcut is off, and its only value is `"off"`. Only the exact string counts, so nothing in storage can turn on anything else. `lib/slash-shortcut.ts` follows `lib/theme.ts`'s shape (a `useSyncExternalStore` store, a `storage` listener, a page-view fallback when storage throws).
+- **Two places for the switch (Q635).** Settings is signed-in only (AC-003-67), but the palette and "/" work signed out, and 2.1.4 needs the mechanism to be available to whoever meets the shortcut. The palette is the one place every reader reaches (Ctrl/⌘ K or the trigger at every width), and it's where someone who pressed "/" by accident lands, so the switch is an action there. Settings is where a signed-in reader looks for preferences, so it's there too. Both call the same `setSlashShortcut`. Making Settings work signed out would change its `SignedIn` wrapper and AC-003-67's redirect, for one checkbox.
+- **Screen readers (Q636).** `aria-keyshortcuts` names "/" on both triggers while it's on; support varies by screen reader, so the dependable routes are the palette action's label (read on an empty query, with the rest of the actions) and Settings' text. The labels write "/" as the character; screen readers read it as "slash" at their default punctuation level, and the keyword `slash` lets a reader who types the word find the action. `aria-keyshortcuts` lists Ctrl/⌘ K first, since it's the one that always works.
+- **Settings placement (Q635).** Between Theme and Account type: the two device preferences sit together, and the account link stays last. A checkbox, not a switch role: the page already uses native controls (radios), and a native checkbox needs no ARIA.
+- **No visible "/" hint (Q636).** The trigger's hint stays "Ctrl K" or "⌘ K", the shortcut that always works; adding "/" would crowd a 460 px field, and a hint for a key that may be off would be wrong for readers who turned it off.
+
+### Security
+`trust-boundary: false`. No route, request kind, field or server input is added. The table covers the stored value, the key listener and what the Privacy Policy says:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | The stored value tells someone something about the reader, or the Privacy Policy doesn't describe it | One key, `hhd.shortcut.slash`, whose only value is `"off"`, kept in this browser and never sent, put in a cookie or the URL; the Privacy Policy's `cookies` section says so in the same PR (Q266, AC-002-61, AC-011-5) | `slash-shortcut.test.ts`: `AC-002-61 writes only "off" under its key, and removes it to turn on`; `SearchPalette.test.tsx`: `AC-002-62 the shortcut action switches it, closes and stays on the page` (storage holds only that key); `legal-content.test.ts`: `AC-011-5 the Privacy Policy says the / shortcut choice stays in the browser` |
+| Tampering | A crafted or corrupt stored value turns something else on, or a script on another page changes it | Only the exact string `"off"` counts; anything else is on, which is the default; storage is per origin, and the CSP (CHG-066) allows only the app's own scripts (AC-002-61) | `slash-shortcut.test.ts`: `AC-002-61 on unless the stored value is exactly off`, `AC-002-61 storage that throws reads as on and still applies a change for the page view` |
+| Denial of service | "/" steals a keystroke someone meant to type, or opens search over a dialog, so text or a dialog's work is lost | Never in `input`, `textarea`, `select` or contenteditable, never while any dialog is open, never with Ctrl, ⌘ or Alt, never on repeat or while composing; opening the palette changes no data and Escape returns focus; the switch turns it off for good in this browser (AC-002-60, AC-002-62) | `AppShell.test.tsx`: `AC-002-60 "/" is typed, not caught, in inputs, textareas, selects and contenteditable`, `AC-002-60 "/" does nothing while the palette, drawer, chat panel or another modal dialog is open`, `AC-002-60 "/" does nothing with Ctrl, Meta or Alt, on repeat, while composing or when already handled`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 "/" in a text field or the chat is typed, not caught` |
+| Spoofing, Repudiation, Elevation of privilege | None: nothing is sent, nothing depends on who's signed in, and the action and checkbox do nothing but flip a local preference | No change | None needed |
+
+### Test map
+
+| AC | Tests |
+|---|---|
+| AC-002-60 | `AppShell.test.tsx`: `AC-002-60 "/" opens the palette from the page and focus returns on Escape`, `AC-002-60 "/" is typed, not caught, in inputs, textareas, selects and contenteditable`, `AC-002-60 "/" does nothing while the palette, drawer, chat panel or another modal dialog is open`, `AC-002-60 "/" does nothing with Ctrl, Meta or Alt, on repeat, while composing or when already handled`, `AC-002-60 Shift with a "/" key still opens it`, `AC-002-60 "/" does nothing while the shortcut is off`; `slash-shortcut.test.ts`: `AC-002-60 isTypingTarget covers every field and nothing else`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 "/" opens the palette and Escape returns focus`, `AC-002-63 "/" in a text field or the chat is typed, not caught`, at both viewports |
+| AC-002-61 | `slash-shortcut.test.ts`: `AC-002-61 on unless the stored value is exactly off`, `AC-002-61 writes only "off" under its key, and removes it to turn on`, `AC-002-61 storage that throws reads as on and still applies a change for the page view`, `AC-002-61 useSlashShortcut follows this page and other tabs`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 turning it off from the palette survives a reload` |
+| AC-002-62 | `AppShell.test.tsx`: `AC-002-62 both triggers name "/" in aria-keyshortcuts only while it's on`; `site-search.test.ts`: `AC-002-62 the shortcut action names the state it switches to`, `AC-002-62 the shortcut action matches slash, keyboard and shortcut`; `SearchPalette.test.tsx`: `AC-002-62 the shortcut action shows for every reader on an empty query`, `AC-002-62 the shortcut action switches it, closes and stays on the page`, `AC-002-62 the shortcut action's label follows a change while open`, `AC-002-62 the shortcut action has its icon and data-action and no axe violations`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 turning it off from the palette survives a reload`, `AC-002-63 turning it back on from the palette` |
+| AC-002-63 | `e2e/slash-shortcut.spec.ts`: `AC-002-63 "/" opens the palette and Escape returns focus`, `AC-002-63 "/" in a text field or the chat is typed, not caught`, `AC-002-63 turning it off from the palette survives a reload`, `AC-002-63 turning it back on from the palette`, `AC-002-63 Settings turns it off and on`, `AC-002-63 axe on Settings and the palette with the shortcut action, in both themes`, at both viewports |
+| AC-002-22 | `AppShell.test.tsx`: CHG-049's `AC-002-22` tests, unchanged and passing apart from the desktop trigger's `aria-keyshortcuts` value; `e2e/global-search.spec.ts`, unchanged |
+| AC-002-23, AC-002-26, AC-002-53 to AC-002-55 | `site-search.test.ts`: `AC-002-53 the actions are a fixed list of three`, `AC-002-53 an empty query gives all three and other queries none` (reworked); `SearchPalette.test.tsx`: `AC-002-23 shows pages, then actions, for an empty query`, `AC-002-53 a query shows only the matching actions, from one character` (reworked), CHG-068's other tests unchanged; `AC-002-26 writes nothing to storage or the URL`, unchanged; `e2e/search-palette-actions.spec.ts`, unchanged |
+| AC-003-69 | `SettingsPage.test.tsx`: `AC-003-69 shows the Keyboard shortcuts section between Theme and Account type`, `AC-003-69 the checkbox follows the stored state`, `AC-003-69 changing it applies at once`, `AC-003-69 follows the palette and another tab`, `AC-003-69 has no axe violations`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 Settings turns it off and on`, `AC-002-63 axe on Settings and the palette with the shortcut action, in both themes` |
+| AC-003-67 | `SettingsPage.test.tsx`: CHG-057's `AC-003-67` tests, unchanged and passing; `e2e/account-menu.spec.ts`, unchanged |
+| AC-011-5 | `legal-content.test.ts`: `AC-011-5 the Privacy Policy says the / shortcut choice stays in the browser`; `AC-011-5 the Privacy Policy says the theme choice stays in the browser`, unchanged |
+
+**Implementation (CHG-072):** `apps/web/src/lib/slash-shortcut.ts` holds `SLASH_SHORTCUT_KEY`, `slashShortcutOn()` (on unless storage holds exactly `"off"`; a page-view value wins only after a write threw), `setSlashShortcut(on)` (removes the key or writes `"off"`), `useSlashShortcut()` (a `useSyncExternalStore` store with a `storage` listener for its key or a cleared storage) and `isTypingTarget(target)`. `AppShell.tsx` reads `useSlashShortcut()`, sets both triggers' `aria-keyshortcuts` from it, and adds the "/" branch after the Ctrl/⌘ K branch in the existing `document` `keydown` listener: it bails on another key, Ctrl/Meta/Alt, `defaultPrevented`, `isComposing`, `repeat`, the shortcut off, the drawer, chat panel or palette open, a typing target, or any `[aria-modal="true"], dialog[open]` in the document; otherwise it calls `preventDefault` and `openSearch(document.activeElement)`. `lib/site-search.ts` adds the `slash-shortcut` action (`target` is the state it switches to) and the `slashOn` argument; `SearchPalette.tsx` passes `useSlashShortcut()` and runs `setSlashShortcut(action.target)` after closing. `SettingsPage.tsx` adds the "Keyboard shortcuts" section with a native checkbox. Tests: `lib/slash-shortcut.test.ts` (5 new), `lib/site-search.test.ts` (2 new, 2 reworked), `components/app/AppShell.test.tsx` (7 new, 1 value changed), `components/app/SearchPalette.test.tsx` (4 new, 2 reworked), `pages/SettingsPage.test.tsx` (5 new), `lib/legal-content.test.ts` (1 new; the Privacy Policy's `updated` date pins move to 2026-12-07), `e2e/slash-shortcut.spec.ts` (6 per viewport).

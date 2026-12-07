@@ -25,6 +25,22 @@ import {
 } from '@/lib/kb-editor-api'
 import { isoDateTime, SignedOutError } from '@/lib/tickets-api'
 import { useMe } from '@/lib/use-me'
+import { LoadingLine } from '@/components/app/LoadingLine'
+
+/** The page's waiting state: the line after 1 s, and a status for screen readers (AC-002-41). */
+function PageSkeleton({ status }: { status: string }) {
+  return (
+    <>
+      <LoadingLine />
+      <div data-testid="kb-editor-skeleton" aria-busy="true">
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+        <div aria-hidden className="h-96 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+      </div>
+    </>
+  )
+}
 
 export const AUTOSAVE_MS = 10_000
 const CONTROL =
@@ -319,7 +335,7 @@ function Editor({ number }: { number?: string }) {
     requestAnimationFrame(() => (next ? previewRef.current : document.getElementById(`${ids}-title`))?.focus())
   }
 
-  if (load === 'loading') return <div data-testid="kb-editor-skeleton" aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
+  if (load === 'loading') return <PageSkeleton status="Loading the article…" />
   if (load === 'error') return <LoadError onRetry={() => setAttempt((a) => a + 1)} />
   if (load === 'not-found') return <ArticleNotFound />
 
@@ -485,7 +501,7 @@ export function KbEditorPage() {
   return (
     <section className="mx-auto flex max-w-[var(--layout-content-max-width)] flex-col gap-4">
       {me === undefined ? (
-        <div data-testid="kb-editor-skeleton" aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
+        <PageSkeleton status="Checking your sign-in…" />
       ) : me === null ? (
         <SignInPrompt />
       ) : !canEditKb(me.roles) ? (

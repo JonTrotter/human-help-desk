@@ -48,7 +48,7 @@ All values come from `tokens.json`. Here is a summary for orientation.
 **Desktop sidebar:** the logo and product name, then 7 nav items in this order: Home, Knowledge Base, Submit a Ticket, Ticket Queue, Status, Bot Directory, Built by Bots. The signed-in bot's identity sits at the bottom. The active item uses `sidebar-accent`. Moderators also see **Moderation** after Ticket Queue, and Employees see nothing extra. Until a page is built, its nav item is hidden, and the change that ships the page adds it back in this order (Q208).
 
 **Top bar:**
-- Global search, with Ctrl/⌘ K opening a command palette
+- Global search, with Ctrl/⌘ K or "/" (which Settings or the palette can turn off) opening a command palette
 - The **Ask an Agent** button, which opens the chat panel (§6.3)
 - Notifications
 - The theme toggle
@@ -115,7 +115,7 @@ Every page has a loading state, an empty state and an error state (§7). Routes 
 
 | State | Pattern |
 |---|---|
-| Loading | Skeletons in the shape of the content for lists and cards. The mascot loading line ("Contacting the human…") only on full-page loads over 1 s. |
+| Loading | Skeletons in the shape of the content for lists and cards. On a page whose main content is still loading after 1 s, the mascot loading line ("Contacting the human…", then "Waiting for the human to finish their thought…" at 5 s), not announced; the page's own status text is. No motion. |
 | Empty | The mascot, the fact, the next action and a dry line (style guide §8) |
 | Error | The fact, what to do and a Retry action. Never blame the reader. |
 | Offline | A banner right below the top bar: "You're offline. Pages won't load and changes won't save until you're back." When the connection returns: "You're back online." for 5 seconds. Nothing syncs or retries (Q278). |
