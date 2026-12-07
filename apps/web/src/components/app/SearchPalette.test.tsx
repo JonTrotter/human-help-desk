@@ -1,10 +1,11 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppShell } from '@/components/app/AppShell'
 import { SearchPalette } from '@/components/app/SearchPalette'
+import { setSlashShortcut, SLASH_SHORTCUT_KEY } from '@/lib/slash-shortcut'
 
 type Call = { url: string; signal?: AbortSignal | null }
 
@@ -148,6 +149,7 @@ describe('SearchPalette results (AC-002-23)', () => {
       'Bot Directory',
       'Ask an Agent',
       'Switch to dark theme',
+      'Turn off the / shortcut',
     ])
     expect(status()).toHaveTextContent(/^$/)
   })
@@ -709,7 +711,7 @@ describe('SearchPalette actions (CHG-068)', () => {
     await user.type(field, 'n')
     // Nothing waits for 2 characters or a request: "Ask an Agent" matches "n" at once.
     expect(groupNames()).toContain('Actions')
-    expect(within(screen.getByRole('group', { name: 'Actions' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Ask an Agent'])
+    expect(within(screen.getByRole('group', { name: 'Actions' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Ask an Agent', 'Turn off the / shortcut'])
     await user.clear(field)
     await user.type(field, 'chat')
     expect(names()).toContain('Ask an Agent')
@@ -859,6 +861,103 @@ describe('SearchPalette actions (CHG-068)', () => {
           view.unmount()
           vi.unstubAllGlobals()
         }
+      }
+    }
+  })
+})
+
+describe('SearchPalette "/" shortcut action (CHG-072)', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    act(() => setSlashShortcut(true))
+    localStorage.clear()
+    vi.unstubAllGlobals()
+    document.documentElement.classList.remove('dark')
+  })
+
+  const actionNames = () => within(screen.getByRole('group', { name: 'Actions' })).getAllByRole('option').map((o) => o.textContent)
+
+  it('AC-002-62 the shortcut action shows for every reader on an empty query', () => {
+    stubFetch()
+    for (const roles of [undefined, ['user'], ['admin']]) {
+      const { view } = renderPalette(roles)
+      expect(actionNames()).toEqual(['Ask an Agent', 'Switch to dark theme', 'Turn off the / shortcut'])
+      view.unmount()
+    }
+    act(() => setSlashShortcut(false))
+    const { view } = renderPalette()
+    expect(actionNames()).toEqual(['Ask an Agent', 'Switch to dark theme', 'Turn on the / shortcut'])
+    view.unmount()
+  })
+
+  it('AC-002-62 the shortcut action switches it, closes and stays on the page', async () => {
+    const calls = stubFetch()
+    stubWidth(true)
+    const { user, trigger } = renderShell()
+    window.scrollTo(0, 0)
+    // By click.
+    await user.click(trigger)
+    await user.click(screen.getByRole('option', { name: 'Turn off the / shortcut' }))
+    expect(screen.queryByRole('dialog', { name: 'Search' })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(Object.keys(localStorage)).toEqual([SLASH_SHORTCUT_KEY])
+    expect(localStorage.getItem(SLASH_SHORTCUT_KEY)).toBe('off')
+    expect(sessionStorage.length).toBe(0)
+    expect(where()).toBe('/start')
+    // By Enter on the active option.
+    await user.click(trigger)
+    await user.type(screen.getByRole('combobox'), 'slash')
+    expect(screen.getByRole('option', { name: 'Turn on the / shortcut' })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog', { name: 'Search' })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(localStorage.length).toBe(0)
+    expect(where()).toBe('/start')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(searchCalls(calls)).toEqual([])
+  })
+
+  it("AC-002-62 the shortcut action's label follows a change while open", () => {
+    stubFetch()
+    renderPalette()
+    expect(screen.getByRole('option', { name: 'Turn off the / shortcut' })).toBeInTheDocument()
+    act(() => {
+      localStorage.setItem(SLASH_SHORTCUT_KEY, 'off')
+      window.dispatchEvent(new StorageEvent('storage', { key: SLASH_SHORTCUT_KEY, newValue: 'off' }))
+    })
+    expect(screen.getByRole('option', { name: 'Turn on the / shortcut' })).toBeInTheDocument()
+    act(() => setSlashShortcut(true))
+    expect(screen.getByRole('option', { name: 'Turn off the / shortcut' })).toBeInTheDocument()
+  })
+
+  it("AC-002-62 the shortcut action has its icon and data-action and no axe violations", async () => {
+    stubFetch()
+    const { view } = renderPalette()
+    const off = screen.getByRole('option', { name: 'Turn off the / shortcut' })
+    expect(off).toHaveAttribute('data-action', 'slash-shortcut')
+    expect(off).not.toHaveAttribute('data-path')
+    expect(off.querySelector('svg')).toHaveClass('lucide-keyboard-off')
+    expect(off.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(off).toHaveAccessibleName('Turn off the / shortcut')
+    expect(off.querySelector('a, button, input, [tabindex]')).toBeNull()
+    act(() => setSlashShortcut(false))
+    const on = screen.getByRole('option', { name: 'Turn on the / shortcut' })
+    expect(on.querySelector('svg')).toHaveClass('lucide-keyboard')
+    expect(on.querySelector('svg')).not.toHaveClass('lucide-keyboard-off')
+    view.unmount()
+    act(() => setSlashShortcut(true))
+
+    for (const desktop of [true, false]) {
+      for (const dark of [false, true]) {
+        stubFetch()
+        stubWidth(desktop)
+        document.documentElement.classList.toggle('dark', dark)
+        const { user, field, view } = renderPalette()
+        await user.type(field, 'slash')
+        expect(screen.getByRole('option', { name: 'Turn off the / shortcut' })).toHaveAttribute('aria-selected', 'true')
+        expect(await axe(view.container), `desktop=${desktop} dark=${dark}`).toHaveNoViolations()
+        view.unmount()
+        vi.unstubAllGlobals()
       }
     }
   })

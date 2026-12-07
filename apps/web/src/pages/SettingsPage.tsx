@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import { roleLabel, type Me } from '@/lib/auth-api'
+import { setSlashShortcut, useSlashShortcut } from '@/lib/slash-shortcut'
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '@/lib/theme'
 import { SignedIn } from '@/pages/AccountPages'
 
@@ -19,6 +20,7 @@ export function SettingsPage() {
 function Settings({ me }: { me: Me }) {
   const id = useId()
   const choice = useThemeChoice()
+  const slashOn = useSlashShortcut()
   const [announcement, setAnnouncement] = useState('')
 
   function choose(option: (typeof OPTIONS)[number]) {
@@ -62,6 +64,26 @@ function Settings({ me }: { me: Me }) {
         <p role="status" aria-live="polite" className="mt-3 text-body empty:hidden">
           {announcement}
         </p>
+      </section>
+
+      {/* The "/" shortcut's off switch (AC-003-69, AC-002-61). The checkbox's own state is what's announced. */}
+      <section aria-labelledby={`${id}-keys`} className="mt-8">
+        <h2 id={`${id}-keys`} className="text-h2">
+          Keyboard shortcuts
+        </h2>
+        <p className="mt-2 text-body text-muted-foreground">
+          Press / to open search from any page, unless you're typing in a field. Ctrl K (⌘ K on Apple devices) always
+          opens it too. Your choice stays in this browser and isn't sent to us.
+        </p>
+        <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-2 text-body has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
+          <input
+            type="checkbox"
+            checked={slashOn}
+            onChange={(e) => setSlashShortcut(e.target.checked)}
+            className="size-6 shrink-0 accent-primary"
+          />
+          Open search with /
+        </label>
       </section>
 
       <section aria-labelledby={`${id}-type`} className="mt-8">

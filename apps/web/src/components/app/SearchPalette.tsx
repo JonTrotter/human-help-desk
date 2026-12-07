@@ -18,6 +18,7 @@ import {
   searchTickets,
   type PaletteAction,
 } from '@/lib/site-search'
+import { setSlashShortcut, useSlashShortcut } from '@/lib/slash-shortcut'
 import { setTheme, useTheme } from '@/lib/theme'
 import { DELETED_TEXT, PRIORITY_BADGE, PRIORITY_LABELS, type Priority, type QueueItem } from '@/lib/tickets-api'
 import { cn } from '@/lib/utils'
@@ -83,8 +84,8 @@ type Group = { name: string; options: Option[] }
  * The top bar's search palette (AC-002-22 to AC-002-26): a modal dialog with a combobox and a grouped listbox. It
  * searches the nav's pages and the static bots in the browser, and tickets and articles through the routes the
  * Ticket Queue and the Knowledge Base already use. Everything it holds lives in this component's state. Its "Actions"
- * group (AC-002-53, AC-002-54) opens the chat through `onAskAgent`, which closes the palette itself, or switches the
- * theme as the toggle does.
+ * group (AC-002-53, AC-002-54) opens the chat through `onAskAgent`, which closes the palette itself, switches the
+ * theme as the toggle does, or turns the "/" shortcut off or on as Settings does (AC-002-62).
  */
 export function SearchPalette({
   roles,
@@ -97,6 +98,7 @@ export function SearchPalette({
 }) {
   const navigate = useNavigate()
   const theme = useTheme()
+  const slashOn = useSlashShortcut()
   const desktop = useIsDesktop()
   const ids = useId()
   const listId = `${ids}-list`
@@ -142,7 +144,7 @@ export function SearchPalette({
 
   const groups = useMemo<Group[]>(() => {
     const pages: Option[] = matchPages(roles, query).map((p) => ({ key: `page:${p.href}`, label: p.label, path: p.href, icon: p.icon }))
-    const actions: Option[] = matchActions(theme, query).map((a) => ({ key: `action:${a.id}`, label: a.label, action: a, icon: a.icon }))
+    const actions: Option[] = matchActions(theme, query, slashOn).map((a) => ({ key: `action:${a.id}`, label: a.label, action: a, icon: a.icon }))
     const local = [
       { name: 'Pages', options: pages },
       { name: 'Actions', options: actions },
@@ -177,7 +179,7 @@ export function SearchPalette({
       { name: 'Knowledge Base', options: articleOptions },
       { name: 'Bots', options: botOptions },
     ].filter((g) => g.options.length > 0)
-  }, [roles, theme, query, records, tickets.items, articles.items])
+  }, [roles, theme, slashOn, query, records, tickets.items, articles.items])
 
   const flat = groups.flatMap((g) => g.options)
   const listKey = flat.map((o) => o.key).join('\n')
@@ -215,6 +217,7 @@ export function SearchPalette({
     }
     onClose()
     if (action?.id === 'theme') setTheme(action.target)
+    else if (action?.id === 'slash-shortcut') setSlashShortcut(action.target)
     else if (option.path) navigate(option.path)
   }
 
