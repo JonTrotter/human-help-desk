@@ -813,3 +813,122 @@ describe('Ticket Detail with a moderator edit (CHG-061)', () => {
     expect(screen.queryByRole('button', { name: /Appeal/ })).not.toBeInTheDocument()
   })
 })
+
+describe('Unsent text warning on Submit a Ticket (CHG-079)', () => {
+  /** Dispatches a cancelable `beforeunload` and reports whether the page asked the browser to confirm. */
+  const asks = () => {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+
+  it('AC-006-147 nothing is asked with no text', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new?type=incident')
+    await form()
+    expect(screen.getByRole('radio', { name: /^Incident/ })).toBeChecked()
+    expect(asks()).toBe(false)
+    await user.click(screen.getByRole('radio', { name: /^Problem/ }))
+    await user.selectOptions(screen.getByLabelText('Impact'), 'high')
+    await user.selectOptions(screen.getByLabelText('Urgency'), 'low')
+    expect(asks()).toBe(false)
+    for (const label of ['Name', 'Role', 'Tenure (years)', 'Summary', 'Description']) {
+      await user.type(screen.getByLabelText(label), '   ')
+    }
+    expect(asks()).toBe(false)
+  })
+
+  it('AC-006-147 any text field makes the page ask', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    for (const label of ['Name', 'Role', 'Tenure (years)', 'Summary', 'Description']) {
+      const field = screen.getByLabelText(label)
+      await user.type(field, '1x')
+      expect(asks()).toBe(true)
+      await user.clear(field)
+      expect(asks()).toBe(false)
+    }
+  })
+
+  it('AC-006-147 a chat draft makes the page ask', async () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/kb', { pathname: '/tickets/new', state: { chatDraft: { summary: 'My human reboots the router', description: 'Hourly, since Monday.' } } }]}
+        initialIndex={1}
+      >
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    await form()
+    await waitFor(() => expect(screen.getByLabelText('Summary')).toHaveValue('My human reboots the router'))
+    expect(asks()).toBe(true)
+  })
+
+  it('AC-006-147 it still asks while sending and after a failure', async () => {
+    const user = userEvent.setup()
+    let fail: (r: Response) => void = () => {}
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/tickets' && init?.method === 'POST'
+        ? new Promise<Response>((resolve) => (fail = resolve))
+        : inner(input, init),
+    )
+    renderAt('/tickets/new')
+    await form()
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    expect(await screen.findByRole('button', { name: 'Submitting…' })).toBeDisabled()
+    expect(asks()).toBe(true)
+    fail(new Response(JSON.stringify({ error: 'x' }), { status: 500, headers: { 'content-type': 'application/json' } }))
+    expect(await screen.findByRole('heading', { name: "We couldn't submit your ticket" })).toBeInTheDocument()
+    expect(asks()).toBe(true)
+  })
+
+  it('AC-006-147 No ticket needed stops it and File a ticket anyway brings it back', async () => {
+    const MATCH = { number: 'KB0000001', title: 'Human will not boot before coffee', category: 'power-and-caffeine', summary: 'Apply coffee.', views: 1 }
+    localStorage.clear()
+    const inner = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/kb/matches') return json(200, { articles: [MATCH] })
+      if (url === `/api/kb/articles/${MATCH.number}/feedback`) return Promise.resolve(new Response(null, { status: 204 }))
+      return inner(input, init)
+    })
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    await user.type(screen.getByLabelText('Summary'), 'My human will not boot before coffee')
+    expect(asks()).toBe(true)
+    await user.click(await screen.findByRole('button', { name: /^This fixed it ?: / }, { timeout: 3000 }))
+    await screen.findByRole('heading', { level: 2, name: 'No ticket needed' })
+    expect(asks()).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'File a ticket anyway' }))
+    expect(screen.getByLabelText('Summary')).toHaveValue('My human will not boot before coffee')
+    expect(asks()).toBe(true)
+    localStorage.clear()
+  })
+
+  it('AC-006-147 nothing is asked without the form', async () => {
+    me = null
+    const view = renderAt('/tickets/new')
+    await screen.findByRole('link', { name: 'Sign in to continue' })
+    expect(asks()).toBe(false)
+    view.unmount()
+    me = { ...ME, roles: ['moderator'] }
+    renderAt('/tickets/new')
+    await screen.findByText("Your account can't submit tickets. Only User and Employee accounts can.")
+    expect(asks()).toBe(false)
+  })
+
+  it('AC-006-147 nothing is asked after the ticket is created', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/new')
+    await form()
+    await fillValid(user)
+    expect(asks()).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Submit Ticket' }))
+    expect(await screen.findByRole('heading', { level: 1, name: TICKET.summary })).toBeInTheDocument()
+    expect(asks()).toBe(false)
+  })
+})
