@@ -75,6 +75,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-071](#chg-071-the-unread-count-in-the-browser-tabs-title) | The unread count in the browser tab's title: signed in with unread notifications, every page's title starts with the bell's count ("(3) Ticket Queue · Human Help Desk", `99+` from 100), and a hidden tab fetches the count every 5 minutes so its title follows; no new route, field or stored value | SPEC-002, AC-002-57 to AC-002-59, and AC-002-33 and AC-002-34 (modified); SPEC-014, AC-014-7 (modified) | Shipped |
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line; the build waits for the CHG-072 build (issue #248) | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Specced |
+| [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -916,6 +917,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none new. The vote is the article's existing "Was this helpful?" yes count; the device memory is CHG-045's `localStorage["hhd.kb.feedback.<number>"]`.
 - **Tests (planned):** `apps/web/src/lib/kb-feedback.test.ts` (AC-010-58), `components/app/ChatPanel.test.tsx` (AC-010-57 to AC-010-59), `lib/legal-content.test.ts` (AC-011-5; CHG-045's bullet test reworked); E2E: `apps/web/e2e/chat-kb-fixed-it.spec.ts` (AC-010-60, with axe in both themes)
 - **Decisions:** Q182, Q266, Q451, Q474, Q603, Q605, Q643 (this change next, and why it waits for CHG-072), Q644 (what a press sends and stores), Q645 (what the card shows after a press), Q646 (SPEC-001, the Privacy Policy and the trust boundary), Q647 (how it's tested), Q648 (what's left out)
+
+## CHG-074: Who's signed in, at the foot of the desktop sidebar
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, response field, migration, new stored value or Privacy Policy change. It shares no file with the CHG-063 build (issue #245) or the CHG-073 build (issue #252); its build issue waits only for its turn in the factory queue.
+
+- **Spec:** SPEC-003, AC-003-70 to AC-003-72
+- **Change:** `changes/CHG-074-sidebar-identity/`
+- **API:** none. The sidebar reads the existing `GET /api/me` once for its nav and its identity.
+- **Frontend (planned):** a new `apps/web/src/components/app/SidebarIdentity.tsx` (the link to `/account`: initials, name, role label), `components/app/AppShell.tsx` (a `Sidebar` that calls `useMe()` once and passes the account to `NavList` and the identity; the `aside` scrolls)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/components/app/SidebarIdentity.test.tsx` (AC-003-70), `components/app/AppShell.test.tsx` (AC-003-70, AC-003-71); E2E: `apps/web/e2e/sidebar-identity.spec.ts` (AC-003-72, with axe in both themes)
+- **Decisions:** Q143, Q451, Q544, Q545, Q548, Q649 (this change next), Q650 (what it shows and where), Q651 (requests, the trust boundary and the Privacy Policy), Q652 (how it's tested), Q653 (what's left out)
 
 ## How to keep this current
 
