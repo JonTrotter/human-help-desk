@@ -1173,3 +1173,230 @@ describe('Ticket Queue: the assignee (SPEC-006, CHG-059)', () => {
     document.documentElement.classList.remove('dark')
   })
 })
+
+describe('Ticket Queue: Clear filters (SPEC-006, CHG-077)', () => {
+  const AGENT = { name: 'Andy Agent', email: 'agent@hhd.local', roles: ['employee'] }
+  const rowButton = () => within(screen.getByTestId('queue-menus')).queryByRole('button', { name: 'Clear filters' })
+  const panelButton = () => within(screen.getByRole('region', { name: 'Tickets' })).queryByRole('button', { name: 'Clear filters' })
+
+  it.each(['/tickets', '/tickets?tab=resolved', '/tickets?sort=oldest'])('AC-006-144 no button without a filter (%s)', async (path) => {
+    me = AGENT
+    renderAt(path)
+    await screen.findByRole('table')
+    await screen.findByRole('combobox', { name: 'Assignee' })
+    expect(rowButton()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each([
+    ['q=printer', ME],
+    ['show=public', ME],
+    ['type=incident', ME],
+    ['priority=P1', ME],
+    ['assignee=me', AGENT],
+    ['type=change', null],
+    ['show=public', null],
+  ])('AC-006-144 each applied filter shows the button (%s)', async (query, who) => {
+    me = who
+    renderAt(`/tickets?tab=all&${query}`)
+    await screen.findByRole('table')
+    await waitFor(() => expect(rowButton()).toBeInTheDocument())
+  })
+
+  it.each([
+    ['type=bogus', ME],
+    ['priority=p1', ME],
+    ['show=everything', ME],
+    ['assignee=me', ME],
+    ['assignee=me', null],
+    ['assignee=agent-2', AGENT],
+  ])("AC-006-144 ignored values don't show the button (%s)", async (query, who) => {
+    me = who
+    renderAt(`/tickets?tab=all&${query}`)
+    await screen.findByRole('table')
+    await screen.findByRole('combobox', { name: 'Type' })
+    expect(rowButton()).toBeNull()
+  })
+
+  it("AC-006-144 the button is last in the menu row and doesn't submit", async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets?tab=all&type=incident')
+    await screen.findByRole('table')
+    const row = screen.getByTestId('queue-menus')
+    const button = await waitFor(() => rowButton()!)
+    expect(button.tagName).toBe('BUTTON')
+    expect(button).toHaveAttribute('type', 'button')
+    expect(button.textContent).toBe('Clear filters')
+    expect(row.lastElementChild).toBe(button)
+    const sort = screen.getByRole('combobox', { name: 'Sort' })
+    expect(sort.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await user.type(screen.getByLabelText('Filter tickets'), 'typed')
+    await user.click(button)
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    expect(listCalls().every((u) => u.searchParams.get('q') !== 'typed')).toBe(true)
+  })
+
+  it.each([
+    [AGENT, '/tickets?tab=all&q=printer&show=public&assignee=me&type=incident&priority=P1&page=2'],
+    [ME, '/tickets?tab=all&q=printer&show=public&assignee=me&type=incident&priority=P1&page=2'],
+  ])('AC-006-144 clearing removes every filter from the URL and the request (%o)', async (who, path) => {
+    const user = userEvent.setup()
+    me = who
+    total = 45
+    renderAt(path)
+    await screen.findByRole('table')
+    await user.click(await waitFor(() => rowButton()!))
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1'))
+    for (const p of ['q', 'visibility', 'mine', 'assignee', 'type', 'priority']) {
+      expect(listCalls().at(-1)!.searchParams.has(p)).toBe(false)
+    }
+    await waitFor(() => expect(rowButton()).toBeNull())
+  })
+
+  it.each([
+    ['/tickets?tab=resolved&sort=oldest&type=change', '/tickets?tab=resolved&sort=oldest'],
+    ['/tickets?q=printer', '/tickets'],
+    ['/tickets?sort=oldest&priority=P2', '/tickets?sort=oldest'],
+  ])('AC-006-144 clearing keeps the tab and Sort (%s)', async (from, to) => {
+    const user = userEvent.setup()
+    renderAt(from)
+    await screen.findByRole('table')
+    await user.click(await waitFor(() => rowButton()!))
+    await waitFor(() => expect(location).toBe(to))
+  })
+
+  it('AC-006-144 clearing empties typed text', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets?tab=all&q=printer')
+    await screen.findByRole('table')
+    const field = screen.getByLabelText('Filter tickets')
+    expect(field).toHaveValue('printer')
+    await user.type(field, ' and more')
+    await user.click(rowButton()!)
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    expect(field).toHaveValue('')
+  })
+
+  it('AC-006-144 typed text alone is cleared too (applied filter elsewhere)', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets?type=change')
+    await screen.findByRole('table')
+    const field = screen.getByLabelText('Filter tickets')
+    await user.type(field, 'unsent')
+    await user.click(rowButton()!)
+    await waitFor(() => expect(location).toBe('/tickets'))
+    expect(field).toHaveValue('')
+  })
+
+  it('AC-006-144 one press loads the list once', async () => {
+    const user = userEvent.setup()
+    me = AGENT
+    renderAt('/tickets?tab=all&q=printer&show=public&assignee=me&type=incident&priority=P1')
+    await screen.findByRole('table')
+    const button = await waitFor(() => rowButton()!)
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(0))
+    const before = listCalls().length
+    await user.click(button)
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    await screen.findByRole('table')
+    await waitFor(() => expect(listCalls().length).toBe(before + 1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(listCalls().length).toBe(before + 1)
+  })
+
+  it.each([
+    [ME, 'Show'],
+    [null, 'Type'],
+  ])('AC-006-144 focus moves to the first menu (%o)', async (who, menu) => {
+    const user = userEvent.setup()
+    me = who
+    renderAt('/tickets?tab=all&type=incident')
+    await screen.findByRole('table')
+    await user.click(await waitFor(() => rowButton()!))
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: menu })).toHaveFocus())
+  })
+
+  it('AC-006-144 Back restores the filters', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets?tab=all&type=incident&q=printer')
+    await screen.findByRole('table')
+    await user.click(await waitFor(() => rowButton()!))
+    await waitFor(() => expect(location).toBe('/tickets?tab=all'))
+    await act(async () => {
+      await go(-1)
+    })
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&type=incident&q=printer'))
+    expect(screen.getByRole('combobox', { name: 'Type' })).toHaveValue('incident')
+    expect(screen.getByLabelText('Filter tickets')).toHaveValue('printer')
+    await waitFor(() => expect(rowButton()).toBeInTheDocument())
+  })
+
+  it.each([
+    [true, 'light'],
+    [true, 'dark'],
+    [false, 'light'],
+    [false, 'dark'],
+  ])('AC-006-144 has no axe violations with the button shown (desktop %s, %s)', async (wide, theme) => {
+    me = AGENT
+    desktop = wide
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      const { container } = renderAt('/tickets?tab=all&assignee=me&type=change&priority=P1')
+      await screen.findByRole('link', { name: 'Human issue number 1' })
+      await waitFor(() => expect(rowButton()).toBeInTheDocument())
+      expect(await axe(container)).toHaveNoViolations()
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+
+  it.each([
+    [ME, 'q=printer', 'Nothing in this tab matches “printer”.'],
+    [ME, 'show=public', 'No tickets in this tab match “Public”.'],
+    [ME, 'type=change&priority=P1', 'No tickets in this tab match these filters.'],
+    [AGENT, 'assignee=me', 'No tickets in this tab match these filters.'],
+    [null, 'q=printer', 'No public tickets yet.'],
+    [null, 'type=change&priority=P1', 'No matching public tickets.'],
+  ])('AC-006-145 a filtered empty panel offers Clear filters before Submit a Ticket (%o %s)', async (who, query, line) => {
+    me = who
+    total = 0
+    const { container } = renderAt(`/tickets?tab=all&${query}`)
+    await waitFor(() => expect(container.textContent).toContain(line))
+    const region = screen.getByRole('region', { name: 'Tickets' })
+    const clear = await waitFor(() => panelButton()!)
+    const submit = within(region).getByRole('link', { name: 'Submit a Ticket' })
+    expect(clear).toHaveAttribute('type', 'button')
+    expect(clear.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    [ME, '/tickets'],
+    [null, '/tickets'],
+    [ME, '/tickets?tab=resolved&sort=oldest'],
+  ])('AC-006-145 an unfiltered empty panel has no Clear filters (%o %s)', async (who, path) => {
+    me = who
+    total = 0
+    renderAt(path)
+    await within(screen.getByRole('region', { name: 'Tickets' })).findByRole('link', { name: 'Submit a Ticket' })
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each([
+    [ME, 'Show'],
+    [null, 'Type'],
+  ])("AC-006-145 the panel's button clears like the row's (%o)", async (who, menu) => {
+    const user = userEvent.setup()
+    me = who
+    total = 0
+    renderAt('/tickets?tab=all&sort=oldest&type=change&priority=P1&q=nothing')
+    await within(screen.getByRole('region', { name: 'Tickets' })).findByRole('link', { name: 'Submit a Ticket' })
+    await user.click(await waitFor(() => panelButton()!))
+    await waitFor(() => expect(location).toBe('/tickets?tab=all&sort=oldest'))
+    expect(screen.getByLabelText('Filter tickets')).toHaveValue('')
+    await waitFor(() => expect(listCalls().at(-1)?.search).toBe('?tab=all&page=1&sort=oldest'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: menu })).toHaveFocus())
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+})
