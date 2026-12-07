@@ -2,6 +2,7 @@
 
 use super::personas::Persona;
 use crate::llm::{ChatConfig, ChatRequest, Role, Turn};
+use crate::text::is_invisible;
 
 pub const PROMPT_VERSION: &str = "chat-2026-12-06";
 
@@ -44,63 +45,10 @@ pub struct Reference {
     pub resolution: String,
 }
 
-/// Unicode 16.0's format characters (general category `Cf`), as inclusive ranges: zero-width spaces and joiners,
-/// bidi marks, embeddings, overrides and isolates, the BOM, invisible operators, tags and the like (issue #239).
-const FORMAT_CHARS: &[(char, char)] = &[
-    ('\u{00AD}', '\u{00AD}'),
-    ('\u{0600}', '\u{0605}'),
-    ('\u{061C}', '\u{061C}'),
-    ('\u{06DD}', '\u{06DD}'),
-    ('\u{070F}', '\u{070F}'),
-    ('\u{0890}', '\u{0891}'),
-    ('\u{08E2}', '\u{08E2}'),
-    ('\u{180E}', '\u{180E}'),
-    ('\u{200B}', '\u{200F}'),
-    ('\u{202A}', '\u{202E}'),
-    ('\u{2060}', '\u{2064}'),
-    ('\u{2066}', '\u{206F}'),
-    ('\u{FEFF}', '\u{FEFF}'),
-    ('\u{FFF9}', '\u{FFFB}'),
-    ('\u{110BD}', '\u{110BD}'),
-    ('\u{110CD}', '\u{110CD}'),
-    ('\u{13430}', '\u{1343F}'),
-    ('\u{1BCA0}', '\u{1BCA3}'),
-    ('\u{1D173}', '\u{1D17A}'),
-    ('\u{E0001}', '\u{E0001}'),
-    ('\u{E0020}', '\u{E007F}'),
-];
-
-/// Other scalars that draw as nothing or as a blank but aren't `Cf` or whitespace: the combining grapheme joiner,
-/// Khmer's inherent vowels, Mongolian's variation selectors, the Hangul fillers, the blank braille pattern and the
-/// variation selectors, which can also carry hidden bytes ("emoji smuggling"). With `FORMAT_CHARS` this covers all of
-/// Unicode's `Default_Ignorable_Code_Point`, reserved ones included (U+2065, U+FFF0–FFF8, U+E0000–E0FFF), since
-/// renderers draw those as nothing too. Review of #240.
-const INVISIBLE_CHARS: &[(char, char)] = &[
-    ('\u{034F}', '\u{034F}'),
-    ('\u{115F}', '\u{1160}'),
-    ('\u{17B4}', '\u{17B5}'),
-    ('\u{180B}', '\u{180D}'),
-    ('\u{180F}', '\u{180F}'),
-    ('\u{2065}', '\u{2065}'),
-    ('\u{2800}', '\u{2800}'),
-    ('\u{3164}', '\u{3164}'),
-    ('\u{FE00}', '\u{FE0F}'),
-    ('\u{FFA0}', '\u{FFA0}'),
-    ('\u{FFF0}', '\u{FFF8}'),
-    ('\u{E0000}', '\u{E0FFF}'),
-];
-
-fn is_format(c: char) -> bool {
-    FORMAT_CHARS.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
-}
-
-fn is_invisible(c: char) -> bool {
-    is_format(c) || INVISIBLE_CHARS.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
-}
-
-/// One line: format characters (`Cf`) and the other invisible scalars are dropped, so the model gets no text a
-/// reader can't see; every run of whitespace and control characters becomes one space, the ends are trimmed, and a
-/// field over `max` scalars is cut to `max - 1` and ends in "…", so an article can't add a line, a heading or a rule.
+/// One line: format characters (`Cf`) and the other invisible scalars (`text::is_invisible`, shared with the ticket
+/// generator) are dropped, so the model gets no text a reader can't see; every run of whitespace and control
+/// characters becomes one space, the ends are trimmed, and a field over `max` scalars is cut to `max - 1` and ends in
+/// "…", so an article can't add a line, a heading or a rule.
 fn fold(text: &str, max: usize) -> String {
     let mut out = String::with_capacity(text.len());
     let mut gap = false;
@@ -448,24 +396,17 @@ mod tests {
         // A BOM, word joiner, soft hyphen or tag at either end leaves no space; dropped scalars don't count to `max`.
         assert_eq!(fold("\u{FEFF}\u{2060} a\u{00AD}b \u{E0041}", 50), "ab");
         assert_eq!(fold("ab\u{200B}\u{200B}\u{200B}cd", 4), "abcd");
-        // Every range's ends are dropped, and nearby spaces and punctuation are not format characters.
-        for &(lo, hi) in FORMAT_CHARS {
-            assert_eq!(fold(&format!("x{lo}{hi}y"), 50), "xy", "{lo:?}..={hi:?}");
-        }
-        for c in ['\u{200A}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{205F}'] {
-            assert!(!is_format(c), "{c:?}");
-        }
-        // Invisible scalars outside `Cf` go too: a variation selector can't smuggle bytes, a filler can't pose as a gap.
-        for &(lo, hi) in INVISIBLE_CHARS {
-            assert!(!is_format(lo) && !lo.is_whitespace(), "{lo:?}");
-            assert_eq!(fold(&format!("x{lo}{hi}y"), 50), "xy", "{lo:?}..={hi:?}");
-        }
+        // The shared table (`text::is_invisible`, issue #242) decides; its range ends are tested in `text.rs`. Here,
+        // one scalar of each kind is dropped: `Cf`, a non-`Cf` filler, a variation selector, a reserved default-ignorable.
+        assert_eq!(fold("x\u{00AD}\u{3164}\u{FE0F}\u{E0FFF}y", 50), "xy");
         assert_eq!(fold("Reboot\u{E0169}\u{E0167}\u{E016E} now\u{FE0F}", 50), "Reboot now");
         // Reserved default-ignorables, which renderers also draw as nothing, can't carry a payload either.
         assert_eq!(fold("Wait\u{E0080}\u{E01F0}\u{E0FFF}\u{FFF4}\u{2065} 7", 50), "Wait 7");
-        for c in ['\u{034E}', '\u{17B3}', '\u{17B6}', '\u{2801}', '\u{FE10}', '\u{FFEF}', '\u{E1000}'] {
-            assert!(!is_invisible(c), "{c:?}");
-        }
+        // Nearby spaces, punctuation and letters are kept: thin and narrow spaces become one space, the rest stay.
+        assert_eq!(
+            fold("a\u{200A}b\u{2010}c\u{202F}d\u{2801}e\u{FE10}f\u{E1000}g", 50),
+            "a b\u{2010}c d\u{2801}e\u{FE10}f\u{E1000}g"
+        );
         let r = reference(3, "Re\u{200B}boot", "\u{202E}Swap", "Wait\u{2066} 7\u{2069}");
         assert!(references_block(&[r]).ends_with("\nKB0000003 · Reboot · Swap · Resolution: Wait 7"));
     }
