@@ -137,6 +137,14 @@ run "ac_012_23_task_hardening" {
     error_message = "AC-012-23: nothing privileged, no added capabilities."
   }
   assert {
+    condition     = alltrue(flatten([for t in concat(values(module.services.task_definitions), [module.db.task_definition]) : [for c in jsondecode(t.container_definitions) : contains(try(c.linuxParameters.capabilities.drop, []), "NET_RAW")]]))
+    error_message = "AC-012-23: every container drops NET_RAW (no ARP spoofing on the shared bridge)."
+  }
+  assert {
+    condition     = one([for c in jsondecode(module.db.task_definition.container_definitions) : c.user if c.name == "db-init"]) == "postgres"
+    error_message = "AC-012-23: db-init runs as the image's postgres user, not root."
+  }
+  assert {
     condition     = alltrue([for t in values(module.services.task_definitions) : length([for v in t.volume : v if v.host_path != null]) == 0]) && toset([for v in module.db.task_definition.volume : v.host_path if v.host_path != null]) == toset(["/data/postgres"])
     error_message = "AC-012-23: no host paths except /data/postgres for db."
   }

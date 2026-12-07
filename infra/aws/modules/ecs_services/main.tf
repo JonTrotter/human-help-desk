@@ -35,7 +35,10 @@ resource "aws_ecs_task_definition" "this" {
   memory                   = tostring(each.value.memory)
   execution_role_arn       = var.execution_role_arn
   task_role_arn            = each.value.task_role_arn
-  container_definitions    = each.value.containers
+  # Every container drops NET_RAW, so nothing on the shared bridge can ARP-spoof its neighbours (PR #72 review).
+  container_definitions = jsonencode([for c in jsondecode(each.value.containers) : merge(c, {
+    linuxParameters = merge(try(c.linuxParameters, {}), { capabilities = merge(try(c.linuxParameters.capabilities, {}), { drop = ["NET_RAW"] }) })
+  })])
 
   dynamic "volume" {
     for_each = toset(each.value.volumes)

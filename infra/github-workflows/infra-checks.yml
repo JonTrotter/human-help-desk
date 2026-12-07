@@ -47,7 +47,7 @@ jobs:
         with: { python-version: "3.12" }
       - name: checkov
         run: |
-          pip install --quiet checkov==3.2.*
+          pip install --quiet checkov==3.2.533
           checkov --quiet --compact --framework terraform github_actions dockerfile \
             --external-checks-dir infra/policy/checkov --config-file infra/policy/checkov.yml \
             -d infra/aws -d .github/workflows -f Dockerfile
@@ -69,7 +69,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with: { python-version: "3.12" }
-      - run: pip install --quiet pytest==8.* pyyaml==6.*
+      - run: pip install --quiet pytest==8.4.2 pyyaml==6.0.4
       - run: pytest -q infra/policy/tests
       - name: actionlint
         run: |

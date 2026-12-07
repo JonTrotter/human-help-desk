@@ -77,6 +77,7 @@ resource "aws_ecs_task_definition" "db" {
       secrets          = [{ name = "POSTGRES_PASSWORD", valueFrom = var.secret_arns["db/password"] }]
       mountPoints      = [{ sourceVolume = "pgdata", containerPath = "/var/lib/postgresql/data" }]
       healthCheck      = { command = ["CMD-SHELL", "pg_isready -U hhd -d hhd"], interval = 10, timeout = 5, retries = 10, startPeriod = 30 }
+      linuxParameters  = { capabilities = { drop = ["NET_RAW"] } }
       logConfiguration = local.logs
     },
     {
@@ -85,6 +86,8 @@ resource "aws_ecs_task_definition" "db" {
       essential              = false
       memory                 = 64
       readonlyRootFilesystem = true
+      user                   = "postgres" # psql needs no root; the image's postgres user (PR #72 review)
+      linuxParameters        = { capabilities = { drop = ["NET_RAW"] } }
       links                  = ["db"]
       dependsOn              = [{ containerName = "db", condition = "HEALTHY" }]
       environment            = [{ name = "PGHOST", value = "db" }, { name = "PGUSER", value = "hhd" }, { name = "PGDATABASE", value = "postgres" }, { name = "INIT_SQL", value = local.init_sql }, { name = "PGOPTIONS", value = "-c log_min_error_statement=panic" }]
