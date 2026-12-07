@@ -79,6 +79,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Shipped |
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
 | [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
+| [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -975,6 +976,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/api/src/spa.rs` and `apps/api/src/main.rs` (AC-002-69); `apps/web/src/test/static-files.test.ts` (AC-002-70); E2E: `apps/web/e2e/static-caching.spec.ts` (AC-002-71, desktop project only, no axe: no page changes)
 - **Decisions:** Q287, Q587, Q588, Q596, Q598, Q662, Q663, Q666, Q667 (this change next), Q668 (what each static answer says about caching), Q669 (where it's set, the trust boundary and the Privacy Policy), Q670 (how it's tested), Q671 (what's left out)
+
+## CHG-077: "Clear filters" on the Ticket Queue
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-075 build (PR #260) or the queued CHG-076 build.
+
+- **Spec:** SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129
+- **Change:** `changes/CHG-077-queue-clear-filters/`
+- **API:** none; a press makes the page send the existing `GET /api/tickets` without `q`, `visibility`, `mine`, `assignee`, `type` or `priority`
+- **Frontend (planned):** `apps/web/src/pages/TicketQueuePage.tsx` ("Clear filters" last in the menu row while a filter is applied, and in a filtered empty panel before "Submit a Ticket"; keeps `tab` and `sort`, empties the field, focuses the first menu)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/pages/TicketQueuePage.test.tsx` (AC-006-144, AC-006-145); E2E: `apps/web/e2e/queue-clear-filters.spec.ts` (AC-006-146, both viewports, with axe), and `apps/web/e2e/ticket-queue.spec.ts`'s `filter` helper made `exact: true`
+- **Decisions:** Q430, Q451, Q528 to Q530, Q539 to Q543, Q672 (this change next), Q673 (what it clears, and when it shows), Q674 (focus, layout, the trust boundary and the Privacy Policy), Q675 (how it's tested), Q676 (what's left out)
 
 ## How to keep this current
 
