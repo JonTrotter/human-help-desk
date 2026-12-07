@@ -1060,7 +1060,7 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-083: The Status page refreshes itself
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, API change, migration, stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file or spec with the CHG-079 build (PR #272), the CHG-081 build (PR #278), the CHG-082 build (PR #284) or the flaky-test fix (PR #279).
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, API change, migration, stored value or Privacy Policy change. Its build can start from `main` now: it shares no code file or spec with the CHG-079 build (PR #272), the merged CHG-081 build (PR #278), the CHG-082 build (PR #284) or the flaky-test fix (PR #279).
 
 - **Spec:** SPEC-005, AC-005-9 and AC-005-10; modifies AC-005-7
 - **Change:** `changes/CHG-083-status-auto-refresh/`
