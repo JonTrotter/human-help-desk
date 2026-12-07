@@ -5,7 +5,7 @@ variable "state_bucket" {
 
 variable "zone_name" {
   type    = string
-  default = "humanhelpdesk.com"
+  default = "humanhelpdesk.fyi"
 }
 
 variable "budget_limit_usd" {
@@ -29,5 +29,5 @@ variable "rate_limit_requests" {
 variable "auth_hostname" {
   description = "Keycloak's public hostname; must match the stack layer's auth_hostname."
   type        = string
-  default     = "aws-auth.humanhelpdesk.com"
+  default     = "aws-auth.humanhelpdesk.fyi"
 }

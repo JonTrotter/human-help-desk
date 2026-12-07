@@ -72,7 +72,7 @@ run "ac_012_5_reads_base_through_remote_state" {
     error_message = "AC-012-5: stack reads base only through its remote state."
   }
   assert {
-    condition     = aws_budgets_budget_action.stop.budget_name == "hhd-monthly" && module.tunnel.dns_records["aws.humanhelpdesk.com"].zone_id == "0123456789abcdef0123456789abcdef"
+    condition     = aws_budgets_budget_action.stop.budget_name == "hhd-monthly" && module.tunnel.dns_records["aws.humanhelpdesk.fyi"].zone_id == "0123456789abcdef0123456789abcdef"
     error_message = "AC-012-5: base's IDs come from remote state, not literals."
   }
 }

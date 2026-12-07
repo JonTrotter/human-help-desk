@@ -16,11 +16,11 @@ variable "cloudflare_account_id" {
 }
 variable "app_hostname" {
   type    = string
-  default = "aws.humanhelpdesk.com"
+  default = "aws.humanhelpdesk.fyi"
 }
 variable "auth_hostname" {
   type    = string
-  default = "aws-auth.humanhelpdesk.com"
+  default = "aws-auth.humanhelpdesk.fyi"
 }
 variable "network_mode" {
   type    = string

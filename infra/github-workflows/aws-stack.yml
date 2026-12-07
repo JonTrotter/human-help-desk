@@ -89,7 +89,7 @@ jobs:
         run: infra/aws/scripts/stack.sh scale 1
       - name: wait for health
         if: inputs.action == 'start'
-        run: curl --fail --silent --show-error --retry 60 --retry-delay 10 --retry-all-errors --max-time 10 https://aws.humanhelpdesk.com/api/health
+        run: curl --fail --silent --show-error --retry 60 --retry-delay 10 --retry-all-errors --max-time 10 https://aws.humanhelpdesk.fyi/api/health
 
       # ---- stop (AC-012-27) ----
       - name: start the instance if stopped, and wait for agents

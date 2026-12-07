@@ -68,7 +68,7 @@ variables {
 run "ac_012_32_tunnel_ingress_and_dns" {
   command = plan
   assert {
-    condition     = toset(keys(module.tunnel.dns_records)) == toset(["aws.humanhelpdesk.com", "aws-auth.humanhelpdesk.com"]) && alltrue([for r in module.tunnel.dns_records : r.proxied && r.type == "CNAME"])
+    condition     = toset(keys(module.tunnel.dns_records)) == toset(["aws.humanhelpdesk.fyi", "aws-auth.humanhelpdesk.fyi"]) && alltrue([for r in module.tunnel.dns_records : r.proxied && r.type == "CNAME"])
     error_message = "AC-012-32: proxied CNAMEs for both hostnames."
   }
   assert {
@@ -76,7 +76,7 @@ run "ac_012_32_tunnel_ingress_and_dns" {
     error_message = "AC-012-32: the tunnel token is a SecureString."
   }
   assert {
-    condition     = module.tunnel.ingress[0].hostname == "aws.humanhelpdesk.com" && module.tunnel.ingress[0].service == "http://app:8080"
+    condition     = module.tunnel.ingress[0].hostname == "aws.humanhelpdesk.fyi" && module.tunnel.ingress[0].service == "http://app:8080"
     error_message = "AC-012-32: aws. goes to the app."
   }
 }
@@ -84,7 +84,7 @@ run "ac_012_32_tunnel_ingress_and_dns" {
 run "ac_012_32_auth_hostname_exposes_only_the_hhd_realm" {
   command = plan
   assert {
-    condition     = module.tunnel.ingress[1].hostname == "aws-auth.humanhelpdesk.com" && module.tunnel.ingress[1].path == "^/(realms/hhd|resources)(/|$)" && length([for r in module.tunnel.ingress : r if r.hostname == "aws-auth.humanhelpdesk.com"]) == 1
+    condition     = module.tunnel.ingress[1].hostname == "aws-auth.humanhelpdesk.fyi" && module.tunnel.ingress[1].path == "^/(realms/hhd|resources)(/|$)" && length([for r in module.tunnel.ingress : r if r.hostname == "aws-auth.humanhelpdesk.fyi"]) == 1
     error_message = "AC-012-32: aws-auth. reaches Keycloak only for /realms/hhd and /resources."
   }
   assert {

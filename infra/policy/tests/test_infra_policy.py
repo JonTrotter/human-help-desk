@@ -124,10 +124,10 @@ def test_ac_012_14_prod_realm_flows_stay_locked_down():
     assert web["publicClient"] is False and web["standardFlowEnabled"] is True
     assert web["implicitFlowEnabled"] is False and web["directAccessGrantsEnabled"] is False
     assert web["serviceAccountsEnabled"] is False
-    assert web["redirectUris"] == ["https://aws.humanhelpdesk.com/api/auth/callback"]
+    assert web["redirectUris"] == ["https://aws.humanhelpdesk.fyi/api/auth/callback"]
     assert web["webOrigins"] == []
     assert web["attributes"]["pkce.code.challenge.method"] == "S256"
-    assert web["attributes"]["post.logout.redirect.uris"] == "https://aws.humanhelpdesk.com/"
+    assert web["attributes"]["post.logout.redirect.uris"] == "https://aws.humanhelpdesk.fyi/"
 
 
 def test_ac_012_14_keycloak_image_inputs_are_gated():
@@ -206,7 +206,7 @@ def test_ac_012_28_start_restores_first(stack_wf):
     idx = [names.index(n) for n in order]
     assert idx == sorted(idx)
     health = [x for x in stack_wf["jobs"]["stack"]["steps"] if x.get("name") == "wait for health"][0]["run"]
-    assert "https://aws.humanhelpdesk.com/api/health" in health and "--retry 60 --retry-delay 10" in health
+    assert "https://aws.humanhelpdesk.fyi/api/health" in health and "--retry 60 --retry-delay 10" in health
 
 
 def test_ac_012_28_restore_only_into_empty_database():

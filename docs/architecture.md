@@ -212,7 +212,7 @@ flowchart LR
 ```
 
 - **Layers:** `infra/aws/bootstrap` (by hand once), `base` (always on), `stack` (started and stopped by Jon). Each has its own encrypted state in S3; `stack` reads `base` only through remote state.
-- **Services:** `db` (Postgres plus a `db-init` sidecar that creates the `keycloak` and `hhd_checker` logins), `keycloak` (`aws-auth.humanhelpdesk.com`, only `/realms/hhd` and `/resources` routed; admin console on loopback through SSM port forwarding), `web` (app, checker, cloudflared on `aws.humanhelpdesk.com`).
+- **Services:** `db` (Postgres plus a `db-init` sidecar that creates the `keycloak` and `hhd_checker` logins), `keycloak` (`aws-auth.humanhelpdesk.fyi`, only `/realms/hhd` and `/resources` routed; admin console on loopback through SSM port forwarding), `web` (app, checker, cloudflared on `aws.humanhelpdesk.fyi`).
 - **Secrets:** Parameter Store `SecureString`s under `/hhd/prod/`, reaching containers only through task-definition `secrets`. Internal ones are generated with ephemeral passwords and `value_wo`, so they never enter state.
 - **Logs:** `/hhd/prod/<service>` in CloudWatch, 14 days.
 - **Images:** `release.yml` builds arm64 images on `main`, pushes by digest, signs and attests with cosign, records digests in `/hhd/prod/images/*` and, if the stack is running, redeploys after verifying signatures. Third-party images are mirrored by the digests in `infra/aws/images.lock.json`.

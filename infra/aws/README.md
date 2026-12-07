@@ -10,7 +10,7 @@ Region `us-east-1`. Every command runs as the `hhd-prod` account's administrator
 1. Merge the spec PR, then this build PR (gated: `infra/` and `.github/`, Q77).
 
 ## Buy the domain
-1. Cloudflare dashboard → Domain Registration → Register Domains → `humanhelpdesk.com` (about $10 a year). That creates the zone.
+1. Done 2026-12-07: `humanhelpdesk.fyi` is registered in Cloudflare Registrar ($5.20 a year, Q698), so the zone exists.
 
 ## AWS Organization and account
 1. In the existing account: AWS Organizations → Create organization.
@@ -47,7 +47,7 @@ Settings → Environments:
 
 ## Cloudflare API token
 My Profile → API Tokens → Create Custom Token: Account › Cloudflare Tunnel › Edit; Zone › DNS › Edit;
-Zone › Zone WAF › Edit; zone resources: `humanhelpdesk.com` only. Save it as the `aws-infra` secret
+Zone › Zone WAF › Edit; zone resources: `humanhelpdesk.fyi` only. Save it as the `aws-infra` secret
 `CLOUDFLARE_API_TOKEN` and the account ID as the `aws-infra` variable `CLOUDFLARE_ACCOUNT_ID`.
 
 `base` manages the zone's URL normalization (normalize incoming URLs and URLs to origin) and a WAF custom rule that
@@ -76,7 +76,7 @@ done
 ## Start and stop
 Actions → stack → Run workflow → `start` (or `stop`) → approve the `aws-infra` deployment.
 - `start` applies `stack`, runs `db`, restores the newest dump into empty databases only, then scales
-  `keycloak` and `web` to one and waits for `https://aws.humanhelpdesk.com/api/health`.
+  `keycloak` and `web` to one and waits for `https://aws.humanhelpdesk.fyi/api/health`.
 - `stop` drains `keycloak` and `web`, writes `shutdown/latest/`, checks both dumps, then destroys `stack`.
   If anything fails, nothing is destroyed; the log says how to bring the services back.
 

@@ -108,12 +108,12 @@ run "ac_012_22_service_definitions" {
     error_message = "AC-012-22: web runs app, checker and cloudflared; db runs db and a db-init sidecar."
   }
   assert {
-    condition = alltrue([for e in [{ name = "PUBLIC_URL", value = "https://aws.humanhelpdesk.com" }, { name = "MODERATION_BACKEND", value = "jev" }, { name = "LLM_BACKEND", value = "openrouter" }, { name = "DEMO_CONTENT", value = "seed" }] :
+    condition = alltrue([for e in [{ name = "PUBLIC_URL", value = "https://aws.humanhelpdesk.fyi" }, { name = "MODERATION_BACKEND", value = "jev" }, { name = "LLM_BACKEND", value = "openrouter" }, { name = "DEMO_CONTENT", value = "seed" }] :
     contains(jsondecode(module.services.task_definitions["web"].container_definitions)[0].environment, e)])
     error_message = "AC-012-22: web's environment."
   }
   assert {
-    condition     = contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].command, "--optimized") && jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].memory == 900 && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_HOSTNAME", value = "https://aws-auth.humanhelpdesk.com" }) && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_PROXY_TRUSTED_ADDRESSES", value = "172.17.0.0/16" })
+    condition     = contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].command, "--optimized") && jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].memory == 900 && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_HOSTNAME", value = "https://aws-auth.humanhelpdesk.fyi" }) && contains(jsondecode(module.services.task_definitions["keycloak"].container_definitions)[0].environment, { name = "KC_PROXY_TRUSTED_ADDRESSES", value = "172.17.0.0/16" })
     error_message = "AC-012-22: keycloak start --optimized, public hostname, 900 MiB hard limit, forwarded headers trusted only from the Docker bridge."
   }
   assert {
