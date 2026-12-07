@@ -293,3 +293,16 @@ Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
 | AC-011-7 | `lib/legal-content.test.ts`: `AC-011-7 the Content Policy explains edits and their appeal` |
 
 **Implementation (CHG-061):** `apps/web/src/lib/legal-content.ts`.
+
+## Modified by CHG-072
+
+Archived in `changes/archive/CHG-072-slash-search-shortcut/`.
+
+- **AC-011-5** (modified): the Privacy Policy's `cookies` section gains a bullet before the theme bullet (so the theme bullet stays last, where CHG-055's test reads it): "If you turn off the / shortcut for search, your browser remembers that in its own storage, until you turn it back on. It isn’t sent to us." The closing line ("These are needed for the site to work, so there’s no cookie banner…") stays true: a remembered preference is part of the service the visitor asked for, as for the theme. The `updated` date is the build's date, 2026-12-07 (the earlier tests that pin the Privacy Policy's date move with it).
+
+| AC | Tests |
+|---|---|
+| AC-011-5 | `lib/legal-content.test.ts`: `AC-011-5 the Privacy Policy says the / shortcut choice stays in the browser`; `AC-011-5 the Privacy Policy says the theme choice stays in the browser`, unchanged |
+
+**Implementation (CHG-072):** `apps/web/src/lib/legal-content.ts`.
+

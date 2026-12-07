@@ -1,5 +1,5 @@
 /** Pure helpers for the top bar's search palette (SPEC-002, AC-002-23, AC-002-26). */
-import { MessageSquare, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { Keyboard, KeyboardOff, MessageSquare, Moon, Sun, type LucideIcon } from 'lucide-react'
 import { navFor, type NavItem } from '@/components/app/nav-items'
 import { cleanQuery, fetchArticles, type KbArticle } from '@/lib/kb-api'
 import type { Theme } from '@/lib/theme'
@@ -30,14 +30,18 @@ export function matchPages(roles: readonly string[] | undefined, query: string):
 
 /**
  * One of the palette's fixed actions (AC-002-53): it runs something instead of going to a path. `target` is the theme
- * the theme action switches to.
+ * the theme action switches to, or whether the "/" shortcut action turns it on (AC-002-62).
  */
 export type PaletteAction =
   | { id: 'ask-agent'; label: string; keywords: readonly string[]; icon: LucideIcon }
   | { id: 'theme'; label: string; keywords: readonly string[]; icon: LucideIcon; target: Theme }
+  | { id: 'slash-shortcut'; label: string; keywords: readonly string[]; icon: LucideIcon; target: boolean }
 
-/** The two actions, in order, for the theme in effect. Fixed here: nothing from a response, the URL or storage. */
-export function paletteActions(theme: Theme): PaletteAction[] {
+/**
+ * The three actions, in order, for the theme in effect and whether the "/" shortcut is on. Fixed here: nothing from a
+ * response, the URL or storage.
+ */
+export function paletteActions(theme: Theme, slashOn = true): PaletteAction[] {
   const target: Theme = theme === 'dark' ? 'light' : 'dark'
   return [
     { id: 'ask-agent', label: 'Ask an Agent', keywords: ['chat'], icon: MessageSquare },
@@ -48,13 +52,20 @@ export function paletteActions(theme: Theme): PaletteAction[] {
       icon: target === 'dark' ? Moon : Sun,
       target,
     },
+    {
+      id: 'slash-shortcut',
+      label: slashOn ? 'Turn off the / shortcut' : 'Turn on the / shortcut',
+      keywords: ['slash', 'keyboard', 'shortcut'],
+      icon: slashOn ? KeyboardOff : Keyboard,
+      target: !slashOn,
+    },
   ]
 }
 
-/** The actions whose label or a keyword contains the query, ignoring case; both when it's empty (as `matchPages`). */
-export function matchActions(theme: Theme, query: string): PaletteAction[] {
+/** The actions whose label or a keyword contains the query, ignoring case; all of them when it's empty (as `matchPages`). */
+export function matchActions(theme: Theme, query: string, slashOn = true): PaletteAction[] {
   const needle = query.toLowerCase()
-  return paletteActions(theme).filter(
+  return paletteActions(theme, slashOn).filter(
     (a) => needle === '' || a.label.toLowerCase().includes(needle) || a.keywords.some((k) => k.toLowerCase().includes(needle)),
   )
 }

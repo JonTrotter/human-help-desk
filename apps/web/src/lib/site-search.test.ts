@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Keyboard, KeyboardOff } from 'lucide-react'
 import {
   matchActions,
   matchPages,
@@ -61,12 +62,35 @@ describe('site search helpers', () => {
     }
   })
 
-  it('AC-002-53 the actions are a fixed list of two', () => {
+  it('AC-002-53 the actions are a fixed list of three', () => {
     expect(paletteActions('light').map((a) => [a.id, a.label, a.keywords])).toEqual([
       ['ask-agent', 'Ask an Agent', ['chat']],
       ['theme', 'Switch to dark theme', ['dark theme', 'light theme']],
+      ['slash-shortcut', 'Turn off the / shortcut', ['slash', 'keyboard', 'shortcut']],
     ])
-    expect(paletteActions('dark').map((a) => a.id)).toEqual(['ask-agent', 'theme'])
+    expect(paletteActions('dark').map((a) => a.id)).toEqual(['ask-agent', 'theme', 'slash-shortcut'])
+    expect(paletteActions('dark', false).map((a) => a.id)).toEqual(['ask-agent', 'theme', 'slash-shortcut'])
+  })
+
+  it('AC-002-62 the shortcut action names the state it switches to', () => {
+    const action = (on: boolean) => paletteActions('light', on).find((a) => a.id === 'slash-shortcut')!
+    expect(action(true).label).toBe('Turn off the / shortcut')
+    expect(action(false).label).toBe('Turn on the / shortcut')
+    expect(action(true).icon).toBe(KeyboardOff)
+    expect(action(false).icon).toBe(Keyboard)
+    expect(action(true)).toMatchObject({ target: false })
+    expect(action(false)).toMatchObject({ target: true })
+  })
+
+  it('AC-002-62 the shortcut action matches slash, keyboard and shortcut', () => {
+    for (const on of [true, false]) {
+      for (const q of ['slash', 'SLASH', 'keyboard', 'Shortcut', '/', 'turn', 'the / sh']) {
+        expect(matchActions('light', q, on).map((a) => a.id), q).toEqual(['slash-shortcut'])
+      }
+    }
+    expect(matchActions('light', 'turn off', true).map((a) => a.id)).toEqual(['slash-shortcut'])
+    expect(matchActions('light', 'turn off', false)).toEqual([])
+    expect(matchActions('light', 'turn on', false).map((a) => a.id)).toEqual(['slash-shortcut'])
   })
 
   it('AC-002-53 the theme action names the other theme', () => {
@@ -90,8 +114,9 @@ describe('site search helpers', () => {
     expect(ids('light', 'switch to')).toEqual(['theme'])
   })
 
-  it('AC-002-53 an empty query gives both and other queries none', () => {
-    expect(matchActions('light', '').map((a) => a.id)).toEqual(['ask-agent', 'theme'])
+  it('AC-002-53 an empty query gives all three and other queries none', () => {
+    expect(matchActions('light', '').map((a) => a.id)).toEqual(['ask-agent', 'theme', 'slash-shortcut'])
+    expect(matchActions('dark', '', false).map((a) => a.id)).toEqual(['ask-agent', 'theme', 'slash-shortcut'])
     for (const q of ['coffee', 'offee', 'cof', 'coffees', 'lint', 'zzqx', 'ticket', '<img']) {
       for (const t of ['light', 'dark'] as const) expect(matchActions(t, q), q).toEqual([])
     }
