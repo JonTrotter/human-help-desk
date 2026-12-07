@@ -14,6 +14,7 @@ mod spa;
 mod status;
 #[cfg(test)]
 mod test_tracing;
+mod text;
 mod tickets;
 
 use std::{net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};

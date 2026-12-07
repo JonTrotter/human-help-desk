@@ -19,6 +19,7 @@ use super::{
 use crate::{
     chat::{ledger, personas::AGENT_PERSONAS},
     llm::{ChatRequest, Chunk, LlmProvider, Role, SeedConfig, Turn},
+    text::is_invisible,
 };
 
 pub mod topics;
@@ -231,7 +232,10 @@ fn personas() -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 
 /// Parses and checks the model's whole output against the plan (AC-006-62). The error is the first failed rule's
-/// fixed name. Text is never repaired: it's accepted whole or refused.
+/// fixed name. Text is never repaired: it's accepted whole or refused. Any invisible scalar (`text::is_invisible`:
+/// every `Cf` format character and the rest of `Default_Ignorable_Code_Point`, plus the blank braille pattern) is
+/// `forbidden_text`, since it can split a link or handle past the literal checks, reorder what a reader sees or carry
+/// hidden bytes (issue #86, L1; issue #242).
 pub fn parse(output: &str, p: &Plan) -> Result<Accepted, &'static str> {
     // `from_str` allows whitespace around the value and nothing else.
     let v: Value = serde_json::from_str(output).map_err(|_| "json_shape")?;
@@ -272,7 +276,7 @@ pub fn parse(output: &str, p: &Plan) -> Result<Accepted, &'static str> {
         if ["!", "...", "\"", "<", ">", "spicy-"].iter().any(|bad| lower.contains(bad)) {
             return Err("forbidden_characters");
         }
-        if ["http", "www.", "@"].iter().any(|bad| lower.contains(bad)) || longest_digit_run(&lower) >= 7 || lower.chars().any(is_format_char) {
+        if ["http", "www.", "@"].iter().any(|bad| lower.contains(bad)) || longest_digit_run(&lower) >= 7 || lower.chars().any(is_invisible) {
             return Err("forbidden_text");
         }
         if personas().any(|(handle, _)| lower.contains(handle)) {
@@ -295,36 +299,6 @@ fn longest_digit_run(s: &str) -> usize {
         longest = longest.max(run);
     }
     longest
-}
-
-/// Unicode general category Cf (format characters), as of Unicode 15.1: zero-width spaces and joiners, bidi
-/// controls and overrides, the BOM, the soft hyphen, tags and the like. They're invisible, so they can split a link
-/// or handle past the literal checks, or reorder what a reader sees (issue #86, L1).
-fn is_format_char(c: char) -> bool {
-    matches!(
-        c as u32,
-        0x00AD
-            | 0x0600..=0x0605
-            | 0x061C
-            | 0x06DD
-            | 0x070F
-            | 0x0890..=0x0891
-            | 0x08E2
-            | 0x180E
-            | 0x200B..=0x200F
-            | 0x202A..=0x202E
-            | 0x2060..=0x2064
-            | 0x2066..=0x206F
-            | 0xFEFF
-            | 0xFFF9..=0xFFFB
-            | 0x110BD
-            | 0x110CD
-            | 0x13430..=0x1343F
-            | 0x1BCA0..=0x1BCA3
-            | 0x1D173..=0x1D17A
-            | 0xE0001
-            | 0xE0020..=0xE007F
-    )
 }
 
 /// Seconds after the ticket's `created_at` for reply `i` of `n` (0-based): spread evenly over the span, strictly
