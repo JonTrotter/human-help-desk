@@ -1,30 +1,69 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, matchRoutes, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from '@/components/app/AppShell'
 import { ErrorBoundary } from '@/components/app/ErrorBoundary'
+import { PageLoading } from '@/components/app/PageLoading'
+import { lazyPage, PageShownContext } from '@/lib/lazy-page'
 import { articleTitle, botTitle, fixedTitle, NOT_FOUND_PAGE_NAME, revisionTitle, ticketTitle } from '@/lib/page-title'
-import { BotDirectoryPage } from '@/pages/BotDirectoryPage'
-import { BotProfilePage } from '@/pages/BotProfilePage'
 import { HomePage } from '@/pages/HomePage'
-import { KbArticlePage } from '@/pages/KbArticlePage'
-import { KbComparePage } from '@/pages/KbComparePage'
-import { KbEditorPage } from '@/pages/KbEditorPage'
-import { KbRevisionPage } from '@/pages/KbRevisionPage'
-import { LegalPage } from '@/pages/LegalPage'
-import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
-import { NewTicketPage } from '@/pages/NewTicketPage'
-import { ModerationPage } from '@/pages/ModerationPage'
-import { AdminAgentsPage } from '@/pages/AdminAgentsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
-import { SignInPage } from '@/pages/SignInPage'
-import { AccountDeletePage, AccountDeletedPage, AccountPage } from '@/pages/AccountPages'
-import { NotificationsPage } from '@/pages/NotificationsPage'
-import { AccountTypePage } from '@/pages/AccountTypePage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { StatusPage } from '@/pages/StatusPage'
-import { TicketPage } from '@/pages/TicketPage'
-import { TicketQueuePage } from '@/pages/TicketQueuePage'
+
+/*
+ * Every page but Home, Not Found and Something went wrong loads its code when it's first rendered, from its own file
+ * (AC-002-64). The import paths are literals: nothing from the address reaches an import().
+ */
+const BotDirectoryPage = lazyPage(() => import('@/pages/BotDirectoryPage').then((m) => m.BotDirectoryPage))
+const BotProfilePage = lazyPage(() => import('@/pages/BotProfilePage').then((m) => m.BotProfilePage))
+const KbArticlePage = lazyPage(() => import('@/pages/KbArticlePage').then((m) => m.KbArticlePage))
+const KbComparePage = lazyPage(() => import('@/pages/KbComparePage').then((m) => m.KbComparePage))
+const KbEditorPage = lazyPage(() => import('@/pages/KbEditorPage').then((m) => m.KbEditorPage))
+const KbRevisionPage = lazyPage(() => import('@/pages/KbRevisionPage').then((m) => m.KbRevisionPage))
+const LegalPage = lazyPage(() => import('@/pages/LegalPage').then((m) => m.LegalPage))
+const KnowledgeBasePage = lazyPage(() => import('@/pages/KnowledgeBasePage').then((m) => m.KnowledgeBasePage))
+const NewTicketPage = lazyPage(() => import('@/pages/NewTicketPage').then((m) => m.NewTicketPage))
+const ModerationPage = lazyPage(() => import('@/pages/ModerationPage').then((m) => m.ModerationPage))
+const AdminAgentsPage = lazyPage(() => import('@/pages/AdminAgentsPage').then((m) => m.AdminAgentsPage))
+const SignInPage = lazyPage(() => import('@/pages/SignInPage').then((m) => m.SignInPage))
+const AccountDeletePage = lazyPage(() => import('@/pages/AccountPages').then((m) => m.AccountDeletePage))
+const AccountDeletedPage = lazyPage(() => import('@/pages/AccountPages').then((m) => m.AccountDeletedPage))
+const AccountPage = lazyPage(() => import('@/pages/AccountPages').then((m) => m.AccountPage))
+const NotificationsPage = lazyPage(() => import('@/pages/NotificationsPage').then((m) => m.NotificationsPage))
+const AccountTypePage = lazyPage(() => import('@/pages/AccountTypePage').then((m) => m.AccountTypePage))
+const SettingsPage = lazyPage(() => import('@/pages/SettingsPage').then((m) => m.SettingsPage))
+const StatusPage = lazyPage(() => import('@/pages/StatusPage').then((m) => m.StatusPage))
+const TicketPage = lazyPage(() => import('@/pages/TicketPage').then((m) => m.TicketPage))
+const TicketQueuePage = lazyPage(() => import('@/pages/TicketQueuePage').then((m) => m.TicketQueuePage))
+
+const LAZY_PAGES = [
+  AccountDeletePage,
+  AccountDeletedPage,
+  AccountPage,
+  AccountTypePage,
+  AdminAgentsPage,
+  BotDirectoryPage,
+  BotProfilePage,
+  KbArticlePage,
+  KbComparePage,
+  KbEditorPage,
+  KbRevisionPage,
+  KnowledgeBasePage,
+  LegalPage,
+  ModerationPage,
+  NewTicketPage,
+  NotificationsPage,
+  SettingsPage,
+  SignInPage,
+  StatusPage,
+  TicketPage,
+  TicketQueuePage,
+]
+
+/** Loads every page's code, so a later render needs no wait. For tests (`src/test/setup.ts`). */
+// eslint-disable-next-line react-refresh/only-export-components -- a test hook; App.tsx is never hot-reloaded alone
+export function preloadPages(): Promise<void[]> {
+  return Promise.all(LAZY_PAGES.map((page) => page.preload()))
+}
 
 /**
  * Every page, with the nav item (if any) it marks current and its page name for the browser title (AC-002-33). A
@@ -75,19 +114,29 @@ export function AppRoutes() {
   const active = match?.route.nav
   // The page name for the title and the page-change announcement (AC-002-33, AC-002-35); an unknown path is Not Found.
   const pageName = match ? match.route.title(match.params) : NOT_FOUND_PAGE_NAME
+  // Whether a page has been on screen yet: the first page of a visit waits with the page-loading state, a later page
+  // change keeps the current page until the next one's code arrives (AC-002-65).
+  const [pageShown] = useState(() => ({ current: false }))
+  useEffect(() => {
+    pageShown.current = true
+  }, [pageShown])
   return (
     <AppShell active={active} pageName={pageName}>
       <ErrorBoundary resetKey={location.pathname} fallback={<ServerErrorPage />}>
-        <Routes>
-          {/*
-            Keyed by route, so moving between two routes with the same page component (the legal pages) replaces the
-            page, and a followed link inside it leaves with it, as on any other page change (AC-002-35).
-          */}
-          {ROUTES.map(({ path, element }) => (
-            <Route key={path} path={path} element={<Fragment key={path}>{element}</Fragment>} />
-          ))}
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <PageShownContext value={pageShown}>
+          <Suspense fallback={<PageLoading />}>
+            <Routes>
+              {/*
+                Keyed by route, so moving between two routes with the same page component (the legal pages) replaces the
+                page, and a followed link inside it leaves with it, as on any other page change (AC-002-35).
+              */}
+              {ROUTES.map(({ path, element }) => (
+                <Route key={path} path={path} element={<Fragment key={path}>{element}</Fragment>} />
+              ))}
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
+        </PageShownContext>
       </ErrorBoundary>
     </AppShell>
   )
