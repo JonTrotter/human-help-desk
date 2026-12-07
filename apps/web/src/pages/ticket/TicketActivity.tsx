@@ -5,6 +5,7 @@ import { useLocation } from 'react-router'
 import { CircleAlert, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
+import { useLeaveWarning } from '@/lib/use-leave-warning'
 import { DELETED_TEXT, MODERATION_LABEL } from '@/lib/tickets-api'
 import {
   isoDateTime,
@@ -282,6 +283,8 @@ function ReplyForm({ number, canAddNote, onSent }: { number: string; canAddNote:
   const [failure, setFailure] = useState<Failure>(null)
   const [sending, setSending] = useState(false)
   const [announce, setAnnounce] = useState('')
+  // AC-006-148 (CHG-079): while the field holds text, in either "Send as" choice, leaving the page asks first.
+  useLeaveWarning(text.trim() !== '')
 
   async function submit(e: FormEvent) {
     e.preventDefault()

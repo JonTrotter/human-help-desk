@@ -701,3 +701,86 @@ describe('Ticket Activity: moderator edits (CHG-061)', () => {
     expect(screen.queryByTestId('moderator-edit')).not.toBeInTheDocument()
   })
 })
+
+describe('Unsent text warning on the reply form (CHG-079)', () => {
+  /** Dispatches a cancelable `beforeunload` and reports whether the page asked the browser to confirm. */
+  const asks = () => {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+  const textbox = () => screen.getByRole('textbox')
+
+  it('AC-006-148 nothing is asked with an empty field', async () => {
+    const user = userEvent.setup()
+    renderActivity([])
+    expect(asks()).toBe(false)
+    await user.type(field(), '   \n  ')
+    expect(asks()).toBe(false)
+  })
+
+  it('AC-006-148 a reply or a note makes the page ask', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderActivity([])
+    await user.type(field(), 'unsent')
+    expect(asks()).toBe(true)
+    await user.clear(field())
+    expect(asks()).toBe(false)
+    unmount()
+    expect(asks()).toBe(false)
+    render(
+      <MemoryRouter initialEntries={[`/tickets/${NUMBER}`]}>
+        <TicketActivity number={NUMBER} replies={[]} canReply canAddNote />
+      </MemoryRouter>,
+    )
+    await user.click(screen.getByRole('radio', { name: 'Internal note' }))
+    await user.type(textbox(), 'a note')
+    expect(asks()).toBe(true)
+    await user.click(screen.getByRole('radio', { name: 'Reply' }))
+    expect(textbox()).toHaveValue('a note')
+    expect(asks()).toBe(true)
+  })
+
+  it('AC-006-148 it still asks while sending and after each failure', async () => {
+    const user = userEvent.setup()
+    let resolve!: (r: Response) => void
+    postResponse = () => new Promise<Response>((r) => (resolve = r))
+    renderActivity([])
+    await user.type(field(), 'keep me')
+    await user.click(send())
+    expect(send()).toHaveTextContent('Sending…')
+    expect(asks()).toBe(true)
+    const invalid = await json(400, { error: 'Keep replies to 2,000 characters or fewer.', field: 'body' })
+    await act(async () => resolve(invalid))
+    await waitFor(() => expect(field()).toHaveAttribute('aria-invalid', 'true'))
+    expect(asks()).toBe(true)
+    for (const next of [
+      () => json(409, { error: 'This ticket has reached 200 replies. Submit a new ticket to continue.' }),
+      () => json(401, { error: "You're not signed in." }),
+      () => json(500, { error: 'x' }),
+      () => Promise.reject(new TypeError('offline')),
+    ]) {
+      postResponse = next
+      await user.click(send())
+      await waitFor(() => expect(send()).toHaveTextContent(/^Send$/))
+      expect(field()).toHaveValue('keep me')
+      expect(asks()).toBe(true)
+    }
+  })
+
+  it('AC-006-148 nothing is asked after the reply is sent', async () => {
+    const user = userEvent.setup()
+    renderActivity([])
+    await user.type(field(), 'Have you tried a smaller PR?')
+    expect(asks()).toBe(true)
+    await user.click(send())
+    await waitFor(() => expect(field()).toHaveValue(''))
+    expect(asks()).toBe(false)
+  })
+
+  it('AC-006-148 no form, nothing is asked, while canReply is false', () => {
+    renderActivity([reply(1)], false)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(asks()).toBe(false)
+  })
+})
