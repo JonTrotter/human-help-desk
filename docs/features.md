@@ -78,10 +78,13 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Shipped |
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
-| [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
+| [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Shipped |
 | [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
-| [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Specced |
+| [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Shipped |
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
+| [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Shipped |
+| [CHG-081](#chg-081-finding-a-knowledge-base-article-by-its-number) | Finding a Knowledge Base article by its number: when the search is a whole article number in any letter case ("KB0000001", "kb0000001"), `GET /api/kb/articles` puts that published article first, then the usual matches (such as the articles that cite it) without it again, so `/kb`, Home's search and the palette find a cited number; API only, no new parameter, no web code change, nothing stored | SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78 | Specced |
+| [CHG-082](#chg-082-article-numbers-in-an-articles-text-link-to-the-article) | Article numbers in an article's text link to the article: on a loaded article, each `KB` + 7-digit number in Symptoms, Cause, Resolution or the Note (such as `KB0000003`'s "apply KB0000001") becomes an in-app link to `/kb/<number>`; the rest stays plain text, the article's own number isn't linked, and nothing is checked or sent; web only, no API change, nothing stored | SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -125,7 +128,7 @@ Shared pieces that most features touch: the router in `main.rs`, the routes in `
 - **Change:** `changes/archive/CHG-004-kb-article/`
 - **API:** `GET /api/kb/articles/{number}` (adds a view), `POST /api/kb/articles/{number}/feedback` (`{ "helpful": bool }`, `204`)
 - **Backend:** `kb.rs`: `parse_number`, `KbRepository::view_article`, `is_published`, `record_feedback`, `get_article`, `post_feedback`, `ArticleDetailDto`, `FEEDBACK_MAX_BYTES`
-- **Frontend:** `/kb/:number` route, `pages/KbArticlePage.tsx` (`Article`, `Feedback`, `RailCard`, `ArticleSkeleton`, `NotFound`, `ErrorState`), `lib/kb-api.ts` (`fetchArticle`, `sendFeedback`). The visitor's vote is kept in `localStorage` under `hhd.kb.feedback.<number>`. The rail width token is `layout.rail-width`.
+- **Frontend:** `/kb/:number` route, `pages/KbArticlePage.tsx` (`Article`, `Feedback`, `RailCard`, `ArticleSkeleton`, `NotFound`, `ErrorState`; "Copy Link" in the title row since [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles)), `lib/kb-api.ts` (`fetchArticle`, `sendFeedback`). The visitor's vote is kept in `localStorage` under `hhd.kb.feedback.<number>`. The rail width token is `layout.rail-width`.
 - **Data:** `apps/api/migrations/20261130000002_kb_article_body.sql`: body sections and `helpful_yes` and `helpful_no` on `kb_article`
 - **Tests:** `kb.rs` (`ac_001_21` to `ac_001_25`, `ac_001_31`), `pages/KbArticlePage.test.tsx` (AC-001-26 to AC-001-30). E2E: `e2e/kb-article.spec.ts`, and `e2e/a11y.spec.ts` (AC-002-7).
 - **Decisions:** Q150, Q182 (anonymous "Was this helpful?" counts, no deduplication), Q183 (bodies as structured plain-text sections)
@@ -621,7 +624,7 @@ Shipped. A "Sort" menu (a native `select`) on `/tickets`, signed in and out, aft
 
 ## CHG-047: Agent access for Admins
 
-Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change.
+Shipped. Admins open `/admin/agents` from the nav to turn Agent off for an account (it stays a User and can't choose Agent) and back on. No Keycloak change. Its name filter gained "Clear filter" in [CHG-078](#chg-078-clear-filter-on-agent-access).
 
 - **Spec:** SPEC-003, AC-003-55 to AC-003-63, and AC-003-7, AC-003-29, AC-003-30, AC-003-33, AC-003-35, AC-003-36, AC-003-39, AC-003-41, AC-003-45 and AC-003-46 (modified); SPEC-002, AC-002-9 (modified); SPEC-011, AC-011-5 (modified)
 - **Change:** `changes/archive/CHG-047-admin-agent-access/`
@@ -827,7 +830,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 
 - **Spec:** SPEC-002, AC-002-43 to AC-002-46; modifies AC-002-10 and AC-002-11
 - **Change:** `changes/archive/CHG-064-unknown-page-status/`
-- **API:** no new route. `apps/api/src/spa.rs`: `ROUTES_JSON` (`include_str!` of `config/spa-routes.json`), `Routes::load` (checks every pattern, naming a bad one), `Routes::matches` (React Router 7's rules: query, fragment and trailing slashes ignored, per-segment percent-decoding or none, ASCII-case-insensitive static segments, a parameter is any one non-empty segment) and `service(static_dir)` (`ServeDir` whose fallback is an axum `Router` serving `index.html` through `ServeFile` behind the `set_status` middleware: `200` as before for a match, otherwise `404`, `no-store`, `text/html; charset=utf-8`, no `ETag`/`Last-Modified`, conditional and `Range` headers ignored). `apps/api/src/main.rs` uses `spa::service` as the router's fallback service and loads the list at startup, exiting on a bad pattern.
+- **API:** no new route. `apps/api/src/spa.rs`: `ROUTES_JSON` (`include_str!` of `config/spa-routes.json`), `Routes::load` (checks every pattern, naming a bad one), `Routes::matches` (React Router 7's rules: query, fragment and trailing slashes ignored, per-segment percent-decoding or none, ASCII-case-insensitive static segments, a parameter is any one non-empty segment) and `service(static_dir)` (`ServeDir` whose fallback is an axum `Router` serving `index.html` through `ServeFile` behind the `set_status` middleware: `200` for a match, with `no-cache` since CHG-076, otherwise `404`, `no-store`, `text/html; charset=utf-8`, no `ETag`/`Last-Modified`, conditional and `Range` headers ignored). `apps/api/src/main.rs` uses `spa::service` as the router's fallback service and loads the list at startup, exiting on a bad pattern.
 - **Config:** `config/spa-routes.json`, every `path` in `App.tsx`'s `ROUTES`. Adding a page means adding its pattern here too, or `spa-routes.test.ts` fails.
 - **Frontend:** none; `App.tsx` is read by a test, not edited
 - **Data:** none; nothing is stored
@@ -970,14 +973,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 
 ## CHG-076: How long browsers keep the app's files
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. API only, plus one web test: no route, request, response body, migration, new stored value or Privacy Policy change. **Its build waits for the CHG-075 build (issue #258) to merge**, because both edit SPEC-002 and this one's test reads `vite.config.ts`. It shares no file with the CHG-074 build (PR #256).
+Shipped. Every `200`, `206` or `304` from the static directory carries one fixed `Cache-Control`: `public, max-age=31536000, immutable` for a request path starting with `/assets/` (Vite's hashed files), and `no-cache` for `index.html` at every path and every other file (`/theme-init.js`). `Last-Modified` stays, so a revalidation is a `304`. `404`s keep `no-store`, and `/api` answers never pass through the layer. It touches no gated path: no route, request, response body, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45
-- **Change:** `changes/CHG-076-static-file-caching/`
-- **API (planned):** `apps/api/src/spa.rs` (`cache_control(path, status)` and a layer around the static service: `public, max-age=31536000, immutable` for `/assets/` files, `no-cache` for `index.html` and every other file, on `200`, `206` and `304` only; the `index` fallback sets its own `no-cache`). No route changes.
-- **Frontend:** none. A new test keeps unhashed files out of `dist/assets/`.
+- **Change:** `changes/archive/CHG-076-static-file-caching/`
+- **API:** no new route. `apps/api/src/spa.rs`: `IMMUTABLE`, `NO_CACHE`, the pure `cache_control(path, status)`, and the `set_cache_control` middleware (fills in the header only when the answer has none). `service(static_dir)` now returns a `Router` wrapping the `ServeDir` in that layer; `set_status` sets `no-cache` on a page route's `200`, `206` and `304` itself. `apps/api/src/main.rs` mounts it with `fallback_service` as before.
+- **Frontend:** none. `apps/web/src/test/static-files.test.ts` keeps unhashed files out of `dist/assets/` (no `public/assets`, none of Vite's name settings in `vite.config.ts`).
 - **Data:** none
-- **Tests (planned):** `apps/api/src/spa.rs` and `apps/api/src/main.rs` (AC-002-69); `apps/web/src/test/static-files.test.ts` (AC-002-70); E2E: `apps/web/e2e/static-caching.spec.ts` (AC-002-71, desktop project only, no axe: no page changes)
+- **Tests:** `apps/api/src/spa.rs` (`ac_002_69_only_static_answers_get_a_cache_header`, `ac_002_69_values_are_fixed_and_index_is_never_immutable`); `apps/api/src/main.rs` (six `ac_002_69_*` tests); `apps/web/src/test/static-files.test.ts` (AC-002-70); E2E: `apps/web/e2e/static-caching.spec.ts` (AC-002-71, desktop project only, no axe: no page changes)
 - **Decisions:** Q287, Q587, Q588, Q596, Q598, Q662, Q663, Q666, Q667 (this change next), Q668 (what each static answer says about caching), Q669 (where it's set, the trust boundary and the Privacy Policy), Q670 (how it's tested), Q671 (what's left out)
 
 ## CHG-077: "Clear filters" on the Ticket Queue
@@ -994,14 +997,14 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 
 ## CHG-078: "Clear filter" on Agent access
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-077 build (PR #264) or the CHG-076 build (issue #265).
+Shipped. While a name filter is applied, `/admin/agents` (both lists) shows a `ghost` "Clear filter" button right after "Filter" in its search form. A press keeps the list (`status`), drops `q` and `page` in one navigation and one list load (a new history entry, so Back restores the filter), empties the field and moves focus to it. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60
-- **Change:** `changes/CHG-078-agent-access-clear-filter/`
+- **Change:** `changes/archive/CHG-078-agent-access-clear-filter/`
 - **API:** none; a press makes the page send the existing `GET /api/admin/agents` without `q` or `page`
-- **Frontend (planned):** `apps/web/src/pages/AdminAgentsPage.tsx` ("Clear filter" after "Filter" in the search form while `q` is applied; keeps `status`, drops `q` and `page`, empties the field and focuses it)
+- **Frontend:** `apps/web/src/pages/AdminAgentsPage.tsx` (`AgentAccess`: a ref on the "Filter by name" field, `clearFilter`, and the button rendered while the parsed `q` isn't empty)
 - **Data:** none
-- **Tests (planned):** `apps/web/src/pages/AdminAgentsPage.test.tsx` (AC-003-73); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
+- **Tests:** `apps/web/src/pages/AdminAgentsPage.test.tsx` (`AC-003-73 *`, and the non-Admin `AC-003-60` test checks there's no button); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
 - **Decisions:** Q451, Q483, Q484, Q491, Q673, Q676, Q678 (this change next), Q679 (what it clears, and when it shows), Q680 (where it sits, focus, the trust boundary and the Privacy Policy), Q681 (how it's tested), Q682 (what's left out)
 
 ## CHG-079: A warning before leaving with an unsent ticket or reply
@@ -1015,6 +1018,43 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
 - **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
+
+## CHG-080: A "Copy Link" button on Knowledge Base articles
+
+Shipped. On a loaded `/kb/:number`, every reader, signed in or not, gets a secondary "Copy Link" button in the title row, before "Edit Article". A press writes `window.location.origin + '/kb/' + number` to the clipboard (never the address's query or `#section`), then says "Link copied." in an always-rendered `role="status"` region, or, when `navigator.clipboard` is missing or `writeText` rejects, shows the link in Mono in a `role="alert"` to copy by hand. The loading, not-found and error states have no button. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
+
+- **Spec:** SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26
+- **Change:** `changes/archive/CHG-080-kb-copy-link/`
+- **API:** none; a press sends no request
+- **Frontend:** `apps/web/src/pages/KbArticlePage.tsx`: `useCopyLink(number)` (builds the link, empties the result, then writes it), `CopyLinkButton` (the lucide `Link` icon, `aria-hidden`) in `Article`'s title row beside "Edit Article", and `CopyLinkResult` (the `role="status"` region `data-testid="kb-copy-status"` and the failure `role="alert"`) under the title row. `KbArticlePage` keys the page by number, so another article starts with an empty line.
+- **Data:** none
+- **Tests:** `apps/web/src/pages/KbArticlePage.test.tsx` (`Copy Link (CHG-080)`: AC-001-79, AC-001-80, axe in both themes); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both projects, signed out, reads the clipboard back, with axe in both themes)
+- **Decisions:** Q108, Q182, Q183, Q688 (this change next), Q689 (what's copied, and where the button sits), Q690 (saying what happened, failures, the trust boundary and the Privacy Policy), Q691 (how it's tested), Q692 (what's left out)
+
+## CHG-081: Finding a Knowledge Base article by its number
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. API only, plus one E2E file: no route, parameter, response field, migration, stored value, web code or Privacy Policy change. Its build can start from `main` now: it shares no code file with the merged CHG-076 build (PR #268), the CHG-079 build (PR #272) or the CHG-080 build (PR #275).
+
+- **Spec:** SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78
+- **Change:** `changes/CHG-081-kb-search-by-number/`
+- **API (planned):** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; a `q` that is a whole article number in any case also runs `NUMBER_SQL` (a primary-key lookup of the published article, in the category when given), whose row comes first, and the full-text and substring matches follow without it
+- **Backend (planned):** `apps/api/src/kb.rs`: `NUMBER_SQL`, `PgKbRepository::articles` and `InMemoryKbRepository::articles` (the number rule via `parse_number` after ASCII uppercasing), the `KbRepository::articles` doc comment; `SEARCH_SQL`, `LIST_SQL` and `MATCH_SQL` unchanged
+- **Frontend:** none; `/kb`, Home's search and the palette show the API's order
+- **Data:** none; the lookup uses `kb_article`'s primary key and adds no view
+- **Tests (planned):** `apps/api/src/kb.rs`: `ac_001_82_*`, `ac_001_83_the_article_is_never_listed_twice`, `ac_001_78_number_plan_uses_the_primary_key`, and number cases in `ac_001_19_contract_search`; E2E: `apps/web/e2e/kb-search-by-number.spec.ts` (AC-001-84, both viewports, `/kb` and the palette)
+- **Decisions:** Q150, Q459 to Q461, Q618, Q619, Q693 (this change next), Q694 (which searches count as a number, and where the article goes), Q695 (how it's built, the trust boundary and the Privacy Policy), Q696 (how it's tested), Q697 (what's left out)
+
+## CHG-082: Article numbers in an article's text link to the article
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, API change, migration, stored value, change to stored text or Privacy Policy change. Its build can start from `main` now: it shares no code file with the CHG-079 build (PR #272), the CHG-081 build (PR #278) or the flaky-test fix (PR #279).
+
+- **Spec:** SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44
+- **Change:** `changes/CHG-082-kb-number-links/`
+- **API:** none; `GET /api/kb/articles/:number` and the stored text are unchanged, and a cited number sends no request
+- **Frontend (planned):** `apps/web/src/lib/kb-number-links.tsx` (`linkArticleNumbers(text, self)`: `\b(KB\d{7})\b` to a `Link` to `/kb/<number>`, `text-primary underline`, the article's own number left as text), called by `apps/web/src/pages/KbArticlePage.tsx` inside each Symptoms, Cause, Resolution and Note paragraph
+- **Data:** none
+- **Tests (planned):** `apps/web/src/lib/kb-number-links.test.tsx` and `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-85, axe in both themes); E2E: `apps/web/e2e/kb-number-links.spec.ts` (AC-001-86, both viewports, signed out, `KB0000003` and `KB0000014` link `KB0000001`, with axe in both themes)
+- **Decisions:** Q183, Q248, Q699 (this change next), Q700 (what's linked, and how it looks), Q701 (where the code goes, the trust boundary and the Privacy Policy), Q702 (how it's tested), Q703 (what's left out)
 
 ## How to keep this current
 

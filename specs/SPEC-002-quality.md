@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q578, Q579, Q580, Q581, Q582, Q583, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632, Q633, Q634, Q635, Q636, Q637, Q638, Q661, Q662, Q663, Q664, Q665, Q666]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q578, Q579, Q580, Q581, Q582, Q583, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632, Q633, Q634, Q635, Q636, Q637, Q638, Q661, Q662, Q663, Q664, Q665, Q666, Q667, Q668, Q669, Q670, Q671]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,7 +13,7 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), the "/" shortcut and its off switch (CHG-072), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, the loading line on slow page loads (CHG-063), security headers on every response (CHG-066), loading each page's code on demand, and the build's size limit (CHG-075), and fixes for real violations axe finds.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), the "/" shortcut and its off switch (CHG-072), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, the loading line on slow page loads (CHG-063), security headers on every response (CHG-066), loading each page's code on demand, and the build's size limit (CHG-075), cache headers for the static directory's files (CHG-076), and fixes for real violations axe finds.
 - Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), offline caching or queued changes, and `Strict-Transport-Security` (the TLS edge's), CSP violation reports and Trusted Types (CHG-066).
 
 ## Acceptance criteria (EARS)
@@ -205,6 +205,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-071 (archived in `changes/archive/CHG-071-unread-count-in-title/`): added AC-002-57 to AC-002-59, the unread count in the browser tab's title and a hidden tab's 5-minute poll, modified AC-002-33 and AC-002-34, and added the count in the title to the scope.
 - CHG-072 (archived in `changes/archive/CHG-072-slash-search-shortcut/`): added AC-002-60 to AC-002-63, the "/" shortcut for search and its off switch, modified AC-002-22, AC-002-23, AC-002-26 and AC-002-53 to AC-002-55, and added the "/" shortcut to the scope.
 - CHG-075 (archived in `changes/archive/CHG-075-route-code-splitting/`): added AC-002-64 to AC-002-68, loading each page's code when it's first opened and the build's 500 kB limit, modified AC-002-39, and added both to the scope.
+- CHG-076 (archived in `changes/archive/CHG-076-static-file-caching/`): added AC-002-69 to AC-002-71, a fixed `Cache-Control` on the static directory's answers (`immutable` for `/assets/`, `no-cache` for `index.html` and every other file), modified AC-002-45, and added cache headers for the static directory's files to the scope.
 
 ## Modified by CHG-047 (Agent access for Admins)
 
@@ -483,7 +484,7 @@ Archived in `changes/archive/CHG-064-unknown-page-status/`. Every path that isn'
 
 **The response (Q588)**
 - **AC-002-45**: When a `GET` or `HEAD` request's path is not `/api`, not under `/api/`, and names no file in the static directory, the server shall answer with the static directory's `index.html` as the body, and:
-  - if the path matches the list (AC-002-44): `200`, with the same headers as before CHG-064 (AC-002-4) and AC-002-50's (modified by CHG-066)
+  - if the path matches the list (AC-002-44): `200`, with the same headers as before CHG-064 (AC-002-4), AC-002-50's (modified by CHG-066), and AC-002-69's `Cache-Control: no-cache` (modified by CHG-076)
   - otherwise: `404`, `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store` and AC-002-50's headers (modified by CHG-066), with no `ETag` or `Last-Modified`, and conditional headers (`If-None-Match`, `If-Modified-Since`) ignored, so a `404` is never a `304`
 
   The body is the same bytes in both cases, so the SPA starts and shows the Not Found page (AC-002-8) on a `404` exactly as on a `200`. Nothing in a response repeats the request's path or query. `HEAD` answers as `GET` with no body. Real files keep `ServeDir`'s answer, including its redirect for a directory without a trailing slash. Other methods keep their answer (`405` from `ServeDir`). `/api` paths keep AC-002-10's JSON `404`. If `index.html` can't be read, the answer is `ServeFile`'s `404`, for both cases.
@@ -987,3 +988,81 @@ flowchart TB
 | AC-002-68 | `e2e/code-splitting.spec.ts`: the four tests above and `AC-002-68 no CSP violation`, at both viewports, with axe in both themes |
 
 **Implementation (CHG-075):** `apps/web/src/lib/lazy-page.ts` holds `lazyPage(load)` and `PageShownContext`. A page whose code has loaded renders at once (a module variable); otherwise the page starts `load()` once, shared, and either suspends with `use()` (after a page has been on screen, so React Router's transition keeps the current page) or, on the first page of a visit, renders `PageLoading` itself and re-renders when the load settles. The first page waits without Suspense because React 19 holds back a Suspense boundary's reveal for 300 ms after its fallback shows (a timer), which would add a delay on every deep link and stall under a paused test clock. A failure is remembered with the history entry (`location.key`) it happened on: renders on that entry throw it to the boundary (so React's re-render after a rejection doesn't start another load, and staying keeps the error page, AC-002-15), and a render on any other entry loads again. `AppRoutes` in `App.tsx` provides `PageShownContext` (set after its first commit) and wraps `Routes` in one `Suspense` whose fallback is `PageLoading`, inside the existing `ErrorBoundary`; 21 page components (20 page modules: `AccountPages` holds three) come through `lazyPage(() => import('@/pages/…').then((m) => m.Page))`, and `preloadPages()` loads them all. `src/test/setup.ts` awaits `preloadPages()` in a `beforeAll` through a dynamic `import('@/App')`, so every existing test that renders `AppRoutes` passes unchanged. `apps/web/src/components/app/PageLoading.tsx` is the hidden status and `LoadingLine`. `apps/web/chunk-budget.ts` has `oversizedChunks`, `budgetMessage` and the `chunkBudget()` plugin (`generateBundle`, `this.error`), added to `vite.config.ts` and `tsconfig.node.json`. The entry file went from 618.5 kB (177.2 kB gzipped) to 434.9 kB (134.7 kB gzipped); Vite's 500 kB warning is gone. Tests: `lib/lazy-page.test.tsx` (5), `components/app/PageLoading.test.tsx` (5), `test/code-splitting.test.tsx` (5), `test/chunk-budget.test.ts` (4), `e2e/code-splitting.spec.ts` (6 per viewport); every existing unit and E2E test passes unchanged.
+
+## How long browsers keep the app's files (CHG-076)
+
+Archived in `changes/archive/CHG-076-static-file-caching/`. Decisions Q667 to Q671. The server sent no `Cache-Control` on any file from the static directory, so browsers picked their own lifetime: an old `index.html` could be reused after a deploy and name files the new image doesn't have, and Vite's hashed files were revalidated though they never change.
+
+**What each static answer says about caching (Q668)**
+- **AC-002-69**: When the server answers a `GET` or `HEAD` from the static directory with `200`, `206` or `304`, it shall send exactly one `Cache-Control` header, with the value below:
+
+  | Answer | `Cache-Control` |
+  |---|---|
+  | a file whose request path starts with `/assets/` (Vite's hashed output: the entry file, each page's file, stylesheets, fonts) | `public, max-age=31536000, immutable` |
+  | `index.html`, whatever path it answers (`/`, `/index.html`, and every page route, AC-002-45) | `no-cache` |
+  | any other file in the static directory (`/theme-init.js`, and anything later added to `apps/web/public/`) | `no-cache` |
+
+  - `index.html` is never `immutable`: the fallback sets its `no-cache` itself, before the path rule, so a page route can't take the `/assets/` row even if a pattern ever started with `assets`
+  - the rule reads the request's path as it arrived; a path that reaches an `/assets/` file some other way (a percent-encoded `%61ssets`) gets `no-cache`, the safe answer
+  - `Last-Modified` stays, so a `no-cache` revalidation gets a `304` when the file hasn't changed, and the `304` carries the same `Cache-Control`
+  - every value is a fixed string in `spa.rs`; nothing from the request goes into a header
+  - any other answer keeps its own header or none: AC-002-45's `404`s stay `no-store`, `ServeDir`'s redirect and `405` are unchanged, and no `/api` answer passes through this rule
+
+**Only hashed files in `assets/` (Q668)**
+- **AC-002-70**: The web app shall keep `dist/assets/` to Vite's content-hashed files, so nothing in it changes under the same name: `apps/web/public/` has no `assets` folder (Vite copies `public/` to the root of `dist/` as is, unhashed), and `vite.config.ts` doesn't set `build.assetsDir`, `entryFileNames`, `chunkFileNames` or `assetFileNames`, so Vite's default `assets/[name]-[hash]` names stand. `src/test/static-files.test.ts` fails otherwise, naming what it found, and says to drop the `immutable` row (AC-002-69) or keep the file out of `assets/`.
+
+**The suite (Q670)**
+- **AC-002-71** (E2E): The Playwright suite (`e2e/static-caching.spec.ts`), against the production container, with `request`, shall:
+  - read the module script and the stylesheet that `GET /` names, see that each path matches `/assets/<name>-<hash>.js` or `.css` (a hash of at least 8 of `A-Z a-z 0-9 _ -`), and see `public, max-age=31536000, immutable` on each
+  - see `no-cache` and a `Last-Modified` on `/`, `/kb`, `/kb/KB0000001`, `/status` and `/theme-init.js`
+  - send `GET /kb` again with `If-Modified-Since` set to its `Last-Modified`, and see `304` with `no-cache`
+  - see `no-store` on `GET /no-such-page` and `GET /assets/no-such-file.js` (both `404`, AC-002-45), and no `immutable` and no `no-cache` on `GET /api/health`
+
+  It runs once (the `desktop` project only): headers don't depend on the viewport. It adds no axe run: no page changes.
+
+### Delta (MODIFIED)
+- **AC-002-45** (modified): the `200` answer has the same headers as before CHG-064 (AC-002-4), AC-002-50's, and AC-002-69's `Cache-Control: no-cache`. The rest is unchanged.
+
+**Modified by CHG-076:** AC-002-45, in place above.
+
+### Design
+
+```mermaid
+flowchart TB
+  Q["GET /kb, /assets/StatusPage-hash.js, /theme-init.js"] --> C["cache layer (by request path, only if no Cache-Control yet)"]
+  C --> D["ServeDir(static)"]
+  D -- "a real file" --> F["200 / 206 / 304"]
+  D -- "no file" --> I["index fallback: set_status"]
+  I -- "page route: 200 / 206 / 304" --> N["Cache-Control: no-cache"]
+  I -- "unknown: 404" --> S["Cache-Control: no-store (AC-002-45)"]
+  F --> C2{"path starts with /assets/?"}
+  C2 -- yes --> IM["public, max-age=31536000, immutable"]
+  C2 -- no --> NC["no-cache"]
+```
+
+- **`no-cache` for the page, not `no-store` (Q668).** `no-cache` keeps the copy and asks before each use, so an unchanged `index.html` costs a `304`; `no-store` would download it every time for nothing. It's the same bytes for everyone, holds nothing personal, and is the one file that names the current release's files, so it must be checked every time.
+- **A year and `immutable` for `/assets/` (Q668).** A year is the usual ceiling for a lifetime, and `immutable` stops a reload revalidating. Safe only because a name in `assets/` can't get new bytes: Vite's hash changes with the content. AC-002-70 keeps it that way. `public` lets a shared cache (Cloudflare, Q287) keep them too; they're the same for every visitor. Old files still go with each deploy; a visitor's cached copy of an old page file keeps an old tab working a little longer, which is all to the good.
+- **Everything else in the static directory is `no-cache` (Q668).** `theme-init.js` keeps its name across releases, so it must be checked. A new file in `public/` gets the same safe rule with no change to the server.
+- **Where it's set (Q669).** In `spa.rs`, around the static service only, so no `/api` answer can take it. The `index` fallback sets `no-cache` on its own `200`, `206` and `304` before the outer layer runs, and the outer layer only fills in a missing header, so `index.html` can't come out `immutable` and AC-002-45's `no-store` can't be replaced. The choice is one pure function, `cache_control(path, status) -> Option<&'static str>`, unit-tested on its own; the middleware calls it. It reads the path from the request, not the file on disk, so it needs no file system access. Any equivalent that passes the AC-002-69 tests is fine.
+- **A test, not a server check, for hashed names (Q668).** The server can't tell a hashed name from `my-component.js`, and matching a hash pattern would guess. The build is where names are made, so `static-files.test.ts` guards the two ways an unhashed file could reach `assets/`.
+
+### Security
+
+`trust-boundary: false` (SPEC-002's). No route, request to `/api`, field, input or stored value is added. The table records what caching could change and why it doesn't:
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Information disclosure | A shared cache keeps one visitor's answer and gives it to another | Only static files get the new header, and they're the same bytes for every visitor; `/api` answers never pass through the layer and keep their own `no-store`; the `404`s keep `no-store` (AC-002-69) | `spa.rs`: `ac_002_69_only_static_answers_get_a_cache_header`; `main.rs`: `ac_002_69_api_answers_and_404s_are_unchanged`; `e2e/static-caching.spec.ts`: `AC-002-71 404s and the API are unchanged` |
+| Tampering | A request makes the server write its own text into `Cache-Control`, or makes `index.html` immutable | Fixed strings only; the fallback sets `index.html`'s `no-cache` before the path rule, which only fills a missing header (AC-002-69) | `spa.rs`: `ac_002_69_values_are_fixed_and_index_is_never_immutable`; `main.rs`: `ac_002_69_index_html_revalidates_at_every_path` |
+| Denial of service | A visitor is stuck on an old release for a year, or on an old `index.html` after a deploy | Only `/assets/` is long-lived, and only hashed files can be there (AC-002-70); `index.html` and every unhashed file are `no-cache` (AC-002-69) | `static-files.test.ts`: `AC-002-70 public has no assets folder`, `AC-002-70 vite.config.ts keeps Vite's hashed names`; `e2e/static-caching.spec.ts`: `AC-002-71 the page and unhashed files revalidate` |
+| Spoofing, Repudiation, Elevation of privilege | None: nothing is sent, stored or authorized differently | No change | None needed |
+
+### Test map
+
+| AC | Tests |
+|---|---|
+| AC-002-69 | `spa.rs`: `ac_002_69_only_static_answers_get_a_cache_header`, `ac_002_69_values_are_fixed_and_index_is_never_immutable`; `main.rs`: `ac_002_69_assets_are_immutable`, `ac_002_69_index_html_revalidates_at_every_path`, `ac_002_69_other_files_revalidate`, `ac_002_69_304_and_206_keep_the_header`, `ac_002_69_api_answers_and_404s_are_unchanged`, `ac_002_69_security_headers_are_unchanged`; `e2e/static-caching.spec.ts`: `AC-002-71 hashed files are immutable`, `AC-002-71 the page and unhashed files revalidate` |
+| AC-002-70 | `static-files.test.ts`: `AC-002-70 public has no assets folder`, `AC-002-70 vite.config.ts keeps Vite's hashed names`; `e2e/static-caching.spec.ts`: `AC-002-71 hashed files are immutable` (the names have a hash) |
+| AC-002-71 | `e2e/static-caching.spec.ts`: `AC-002-71 hashed files are immutable`, `AC-002-71 the page and unhashed files revalidate`, `AC-002-71 a conditional GET is a 304 with no-cache`, `AC-002-71 404s and the API are unchanged` |
+
+**Implementation (CHG-076):** `apps/api/src/spa.rs` holds `IMMUTABLE`, `NO_CACHE` and the pure `cache_control(path, status)` (`200`, `206` and `304` only; `immutable` for a literal `/assets/` prefix, `no-cache` otherwise). `service` now returns a `Router` whose fallback is the `ServeDir` (with the `index` fallback inside), wrapped in `set_cache_control`, a middleware that reads the request path and fills in `Cache-Control` only when the answer has none. `set_status` sets `no-cache` itself on a page route's `200`, `206` or `304`, so `index.html` is never `immutable`, and its `404` keeps `no-store`. `main.rs` mounts it with `fallback_service` as before. Tests: `spa.rs` (2), `main.rs` (6), `apps/web/src/test/static-files.test.ts` (2), `apps/web/e2e/static-caching.spec.ts` (4, desktop only); every existing unit and E2E test passes unchanged.

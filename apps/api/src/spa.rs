@@ -1,5 +1,6 @@
 //! The SPA fallback (SPEC-002, CHG-064): every path that isn't an API route or a file gets `index.html`, with `200`
 //! when it matches a page route in `config/spa-routes.json` (AC-002-43, AC-002-44) and `404` otherwise (AC-002-45).
+//! Every `200`, `206` or `304` from the static directory carries one fixed `Cache-Control` (CHG-076, AC-002-69).
 
 use std::sync::Arc;
 
@@ -128,13 +129,43 @@ fn percent_decode(segment: &str) -> Option<String> {
 }
 
 /// The static directory's service: real files from `ServeDir`, and `index.html` for everything else, with the
-/// status from the route list (AC-002-45). Fails, naming the pattern, if the list is bad.
-pub fn service(static_dir: &str) -> Result<ServeDir<Router>, String> {
+/// status from the route list (AC-002-45), all inside the cache layer (AC-002-69). Fails, naming the pattern, if
+/// the list is bad.
+pub fn service(static_dir: &str) -> Result<Router, String> {
     let routes = Arc::new(Routes::load(ROUTES_JSON)?);
     let index = Router::new()
         .fallback_service(ServeFile::new(format!("{static_dir}/index.html")))
         .layer(middleware::from_fn_with_state(routes, set_status));
-    Ok(ServeDir::new(static_dir).fallback(index))
+    Ok(Router::new()
+        .fallback_service(ServeDir::new(static_dir).fallback(index))
+        .layer(middleware::from_fn(set_cache_control)))
+}
+
+/// Vite's content-hashed files: their bytes never change under their name (AC-002-70).
+pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+/// `index.html` and every unhashed file: keep a copy, but ask before each use.
+pub const NO_CACHE: &str = "no-cache";
+
+/// The `Cache-Control` for a static answer to the request path `path` with `status`, or `None` to leave the answer
+/// as it is (AC-002-69). Reads the path as it arrived: only a literal `/assets/` prefix is long-lived.
+pub fn cache_control(path: &str, status: StatusCode) -> Option<&'static str> {
+    if !matches!(status, StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED) {
+        return None;
+    }
+    Some(if path.starts_with("/assets/") { IMMUTABLE } else { NO_CACHE })
+}
+
+/// Fills in `Cache-Control` from `cache_control` when the answer has none yet, so the fallback's `no-cache` on
+/// `index.html` and its `no-store` on a `404` stand (AC-002-69).
+async fn set_cache_control(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_owned();
+    let mut res = next.run(req).await;
+    if !res.headers().contains_key(header::CACHE_CONTROL) {
+        if let Some(value) = cache_control(&path, res.status()) {
+            res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+        }
+    }
+    res
 }
 
 /// The headers that could make `ServeFile` answer `304`, `412` or `206` instead of the whole page.
@@ -151,7 +182,12 @@ const CONDITIONAL: [header::HeaderName; 6] = [
 /// the same body. If `index.html` can't be read, `ServeFile`'s own answer stands.
 async fn set_status(State(routes): State<Arc<Routes>>, mut req: Request, next: Next) -> Response {
     if routes.matches(req.uri().path()) {
-        return next.run(req).await;
+        // `index.html` is never immutable, whatever path it answers (AC-002-69).
+        let mut res = next.run(req).await;
+        if matches!(res.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED) {
+            res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        }
+        return res;
     }
     for name in CONDITIONAL {
         req.headers_mut().remove(name);
@@ -222,6 +258,42 @@ mod tests {
     fn ac_002_43_the_committed_list_builds_the_service() {
         // `service` parses the committed list; it loads, so the router builds.
         assert!(service("./static").is_ok());
+    }
+
+    #[test]
+    fn ac_002_69_only_static_answers_get_a_cache_header() {
+        for status in [StatusCode::OK, StatusCode::PARTIAL_CONTENT, StatusCode::NOT_MODIFIED] {
+            assert_eq!(cache_control("/assets/index-a1B2c3D4.js", status), Some(IMMUTABLE), "{status}");
+            for path in ["/", "/index.html", "/theme-init.js", "/%61ssets/x.js", "/kb", "/assetsx/a.js"] {
+                assert_eq!(cache_control(path, status), Some(NO_CACHE), "{path} {status}");
+            }
+        }
+        for status in [
+            StatusCode::NOT_FOUND,
+            StatusCode::METHOD_NOT_ALLOWED,
+            StatusCode::MOVED_PERMANENTLY,
+            StatusCode::TEMPORARY_REDIRECT,
+            StatusCode::PERMANENT_REDIRECT,
+            StatusCode::PRECONDITION_FAILED,
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            for path in ["/assets/app.js", "/", "/kb", "/theme-init.js"] {
+                assert_eq!(cache_control(path, status), None, "{path} {status}");
+            }
+        }
+    }
+
+    #[test]
+    fn ac_002_69_values_are_fixed_and_index_is_never_immutable() {
+        assert_eq!(IMMUTABLE, "public, max-age=31536000, immutable");
+        assert_eq!(NO_CACHE, "no-cache");
+        // Only the literal prefix is long-lived; the page routes never start with it.
+        let routes = routes();
+        for path in ["/", "/index.html", "/kb", "/kb/KB0000001", "/status"] {
+            assert!(!cache_control(path, StatusCode::OK).unwrap().contains("immutable"), "{path}");
+        }
+        assert!(!routes.matches("/assets/app.js"));
     }
 
     #[test]

@@ -97,6 +97,7 @@ function AgentAccess() {
   const [draft, setDraft] = useState(q)
   const [announce, setAnnounce] = useState('')
   const [open, setOpen] = useState<number | null>(null)
+  const field = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -115,6 +116,13 @@ function AgentAccess() {
   function onFilter(e: FormEvent) {
     e.preventDefault()
     navigate(href({ status, q: draft.trim().slice(0, MAX_Q), page: 1 }))
+  }
+
+  /** AC-003-73: back to the whole list. `status` stays; `q` and `page` go. The button goes away, so focus moves to the field. */
+  function clearFilter() {
+    setDraft('')
+    navigate(href({ status, q: '', page: 1 }))
+    field.current?.focus()
   }
 
   function removeRow(id: number, message: string) {
@@ -149,6 +157,7 @@ function AgentAccess() {
         <label className="flex flex-col gap-1 text-label">
           Filter by name
           <input
+            ref={field}
             type="search"
             value={draft}
             maxLength={MAX_Q}
@@ -159,6 +168,11 @@ function AgentAccess() {
         <Button type="submit" variant="secondary">
           Filter
         </Button>
+        {q && (
+          <Button type="button" variant="ghost" onClick={clearFilter}>
+            Clear filter
+          </Button>
+        )}
       </form>
       <p role="status" className="mt-4 text-body">
         {announce}

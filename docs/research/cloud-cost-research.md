@@ -8,8 +8,8 @@ Status: draft for decision · Researched 2026-12-03 · Prices are on-demand US E
 
 Round 16 set the budget and the shape of the clouds:
 
-- **$50 a month covers everything** (Q305): the LLM's $15 cap (Q157) and the domain (about $10 a year) come out first. That leaves **about $34 a month for every cloud bill together**.
-- **Only the active stack runs all the time** (Q42). Jon starts and stops the others himself, with no idle auto-shutdown (Q307), and no "demo" workflow (Q309). Moving humanhelpdesk.com to another running stack is a required capability (Q311).
+- **$50 a month covers everything** (Q305): the LLM's $15 cap (Q157) and the domain (`humanhelpdesk.fyi`, $5.20 a year, Q698) come out first. That leaves **about $34 a month for every cloud bill together**.
+- **Only the active stack runs all the time** (Q42). Jon starts and stops the others himself, with no idle auto-shutdown (Q307), and no "demo" workflow (Q309). Moving humanhelpdesk.fyi to another running stack is a required capability (Q311).
 - **Each stack runs what Compose runs today:** the app (API, SPA and three in-process background tasks: the moderation worker every 5 s, the hourly chat pruner, the hourly rejected-text purge), Keycloak in production mode with its own database (Q292), the status checker as a sidecar (Q294), Postgres 17, and cloudflared.
 - **Public from the first deploy** (Q286), behind Cloudflare Free with one rate-limiting rule on `POST /api/*` (Q290). Images are built once and pushed to each cloud's registry (Q291). Region is US East (Q289).
 
