@@ -11,6 +11,7 @@ import { ME_CHANGED_EVENT } from '@/lib/auth-api'
 import { setSlashShortcut } from '@/lib/slash-shortcut'
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
+import { identityName } from '@/test/identity-name'
 
 function renderShell() {
   return render(
@@ -268,7 +269,7 @@ describe('AppShell Moderation item', () => {
     for (const roles of [['user'], ['employee'], ['moderator'], ['moderator', 'employee']]) {
       vi.stubGlobal('fetch', async () => me(roles))
       const r = renderShell()
-      await screen.findByText('Bot')
+      await within(screen.getByRole('banner')).findByText('Bot')
       expect(screen.queryByRole('link', { name: 'Agent access' })).not.toBeInTheDocument()
       r.unmount()
     }
@@ -283,7 +284,7 @@ describe('AppShell Moderation item', () => {
     async (roles) => {
       vi.stubGlobal('fetch', async () => me(roles))
       renderShell()
-      await screen.findByText('Bot')
+      await within(screen.getByRole('banner')).findByText('Bot')
       expect(screen.queryByRole('link', { name: 'Moderation' })).not.toBeInTheDocument()
     },
   )
@@ -1297,5 +1298,92 @@ describe('AppShell unread count in the title (CHG-071)', () => {
     await user.click(screen.getByRole('button', { name: 'To home' }))
     await waitFor(() => expect(document.title).toBe('(4) Human Help Desk'))
     expect(announcement.textContent).toBe('Home')
+  })
+})
+
+describe('AppShell sidebar identity (CHG-074)', () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const MOD = { name: 'Test Moderator', email: 'moderator@hhd.local', roles: ['user', 'moderator'] }
+  function stubMe(handler: () => Response | Promise<Response>) {
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url)
+      return url === '/api/me' ? handler() : json(200, { items: [], unread: 0, count: 0 })
+    })
+    return calls
+  }
+  const sidebar = () => document.querySelector('aside') as HTMLElement
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("AC-003-70 sits at the sidebar's foot after the nav", async () => {
+    stubMe(() => json(200, MOD))
+    renderShell()
+    const aside = screen.getByRole('complementary')
+    expect(aside).toBe(sidebar())
+    const link = await within(aside).findByRole('link', { name: identityName('Test Moderator', 'Moderator') })
+    const nav = within(aside).getByRole('navigation', { name: 'Main' })
+    expect(nav).not.toContainElement(link)
+    expect(nav.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const foot = link.parentElement as HTMLElement
+    expect(foot).toHaveClass('mt-auto', 'border-t', 'border-sidebar-border')
+    expect(foot).toBe(aside.lastElementChild)
+    // The sidebar scrolls when it's taller than the window, so the identity never covers a nav item.
+    expect(aside).toHaveClass('overflow-y-auto')
+    // The top bar is as before.
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Account menu: Test Moderator' })).toBeInTheDocument()
+  })
+
+  it('AC-003-70 nothing signed out or while pending', async () => {
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+    const pending = renderShell()
+    expect(within(sidebar()).queryByRole('link', { name: /^Your account:/ })).not.toBeInTheDocument()
+    expect(sidebar().querySelector('.mt-auto')).toBeNull()
+    pending.unmount()
+    vi.unstubAllGlobals()
+
+    stubMe(() => json(401, { error: "You're not signed in." }))
+    renderShell()
+    await screen.findByRole('link', { name: 'Sign in' })
+    expect(screen.queryByRole('link', { name: /^Your account:/ })).not.toBeInTheDocument()
+    expect(within(sidebar()).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(sidebar().querySelector('.mt-auto')).toBeNull()
+  })
+
+  it('AC-003-70 not in the drawer', async () => {
+    stubMe(() => json(200, MOD))
+    const { drawer } = await openDrawer()
+    await within(sidebar()).findByRole('link', { name: /^Your account:/ })
+    expect(within(drawer).queryByRole('link', { name: /^Your account:/ })).not.toBeInTheDocument()
+  })
+
+  it('AC-003-71 the sidebar sends no more GET /api/me than before', async () => {
+    // Before CHG-074 the shell read the account in the sidebar's nav, the search host, the bell and the top bar's
+    // account area: four calls, the sidebar's first. The sidebar now reads it once for its nav and its identity.
+    const signedIn = stubMe(() => json(200, MOD))
+    const view = renderShell()
+    await within(sidebar()).findByRole('link', { name: /^Your account:/ })
+    expect(signedIn.filter((u) => u === '/api/me')).toHaveLength(4)
+    expect(signedIn[0]).toBe('/api/me')
+    view.unmount()
+    vi.unstubAllGlobals()
+
+    const signedOut = stubMe(() => json(401, { error: "You're not signed in." }))
+    renderShell()
+    await screen.findByRole('link', { name: 'Sign in' })
+    expect(signedOut.filter((u) => u === '/api/me')).toHaveLength(4)
+    expect(signedOut[0]).toBe('/api/me')
+  })
+
+  it('AC-003-71 the label follows an account type change', async () => {
+    let roles = ['user']
+    stubMe(() => json(200, { ...MOD, name: 'Fresh Bot', roles }))
+    renderShell()
+    await within(sidebar()).findByRole('link', { name: identityName('Fresh Bot', 'User') })
+    roles = ['user', 'employee']
+    act(() => {
+      window.dispatchEvent(new Event(ME_CHANGED_EVENT))
+    })
+    expect(await within(sidebar()).findByRole('link', { name: identityName('Fresh Bot', 'Agent') })).toBeInTheDocument()
   })
 })
