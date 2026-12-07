@@ -4,7 +4,7 @@ title: Knowledge Base
 status: implemented
 touches: [web, api, db]
 trust-boundary: true
-decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644, Q688, Q689, Q690, Q691, Q692]
+decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q418, Q428, Q438, Q439, Q440, Q441, Q442, Q252, Q453, Q454, Q455, Q456, Q457, Q458, Q459, Q460, Q461, Q462, Q470, Q471, Q472, Q473, Q474, Q617, Q618, Q619, Q620, Q621, Q644, Q688, Q689, Q690, Q691, Q692, Q693, Q694, Q695, Q696, Q697, Q699, Q700, Q701, Q702, Q703]
 ---
 
 # SPEC-001: Knowledge Base
@@ -13,7 +13,7 @@ decisions: [Q150, Q123, Q129, Q134, Q178, Q179, Q82, Q180, Q181, Q182, Q183, Q41
 The Knowledge Base is the first real page of Human Help Desk. Bots browse and search articles about fixing their humans. It is the smallest vertical slice of the approved design, covering the API, the page and the states, and it establishes the patterns every later page follows.
 
 ## Scope
-- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045). The Copy Link button on the article page (CHG-080).
+- In: `GET /api/kb/articles` (list, search, category filter, popularity order; full-text search on `q` since CHG-043), `GET /api/kb/categories`, the `/kb` page (search, 6 category cards, Popular articles), the loading, empty and error states, Postgres persistence with embedded migrations and the seed (CHG-002), and the article page `/kb/:number` with its API, view counts and anonymous "Was this helpful?" feedback (CHG-004). `POST /api/kb/matches` and the "From the Knowledge Base" section on Submit a Ticket (CHG-039), with its "This fixed it" button and the "No ticket needed" panel (CHG-045). The Copy Link button on the article page (CHG-080). Finding an article by its number in the list's search (CHG-081). Links from article numbers in an article's text (CHG-082).
 - Out: the editor and the Edit Article button, the LLM ledger tables, sign-in, search highlighting, the Home page's "Trending articles", and the content workstream's final copy (Q147).
 
 ## Acceptance criteria (EARS)
@@ -22,7 +22,7 @@ Living criteria are added here by change folders in `changes/`.
 **API**
 - **AC-001-1**: When a client requests `GET /api/kb/articles`, the API shall return `200` with a JSON array of published articles, each with `number`, `title`, `category`, `summary` and `views`, ordered by `views` descending when there's no `q`; with `q`, by AC-001-70. *(Modified by CHG-043.)*
 - **AC-001-2**: The API shall format every article `number` as `KB` followed by exactly 7 digits.
-- **AC-001-3**: When the request includes `q`, the API shall return only articles that match it by AC-001-69: every word of `q` in the article's text after stemming, or `q` as a substring of the title or summary, ignoring case and leading or trailing whitespace. *(Modified by CHG-043.)*
+- **AC-001-3**: When the request includes `q`, the API shall return only articles that match it by AC-001-69: every word of `q` in the article's text after stemming, or `q` as a substring of the title or summary, or `q` as the article's whole number (AC-001-82), ignoring case and leading or trailing whitespace. *(Modified by CHG-043.)* *(Modified by CHG-081.)*
 - **AC-001-4**: When the request includes a `category` that is one of the 6 known category slugs, the API shall return only articles in that category.
 - **AC-001-5**: If the request includes a `category` that is not a known slug, then the API shall return `400` with a JSON body `{ "error": "<message>" }`.
 - **AC-001-6**: The API shall serve a seed set of at least 12 articles covering all 6 categories, including `KB0000001` about coffee (Q129). Seed copy is PG-13 and follows the content style guide.
@@ -42,7 +42,7 @@ Living criteria are added here by change folders in `changes/`.
 - **AC-001-16**: When the API starts, it shall apply any pending database migrations from `apps/api/migrations` before it accepts requests.
 - **AC-001-17**: If `DATABASE_URL` is not set, or the database can't be reached or migrated at startup, then the API shall log the reason and exit with a non-zero status, instead of serving requests.
 - **AC-001-18**: The migrations shall create the KB schema and insert the CHG-001 seed articles (at least 12, covering all 6 categories, with `KB0000001` about coffee). Running them on a database that is already migrated shall change nothing.
-- **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts. The contract's "search" case checks what both repositories share: substring matches, literal `%`, `_` and `\`, the combination with `category`, published only, and a word that both find in a title. The in-memory repository stands in for full text with a prefix match on title and summary words (as `matching_articles` does); stemming, the body sections, stop words and ranking are checked against Postgres only. *(Modified by CHG-043.)*
+- **AC-001-19**: While the API runs with Postgres, the article and category endpoints shall read from Postgres. The Postgres repository shall pass the same repository contract tests as the in-memory one: published articles only, views descending, search, category filter, and category counts. The contract's "search" case checks what both repositories share: substring matches, literal `%`, `_` and `\`, the combination with `category`, published only, and a word that both find in a title. The in-memory repository stands in for full text with a prefix match on title and summary words (as `matching_articles` does); stemming, the body sections, stop words and ranking are checked against Postgres only. The "search" case also checks that a whole article number finds its article first in any letter case, and only in its own category, in both repositories (AC-001-82). *(Modified by CHG-043.)* *(Modified by CHG-081.)*
 - **AC-001-20**: When an article is unpublished in the database, the API shall leave it out of `GET /api/kb/articles` and out of every category's `articleCount`.
 
 **Article API (CHG-004)**
@@ -62,7 +62,7 @@ Living criteria are added here by change folders in `changes/`.
   - a breadcrumb (Knowledge Base › Category)
   - the H1 title, with a meta caption giving the number in the Mono style, the updated date and the view count
   - the category badge
-  - the Symptoms, Cause and Resolution sections, each as an H2
+  - the Symptoms, Cause and Resolution sections, each as an H2, with article numbers in them and in the Note linked (AC-001-85) *(Modified by CHG-082.)*
   - the Note callout when there is one
   - a right rail with "On this page" (links to the sections), "Article details" and "Related"
   - the "Copy Link" button in the title row (AC-001-79) *(Modified by CHG-080.)*
@@ -119,7 +119,7 @@ Living criteria are added here by change folders in `changes/`.
   - A save may leave required fields blank (except AC-001-42's `title` and `category` on create), but never exceeds a length.
   - Every field rejects control characters (`\p{Cc}`) other than LF in multi-line fields, and every character that renders as nothing or reorders text, so published text can't hide or reorder words. These are every `Default_Ignorable_Code_Point` (zero-width characters such as U+200B to U+200F, U+2060 to U+206F and U+FEFF, the bidirectional controls U+061C, U+202A to U+202E and U+2066 to U+2069, U+00AD, U+FFF0 to U+FFFB, the fillers U+034F, U+115F, U+1160, U+17B4, U+17B5, U+3164 and U+FFA0, the tag characters U+E0000 to U+E0FFF, and the variation selectors U+180B to U+180F, U+FE00 to U+FE0F and U+E0100 to U+E01EF), every other format character (`\p{Cf}`), and the separators U+2028 and U+2029. Emoji keep the two they need: U+FE0F straight after a visible non-ASCII character, and U+200D between two of them (the first may carry its U+FE0F). The client runs the same check (`kb-editor-api.ts`).
   - A failure returns `400` with `field` (the camelCase name) and the message, the first failure in table order winning: "Add a title.", "Keep the title to 120 characters or fewer.", "Choose a category.", "Add a summary.", "Keep the summary to 280 characters or fewer.", "Add who this applies to.", "Keep this to 280 characters or fewer.", "Add the symptoms.", "Add the cause.", "Add the resolution.", "Keep each section to 4,000 characters or fewer.", "Keep the note to 1,000 characters or fewer.", "Remove hidden formatting characters."
-  - Text is stored as typed, as plain text (Q183). No Markdown, HTML or links are parsed on the server or the page.
+  - Text is stored as typed, as plain text (Q183). No Markdown, HTML or links are parsed on the server or the page, except that the article page links article numbers in the text (AC-001-85); the stored text doesn't change. *(Modified by CHG-082.)*
 - **AC-001-45**: When an editor sends `POST /api/kb/articles/:number/draft/submit` with `{ "lockVersion": n, "confirmBase": n | null }`, the API shall submit the caller's draft for review and return `200` with `{ revision, status: "pending" }`. In one transaction, with the article row locked (`FOR UPDATE`):
   1. no draft, or `lockVersion` doesn't match: `409` with `code: "draft_changed"`
   2. any required field is blank or invalid: `400` with `field` (AC-001-44)
@@ -217,6 +217,8 @@ Living criteria are added here by change folders in `changes/`.
 - CHG-073 (archived in `changes/archive/CHG-073-chat-kb-fixed-it/`): modified AC-001-28 (the device memory is also shared with "This fixed it" in the chat's Knowledge Base card, SPEC-010 AC-010-58). Its other criteria are in SPEC-010. Still `trust-boundary: true`.
 - CHG-069 (archived in `changes/archive/CHG-069-kb-full-text-index/`): added AC-001-76 to AC-001-78 (the stored full-text documents and their indexes, the statements that read them, and their plans) and modified AC-001-60 and AC-001-69 (where the document is read from, not what it holds). See "The full-text index (CHG-069)" below. Still `trust-boundary: true`.
 - CHG-080 (archived in `changes/archive/CHG-080-kb-copy-link/`): added AC-001-79 to AC-001-81 (the Copy Link button, what a press says, and the E2E) and modified AC-001-26 (the title row also shows Copy Link). See "Copy Link on the article page (CHG-080)" below. Still `trust-boundary: true`.
+- CHG-081 (archived in `changes/archive/CHG-081-kb-search-by-number/`): added AC-001-82 to AC-001-84 (finding an article by its whole number in `GET /api/kb/articles?q=`, its place first, and the E2E) and modified AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78. See "Finding an article by its number (CHG-081)" below. Still `trust-boundary: true`.
+- CHG-082 (archived in `changes/archive/CHG-082-kb-number-links/`): added AC-001-85 and AC-001-86 (article numbers in the article's text link to the article, and the E2E) and modified AC-001-26 and AC-001-44 (the page links article numbers; the stored text doesn't change). See "Article numbers link to their articles (CHG-082)" below. Still `trust-boundary: true`.
 
 ## Modified by CHG-032 (onboarding account type)
 
@@ -363,14 +365,14 @@ Change: `changes/archive/CHG-042-kb-compare-and-restore/`. Still `trust-boundary
 Change: `changes/archive/CHG-043-kb-full-text-search/`. Still `trust-boundary: true`: `GET /api/kb/articles` takes free text from anyone, signed in or not. The route, its parameters, its response and its errors are unchanged; only the query behind `q` changes.
 
 **Which articles match (Q459)**
-- **AC-001-69**: When `GET /api/kb/articles` has a `q` that is non-empty after trimming, the API shall return the published articles (combined with `category` when given, AC-001-4) that match `q` in either of two ways:
+- **AC-001-69**: When `GET /api/kb/articles` has a `q` that is non-empty after trimming, the API shall return the published articles (combined with `category` when given, AC-001-4) that match `q` in either of two ways, plus the article AC-001-82 finds by its number *(Modified by CHG-081)*:
   - **full text:** `q` is turned into terms by `match_terms` (AC-001-60: lowercased, split on every character that isn't a Unicode letter or digit, terms of 3 or more scalars, no repeats, the first 12), and the terms, joined by single spaces, are passed as one bound parameter to `websearch_to_tsquery('english', …)`, so an article matches when it contains **every** term after English stemming and stop words. The document is the article's `title` (weight A), `summary` (B), `symptoms` (C), and `applies_to`, `cause`, `resolution` and `note` (D, a `null` note counting as empty).
   - **substring:** the title or summary contains the trimmed `q`, ignoring case, with `%`, `_` and `\` matched literally (AC-001-3's rule).
 
   When `q` gives no terms (every word is shorter than 3 scalars, or `q` has no letters or digits), or the terms are all stop words, only the substring rule applies. Only `kb_article`'s live content of published articles can match (AC-001-46): an unpublished article, a draft, and a `pending`, `held` or `rejected` revision never do. A search doesn't count as a view, and `q` is never logged. The full-text document is read from the stored `search_doc` (AC-001-76); what matches is unchanged. *(Modified by CHG-069.)*
 
 **The order of results (Q460)**
-- **AC-001-70**: When `q` is present, the API shall order the matching articles by: full-text matches first, by `ts_rank` of the document against the query, descending; then articles that match only by substring; within each, `views` descending, then id. Without `q` the order stays `views` descending, then id (AC-001-1).
+- **AC-001-70**: When `q` is present, the API shall order the matching articles by: the article found by its number first (AC-001-83); then full-text matches, by `ts_rank` of the document against the query, descending; then articles that match only by substring; within each, `views` descending, then id. Without `q` the order stays `views` descending, then id (AC-001-1). *(Modified by CHG-081.)*
 
 **The suite (Q461)**
 - **AC-001-71** (E2E): The Playwright suite (`e2e/kb.spec.ts`), at both viewports, shall search `/kb` for "caffeine", a word in `KB0000001`'s Cause and in no title or summary, and see `KB0000001` under "for “caffeine”"; then load `/kb?q=coffee%20human` directly and see `KB0000001` in the results (ranking is checked in the API tests, since other specs add articles).
@@ -485,7 +487,8 @@ Change: `changes/archive/CHG-069-kb-full-text-index/`. Still `trust-boundary: tr
 - **AC-001-78**: With 2,000 synthetic published articles (and 200 unpublished) in a test's own schema, after `VACUUM ANALYZE`, the plan of each statement the code runs shall use the indexes, both as a custom plan (`EXPLAIN (FORMAT JSON)` of the constant with bound values) and as a generic plan (`EXPLAIN (GENERIC_PLAN, FORMAT JSON)` of the constant with its `$n` placeholders unbound, sent with `sqlx::raw_sql`), the plan a prepared statement can switch to after five runs:
   - `MATCH_SQL`, for a terms string from `match_terms` of a coffee summary: a `Bitmap Index Scan` on `kb_article_match_doc`
   - `SEARCH_SQL`, for "coffee human": a `BitmapOr` of `kb_article_search_doc` and `kb_article_title_summary_trgm`
-  - neither has a `Seq Scan` on `kb_article`, and neither plan's text contains `to_tsvector`
+  - `NUMBER_SQL`, for a published synthetic article's id: an `Index Scan` on `kb_article_pkey` *(Modified by CHG-081)*
+  - none of the three has a `Seq Scan` on `kb_article`, and none of the three plans' text contains `to_tsvector` *(Modified by CHG-081)*
 
   *Built note:* the approved text said "after `ANALYZE`". Right after a bulk insert, a `GIN` index's new entries wait in its pending list until a `VACUUM`, and the planner prices the index too high to use it; `VACUUM ANALYZE` (what autovacuum does on a live table) flushes them. The plans are otherwise as approved.
 
@@ -564,3 +567,104 @@ Change: `changes/archive/CHG-080-kb-copy-link/`. Still `trust-boundary: true` (Q
 **Implementation (CHG-080):** `apps/web/src/pages/KbArticlePage.tsx`: `useCopyLink(number)`, `CopyLinkButton` and `CopyLinkResult` (the `role="status"` region, `data-testid="kb-copy-status"`, and the failure `role="alert"` with the link in `text-mono break-all`). The title row's buttons sit in their own `flex flex-wrap gap-2` group. No route, API, migration or stored value.
 
 **Left out (Q692):** "Copy Link" on Ticket Detail, Bot Profile, revisions or the compare page; in the search palette or the chat's Knowledge Base card; copying the number, the title or a Markdown link; a link to a section; a share sheet or links to other sites; a short link or QR code; counting copies; a toast or a changing button label; a `document.execCommand('copy')` fallback. Each is its own change.
+
+## Finding an article by its number (CHG-081)
+
+Change: `changes/archive/CHG-081-kb-search-by-number/`. Still `trust-boundary: true`: `GET /api/kb/articles` takes free text from anyone, signed in or not. No route, parameter, response field, migration or stored value is added (Q695); a `q` that is a whole article number also runs one bound primary-key lookup of published articles.
+
+**The match (Q694)**
+- **AC-001-82**: When `GET /api/kb/articles` has a `q` that, after trimming, is a whole article number in any letter case (`KB` and exactly 7 ASCII digits, such as `KB0000001`, `kb0000001` or `Kb0000001`), the API shall also look up the article with that number and return it when it's published (and in the requested category when `category` is given, AC-001-4). The case is folded to upper and the text is parsed by `parse_number` (AC-001-31) before any query; the lookup binds the parsed id. A `q` with anything else in it (another word, a space, hyphen or `#` inside the number, 6 or 8 digits, non-ASCII digits) gets no lookup. A number with no published article in scope (missing, unpublished, or in another category) adds nothing, so the answer is the same as for any other search and doesn't tell an unpublished article from a missing one. The full-text and substring rules (AC-001-69) still apply to the same `q`. The lookup adds no view (AC-001-23), and `q` is never logged.
+
+**The order (Q694)**
+- **AC-001-83**: When AC-001-82 finds an article, it shall come first in the results, followed by the other matches in AC-001-70's order, without that article a second time (it can also match by full text, when its own text names its number).
+
+**The suite (Q696)**
+- **AC-001-84** (E2E): The Playwright suite (`e2e/kb-search-by-number.spec.ts`), in the `mobile` and `desktop` projects, signed out, shall:
+  - on `/kb`, type "KB0000001" in "Search the Knowledge Base" and press "Search"; under "for “KB0000001”", see that the first result links to `/kb/KB0000001`
+  - load `/kb?q=kb0000001` directly and see that the first result links to `/kb/KB0000001`
+  - open the search palette (Control+K at desktop, "Search the help desk" at mobile), type "KB0000001", see that the first option in the "Knowledge Base" group is `KB0000001`'s ("Human will not boot before coffee"), choose it and land on `/kb/KB0000001`
+
+  Only the first place is checked: other specs add and edit articles, and the rest of the order is checked in the API tests.
+
+**Modified (CHG-081):** AC-001-3 (a whole number also matches), AC-001-19 (the contract's search case checks numbers), AC-001-69 (plus the article found by its number), AC-001-70 (that article first) and AC-001-78 (a third bullet for `NUMBER_SQL`, and the last bullet covers all three statements).
+
+### Design (CHG-081)
+- **Which `q` counts as a number (Q694).** The whole trimmed `q` and nothing else, in any letter case (`number_in_query`: ASCII uppercase, then `parse_number`). A number is copied whole from a chat reply, an article or the caption, so a whole match is what a reader means; a phone keyboard may capitalize only the first letter.
+- **First, and the citing articles still listed (Q694).** The reader asked for that article, so it leads. The articles that name it stay below it in their usual order, and the article is listed once.
+- **A separate lookup, not a change to `SEARCH_SQL` (Q695).** `NUMBER_SQL` reads one row by primary key, with the parsed id and the category bound, and returns the same row shape. `SEARCH_SQL` and `LIST_SQL` are unchanged byte for byte, so AC-001-77's oracle and AC-001-78's existing plans hold. `articles` puts the row first and drops its id from the search's rows (`number_first`); `InMemoryKbRepository::articles` applies the same rule.
+- **Not a view.** The lookup is a `SELECT` and never calls `view_article`.
+- **No web change.** `/kb`, Home's hero search (which lands on `/kb?q=`) and the palette's "Knowledge Base" group show the API's order, so all three gain the match. The result count under "for “…”" includes the article.
+
+### Security (CHG-081)
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | `q` steers the new lookup: SQL, a different column, or a crafted number | Only a whole `q` that `parse_number` accepts after ASCII uppercasing reaches it, as an integer bound to `$1`; anything else gets no lookup. User text never enters SQL text | `ac_001_82_only_a_whole_number_matches`, `ac_001_82_not_a_whole_number_gets_no_lookup` |
+| Information disclosure | A number search reveals an unpublished article, or that one exists | `NUMBER_SQL` has `a.published`; an unpublished, missing or out-of-category number adds nothing | `ac_001_82_unpublished_or_missing_numbers_add_nothing`, `ac_001_82_combines_with_category` |
+| Information disclosure | Search text ends up in the logs | No new log line; a failure logs only the repository error, and the error body never echoes `q` | `ac_001_69_search_text_is_never_logged`, extended with a number `q` |
+| Tampering | Number searches inflate an article's view count | The lookup is a `SELECT`; it never calls `view_article` | `ac_001_82_a_number_search_is_not_a_view` |
+| Denial of service | Number searches cost more | One extra primary-key read, only for a number `q`; the 100-character cap (AC-001-38) and the 10 s request timeout stand; the plan is checked | `ac_001_78_number_plan_uses_the_primary_key` (custom and generic) |
+| Spoofing, Repudiation, Elevation of privilege | None: no identity, role, action or record changes | No change | None needed |
+
+Accepted: anyone can learn a published article's title from its number, as they can by opening `/kb/<number>`.
+
+### Tests (CHG-081)
+| AC | Tests |
+|---|---|
+| AC-001-82 | `kb.rs`: `ac_001_82_only_a_whole_number_matches` (unit, `number_in_query`), `ac_001_82_a_number_finds_its_article_first`, `ac_001_82_any_case_and_surrounding_whitespace`, `ac_001_82_not_a_whole_number_gets_no_lookup`, `ac_001_82_combines_with_category`, `ac_001_82_unpublished_or_missing_numbers_add_nothing`, `ac_001_82_a_number_search_is_not_a_view` (`postgres`), `ac_001_82_in_memory_finds_by_number` (`in_memory`); `e2e/kb-search-by-number.spec.ts` |
+| AC-001-83 | `kb.rs`: `ac_001_82_a_number_finds_its_article_first`, `ac_001_83_the_article_is_never_listed_twice` |
+| AC-001-84 | `e2e/kb-search-by-number.spec.ts`: `AC-001-84 a number finds its article on /kb`, `AC-001-84 a number finds its article in the search palette` |
+| AC-001-3, AC-001-69, AC-001-70 | the AC-001-82 and AC-001-83 tests; the existing `ac_001_3_*`, `ac_001_69_*` and `ac_001_70_*` tests, unchanged and passing |
+| AC-001-19 | `ac_001_19_contract_search` (in memory and Postgres), with the number cases |
+| AC-001-78 | `ac_001_78_number_plan_uses_the_primary_key` (custom and generic); the existing `ac_001_78_*` tests, unchanged and passing |
+
+*Built note:* the approved test plan named `ac_001_82_only_a_whole_number_matches` for both the parse rule and the "today's answer" check; the build splits them into the unit test of `number_in_query` and `ac_001_82_not_a_whole_number_gets_no_lookup` (Postgres, comparing with `SEARCH_SQL` alone).
+
+**Implementation (CHG-081):** in `apps/api/src/kb.rs`, `number_in_query` (trim, ASCII uppercase, `parse_number`), `number_first` (the found article first, then the rest without it), the `NUMBER_SQL` constant run by `PgKbRepository::articles` for a number `q`, and the same rule in `InMemoryKbRepository::articles`. `SEARCH_SQL`, `LIST_SQL` and `MATCH_SQL` are unchanged. New E2E `apps/web/e2e/kb-search-by-number.spec.ts`. No web code, route, response or migration change.
+
+**Left out (Q697):** partial numbers or digits alone; a number inside a longer query; a pasted article link or a ticket number in the KB search; going straight to the article; a "Go to" option or number group in the palette; a badge marking the number match; unpublished articles by number for editors; number matching in `POST /api/kb/matches`, the chat's lookup or Submit a Ticket's matches; linking numbers in replies or article text.
+
+## Article numbers link to their articles (CHG-082)
+
+Change: `changes/archive/CHG-082-kb-number-links/`. Still `trust-boundary: true` (Q701): no route, parameter, field, request or stored value is added. The page turns one fixed pattern in text it already shows into in-app links whose target is built from the matched number alone.
+
+**The links (Q700)**
+- **AC-001-85**: When an article has loaded on `/kb/:number`, each article number in its Symptoms, Cause, Resolution and Note text shall render as a link to that article: `KB` in capitals followed by exactly 7 ASCII digits, with no letter, digit or underscore directly before or after it (so `KB0000001.`, `(KB0000001)` and `KB0000001,` match, and `KB00000012`, `xKB0000001`, `KB0000001s`, `kb0000001`, `KB 0000001` and `KB-0000001` don't). The link is an in-app link (same tab) to `/kb/` followed by the matched number, with the number as its only text, in the body text style with `text-primary` and an underline, so it's told apart by more than color (WCAG 1.4.1). Everything else in the text renders as before, as React text, in the same paragraphs; nothing else (addresses, email addresses, ticket numbers, partial numbers) becomes a link. The loaded article's own number stays plain text. A number is linked whether or not that article exists or is published: the page sends no request to check (opening an article counts a view, AC-001-23), and a number with no published article opens the not-found state (AC-001-29, AC-001-36), as any address does. Following a link opens the cited article like any other article link (AC-001-30): a fresh load, feedback and Copy Link state, and Back returns to the citing article.
+
+**The suite (Q702)**
+- **AC-001-86** (E2E): The Playwright suite (`e2e/kb-number-links.spec.ts`), in the `mobile` and `desktop` projects, signed out, shall:
+  - open `/kb/KB0000003`, see that its "Resolution" section has a link named "KB0000001" to `/kb/KB0000001`, follow it, see the URL end in `/kb/KB0000001` and the caption show `KB0000001`, go back and see the URL end in `/kb/KB0000003`; at 390 px, see no horizontal scroll; run axe (WCAG 2.2 AA tags) in light and dark on `/kb/KB0000003`
+  - open `/kb/KB0000014` and see that its "Resolution" section has a link named "KB0000001" to `/kb/KB0000001`
+
+  It checks the address and the caption, not `KB0000001`'s title, because `kb-editor.spec.ts` edits that article.
+
+**Modified:** AC-001-26 (the sections and the Note link article numbers, AC-001-85) and AC-001-44 (the page links article numbers; the stored text doesn't change). Everything else is unchanged.
+
+### Design (CHG-082)
+- **What counts as a number (Q700).** Exactly the canonical form the page shows: `KB` in capitals and 7 ASCII digits, as a whole word (`\b(KB\d{7})\b`). Without the `u` flag, `\d` and `\b` are ASCII-only, so full-width digits and other scripts never match.
+- **Linked without checking (Q700).** Checking each number would cost a request per citation, and `GET /api/kb/articles/:number` counts a view. A link to an unpublished or missing number lands on the not-found page, the same answer for both.
+- **Its own number stays text (Q700).** A link to the page the reader is on goes nowhere.
+- **How it looks (Q700).** An inline link in running text: `text-primary underline`, in the body's font and size. Inline links in a sentence are exempt from the 24 px target size (WCAG 2.5.8).
+- **Where the code goes (Q701).** `linkArticleNumbers(text, self)` in `lib/kb-number-links.tsx` returns the paragraph's parts: strings and `Link` elements. `KbArticlePage.tsx` calls it inside each `p` of the three sections and the Note. The revision and compare pages keep their plain text.
+
+### Security (CHG-082)
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Tampering | An editor's text makes a link go somewhere else: another site, a `javascript:` URL, another path, or markup | Only the 9 matched characters become a link, and its target is `/kb/` plus those characters, always a same-origin path; every other character stays React text. No `dangerouslySetInnerHTML`, no URL parsing and no attribute built from other text | `kb-number-links.test.tsx`: `AC-001-85 only a whole capital number becomes a link`, `AC-001-85 markup and addresses in the text stay text` |
+| Spoofing | A link's text says one article and opens another | The link's only text is the number its target is built from | `kb-number-links.test.tsx`: `AC-001-85 each link opens the number it shows` |
+| Information disclosure | Linking reveals whether a cited article exists or is published | The page sends no request for a cited number; the not-found page reads the same for unpublished and missing articles (AC-001-20, AC-001-29) | `KbArticlePage.test.tsx`: `AC-001-85 cited numbers are linked without a request` |
+| Denial of service | A crafted text with many numbers, or a pathological one, slows the page | One linear regular expression over text capped at 4,000 characters per section | `kb-number-links.test.tsx`: `AC-001-85 a long text with many numbers` |
+| Repudiation, Elevation of privilege | None: no request, record or role changes | No change | None needed |
+
+Accepted: a published article can link to an unpublished or missing number, which leads to the not-found page.
+
+### Tests (CHG-082)
+| AC | Tests |
+|---|---|
+| AC-001-85 | `kb-number-links.test.tsx`: `AC-001-85 only a whole capital number becomes a link`, `AC-001-85 punctuation and line feeds around a number`, `AC-001-85 the article's own number stays text`, `AC-001-85 markup and addresses in the text stay text`, `AC-001-85 each link opens the number it shows`, `AC-001-85 a long text with many numbers`, `AC-001-85 a text with no number is unchanged`; `KbArticlePage.test.tsx`: `AC-001-85 numbers in each section and the Note link to their articles`, `AC-001-85 the article's own number is not a link`, `AC-001-85 cited numbers are linked without a request`, `AC-001-85 a cited link opens that article`, `AC-001-85 has no axe violations in the %s theme with linked numbers`; `e2e/kb-number-links.spec.ts` |
+| AC-001-86 | `e2e/kb-number-links.spec.ts`: `AC-001-86 a cited number opens its article`, `AC-001-86 KB0000014 links its citation` |
+| AC-001-26 | the AC-001-85 tests; the existing `AC-001-26` tests, unchanged and passing |
+| AC-001-44 | the AC-001-85 tests; the existing `ac_001_44_*` API tests, unchanged and passing (the stored text and validation don't change) |
+
+**Implementation (CHG-082):** `apps/web/src/lib/kb-number-links.tsx`: `linkArticleNumbers(text, self)` splits with `/\b(KB\d{7})\b/` and returns strings and react-router `Link`s (`text-primary underline`), merging the article's own number back into the text. `apps/web/src/pages/KbArticlePage.tsx` calls it inside each Symptoms, Cause, Resolution and Note paragraph. No route, API, migration or stored value.
+
+**Left out (Q703):** linking numbers on the revision and compare pages, in the editor, in "Applies to", the title or the summary; in chat replies (AC-010-20), ticket descriptions, replies or notes, or moderation text; lowercase or partial numbers, ticket numbers, addresses or email addresses; showing the cited article's title; marking or hiding links to unpublished or missing numbers; a "Cited by" list or backlinks; checking cited numbers when an editor saves or submits; Markdown or any other formatting in article text. Each is its own change.

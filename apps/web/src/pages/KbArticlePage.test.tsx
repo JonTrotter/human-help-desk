@@ -34,6 +34,18 @@ const BATTERY: KbArticleDetail = {
   related: [{ number: 'KB0000001', title: COFFEE.title }],
 }
 
+// CHG-082: an article whose text cites other articles by number, and itself.
+const CITING: KbArticleDetail = {
+  ...COFFEE,
+  number: 'KB0000003',
+  title: 'Human reports 100% uptime but 0% throughput',
+  symptoms: 'Looks like KB0000002.\n\nThis is KB0000003, not KB0000001.',
+  cause: 'Unknown (see KB0000014).',
+  resolution: 'Next morning, apply KB0000001.',
+  note: 'Escalate per KB0000002, then KB0000004.',
+  related: [],
+}
+
 const CATEGORIES: KbCategory[] = [{ slug: 'power-and-caffeine', name: 'Power & Caffeine', articleCount: 2 }]
 const LIST: KbArticle[] = [
   { number: 'KB0000001', title: COFFEE.title, category: 'power-and-caffeine', summary: 's', views: 12408 },
@@ -62,6 +74,7 @@ beforeEach(() => {
     if (pathname === '/api/kb/articles') return json(LIST)
     if (pathname === '/api/kb/articles/KB0000001') return json(COFFEE)
     if (pathname === '/api/kb/articles/KB0000002') return json(BATTERY)
+    if (pathname === '/api/kb/articles/KB0000003') return json(CITING)
     return json({ error: 'No published article has that number.' }, 404)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -293,6 +306,80 @@ describe('KB article page (/kb/:number)', () => {
     await user.click(within(related).getByRole('link', { name: /Human runs on 3% battery/ }))
     expect(await screen.findByRole('heading', { level: 1, name: BATTERY.title })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Yes' })).toBeInTheDocument())
+  })
+
+  // CHG-082: article numbers in the text link to their articles.
+  describe('Article number links (CHG-082)', () => {
+    const citing = () => screen.findByRole('heading', { level: 1, name: CITING.title })
+    const sectionLinks = (el: HTMLElement) =>
+      within(el)
+        .queryAllByRole('link')
+        .map((a) => [a.textContent, a.getAttribute('href')])
+
+    it('AC-001-85 numbers in each section and the Note link to their articles', async () => {
+      renderAt('/kb/KB0000003')
+      await citing()
+      expect(sectionLinks(screen.getByRole('region', { name: 'Symptoms' }))).toEqual([
+        ['KB0000002', '/kb/KB0000002'],
+        ['KB0000001', '/kb/KB0000001'],
+      ])
+      expect(sectionLinks(screen.getByRole('region', { name: 'Cause' }))).toEqual([['KB0000014', '/kb/KB0000014']])
+      expect(sectionLinks(screen.getByRole('region', { name: 'Resolution' }))).toEqual([['KB0000001', '/kb/KB0000001']])
+      expect(sectionLinks(screen.getByRole('note'))).toEqual([
+        ['KB0000002', '/kb/KB0000002'],
+        ['KB0000004', '/kb/KB0000004'],
+      ])
+      // The paragraphs read as before.
+      const symptoms = screen.getByRole('region', { name: 'Symptoms' })
+      expect(within(symptoms).getAllByText(/./, { selector: 'p' }).map((p) => p.textContent)).toEqual([
+        'Looks like KB0000002.',
+        'This is KB0000003, not KB0000001.',
+      ])
+      const link = within(screen.getByRole('region', { name: 'Resolution' })).getByRole('link', { name: 'KB0000001' })
+      expect(link).toHaveClass('text-primary', 'underline')
+      expect(link.closest('p')).toHaveClass('text-body')
+    })
+
+    it("AC-001-85 the article's own number is not a link", async () => {
+      renderAt('/kb/KB0000003')
+      await citing()
+      expect(screen.queryByRole('link', { name: 'KB0000003' })).not.toBeInTheDocument()
+      expect(within(screen.getByTestId('kb-article-meta')).getByText('KB0000003')).toHaveClass('text-mono')
+      const details = screen.getByRole('region', { name: 'Article details' })
+      expect(details).toHaveTextContent('NumberKB0000003')
+      expect(within(details).queryAllByRole('link')).toHaveLength(0)
+    })
+
+    it('AC-001-85 cited numbers are linked without a request', async () => {
+      renderAt('/kb/KB0000003')
+      await citing()
+      expect(screen.getAllByRole('link', { name: /^KB\d{7}$/ }).length).toBeGreaterThan(0)
+      const paths = fetchMock.mock.calls
+        .map(([input]) => new URL(String(input), 'http://localhost').pathname)
+        .filter((p) => p.startsWith('/api/kb/'))
+      expect(paths).toEqual(['/api/kb/articles/KB0000003'])
+    })
+
+    it('AC-001-85 a cited link opens that article', async () => {
+      const user = userEvent.setup()
+      localStorage.setItem('hhd.kb.feedback.KB0000003', 'yes')
+      renderAt('/kb/KB0000003')
+      await citing()
+      expect(screen.getByText('Thanks for your feedback.')).toBeInTheDocument()
+      const resolution = screen.getByRole('region', { name: 'Resolution' })
+      await user.click(within(resolution).getByRole('link', { name: 'KB0000001' }))
+      await loaded()
+      expect(screen.getByTestId('kb-article-meta')).toHaveTextContent('KB0000001')
+      expect(screen.getByRole('button', { name: 'Yes' })).toBeInTheDocument()
+      expect(screen.getByTestId('kb-copy-status')).toHaveTextContent('')
+    })
+
+    it.each(['light', 'dark'])('AC-001-85 has no axe violations in the %s theme with linked numbers', async (theme) => {
+      document.documentElement.dataset.theme = theme
+      const { container } = renderAt('/kb/KB0000003')
+      await citing()
+      expect(await axe(container)).toHaveNoViolations()
+    })
   })
 
   // CHG-080: Copy Link. `userEvent.setup()` installs its own clipboard stub, so each test replaces
