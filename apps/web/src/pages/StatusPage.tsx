@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { fetchStatus, type StatusResponse, type StatusService } from '@/lib/status-api'
 import { BANNER, DOT, StateLabel, SURFACE } from '@/lib/status-display'
+import { useOnline } from '@/lib/use-online'
 import { cn } from '@/lib/utils'
 import { LoadingLine } from '@/components/app/LoadingLine'
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: StatusResponse }
 
 const SKELETON_ROWS = 4
+
+/** How often a loaded, visible, online page refreshes itself (AC-005-9). */
+export const REFRESH_MS = 60_000
 
 const pct = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const when = new Intl.DateTimeFormat('en-US', {
@@ -166,30 +170,119 @@ function Incidents({ data }: { data: StatusResponse }) {
   )
 }
 
-/** Status page (SPEC-005, AC-005-7). */
+/** Status page (SPEC-005, AC-005-7). Once loaded, it refreshes itself in place (AC-005-9). */
 export function StatusPage() {
   const [reload, setReload] = useState(0)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
+  // When the last successful response arrived (ISO), whether the last refresh failed, and the live region's text.
+  const [lastOk, setLastOk] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const online = useOnline()
+  const loaded = load.status === 'ok'
 
   useEffect(() => {
     const ctrl = new AbortController()
     setLoad({ status: 'loading' })
     fetchStatus(ctrl.signal)
-      .then((data) => setLoad({ status: 'ok', data }))
+      .then((data) => {
+        setLoad({ status: 'ok', data })
+        setLastOk(new Date().toISOString())
+        setStale(false)
+        setAnnouncement('')
+      })
       .catch(() => !ctrl.signal.aborted && setLoad({ status: 'error' }))
     return () => ctrl.abort()
   }, [reload])
+
+  const loadRef = useRef(load)
+  loadRef.current = load
+  const staleRef = useRef(stale)
+  staleRef.current = stale
+  const onlineRef = useRef(online)
+  onlineRef.current = online
+  const inFlight = useRef<AbortController | null>(null)
+
+  // One refresh at a time: a new one aborts the old, and an aborted one changes nothing (AC-005-9).
+  const refresh = useRef(() => {})
+  refresh.current = () => {
+    if (!onlineRef.current || document.visibilityState !== 'visible' || loadRef.current.status !== 'ok') return
+    inFlight.current?.abort()
+    const ctrl = new AbortController()
+    inFlight.current = ctrl
+    fetchStatus(ctrl.signal)
+      .then((data) => {
+        if (ctrl.signal.aborted) return
+        const shown = loadRef.current
+        const changed = shown.status === 'ok' && shown.data.overall !== data.overall
+        setLoad({ status: 'ok', data })
+        setLastOk(new Date().toISOString())
+        setStale(false)
+        setAnnouncement(changed ? `Status changed: ${BANNER[data.overall]}.` : '')
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return
+        setAnnouncement(staleRef.current ? '' : 'Couldn’t refresh the status.')
+        setStale(true)
+      })
+      .finally(() => {
+        if (inFlight.current === ctrl) inFlight.current = null
+      })
+  }
+
+  // The timer: every 60 s while loaded, visible and online; at once on becoming visible or coming back online.
+  const wasOffline = useRef(false)
+  useEffect(() => {
+    if (!loaded) return
+    if (!online) {
+      wasOffline.current = true
+      return
+    }
+    if (wasOffline.current) {
+      wasOffline.current = false
+      refresh.current()
+    }
+    let timer: ReturnType<typeof setInterval> | undefined
+    const start = () => {
+      if (timer !== undefined) clearInterval(timer)
+      timer = document.visibilityState === 'visible' ? setInterval(() => refresh.current(), REFRESH_MS) : undefined
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh.current()
+      start()
+    }
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      if (timer !== undefined) clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [loaded, online])
+
+  useEffect(() => () => inFlight.current?.abort(), [])
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <p className="text-overline text-primary">Synthetic checks, every minute</p>
         <h1 className="mt-2 text-h1">System Status</h1>
+        {loaded &&
+          (stale && lastOk ? (
+            <p className="mt-2 text-small text-muted-foreground">
+              Couldn’t refresh. Showing the status from <time dateTime={lastOk}>{formatTime(lastOk)}</time>. Trying again
+              every minute.
+            </p>
+          ) : (
+            <p className="mt-2 text-small text-muted-foreground">Updates every minute while this page is open.</p>
+          ))}
       </div>
       {load.status === 'loading' && <SkeletonRows />}
       {load.status === 'error' && <ErrorState onRetry={() => setReload((n) => n + 1)} />}
       {load.status === 'ok' && (
         <>
+          <p role="status" className="sr-only" data-testid="status-live">
+            {announcement}
+          </p>
           <section
             aria-label="Overall status"
             data-testid="status-banner"
