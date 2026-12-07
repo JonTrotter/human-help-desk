@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ArticleBody } from '@/components/app/ArticleBody'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/auth-api'
+import { useLeaveWarning } from '@/lib/use-leave-warning'
 import {
   ApiError,
   BLANK,
@@ -227,15 +228,8 @@ function Editor({ number }: { number?: string }) {
     return () => controller.abort()
   }, [number, attempt])
 
-  useEffect(() => {
-    if (!dirty) return
-    const onUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onUnload)
-    return () => window.removeEventListener('beforeunload', onUnload)
-  }, [dirty])
+  // AC-001-51: since CHG-079, through the shared hook.
+  useLeaveWarning(dirty)
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof ApiError && e.field) {
