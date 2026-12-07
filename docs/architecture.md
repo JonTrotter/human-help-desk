@@ -152,6 +152,12 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Settings (CHG-057):** `/settings` (`pages/SettingsPage.tsx`) sits beside `/account` and uses the same `SignedIn` wrapper. Its theme choice goes through `setThemeChoice`, which, unlike the toggle's `setTheme`, pins Light or Dark even when it matches the system; both notify the same subscribers, so the toggle and the page agree.
 - **Device storage:** `localStorage` holds only per-device preferences under the `hhd.` prefix: `hhd.theme` (CHG-055) and `hhd.kb.feedback.<number>` (`lib/kb-feedback.ts`, Q182). Every read and write is in `try`; failures count as no stored value. Nothing in storage is sent to the server.
 
+## Loading states (CHG-063)
+
+- **Pattern:** every page shows its skeleton (or its `role="status"` text) at once. A waiting state that stands in for the page's main content also renders `LoadingLine` (`components/app/LoadingLine.tsx`), which shows nothing for 1 s, then the mascot and "Contacting the human…", and from 5 s "Waiting for the human to finish their thought…". Sections that load beside content already on screen (Home's, a bot's activity) don't.
+- **One wait per history entry:** a module-level record keyed by `location.key` carries the start across a hand-over in the same commit (sign-in check, then data load); anything rendered in between, a Retry or a new entry starts again at 0.
+- **Accessibility:** the line is never a live region; the waiting state's own `role="status"` text is what's announced. No animation or transition.
+
 ## Background tasks and rejected text retention (CHG-026)
 
 - **Tasks in `main`:** after migrations (and demo seeding), `main` spawns background tasks in the API process: the moderation worker (`moderation::spawn_worker`, every 5 s), the chat pruner (`chat::spawn_pruner`, hourly), the rejected-text purger (`moderation::retention::spawn_purger`, at startup and hourly) and, when `SEED_GENERATOR=on`, the seed generator (`tickets::generator::spawn_generator`, 30 s after startup and then every 5 minutes, at most one run per 6-hour UTC slot through a unique `seed_run` row). Each is its own task, so one can't delay another.

@@ -4,7 +4,7 @@ title: Accessibility and end-to-end quality
 status: implemented
 touches: [web, api]
 trust-boundary: false
-decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632]
+decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q279, Q492, Q493, Q494, Q495, Q496, Q531, Q532, Q533, Q534, Q535, Q546, Q573, Q574, Q575, Q576, Q577, Q578, Q579, Q580, Q581, Q582, Q583, Q584, Q585, Q586, Q587, Q588, Q589, Q590, Q592, Q593, Q594, Q595, Q596, Q597, Q598, Q599, Q600, Q612, Q613, Q614, Q615, Q616, Q628, Q629, Q630, Q631, Q632]
 ---
 
 # SPEC-002: Accessibility and end-to-end quality
@@ -13,7 +13,7 @@ decisions: [Q82, Q108, Q124, Q132, Q208, Q209, Q210, Q112, Q276, Q277, Q278, Q27
 The web unit tests run in jsdom, which can't check color contrast. The design spec requires axe on every page, in both themes, at mobile and desktop widths (design-spec §8), and Q82 makes Playwright E2E a merge gate. This spec defines a Playwright suite that runs against the real production container, so every later page gets these checks for free.
 
 ## Scope
-- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, security headers on every response (CHG-066), and fixes for real violations axe finds.
+- In: the Playwright and axe suite in `apps/web/e2e/`, the `npm run e2e` script, the mobile nav drawer's focus behavior (design-spec §4), the app shell's nav list, the catch-all Not Found route, the `/api` JSON `404` fallback, a server-side `404` status for unknown SPA paths (CHG-064), the Something went wrong page, the offline banner and the API panic handler, the top bar's global search and its Ctrl/⌘ K palette, the palette's actions (CHG-068), per-page document titles, the unread count in the title (CHG-071), and focus, scroll and an announcement when the page changes, the loading line on slow page loads (CHG-063), security headers on every response (CHG-066), and fixes for real violations axe finds.
 - Out: other browsers, visual regression snapshots, DAST, the CI job itself (it already exists, human-help-desk#10), offline caching or queued changes, and `Strict-Transport-Security` (the TLS edge's), CSP violation reports and Trusted Types (CHG-066).
 
 ## Acceptance criteria (EARS)
@@ -196,6 +196,7 @@ Repudiation and elevation of privilege: unchanged. The "Moderation" and "Agent a
 - CHG-055 (archived in `changes/archive/CHG-055-theme-toggle/`): added AC-002-28 to AC-002-32, the theme toggle.
 - CHG-057 (archived in `changes/archive/CHG-057-account-menu-and-settings/`): modified AC-002-28 (`themeChoice` and `setThemeChoice`, the Settings page's three-way choice).
 - CHG-062 (archived in `changes/archive/CHG-062-page-titles-and-navigation/`): added AC-002-33 to AC-002-37, page titles and page changes, and moved per-page document titles from Scope "Out" to "In".
+- CHG-063 (archived in `changes/archive/CHG-063-loading-line/`): added AC-002-38 to AC-002-42, the "Contacting the human…" loading line, and added the loading line on slow page loads to the scope.
 - CHG-064 (archived in `changes/archive/CHG-064-unknown-page-status/`): added AC-002-43 to AC-002-46, modified AC-002-10 and AC-002-11, and moved the server-side `404` for unknown SPA paths into the scope.
 - CHG-065 (archived in `changes/archive/CHG-065-search-palette-ticket-badges/`): added AC-002-47 to AC-002-49, the priority chip and the one badge on the palette's ticket options, and modified AC-002-23 and AC-002-25.
 - CHG-066 (archived in `changes/archive/CHG-066-security-headers/`): added AC-002-50 to AC-002-52, security headers on every response, and modified AC-002-45.
@@ -381,6 +382,82 @@ Repudiation, denial of service and elevation of privilege: unchanged. Titles are
 | AC-002-37 | `e2e/page-changes.spec.ts`: `AC-002-37 each route's title`, `AC-002-37 a footer link scrolls to the top, focuses main and announces`, `AC-002-37 Back announces the previous page`, `AC-002-37 a nav link keeps focus`, `AC-002-37 a query change does nothing`, `AC-002-37 the error page's title`, `AC-002-37 axe after a page change`, at both viewports |
 
 **Implementation (CHG-062):** `apps/web/src/lib/page-title.ts` holds `SITE_NAME`, `documentTitle`, the page names for errors and unknown paths, the `KB_NUMBER` and `TICKET_NUMBER` patterns (repeated from `KbArticlePage.tsx`, `KbComparePage.tsx` and `TicketPage.tsx`, with a `?raw` test that they agree, so no page component changed), and the title builders `fixedTitle`, `articleTitle`, `revisionTitle` (number first, then `canonicalRev`), `ticketTitle` and `botTitle` (`personaByHandle`'s name, never the handle). Each `ROUTES` entry in `App.tsx` has a `title`; `AppRoutes` passes the matched page name (or "Page Not Found") to `AppShell` as `pageName`, and keys each route's element by its path so two routes with the same component (the legal pages) remount, and a followed in-page link leaves with the old page (Q584). `AppShell`'s `usePageChange` sets `document.title` in a layout effect on the page name and path, and, in a passive effect on a path change only, scrolls to the top on `PUSH`/`REPLACE` without a hash, sets the `data-testid="page-announcement"` region's text, keyed by `location.key` (the error page's name when `ServerErrorPage` has set the shell's `ErrorPageShownContext` ref, issue #208), and focuses `main` with `preventScroll` when focus is on `<body>`. `ServerErrorPage` sets its title in a mount effect, both in the shell and standalone. The footer stays across pages, so a footer link keeps its focus (AC-002-35); the AC-002-37 E2E checks focus on `main` by following the Terms of Use page's own Privacy Policy link (Q584). `src/test/setup.ts` stubs jsdom's `window.scrollTo` and resets `document.title` after each test.
+
+## The loading line (CHG-063)
+
+Design-spec §7: skeletons for lists and cards, and the mascot loading line ("Contacting the human…") on a page whose main content is still loading after 1 s. The style guide (§8, "Loading") gives the two lines.
+
+**The line (Q580)**
+- **AC-002-38**: While a page has been waiting for 1 s (1000 ms) or more (AC-002-40), its waiting state shall show the loading line: the mascot (the empty states' placeholder circle at `size-6`, decorative, `aria-hidden`) followed by the text "Contacting the human…" (with the ellipsis character), in `text-body text-muted-foreground`. At 5 s (5000 ms) the text shall change, once, to "Waiting for the human to finish their thought…", and stay. The line shall:
+  - render nothing at all before 1 s (no element, no reserved space), so a load under 1 s looks exactly as it does today
+  - sit directly above the waiting state's skeleton, or directly below its visible status text where it has one (Ticket Detail, the sign-in checks, the Agent Access list)
+  - go away with the waiting state, as the page renders its content, empty, error or other state, and leave no timer running
+
+**Where it shows (Q579)**
+- **AC-002-39**: The line shall show in exactly these waiting states, the ones that stand in for a page's main content:
+
+  | Route | Waiting state |
+  |---|---|
+  | `/kb` | the article list's skeleton (`SkeletonRows`) |
+  | `/kb/:number` | the article skeleton (`ArticleSkeleton`) |
+  | `/kb/new`, `/kb/:number/edit` | the editor skeleton (`kb-editor-skeleton`), while checking sign-in and while loading the article |
+  | `/kb/:number/revisions/:rev` | the revision skeleton (`kb-revision-skeleton`), both |
+  | `/kb/:number/compare` | the compare skeleton (`kb-compare-skeleton`), both |
+  | `/status` | the service list's skeleton (`SkeletonRows`) |
+  | `/tickets` | the queue's skeleton (`Skeleton`) |
+  | `/tickets/new` | "Checking your sign-in…" |
+  | `/tickets/:number` | "Loading the ticket…" |
+  | `/moderation` (both views) | the Moderation skeleton (`moderation-skeleton`), while checking sign-in and while loading the queue or the appeals |
+  | `/admin/agents` | "Checking your sign-in…", and the list's "Loading…" |
+  | `/notifications` | "Checking your sign-in…", and the list's skeleton |
+  | `/account`, `/account/delete`, `/settings` | `SignedIn`'s "Checking your sign-in…" |
+  | `/account-type` | "Checking your sign-in…" |
+
+  It shall not show anywhere else: not on Home or in its sections, the Bot Profile's Recent activity, the KB category cards, Suggested fixes, the queue's "Load more", Ticket Detail's refresh after a state change (AC-006-120), the chat panel, the search palette, or a button's own busy text. At most one line shows on a page at a time.
+
+**When it starts (Q580)**
+- **AC-002-40**: The 1 s and 5 s shall count from the start of the wait: the first waiting state shown for the current history entry (`location.key`). A page that goes straight from one waiting state to the next, with nothing else rendered in between (checking sign-in, then loading the queue), is one wait, and the line, once shown, stays through the hand-over. A new wait starts at 0: a Retry after an error, a query change that reloads the list (a queue tab, filter or page), or another page.
+
+**Screen readers and motion (Q581)**
+- **AC-002-41**: The line shall not be announced: it isn't a live region, has no `role` of `status` or `alert`, and sits outside every `aria-live` element, so it neither repeats nor interrupts the page's own loading status, and the `getByRole('status')` queries in existing tests still find what they find today. Its text stays in the page for a reader who browses to it. What's announced is each waiting state's own `role="status"` text, at once, as today; the waiting states that have none gain a visually hidden one:
+  - Moderation: "Checking your sign-in…" while checking sign-in, "Loading the moderation queue…" for the queue, "Loading appeals…" for the Appeals view
+  - the KB editor: "Checking your sign-in…", then "Loading the article…" on `/kb/:number/edit`
+  - a KB revision: "Checking your sign-in…", then "Loading the revision…"
+  - the compare page: "Checking your sign-in…", then "Loading the versions…"
+
+  The line and its mascot have no animation and no transition, in every motion setting: they appear and change in one frame (design-spec §9, "No other animation"). With `prefers-reduced-motion: reduce` the line behaves the same, and the skeletons beside it keep not shimmering (the global rule in `index.css`, design-spec §8).
+
+**The suite (Q582)**
+- **AC-002-42** (E2E): The Playwright suite (`e2e/loading-line.spec.ts`), at both viewports, with the page's clock installed (`page.clock.install()`) and the page's request held with `page.route` until the test releases it, shall:
+  - open `/status`, run the clock to 999 ms and see no "Contacting the human…"; run it to 1 s and see the line beside the skeleton; run it to 5 s and see "Waiting for the human to finish their thought…" in its place; release the request and see the services and no line
+  - open `/kb/KB0000001`, release the request before 1 s, run the clock past 5 s, and see the article and no line at any point (a `MutationObserver` added by `page.addInitScript` records whether the line's text was ever in the page)
+  - open a seeded demo ticket from the public queue with its ticket request held, run the clock to 1 s, and see the line below "Loading the ticket…"; release it and see the ticket's H1
+  - with `reducedMotion: 'reduce'`, open `/kb` with the article list held past 1 s, and see the line, the line's and the mascot's computed `animation-name` `none` and `transition-duration` `0s`, and the skeleton rows' `animation-name` `none`
+  - run axe on `/status` with the line showing, in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+### Design
+- **One component, placed by each page.** `LoadingLine` takes no props; each waiting state in AC-002-39 renders it next to its skeleton or status text. The shell isn't touched.
+- **"Full-page" means the page's main content (Q579).** Sections that load beside content already on screen (Home's sections, a bot's activity, the KB categories, Suggested fixes) get no line.
+- **The clock (AC-002-40).** A module-level record holds the current wait's `location.key`, its start time and how many lines are mounted for it. A line that mounts for the same key while another is mounted, or in the same commit as the last one unmounting, keeps the start; otherwise it starts a new wait.
+- **No reserved space, two lines, no cycle, not announced (Q580, Q581).** See CHG-063's proposal.
+- **The mascot is a placeholder** (Q122): the empty states' circle at `size-6`, one class string in `LoadingLine.tsx`.
+
+### Security
+`trust-boundary: false`. No route, request, parameter, field, input, query or stored data is added, and the line is fixed text, so no STRIDE category gains a threat. Its timers are cleared on unmount.
+
+### Tests
+
+| AC | Tests |
+|---|---|
+| AC-002-38 | `LoadingLine.test.tsx`: `AC-002-38 nothing before 1 s`, `AC-002-38 Contacting the human… at 1 s`, `AC-002-38 the second line at 5 s and nothing after`, `AC-002-38 the mascot is decorative`, `AC-002-38 unmounting clears the timers`; `loading-line.test.tsx`: `AC-002-38 the line is gone once the page loads`, `AC-002-38 the line sits below Ticket Detail’s status text` |
+| AC-002-39 | `loading-line.test.tsx`: `AC-002-39 each waiting state shows the line after 1 s` (one case per row and waiting state, 23 cases), `AC-002-39 Home and a Bot Profile show no line`, `AC-002-39 one line at a time on Moderation and Notifications` |
+| AC-002-40 | `LoadingLine.test.tsx`: `AC-002-40 a hand-over keeps the clock`, `AC-002-40 a gap starts a new wait`, `AC-002-40 a new location key starts a new wait`; `loading-line.test.tsx`: `AC-002-40 sign-in check then queue is one wait on Moderation`, `AC-002-40 Retry after an error starts at 0` |
+| AC-002-41 | `LoadingLine.test.tsx`: `AC-002-41 the line is not a live region or status`, `AC-002-41 no animation or transition classes`; `loading-line.test.tsx`: `AC-002-41 the four waiting states announce what is loading` |
+| AC-002-42 | `e2e/loading-line.spec.ts`: `AC-002-42 the line at 1 s and the second line at 5 s`, `AC-002-42 a fast load never shows the line`, `AC-002-42 Ticket Detail shows the line below its status`, `AC-002-42 reduced motion: no animation`, `AC-002-42 axe with the line showing in the light theme` and `… in the dark theme`, at both viewports |
+
+**Implementation (CHG-063):** `apps/web/src/components/app/LoadingLine.tsx` exports `SHOW_AFTER_MS` (1000), `SECOND_LINE_MS` (5000) and `LoadingLine`. Its clock is `{ key, start }` state taken from the module-level `wait` record when one is open for the same `location.key` (a line mounted, or released earlier in the same commit), else `Date.now()`; a `location.key` change while mounted resets it during render. A layout effect registers the line with the record and sets a timeout for each threshold still ahead; its cleanup clears them, and the last line to unmount marks the record releasing and closes it in a microtask, so a waiting state mounted in the same commit (sign-in check to data load) carries the clock and anything rendered in between ends it. The line is a `<p data-testid="loading-line">` (`flex items-center gap-2 py-2 text-body text-muted-foreground`) with an `aria-hidden` `size-6` mascot span and the text, outside every `role="status"` element. The skeleton pages render it before their `aria-busy` wrapper (`KnowledgeBasePage`'s and `StatusPage`'s `SkeletonRows`, `KbArticlePage`'s `ArticleSkeleton`, `TicketQueuePage`'s `Skeleton`, `NotificationsPage`'s list skeleton); the text states after their `role="status"` paragraph (`TicketPage`, `NewTicketPage`, `AdminAgentsPage` twice, `NotificationsPage`'s sign-in check, `AccountPages`' `SignedIn`, `AccountTypePage`). `ModerationPage.tsx` gains `ModerationSkeleton({ status, rows })`, `KbEditorPage.tsx` and `KbRevisionPage.tsx` a `PageSkeleton({ status })`, and `KbComparePage.tsx`'s `Skeleton` a `status` prop: each renders the line, then the `aria-busy` box (same test ID) with a visually hidden `role="status"` and `aria-hidden` shimmer blocks. The E2E pauses the page clock before loading (`install` then `pauseAt`), and resumes it before axe, which schedules its own timers. Tests: `components/app/LoadingLine.test.tsx` (10), `pages/loading-line.test.tsx` (30), `e2e/loading-line.spec.ts` (6 per viewport).
 
 ## A real 404 for unknown pages (CHG-064)
 
