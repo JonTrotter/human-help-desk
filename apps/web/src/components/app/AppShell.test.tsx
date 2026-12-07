@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
 import { AppShell } from '@/components/app/AppShell'
 import { SiteFooter } from '@/components/app/SiteFooter'
@@ -11,7 +11,7 @@ import { ME_CHANGED_EVENT } from '@/lib/auth-api'
 import { setSlashShortcut } from '@/lib/slash-shortcut'
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notifications-api'
 import { ServerErrorPage } from '@/pages/ServerErrorPage'
-import { identityName } from '@/test/identity-name'
+import { drawSpansInline } from '@/test/inline-spans'
 
 function renderShell() {
   return render(
@@ -1314,6 +1314,11 @@ describe('AppShell sidebar identity (CHG-074)', () => {
     return calls
   }
   const sidebar = () => document.querySelector('aside') as HTMLElement
+  let restoreSpans: () => void
+  beforeAll(() => {
+    restoreSpans = drawSpansInline()
+  })
+  afterAll(() => restoreSpans())
   afterEach(() => vi.unstubAllGlobals())
 
   it("AC-003-70 sits at the sidebar's foot after the nav", async () => {
@@ -1321,7 +1326,7 @@ describe('AppShell sidebar identity (CHG-074)', () => {
     renderShell()
     const aside = screen.getByRole('complementary')
     expect(aside).toBe(sidebar())
-    const link = await within(aside).findByRole('link', { name: identityName('Test Moderator', 'Moderator') })
+    const link = await within(aside).findByRole('link', { name: 'Your account: Test Moderator, Moderator' })
     const nav = within(aside).getByRole('navigation', { name: 'Main' })
     expect(nav).not.toContainElement(link)
     expect(nav.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1379,11 +1384,11 @@ describe('AppShell sidebar identity (CHG-074)', () => {
     let roles = ['user']
     stubMe(() => json(200, { ...MOD, name: 'Fresh Bot', roles }))
     renderShell()
-    await within(sidebar()).findByRole('link', { name: identityName('Fresh Bot', 'User') })
+    await within(sidebar()).findByRole('link', { name: 'Your account: Fresh Bot, User' })
     roles = ['user', 'employee']
     act(() => {
       window.dispatchEvent(new Event(ME_CHANGED_EVENT))
     })
-    expect(await within(sidebar()).findByRole('link', { name: identityName('Fresh Bot', 'Agent') })).toBeInTheDocument()
+    expect(await within(sidebar()).findByRole('link', { name: 'Your account: Fresh Bot, Agent' })).toBeInTheDocument()
   })
 })
