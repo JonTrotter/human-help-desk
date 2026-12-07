@@ -4,7 +4,7 @@ title: Identity and sign-in
 status: implemented
 touches: [api, web, compose, db]
 trust-boundary: true
-decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568]
+decisions: [Q35, Q43, Q45, Q89, Q148, Q158, Q184, Q185, Q370, Q371, Q372, Q373, Q374, Q375, Q376, Q377, Q378, Q379, Q480, Q481, Q482, Q483, Q484, Q485, Q491, Q544, Q545, Q546, Q547, Q548, Q568, Q635]
 ---
 
 # SPEC-003: Identity and sign-in
@@ -409,8 +409,9 @@ Archived in `changes/archive/CHG-057-account-menu-and-settings/`.
   While closed it's `hidden`, so nothing in it is in the tab order or the accessibility tree. No animation, no focus trap, no scrim, and it sends no request when it opens.
 
 **The Settings page (Q546)**
-- **AC-003-67**: `/settings` shall be a route with no nav item. Signed out, it shall redirect to `/sign-in?returnTo=%2Fsettings` (replacing the history entry), and while `GET /api/me` is pending show "Checking your sign-in…", as `/account` does (the same `SignedIn` wrapper). Signed in, it shall show the H1 "Settings" and two sections:
+- **AC-003-67**: `/settings` shall be a route with no nav item. Signed out, it shall redirect to `/sign-in?returnTo=%2Fsettings` (replacing the history entry), and while `GET /api/me` is pending show "Checking your sign-in…", as `/account` does (the same `SignedIn` wrapper). Signed in, it shall show the H1 "Settings" and three sections (modified by CHG-072):
   - **Theme** (H2): "Choose how Human Help Desk looks on this device. Your choice stays in this browser and isn't sent to us." Then a `fieldset` (legend "Theme", visually hidden, since the H2 says it) of three native radio buttons, each label a 44 px target: "Match my device", "Light" and "Dark". The checked one is `themeChoice()` (AC-002-28 as modified). Choosing one applies it at once through `setThemeChoice` (there's no Save button: nothing is submitted) and says, in a polite live region, "Theme set to match your device.", "Theme set to Light." or "Theme set to Dark." Arrow keys move between the options as in any radio group, and each one applies as it's checked. It follows a change made with the "Dark theme" toggle or in another tab at once.
+  - **Keyboard shortcuts** (H2): the "/" shortcut's switch (AC-003-69, CHG-072).
   - **Account type** (H2): "Your account type is <label>." (the highest role's label) and a link "Change your account type" to `/account-type`, which says what applies when the type is locked or Agent is turned off (AC-003-35, AC-003-61).
 
   Tokens only, axe-clean in both themes at both widths. The page sends no request of its own; `GET /api/me` is the shell's.
@@ -426,6 +427,8 @@ Archived in `changes/archive/CHG-057-account-menu-and-settings/`.
   - run axe (the AC-002-2 tags) on `/` with the menu open and on `/settings`, in both themes
 
   A new `e2e/account-menu.ts` exports `openAccountMenu(page)` (press the banner's "Account menu" button and wait for the panel), which every other spec that reads the role or signs out from the top bar uses. Axe runs in this file, not `e2e/a11y.spec.ts` (Q451).
+
+- **AC-003-69**: The Settings page (AC-003-67) shall have a **Keyboard shortcuts** (H2) section between Theme and Account type: "Press / to open search from any page, unless you're typing in a field. Ctrl K (⌘ K on Apple devices) always opens it too. Your choice stays in this browser and isn't sent to us." Then one native checkbox, its label "Open search with /" a 44 px target styled as the Theme options are, checked while the shortcut is on (`useSlashShortcut`, AC-002-61). Changing it applies at once through `setSlashShortcut` (no Save button) and follows a change made in the palette or in another tab at once. The checkbox's own checked state is what a screen reader hears, so there's no separate announcement. Tokens only, axe-clean in both themes at both widths; the page still sends no request of its own. (Added by CHG-072.)
 
 ### Modified by CHG-057
 
@@ -514,3 +517,7 @@ Moderation edits (SPEC-009, `changes/archive/CHG-061-moderation-edit/`).
 | AC-003-45 | `moderation/tests/edits.rs`: `ac_003_45_erasure_clears_edit_originals_and_anonymizes_a_moderators_edits` |
 
 **Implementation (CHG-061):** `apps/api/src/account/export.rs` (`moderator_edit`, the appeal's `on`), `account/erase.rs` (`moderation_edit.purged`, `moderation_edit.anonymized`), `account/registry.rs`.
+
+## Modified by CHG-072
+
+Archived in `changes/archive/CHG-072-slash-search-shortcut/`. Decision Q635. Added AC-003-69 (the Settings page's "Keyboard shortcuts" section, the "/" shortcut's off switch; SPEC-002, AC-002-60 to AC-002-63) and modified AC-003-67 in place (three sections). Tests: `pages/SettingsPage.test.tsx`: `AC-003-69 shows the Keyboard shortcuts section between Theme and Account type`, `AC-003-69 the checkbox follows the stored state`, `AC-003-69 changing it applies at once`, `AC-003-69 follows the palette and another tab`, `AC-003-69 has no axe violations`; `e2e/slash-shortcut.spec.ts`: `AC-002-63 Settings turns it off and on`, `AC-002-63 axe on Settings and the palette with the shortcut action, in both themes`. CHG-057's `AC-003-67` tests and `e2e/account-menu.spec.ts` pass unchanged. **Implementation (CHG-072):** `apps/web/src/pages/SettingsPage.tsx` (a native checkbox bound to `useSlashShortcut()` and `setSlashShortcut`).
