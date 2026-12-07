@@ -84,6 +84,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
 | [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Shipped |
 | [CHG-081](#chg-081-finding-a-knowledge-base-article-by-its-number) | Finding a Knowledge Base article by its number: when the search is a whole article number in any letter case ("KB0000001", "kb0000001"), `GET /api/kb/articles` puts that published article first, then the usual matches (such as the articles that cite it) without it again, so `/kb`, Home's search and the palette find a cited number; API only, no new parameter, no web code change, nothing stored | SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78 | Shipped |
+| [CHG-082](#chg-082-article-numbers-in-an-articles-text-link-to-the-article) | Article numbers in an article's text link to the article: on a loaded article, each `KB` + 7-digit number in Symptoms, Cause, Resolution or the Note (such as `KB0000003`'s "apply KB0000001") becomes an in-app link to `/kb/<number>`; the rest stays plain text, the article's own number isn't linked, and nothing is checked or sent; web only, no API change, nothing stored | SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -1043,6 +1044,18 @@ Shipped. When the search is a whole article number in any letter case ("KB000000
 - **Data:** none; the lookup reads `kb_article` by its primary key (`kb_article_pkey`)
 - **Tests:** `apps/api/src/kb.rs`: `ac_001_82_only_a_whole_number_matches` (unit), `postgres::ac_001_82_*` (first place and the citing articles, any case and whitespace, not-a-number gets today's answer, category, unpublished or missing, not a view), `postgres::ac_001_83_the_article_is_never_listed_twice`, `postgres::ac_001_78_number_plan_uses_the_primary_key` (custom and generic), `in_memory::ac_001_82_in_memory_finds_by_number`, number cases in `ac_001_19_contract_search` (both modules) and a number `q` in `postgres::ac_001_69_search_text_is_never_logged`. E2E: `apps/web/e2e/kb-search-by-number.spec.ts` (AC-001-84, both viewports, `/kb` and the palette)
 - **Decisions:** Q150, Q459 to Q461, Q618, Q619, Q693 (this change next), Q694 (which searches count as a number, and where the article goes), Q695 (how it's built, the trust boundary and the Privacy Policy), Q696 (how it's tested), Q697 (what's left out)
+
+## CHG-082: Article numbers in an article's text link to the article
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, API change, migration, stored value, change to stored text or Privacy Policy change. Its build can start from `main` now: it shares no code file with the CHG-079 build (PR #272), the CHG-081 build (PR #278) or the flaky-test fix (PR #279).
+
+- **Spec:** SPEC-001, AC-001-85 and AC-001-86; modifies AC-001-26 and AC-001-44
+- **Change:** `changes/CHG-082-kb-number-links/`
+- **API:** none; `GET /api/kb/articles/:number` and the stored text are unchanged, and a cited number sends no request
+- **Frontend (planned):** `apps/web/src/lib/kb-number-links.tsx` (`linkArticleNumbers(text, self)`: `\b(KB\d{7})\b` to a `Link` to `/kb/<number>`, `text-primary underline`, the article's own number left as text), called by `apps/web/src/pages/KbArticlePage.tsx` inside each Symptoms, Cause, Resolution and Note paragraph
+- **Data:** none
+- **Tests (planned):** `apps/web/src/lib/kb-number-links.test.tsx` and `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-85, axe in both themes); E2E: `apps/web/e2e/kb-number-links.spec.ts` (AC-001-86, both viewports, signed out, `KB0000003` and `KB0000014` link `KB0000001`, with axe in both themes)
+- **Decisions:** Q183, Q248, Q699 (this change next), Q700 (what's linked, and how it looks), Q701 (where the code goes, the trust boundary and the Privacy Policy), Q702 (how it's tested), Q703 (what's left out)
 
 ## How to keep this current
 
