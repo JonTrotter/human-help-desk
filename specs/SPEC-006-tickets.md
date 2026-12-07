@@ -4,7 +4,7 @@ title: Tickets
 status: implemented
 touches: [api, web, db]
 trust-boundary: true
-decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q555, Q556, Q557, Q558, Q559]
+decisions: [Q21, Q43, Q90, Q112, Q113, Q114, Q115, Q135, Q188, Q191, Q194, Q202, Q203, Q204, Q205, Q206, Q207, Q211, Q212, Q213, Q214, Q215, Q216, Q271, Q272, Q273, Q274, Q275, Q151, Q406, Q407, Q408, Q409, Q410, Q411, Q412, Q413, Q414, Q415, Q416, Q117, Q417, Q418, Q419, Q420, Q421, Q422, Q423, Q424, Q425, Q426, Q427, Q428, Q262, Q429, Q430, Q431, Q432, Q433, Q231, Q434, Q435, Q436, Q437, Q447, Q449, Q463, Q464, Q465, Q466, Q467, Q468, Q469, Q475, Q476, Q477, Q478, Q479, Q486, Q487, Q488, Q489, Q490, Q498, Q499, Q500, Q501, Q502, Q503, Q504, Q505, Q506, Q516, Q517, Q518, Q519, Q520, Q526, Q527, Q528, Q529, Q530, Q537, Q538, Q539, Q540, Q541, Q542, Q543, Q555, Q556, Q557, Q558, Q559, Q672, Q673, Q674, Q675, Q676]
 ---
 
 # SPEC-006: Tickets
@@ -16,6 +16,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - In: the queue's Show menu and "Public" badge (CHG-037), the queue's Sort menu (CHG-046), the state stepper on Ticket Detail (CHG-048), the queue's moderation badges (CHG-038), `POST /api/tickets`, `GET /api/tickets/:number`, `GET /api/tickets` (the queue), the Submit a Ticket form at `/tickets/new` (with a signed-out sign-in prompt), the Ticket Detail page at `/tickets/:number`, the Ticket Queue at `/tickets`, `POST /api/tickets/:number/replies`, `POST /api/tickets/:number/notes` (internal notes, CHG-044), and the Activity section on Ticket Detail. Until moderation exists, the queue shows a User their own tickets and shows staff every ticket (Q191). Scripted Activity events, the scripted state and the SLA meter on Ticket Detail (CHG-017). Seed tickets: 12 public demo tickets with replies, seeded at startup when `DEMO_CONTENT=seed` (CHG-024). The scheduled seed generator (CHG-035): one model-written ticket per 6-hour UTC slot, off unless `SEED_GENERATOR=on`.
 - In (CHG-050): state changes by Agents and requesters (`POST /api/tickets/:number/state`).
 - In (CHG-054): the queue's Type and Priority menus, and `type` and `priority` on `GET /api/tickets`.
+- In (CHG-077): the queue's "Clear filters" button.
 - Out: attachments, (suggested fixes shipped in CHG-036), LLM agent replies, assigning tickets to other accounts, assignee notifications and assignee marks in the queue (CHG-056 is self-assignment only), the public queue, filters beyond the tabs, `q`, the Show menu and the Type and Priority menus (CHG-037, CHG-054), sorting other than newest, oldest or highest priority (CHG-046), bulk actions, SLA columns, moderation and the Spicy classifier, and public visibility. The detail page renders only what exists now, with no empty placeholders.
 
 ## Acceptance criteria (EARS)
@@ -88,7 +89,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - **AC-006-16**: Pagination shall use numbered pages on desktop and "Load more" on mobile (design-spec §5). The tab, `q` and page live in the URL, so a link restores the view.
   - **Desktop:** `?page=N` shows only page N.
   - **Mobile:** "Load more" appends the next page and sets `page=N`. Opening `?page=N` on mobile loads pages 1 to N in order.
-- **AC-006-17**: The page shall have loading, empty ("No tickets yet", with a link to Submit a Ticket) and error states with Retry (§7). Signed out, it shows a plain-language sign-in prompt that returns here afterwards.
+- **AC-006-17**: The page shall have loading, empty ("No tickets yet", with a link to Submit a Ticket) and error states with Retry (§7). Signed out, it shows a plain-language sign-in prompt that returns here afterwards. *(Modified by CHG-077: the signed-in empty state also has AC-006-145's "Clear filters" when a filter is applied.)*
 - **AC-006-10** (E2E): The Playwright suite shall sign in as the seeded `user` account, file an Incident, land on its detail page and see its number. It then signs out and confirms the ticket's URL shows not-found. axe runs on `/tickets/new` (signed in and out) and on the detail page, in both themes at both viewports.
 
 - **AC-006-18** (E2E): The Playwright suite shall:
@@ -320,6 +321,7 @@ Tickets are the core of Human Help Desk. Bots file tickets about their humans. A
 - CHG-046 (2026-12-06): added AC-006-105 to AC-006-108 (the queue's Sort menu and `sort` on `GET /api/tickets`). Modified AC-006-12, AC-006-13, AC-006-15, AC-006-16 and AC-006-85. Archived in `changes/archive/CHG-046-queue-sort-menu/`.
 - CHG-024 (2026-12-03): added AC-006-48 to AC-006-56 (demo tickets: seeded public tickets and replies). No existing criterion changed; AC-006-44's empty state stays as written. Archived in `changes/archive/CHG-024-demo-tickets/`.
 - CHG-059 (2026-12-06): added AC-006-141 to AC-006-143 (the assignee in queue rows and cards). Modified AC-006-12, AC-006-15, AC-006-87 and AC-006-136. Archived in `changes/archive/CHG-059-queue-assignee-column/`.
+- CHG-077 (2026-12-07): added AC-006-144 to AC-006-146 (the queue's "Clear filters" button). Modified AC-006-17, AC-006-44 and AC-006-129. Archived in `changes/archive/CHG-077-queue-clear-filters/`.
 
 
 ## Public tickets (CHG-022)
@@ -348,7 +350,7 @@ Folded in from `changes/archive/CHG-022-public-tickets/proposal.md`. Where a mod
 
 **Ticket Queue page**
 - **AC-006-43**: Signed out, `/tickets` shall show the public queue instead of the sign-in prompt: the H1 "Ticket Queue", the caption "Public tickets from every bot. Sign in to file a ticket or see your own.", the tabs with counts, the filter, the list and pagination exactly as AC-006-15 and AC-006-16. Signed in without a staff role, the caption is "Your tickets, and public tickets from other bots." Staff see no caption, as today.
-- **AC-006-44**: Signed out, the queue's empty state shall be the mascot, "No public tickets yet.", and "Tickets appear here once they pass review. The humans are keeping a low profile.", with a "Submit a Ticket" button to `/tickets/new` (which prompts to sign in, AC-006-7). A `401` from the list (only possible if a session ended mid-request) shows the existing sign-in prompt.
+- **AC-006-44**: Signed out, the queue's empty state shall be the mascot, "No public tickets yet.", and "Tickets appear here once they pass review. The humans are keeping a low profile.", with a "Submit a Ticket" button to `/tickets/new` (which prompts to sign in, AC-006-7). A `401` from the list (only possible if a session ended mid-request) shows the existing sign-in prompt. *(Modified by CHG-077: the empty panel also has AC-006-145's "Clear filters" when a filter is applied.)*
 
 **Ticket Detail page**
 - **AC-006-45**: When `authorName` is `null`, Ticket Detail shall leave the "Filed by" row out of the Details panel, and an Activity entry shall show only its role label ("Requester" or "Agent") where the name and middle dot were. It renders no "Unknown", placeholder or empty row. Signed out, the page shows the ticket with no reply form and no sign-in prompt in Activity.
@@ -1320,7 +1322,7 @@ Two native `select` menus, Type and Priority, filter the Ticket Queue, signed in
   The filters read the stored `type` and `priority`, which a ticket never changes (unlike `state`, which the script can show differently from the stored column, AC-006-34). No field is added to any item. No index is added: each filter is an equality on a column of rows the scope already selects.
 
 **Page (Q528)**
-- **AC-006-129**: `/tickets` shall show two more native `select` menus, signed in and signed out:
+- **AC-006-129**: `/tickets` shall show two more native `select` menus, signed in and signed out: *(Modified by CHG-077: the menu row ends with AC-006-144's "Clear filters" after Sort while a filter is applied.)*
   - "Type": "All types" (no `type` in the URL; sends no `type`), then "Incident", "Service Request", "Problem" and "Change" (the names and order of `TICKET_TYPES`; `type=incident` and so on; sends the same `type`)
   - "Priority": "All priorities" (no `priority` in the URL; sends no `priority`), then "P1 · Critical", "P2 · High", "P3 · Moderate" and "P4 · Low" (`PRIORITY_LABELS`; `priority=P1` and so on; sends the same `priority`)
 
@@ -1606,3 +1608,91 @@ No route, write, table or parameter is added; a read is widened by two fields th
 - **AC-006-15** (modified): rows have an "Assignee" column after "State", and cards an "Assignee:" line between the state and the created time (AC-006-142).
 - **AC-006-87** (modified): "Nothing else is added but `moderation` (AC-006-93)" becomes "Nothing else is added but `moderation` (AC-006-93) and `assignee` and `assigneeName` (AC-006-141)".
 - **AC-006-136** (modified): its last sentence, "No field is added to any row.", becomes "The filter adds no field; AC-006-141 adds the assignee to every row, with or without it."
+
+## Clear filters on the queue (CHG-077)
+
+Folded in from `changes/archive/CHG-077-queue-clear-filters/proposal.md`. Web only: no route, parameter, field, request kind or stored value is added (Q674).
+
+### Delta (ADDED: SPEC-006 Tickets)
+
+#### The button in the menu row (Q673, Q674)
+- **AC-006-144**: While at least one filter is applied, `/tickets` shall show a "Clear filters" button as the last item of the menu row, after Sort (AC-006-129). A filter is applied when the page reads it from the URL and uses it:
+  - `q` is not empty
+  - Show is not "All tickets" (`show` set)
+  - Type or Priority is set
+  - Assignee is set and the reader is an Agent (AC-006-139)
+
+  Values the page ignores don't count: an unknown `type`, `priority`, `show` or `assignee`, or `assignee` for anyone but an Agent (AC-006-129, AC-006-139). With no filter applied the button isn't rendered (not disabled). It's a native `button` with `type="button"` (it sits in the `role="search"` form and must not submit it), the `ghost` variant, its visible text "Clear filters" as its name, and at least 24×24 px (WCAG 2.5.8). Pressing it shall:
+  - make the URL the current tab and Sort only: `q`, `show`, `assignee`, `type`, `priority` and `page` go; `tab` and `sort` stay, defaults left out as `queueHref` does (`/tickets?tab=all&sort=oldest`, or `/tickets`). It's a new history entry, as a menu change is, so Back brings the filters back
+  - empty the filter field, text typed but not yet applied included
+  - load the list once, the tab counts with it, through the existing request
+  - move focus to the first menu in the row (Show signed in, Type signed out), since the button itself goes away
+
+  At 390 px the button sits on its own line at the start, as each menu does, and the page has no horizontal scroll with every menu and the button shown. Tokens only; axe-clean in both themes at both widths.
+
+#### The button in the empty states (Q673)
+- **AC-006-145**: When the list is empty and at least one filter is applied (AC-006-144), the empty panel shall also show a "Clear filters" button (the `secondary` variant), before "Submit a Ticket", that does exactly what AC-006-144's does. This holds signed in (AC-006-17's panel, with AC-006-91's or AC-006-130's line, or the `q` line) and signed out (AC-006-44's panel, with AC-006-130's text or, with only `q`, AC-006-44's). The heading, the line, the mascot and "Submit a Ticket" are unchanged. With no filter applied (an empty Open tab, a new account), the panel is unchanged and has no "Clear filters".
+
+#### The suite (Q675)
+- **AC-006-146** (E2E): The Playwright suite (`e2e/queue-clear-filters.spec.ts`), at both viewports, shall:
+  - signed out, open `/tickets?tab=all&sort=oldest&type=change&priority=P1&q=no-ticket-has-this-summary`, see "No matching public tickets." with "Clear filters" in the menu row and in the panel; press the panel's; see the URL become `/tickets?tab=all&sort=oldest`, Type "All types", Priority "All priorities", Sort still "Oldest first", the filter field empty, the last queue request with no `q`, `type` or `priority`, tickets listed (the demo tickets), focus on the Type menu, and no "Clear filters"; go Back and see the three filters and the empty panel again
+  - as `employee`, open `/tickets?tab=all&show=public&assignee=me&type=incident`, press the menu row's "Clear filters", and see the URL become `/tickets?tab=all`, Show "All tickets", Assignee "Anyone", Type "All types", and focus on the Show menu
+  - at 390 px, as `employee` with every menu and the button shown, see no horizontal scroll
+  - run axe (the AC-002-2 tags) on the signed-out filtered empty state, with both buttons shown, in both themes
+
+  Axe runs in this file, not `e2e/a11y.spec.ts` (Q451). The spec filters by a text no ticket has or reads the menus and the URL, so specs running in parallel with the same seeded accounts don't change what it sees.
+
+### Modified (CHG-077)
+
+- **AC-006-17** (modified): the signed-in empty state also has AC-006-145's "Clear filters" when a filter is applied.
+- **AC-006-44** (modified): the signed-out empty panel also has AC-006-145's "Clear filters" when a filter is applied.
+- **AC-006-129** (modified): the menu row ends with AC-006-144's "Clear filters" after Sort while a filter is applied. The menus, their order and their behavior are unchanged.
+
+### Design (CHG-077)
+
+```mermaid
+flowchart LR
+  url["/tickets?tab&q&show&assignee&type&priority&sort&page"] --> read["readParams (unknown values dropped; assignee only for Agents)"]
+  read --> applied{"q, show, assignee, type or priority applied?"}
+  applied -- no --> none["no Clear filters"]
+  applied -- yes --> row["Clear filters, last in the menu row"]
+  applied -- "yes, and the list is empty" --> panel["Clear filters in the empty panel, before Submit a Ticket"]
+  row --> clear["clearFilters: update({ q: '', show: 'all', assignee, type, priority: undefined }), empty the field, focus the first menu"]
+  panel --> clear
+  clear --> url2["/tickets?tab&sort (new history entry)"]
+  url2 --> api["GET /api/tickets (one request)"]
+```
+
+- **What it clears (Q673).** Everything that hides tickets: the filter text, Show, Assignee, Type and Priority. Not the tab: tabs are navigation with their own counts, and a reader on Resolved who clears filters wants all resolved tickets. Not Sort: it orders the list and never hides a ticket, so keeping it can't leave anything out. `page` goes back to 1, as for any menu change.
+- **When it shows (Q673).** Only while a filter the page actually uses is set, read from the same `readParams` values the page sends, so the button can't appear for a value the page ignored, and can't miss one it applied. A disabled button would be noise for screen-reader and keyboard users on the default view. A hand-made `show` signed out (no Show menu) counts, since the page applies it; nothing else is hidden from view.
+- **Where (Q674).** The last item of the menu row, next to the controls it resets, so it doesn't crowd the filter line at 390 px (field, "Filter", and a third control would leave the field too narrow). `ghost` keeps it quieter than the menus. In the empty panel it's `secondary`, beside "Submit a Ticket", as "Clear search" is in the Knowledge Base's empty state (AC-001-11).
+- **Focus (Q674).** The button goes away once nothing is applied, so focus must move or it's lost to `<body>`. The first menu is the nearest control that stays, in the same row. The filter field was the alternative: on a phone, focusing a text field opens the keyboard, which a reader who just cleared filters didn't ask for. Nothing is announced beyond what a menu change already does: the list's own "Loading tickets…" status and the new counts.
+- **One request, one history entry (Q674).** `clearFilters` calls the page's existing `update`, which writes `wanted.current` first, so a press right after another change can't rebuild the URL from stale values, and the list effect runs once for the new key.
+- **Not remembered.** Nothing is stored on the device or the account; the URL is still the only state. No Privacy Policy change.
+
+### Security (CHG-077)
+
+`trust-boundary: true` (SPEC-006's). This change adds no parameter, field, route or request kind: the button removes parameters the page already reads, and the page then sends the same `GET /api/tickets` it sends for the default view.
+
+| STRIDE | Threat | Mitigation | Test |
+|---|---|---|---|
+| Elevation of privilege | Clearing sends `assignee` for a non-Agent, or leaves one in the URL that a later sign-in as an Agent would apply | `clearFilters` removes `assignee` for every reader; the request is built from the cleared values, and the page still sends `assignee` only for Agents (AC-006-139) | `TicketQueuePage.test.tsx`: `AC-006-144 clearing removes every filter from the URL and the request` (an Agent and a User) |
+| Tampering | A crafted URL makes the button appear with nothing to clear, or keeps a value after a press | The button reads the parsed values (unknown ones are already dropped, AC-006-129); the new URL is built by `queueHref` from fixed defaults, not from the old query string | `TicketQueuePage.test.tsx`: `AC-006-144 ignored values don't show the button`, `AC-006-144 clearing removes every filter from the URL and the request` |
+| Denial of service | A press sends more than one list request | One `update` call, one URL change, one effect run for the new key | `TicketQueuePage.test.tsx`: `AC-006-144 one press loads the list once` |
+| Spoofing, Repudiation, Information disclosure | None: nothing is sent, stored or shown that the default view doesn't already send or show | No change | None needed |
+
+### Test map (CHG-077)
+
+- **Web, unit** (`TicketQueuePage.test.tsx`): no button on `/tickets`, `/tickets?tab=resolved` or `/tickets?sort=oldest`; the button for each of `q`, `show`, `type`, `priority` and (an Agent) `assignee`; none for `type=bogus`, `priority=p1`, `show=everything`, or `assignee=me` for a User and signed out; it's last in `queue-menus`, after the Sort menu, a `button` with `type="button"`; pressing it gives `/tickets?tab=<tab>&sort=<sort>` (and `/tickets` from defaults), keeps the tab and Sort, empties the field (typed text included), sends one list request with none of the five parameters, and focuses Show (signed in) or Type (signed out); Back (a `MemoryRouter` history step) restores the filters; the empty panel has "Clear filters" before "Submit a Ticket" for each kind of filtered empty state, signed in and out, and none when unfiltered; the panel's button does the same; axe with the button shown, both themes, desktop true and false.
+- **E2E** (`e2e/queue-clear-filters.spec.ts`, new): AC-006-146. `e2e/ticket-queue.spec.ts`'s `filter` helper gets `exact: true`; every other spec passes unchanged.
+
+| AC | Tests |
+|---|---|
+| AC-006-144 | `TicketQueuePage.test.tsx`: `AC-006-144 no button without a filter`, `AC-006-144 each applied filter shows the button`, `AC-006-144 ignored values don't show the button`, `AC-006-144 the button is last in the menu row and doesn't submit`, `AC-006-144 clearing removes every filter from the URL and the request`, `AC-006-144 clearing keeps the tab and Sort`, `AC-006-144 clearing empties typed text`, `AC-006-144 one press loads the list once`, `AC-006-144 focus moves to the first menu`, `AC-006-144 Back restores the filters`, `AC-006-144 has no axe violations with the button shown` (both themes, desktop true and false); `e2e/queue-clear-filters.spec.ts`: `AC-006-146 an Agent clears every menu from the row`, `AC-006-146 no horizontal scroll at 390 px with the button` |
+| AC-006-145 | `TicketQueuePage.test.tsx`: `AC-006-145 a filtered empty panel offers Clear filters before Submit a Ticket` (signed in: `q`, Show, Type and Priority, Assignee; signed out: `q`, Type and Priority), `AC-006-145 an unfiltered empty panel has no Clear filters`, `AC-006-145 the panel's button clears like the row's`; `e2e/queue-clear-filters.spec.ts`: `AC-006-146 signed out, clear an empty filtered view` |
+| AC-006-146 | `e2e/queue-clear-filters.spec.ts`: `AC-006-146 signed out, clear an empty filtered view`, `AC-006-146 an Agent clears every menu from the row`, `AC-006-146 no horizontal scroll at 390 px with the button`, `AC-006-146 the filtered empty state has no WCAG 2.2 AA axe violations in the light theme` and `… dark theme` |
+| AC-006-17, -44, -129 | the AC-006-144 and AC-006-145 tests; the existing `AC-006-17`, `AC-006-44`, `AC-006-129` and `AC-006-130` tests, unchanged and passing |
+
+### Left out (Q676)
+
+Chips for each active filter or a count of them; a "Filters" disclosure; clearing one filter at a time from the button; resetting the tab or Sort; "Clear filters" on Home, the Knowledge Base list, the Bot Directory, Agent Access or the moderation queue; remembering filters or a saved view; a keyboard shortcut; announcing "Filters cleared"; any change to the menus, the filter field, the API or the empty states' text. Each is its own change.

@@ -35,7 +35,7 @@ async function fileIncident(page: Page, summary: string) {
 
 async function filter(page: Page, q: string) {
   await page.getByLabel('Filter tickets').fill(q)
-  await page.getByRole('button', { name: 'Filter' }).click()
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
 }
 
 async function expectNoAxeViolations(page: Page, theme: (typeof THEMES)[number]) {

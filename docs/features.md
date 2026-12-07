@@ -79,8 +79,9 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Shipped |
 | [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
 | [CHG-076](#chg-076-how-long-browsers-keep-the-apps-files) | How long browsers keep the app's files: the hashed files in `/assets/` are cached for a year (`public, max-age=31536000, immutable`), and `index.html` and every other static file are checked on each use (`no-cache`), so a stale `index.html` can't name files a deploy removed; `404`s and `/api` answers are unchanged; the build waits for the CHG-075 build (issue #258) | SPEC-002, AC-002-69 to AC-002-71; modifies AC-002-45 | Specced |
-| [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Specced |
+| [CHG-077](#chg-077-clear-filters-on-the-ticket-queue) | "Clear filters" on the Ticket Queue: while the filter text, Show, Assignee (Agents), Type or Priority is applied, the menu row ends with "Clear filters", and a filtered empty panel offers it before "Submit a Ticket"; a press keeps the tab and Sort, drops the rest in one list load, and moves focus to the first menu; web only, nothing stored | SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129 | Shipped |
 | [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Specced |
+| [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -721,6 +722,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
 - **Tests:** `tickets/tests/mod.rs` (AC-006-127 parsing and the `::text` casts) and `tickets/tests/public.rs` (AC-006-127, AC-006-128 against Postgres); `pages/TicketQueuePage.test.tsx` and `lib/tickets-api.test.ts` (AC-006-129, AC-006-130); E2E: `e2e/ticket-queue.spec.ts` (AC-006-131)
 - **Decisions:** Q113, Q114, Q116, Q191, Q229, Q290, Q430, Q431, Q433, Q437, Q476, Q477, Q479, Q526 (this change next), Q527 (the filters and the API), Q528 (the menus), Q529 (tests), Q530 (what's left out)
 
+- **Clear filters:** since CHG-077 the menu row ends with "Clear filters" while a filter is applied (see [CHG-077](#chg-077-clear-filters-on-the-ticket-queue)).
 ## CHG-055: A theme toggle in the top bar
 
 Shipped. It touches no gated path and needs no keys, cloud or Keycloak change.
@@ -980,14 +982,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-077: "Clear filters" on the Ticket Queue
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-075 build (PR #260) or the queued CHG-076 build.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change.
 
 - **Spec:** SPEC-006, AC-006-144 to AC-006-146; modifies AC-006-17, AC-006-44 and AC-006-129
-- **Change:** `changes/CHG-077-queue-clear-filters/`
+- **Change:** `changes/archive/CHG-077-queue-clear-filters/`
 - **API:** none; a press makes the page send the existing `GET /api/tickets` without `q`, `visibility`, `mine`, `assignee`, `type` or `priority`
-- **Frontend (planned):** `apps/web/src/pages/TicketQueuePage.tsx` ("Clear filters" last in the menu row while a filter is applied, and in a filtered empty panel before "Submit a Ticket"; keeps `tab` and `sort`, empties the field, focuses the first menu)
+- **Frontend:** `apps/web/src/pages/TicketQueuePage.tsx` (`filtersApplied`, read from the parsed `readParams` values and the Agent check; `clearFilters` over the existing `update`, which empties the field and focuses `firstMenu`, the Show menu signed in or Type signed out; a `ghost` "Clear filters" last in the `queue-menus` row, and a `secondary` one before "Submit a Ticket" in both empty panels)
 - **Data:** none
-- **Tests (planned):** `apps/web/src/pages/TicketQueuePage.test.tsx` (AC-006-144, AC-006-145); E2E: `apps/web/e2e/queue-clear-filters.spec.ts` (AC-006-146, both viewports, with axe), and `apps/web/e2e/ticket-queue.spec.ts`'s `filter` helper made `exact: true`
+- **Tests:** `apps/web/src/pages/TicketQueuePage.test.tsx` (AC-006-144, AC-006-145, with axe in both themes at both widths); E2E: `apps/web/e2e/queue-clear-filters.spec.ts` (AC-006-146, both viewports, with axe), and `apps/web/e2e/ticket-queue.spec.ts`'s `filter` helper made `exact: true`
 - **Decisions:** Q430, Q451, Q528 to Q530, Q539 to Q543, Q672 (this change next), Q673 (what it clears, and when it shows), Q674 (focus, layout, the trust boundary and the Privacy Policy), Q675 (how it's tested), Q676 (what's left out)
 
 ## CHG-078: "Clear filter" on Agent access
@@ -1001,6 +1003,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/pages/AdminAgentsPage.test.tsx` (AC-003-73); E2E: `apps/web/e2e/admin-agents-clear-filter.spec.ts` (AC-003-74, both viewports, with axe)
 - **Decisions:** Q451, Q483, Q484, Q491, Q673, Q676, Q678 (this change next), Q679 (what it clears, and when it shows), Q680 (where it sits, focus, the trust boundary and the Privacy Policy), Q681 (how it's tested), Q682 (what's left out)
+
+## CHG-079: A warning before leaving with an unsent ticket or reply
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. Web only: no route, request kind, parameter, response, migration, new stored value or Privacy Policy change. Its build can start from `main` now: it shares no file or spec with the CHG-076 build (PR #268) or the CHG-078 build (PR #269).
+
+- **Spec:** SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103
+- **Change:** `changes/CHG-079-unsent-text-warning/`
+- **API:** none
+- **Frontend (planned):** `apps/web/src/lib/use-leave-warning.ts` (`useLeaveWarning(active)`: a `beforeunload` listener only while `active`), `apps/web/src/pages/NewTicketPage.tsx` (while a text field holds text and the form is shown), `apps/web/src/pages/ticket/TicketActivity.tsx` (while the reply or note field holds text), `apps/web/src/pages/KbEditorPage.tsx` (its existing confirmation moves onto the hook, unchanged)
+- **Data:** none
+- **Tests (planned):** `apps/web/src/lib/use-leave-warning.test.tsx` (AC-006-147), `apps/web/src/pages/NewTicketPage.test.tsx` (AC-006-147), `apps/web/src/pages/ticket/TicketActivity.test.tsx` (AC-006-148); E2E: `apps/web/e2e/unsent-text-warning.spec.ts` (AC-006-149, desktop project only, no axe: no page looks different)
+- **Decisions:** Q203, Q206, Q463 to Q466, Q472, Q683 (this change next), Q684 (what counts as unsent text, and when it stops), Q685 (the browser's dialog, in-app navigation, the trust boundary and the Privacy Policy), Q686 (how it's tested), Q687 (what's left out)
 
 ## How to keep this current
 
