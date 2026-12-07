@@ -83,6 +83,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-078](#chg-078-clear-filter-on-agent-access) | "Clear filter" on Agent access: while a name filter is applied, `/admin/agents` shows "Clear filter" after "Filter"; a press keeps the list (Agents or Agent turned off), drops `q` and `page` in one list load, empties the field and focuses it, so a revocation from a filtered view no longer ends in an empty list with nothing to press; web only, nothing stored | SPEC-003, AC-003-73 and AC-003-74; modifies AC-003-60 | Shipped |
 | [CHG-079](#chg-079-a-warning-before-leaving-with-an-unsent-ticket-or-reply) | A warning before leaving with an unsent ticket or reply: while Submit a Ticket's form, or the reply or internal-note form on Ticket Detail, holds text, a reload, a closed tab, another address or a full-page link shows the browser's own "Leave site?" dialog; it stops once the ticket or reply is sent, and in-app navigation asks nothing; the KB editor's existing confirmation moves onto the same hook; web only, nothing stored | SPEC-006, AC-006-147 to AC-006-149; modifies AC-006-7, AC-006-27 and AC-006-103 | Specced |
 | [CHG-080](#chg-080-a-copy-link-button-on-knowledge-base-articles) | A "Copy Link" button on Knowledge Base articles: on a loaded article, "Copy Link" (before "Edit Article", for every reader) copies the article's clean link, the page's own origin plus `/kb/` and the number, with no `#section` or query; it says "Link copied.", or shows the link to copy by hand when the browser refuses; web only, nothing sent or stored | SPEC-001, AC-001-79 to AC-001-81; modifies AC-001-26 | Specced |
+| [CHG-081](#chg-081-finding-a-knowledge-base-article-by-its-number) | Finding a Knowledge Base article by its number: when the search is a whole article number in any letter case ("KB0000001", "kb0000001"), `GET /api/kb/articles` puts that published article first, then the usual matches (such as the articles that cite it) without it again, so `/kb`, Home's search and the palette find a cited number; API only, no new parameter, no web code change, nothing stored | SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -1028,6 +1029,19 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/pages/KbArticlePage.test.tsx` (AC-001-79, AC-001-80); E2E: `apps/web/e2e/kb-copy-link.spec.ts` (AC-001-81, both viewports, reads the clipboard back, with axe)
 - **Decisions:** Q108, Q182, Q183, Q688 (this change next), Q689 (what's copied, and where the button sits), Q690 (saying what happened, failures, the trust boundary and the Privacy Policy), Q691 (how it's tested), Q692 (what's left out)
+
+## CHG-081: Finding a Knowledge Base article by its number
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud, domain or Keycloak change. API only, plus one E2E file: no route, parameter, response field, migration, stored value, web code or Privacy Policy change. Its build can start from `main` now: it shares no code file with the merged CHG-076 build (PR #268), the CHG-079 build (PR #272) or the CHG-080 build (PR #275).
+
+- **Spec:** SPEC-001, AC-001-82 to AC-001-84; modifies AC-001-3, AC-001-19, AC-001-69, AC-001-70 and AC-001-78
+- **Change:** `changes/CHG-081-kb-search-by-number/`
+- **API (planned):** `GET /api/kb/articles?q=` keeps its route, parameters, response and errors; a `q` that is a whole article number in any case also runs `NUMBER_SQL` (a primary-key lookup of the published article, in the category when given), whose row comes first, and the full-text and substring matches follow without it
+- **Backend (planned):** `apps/api/src/kb.rs`: `NUMBER_SQL`, `PgKbRepository::articles` and `InMemoryKbRepository::articles` (the number rule via `parse_number` after ASCII uppercasing), the `KbRepository::articles` doc comment; `SEARCH_SQL`, `LIST_SQL` and `MATCH_SQL` unchanged
+- **Frontend:** none; `/kb`, Home's search and the palette show the API's order
+- **Data:** none; the lookup uses `kb_article`'s primary key and adds no view
+- **Tests (planned):** `apps/api/src/kb.rs`: `ac_001_82_*`, `ac_001_83_the_article_is_never_listed_twice`, `ac_001_78_number_plan_uses_the_primary_key`, and number cases in `ac_001_19_contract_search`; E2E: `apps/web/e2e/kb-search-by-number.spec.ts` (AC-001-84, both viewports, `/kb` and the palette)
+- **Decisions:** Q150, Q459 to Q461, Q618, Q619, Q693 (this change next), Q694 (which searches count as a number, and where the article goes), Q695 (how it's built, the trust boundary and the Privacy Policy), Q696 (how it's tested), Q697 (what's left out)
 
 ## How to keep this current
 
