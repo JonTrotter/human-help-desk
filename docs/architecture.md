@@ -108,13 +108,13 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 
 | Path | Owns |
 |---|---|
-| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell`. Two error boundaries (`components/app/ErrorBoundary.tsx`, CHG-025): `AppRoutes` wraps `<Routes>` in one keyed on the path, so a page that throws while rendering shows `pages/ServerErrorPage.tsx` inside the shell until the visitor moves to another path; `main.tsx` wraps `<App />` in an outer one that shows the standalone page (its own `main`, a plain link Home) if the shell itself throws. `ROUTES` also holds each page's `title` (built by `lib/page-title.ts` from the URL's checked params, never loaded text, CHG-062); `AppRoutes` passes the matched page name to the shell, which sets `document.title` and handles page changes (scroll, a polite announcement, focus to `main` when it was lost) |
+| `main.tsx`, `App.tsx` | Entry point and React Router routes inside `AppShell`; every page but Home, Not Found and Something went wrong loads on demand through `lib/lazy-page.ts` (CHG-075). Two error boundaries (`components/app/ErrorBoundary.tsx`, CHG-025): `AppRoutes` wraps `<Routes>` in one keyed on the path, so a page that throws while rendering shows `pages/ServerErrorPage.tsx` inside the shell until the visitor moves to another path; `main.tsx` wraps `<App />` in an outer one that shows the standalone page (its own `main`, a plain link Home) if the shell itself throws. `ROUTES` also holds each page's `title` (built by `lib/page-title.ts` from the URL's checked params, never loaded text, CHG-062); `AppRoutes` passes the matched page name to the shell, which sets `document.title` and handles page changes (scroll, a polite announcement, focus to `main` when it was lost) |
 | `components/app/AppShell.tsx` | Top bar (with the search trigger, the mobile search icon and the Ctrl/⌘ K and "/" listener, CHG-049 and CHG-072), sidebar nav (items and `navFor` in `nav-items.ts`), `NavDrawer` (mobile), the search palette (`SearchPalette.tsx` over `lib/site-search.ts`: pages, tickets, articles and bots from existing routes, kept in component state only), the account area (`AccountMenu.tsx`, CHG-057: "Sign in" signed out; signed in, an initials avatar that discloses the name, the role link, "Your account" (`/account`), "Settings" (`/settings`) and "Sign out"), the offline banner between the top bar and `main` (`OfflineBanner.tsx` over `lib/use-online.ts`: an always-present `status` region, CHG-025), and the site footer after `main` (`SiteFooter.tsx`: the legal links and a caption, CHG-023) |
 | `components/ui/button.tsx` | shadcn-style `Button` |
 | `pages/*Page.tsx` | One file per route, with sub-components defined in the same file. `pages/home/` holds Home sections split out (`HumanStatus.tsx`) |
 | `lib/*-api.ts` | API clients and shared display helpers: `kb-api.ts`, `tickets-api.ts`, `status-api.ts`, `auth-api.ts`, plus `status-display.tsx`, `ticket-types.ts`, `use-me.ts` and `utils.ts` (`cn`). `bot-personas.ts` is the first static-content module: the Bot Directory's personas, with no imports, so the Playwright suite can read it too (CHG-018). `legal-content.ts` is the one place legal text lives (Q266): any change that alters what the site stores, keeps, shares or shows updates the Privacy Policy there in the same PR (CHG-023) |
 | `styles/tokens.css` | Generated from `design/tokens/tokens.json` by `npm run tokens`. Never edit it by hand |
-| `test/` | Vitest setup and config tests (`spa-routes.test.ts` keeps `config/spa-routes.json` equal to `App.tsx`'s `ROUTES`, CHG-064) |
+| `test/` | Vitest setup (which preloads every lazy page, CHG-075) and config tests (`spa-routes.test.ts` keeps `config/spa-routes.json` equal to `App.tsx`'s `ROUTES`, CHG-064) |
 
 
 ## Public tickets (CHG-022)
@@ -157,6 +157,13 @@ Seeded accounts, the two Keycloak URLs, fixing a database volume from before CHG
 - **Pattern:** every page shows its skeleton (or its `role="status"` text) at once. A waiting state that stands in for the page's main content also renders `LoadingLine` (`components/app/LoadingLine.tsx`), which shows nothing for 1 s, then the mascot and "Contacting the human…", and from 5 s "Waiting for the human to finish their thought…". Sections that load beside content already on screen (Home's, a bot's activity) don't.
 - **One wait per history entry:** a module-level record keyed by `location.key` carries the start across a hand-over in the same commit (sign-in check, then data load); anything rendered in between, a Retry or a new entry starts again at 0.
 - **Accessibility:** the line is never a live region; the waiting state's own `role="status"` text is what's announced. No animation or transition.
+
+## Pages load on demand (CHG-075)
+
+- **Split:** every page but Home, Not Found and Something went wrong comes through `lazyPage` (`lib/lazy-page.ts`) with a literal `import('@/pages/…')` in `App.tsx`, so Vite writes one file per page module to `dist/assets/` (`StatusPage-<hash>.js`). The shell, search palette, chat panel, bell and footer stay in the entry file. Nothing is prefetched.
+- **Waiting:** the first page of a visit shows `PageLoading` (a hidden "Loading the page…" and the loading line) until its code arrives; after that, a page change suspends inside React Router's transition, so the current page stays until the next one is ready. A file that fails to load shows the Something went wrong page; a later page change to that route tries again.
+- **Tests:** `src/test/setup.ts` awaits `preloadPages()` before each test file, so tests render pages synchronously as before.
+- **Size limit:** the `chunkBudget` Vite plugin (`apps/web/chunk-budget.ts`) fails `npm run build` when any JavaScript file is over 500 kB (Vite's own warning size), in CI and in the image build alike.
 
 ## Background tasks and rejected text retention (CHG-026)
 

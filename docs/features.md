@@ -77,7 +77,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line; the build waits for the CHG-072 build (issue #248) | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Specced |
-| [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry goes from 618.5 kB to about 433 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Specced |
+| [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry went from 618.5 kB to 434.9 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Shipped |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -814,6 +814,7 @@ Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. W
 - **Data:** none; nothing is stored
 - **Tests:** `apps/web/src/components/app/LoadingLine.test.tsx` (AC-002-38, AC-002-40, AC-002-41), `apps/web/src/pages/loading-line.test.tsx` (AC-002-38 to AC-002-41); E2E: `apps/web/e2e/loading-line.spec.ts` (AC-002-42, with axe in both themes)
 - **Decisions:** Q108, Q130, Q132, Q451, Q573, Q578 (this change next), Q579 (which waiting states get the line), Q580 (what it says and when), Q581 (screen readers, the status lines and motion), Q582 (tests), Q583 (what's left out)
+- **Since CHG-075:** the first page of a visit also shows the line in the page-loading state (`PageLoading`) while that page's code loads, one wait with the page's own; see [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened).
 
 ## CHG-064: A real 404 for unknown pages
 
@@ -949,14 +950,14 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 
 ## CHG-075: Each page's code loads when it's first opened
 
-Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request to `/api`, response field, migration, new stored value or Privacy Policy change; CI and the image already run the build it adds a check to. It shares no file with the CHG-073 build (PR #255) or the CHG-074 build (PR #256); its build issue waits only for its turn in the factory queue.
+Shipped. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request to `/api`, response field, migration, new stored value or Privacy Policy change; CI and the image already run the build it adds a check to. The entry file went from 618.5 kB (177.2 kB gzipped) to 434.9 kB (134.7 kB gzipped).
 
 - **Spec:** SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39
-- **Change:** `changes/CHG-075-route-code-splitting/`
-- **API:** none. The page files are served from `/assets/` like the entry file today.
-- **Frontend (planned):** `apps/web/src/App.tsx` (every page but Home, Not Found and Something went wrong through `lazyPage`, one `Suspense` with `PageLoading`, `preloadPages()`), a new `src/lib/lazy-page.ts` (`lazyPage`), a new `src/components/app/PageLoading.tsx` (the hidden "Loading the page…" status and the loading line), a new `apps/web/chunk-budget.ts` (the 500 kB limit, a Vite plugin) used by `vite.config.ts`
+- **Change:** `changes/archive/CHG-075-route-code-splitting/`
+- **API:** none. The page files are served from `/assets/` like the entry file.
+- **Frontend:** `apps/web/src/App.tsx` (21 page components through `lazyPage(() => import('@/pages/…'))`; Home, Not Found and Something went wrong static; `PageShownContext` and one `Suspense` with `PageLoading` around `Routes`; `preloadPages()`), `src/lib/lazy-page.ts` (`lazyPage`, `PageShownContext`: a loaded page renders at once, the first page of a visit shows `PageLoading` without Suspense, later page changes suspend inside React Router's transition, a failure is kept for its history entry only), `src/components/app/PageLoading.tsx` (the hidden "Loading the page…" status and `LoadingLine`), `apps/web/chunk-budget.ts` (`oversizedChunks`, `budgetMessage`, the `chunkBudget()` Vite plugin) used by `vite.config.ts` and type-checked by `tsconfig.node.json`
 - **Data:** none
-- **Tests (planned):** `apps/web/src/lib/lazy-page.test.tsx` (AC-002-64, AC-002-66), `components/app/PageLoading.test.tsx` (AC-002-65), `test/code-splitting.test.tsx` (AC-002-64 to AC-002-66), `test/chunk-budget.test.ts` (AC-002-67); `test/setup.ts` preloads every page for the existing tests; E2E: `apps/web/e2e/code-splitting.spec.ts` (AC-002-68, with axe in both themes)
+- **Tests:** `apps/web/src/lib/lazy-page.test.tsx` (AC-002-64, AC-002-66), `components/app/PageLoading.test.tsx` (AC-002-65), `test/code-splitting.test.tsx` (AC-002-64 to AC-002-66), `test/chunk-budget.test.ts` (AC-002-67); `test/setup.ts` preloads every page in a `beforeAll`, so existing tests are unchanged; E2E: `apps/web/e2e/code-splitting.spec.ts` (AC-002-68, with axe in both themes)
 - **Decisions:** Q108, Q451, Q579 to Q582, Q596, Q598, Q661 (this change next), Q662 (which code loads when), Q663 (waiting for a page's code, and when it fails), Q664 (the size limit, the trust boundary and the Privacy Policy), Q665 (how it's tested), Q666 (what's left out)
 
 ## How to keep this current
