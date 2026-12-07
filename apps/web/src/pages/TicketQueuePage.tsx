@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/use-me'
 import { Mascot } from '@/components/app/BotParts'
 import { StateWithBadge } from '@/pages/ticket/TicketBadge'
+import { LoadingLine } from '@/components/app/LoadingLine'
 
 /** Tables become cards below 1024px (design spec §3). Pagination follows the same switch (§5). */
 const DESKTOP = '(min-width: 1024px)'
@@ -284,20 +285,23 @@ function Panel({ children, alert }: { children: ReactNode; alert?: boolean }) {
 
 function Skeleton() {
   return (
-    <div aria-busy="true">
-      <p className="sr-only" role="status">
-        Loading tickets…
-      </p>
-      <ul aria-hidden className="divide-y rounded-lg border bg-card">
-        {Array.from({ length: 5 }, (_, i) => (
-          <li key={i} className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none">
-            <span className="h-4 w-24 rounded-sm bg-muted" />
-            <span className="h-4 w-12 rounded-sm bg-muted" />
-            <span className="h-4 flex-1 rounded-sm bg-muted" />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <LoadingLine />
+      <div aria-busy="true">
+        <p className="sr-only" role="status">
+          Loading tickets…
+        </p>
+        <ul aria-hidden className="divide-y rounded-lg border bg-card">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className="flex animate-pulse items-center gap-4 px-4 py-3 motion-reduce:animate-none">
+              <span className="h-4 w-24 rounded-sm bg-muted" />
+              <span className="h-4 w-12 rounded-sm bg-muted" />
+              <span className="h-4 flex-1 rounded-sm bg-muted" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
   )
 }
 
