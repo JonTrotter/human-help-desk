@@ -36,6 +36,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-031](#chg-031-production-sign-in) | Production sign-in: the production Keycloak realm, GitHub and Google sign-in, and passkeys for staff | SPEC-003, AC-003-13 to AC-003-28; SPEC-011, AC-011-5 (modified); SPEC-012, AC-012-12, -14, -22, -29 and -30 (modified) | Specced |
 | [CHG-032](#chg-032-onboarding-account-type) | Onboarding: choose User or Agent at first sign-in | SPEC-003, AC-003-29 to AC-003-38, and AC-003-4, -7 and -10 (modified); SPEC-009, AC-009-30 (modified); SPEC-006, AC-006-41 (modified); SPEC-001, AC-001-47, -53 and -55 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-033](#chg-033-account-deletion-and-data-export) | Account deletion and data export | SPEC-003, AC-003-39 to AC-003-54, and AC-003-3, -4, -6, -7, -10 and -11 (modified); SPEC-009, AC-009-30 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
+| [CHG-034](#chg-034-observability-a-cloud-neutral-contract-built-on-aws-first) | Observability: a cloud-neutral contract, built on AWS first: request logs with IDs, five signals and five alarms every stack must raise, 14-day log retention on every cloud, realized with CloudWatch on AWS | SPEC-013 (new), AC-013-1 to AC-013-14; SPEC-012, AC-012-39 to AC-012-44 (new), AC-012-8, AC-012-34 and AC-012-35 (modified); SPEC-002, AC-002-19 (modified); SPEC-011, AC-011-5 (modified) | Specced |
 | [CHG-035](#chg-035-scheduled-seed-generator) | Scheduled seed generator: new public tickets written by the model, four times a day | SPEC-006, AC-006-57 to AC-006-69; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-6 (modified) | Shipped |
 | [CHG-036](#chg-036-suggested-fixes) | Suggested fixes on Submit a Ticket, written by the model while the bot types | SPEC-006, AC-006-70 to AC-006-84; SPEC-010, AC-010-2, -4 and -13 (modified); SPEC-011, AC-011-5 and AC-011-6 (modified) | Shipped |
 | [CHG-037](#chg-037-queue-show-menu-and-public-badge) | Ticket Queue: the "Show" menu (All tickets, My tickets, Public, Not public) and a "Public" badge | SPEC-006, AC-006-85 to AC-006-92, and AC-006-12, -13, -15, -16 and -17 (modified); SPEC-004, AC-004-10 (modified) | Shipped |
@@ -76,6 +77,7 @@ Where each feature lives: its spec and criteria, change folder, API routes, code
 | [CHG-072](#chg-072-the--shortcut-for-search-with-an-off-switch) | The "/" shortcut for search, with an off switch: "/" outside text fields and dialogs opens the search palette as Ctrl/⌘ K does; "Turn off the / shortcut" in the palette (every reader) and a "Keyboard shortcuts" checkbox in Settings turn it off, remembered in the browser and listed in the Privacy Policy | SPEC-002, AC-002-60 to AC-002-63, and AC-002-22, -23, -26 and -53 to -55 (modified); SPEC-003, AC-003-69, and AC-003-67 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-073](#chg-073-this-fixed-it-in-the-chats-knowledge-base-card) | "This fixed it" in the chat's Knowledge Base card: each article in the card under the latest reply gets "This fixed it", a yes on the article's anonymous "Was this helpful?" count once per device (the same memory as the article page and Submit a Ticket, sent without credentials and with nothing from the chat), and the card confirms with a focused line | SPEC-010, AC-010-57 to AC-010-60, and AC-010-51 (modified); SPEC-001, AC-001-28 (modified); SPEC-011, AC-011-5 (modified) | Shipped |
 | [CHG-074](#chg-074-whos-signed-in-at-the-foot-of-the-desktop-sidebar) | Who's signed in, at the foot of the desktop sidebar: from 1280 px, signed in, the sidebar ends with one link to `/account` showing the initials, display name and role label (design-spec §4's identity); no new request, nothing stored, never the email | SPEC-003, AC-003-70 to AC-003-72 | Specced |
+| [CHG-075](#chg-075-each-pages-code-loads-when-its-first-opened) | Each page's code loads when it's first opened: every route but Home loads its page from its own file, the first page of a visit waits with "Loading the page…" and the loading line, a page change keeps the current page until the next one's code arrives, a file that fails shows "Something went wrong", and the build fails over 500 kB per JavaScript file (the entry goes from 618.5 kB to about 433 kB) | SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39 | Specced |
 
 AC-004-3 was retired before release. Its behavior is the extension of AC-001-9.
 
@@ -443,6 +445,21 @@ Shipped, with its E2E suite (AC-003-54). It touches no gated path and needs no k
 - **Frontend:** `/account`, `/account/delete`, `/account/deleted` (`pages/AccountPages.tsx`), `lib/auth-api.ts` (`exportData`, `deleteAccount`, `Me.signedInRecently`), the display-name link to `/account` in `components/app/AppShell.tsx`, `/sign-in?error=deleted` in `pages/SignInPage.tsx`, `lib/legal-content.ts` (Privacy Policy and Terms)
 - **Data:** `apps/api/migrations/20261215000001_account_deletion_and_export.sql` adds `account_deletion` (one open row per subject), `account_export`, `auth_session.authenticated_at` and `auth_login.reauth`
 - **Tests:** `auth/tests/account.rs` (`ac_003_39` to `ac_003_48`), `pages/AccountPages.test.tsx` (AC-003-50 to AC-003-53, AC-003-11, with axe), `lib/auth-api.test.ts`, `lib/legal-content.test.ts` (AC-011-5, AC-011-6), `test/account-deletion-runbook.test.ts` (AC-003-49). E2E: `e2e/account.spec.ts` (AC-003-54, and axe on every account page in both themes at both viewports for AC-003-53), which ages the session in Postgres to reach the sign-in-again state and runs the Admin's `account-deletions` commands through `docker compose exec`
+
+## CHG-034: Observability: a cloud-neutral contract, built on AWS first
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. SPEC-013 is a contract every stack meets (Q658); this change realizes it on AWS, and GCP and Azure realize it with their own stack changes. It builds after CHG-030's build (PR #72) merges. The build touches `infra/aws/`, so Jon merges it, then re-applies the bootstrap once. It costs nothing inside CloudWatch's free tier.
+
+- **Spec:** SPEC-013 (new, cloud-neutral), AC-013-1 to AC-013-14; SPEC-012, AC-012-39 to AC-012-44 (new, the AWS realization), AC-012-8, AC-012-34 and AC-012-35 (modified); SPEC-002, AC-002-19 (modified); SPEC-011, AC-011-5 (modified)
+- **Change:** `changes/CHG-034-observability/`
+- **API (planned):** no new route. Every response gets an `x-request-id` header.
+- **Backend (planned):** `observe.rs` (request IDs and the one `request` line per request, replacing `TraceLayer` in `main.rs`), the checker's structured `probe` line (`apps/checker/src/main.rs`)
+- **Frontend (planned):** `lib/legal-content.ts` (Privacy Policy: server logs, 14 days on every cloud)
+- **AWS (planned):** `infra/aws/stack/observability.tf` (four metric filters, five alarms, two saved Logs Insights queries), the base layer's SNS topic policy, `hhd-tofu`'s policy and boundary in the bootstrap, the "When an alarm fires" section of `infra/aws/README.md`
+- **GCP and Azure:** nothing yet; each stack's change adds its own realization of AC-013-6 to AC-013-11 and AC-013-14
+- **Data:** none
+- **Tests (planned):** `observe/tests.rs` (`ac_013_1` to `ac_013_4`, `ac_013_6`, `ac_013_13`, `ac_002_19`), the checker's tests (`ac_013_5`, `ac_013_13`), `infra/aws/stack/tests/observability.tftest.hcl` (`ac_012_39` to `ac_012_41`, `ac_012_43`), `stack/tests/services.tftest.hcl` (`ac_012_34`), `base/tests/budget.tftest.hcl` (`ac_012_42`), `bootstrap/tests/identity.tftest.hcl` (`ac_012_8`), the runbook policy tests (`ac_013_11` for every `infra/<cloud>/README.md`, `ac_012_44`), `lib/legal-content.test.ts`
+- **Decisions:** Q14, Q38 to Q40, Q102, Q103, Q104, Q105, Q242, Q266, Q340, Q353, Q354, Q366, Q397 (this change next), Q398 (CloudWatch on AWS), Q399 (request logs and IDs), Q400 (what never reaches the logs), Q401 (signals), Q402 (alarms and delivery), Q403 (health checks), Q404 (Privacy Policy), Q405 (what's left out), Q658 (a cloud-neutral contract), Q659 (14 days on every stack), Q660 (the AWS part in SPEC-012, and the name)
 
 ## CHG-035: Scheduled seed generator
 
@@ -931,6 +948,18 @@ Specced, not built. Until it's built, the paths below are the proposal's plan, n
 - **Data:** none
 - **Tests (planned):** `apps/web/src/components/app/SidebarIdentity.test.tsx` (AC-003-70), `components/app/AppShell.test.tsx` (AC-003-70, AC-003-71); E2E: `apps/web/e2e/sidebar-identity.spec.ts` (AC-003-72, with axe in both themes)
 - **Decisions:** Q143, Q451, Q544, Q545, Q548, Q649 (this change next), Q650 (what it shows and where), Q651 (requests, the trust boundary and the Privacy Policy), Q652 (how it's tested), Q653 (what's left out)
+
+## CHG-075: Each page's code loads when it's first opened
+
+Specced, not built. Until it's built, the paths below are the proposal's plan, not code on `main`. It touches no gated path and needs no keys, cloud or Keycloak change. Web only: no route, request to `/api`, response field, migration, new stored value or Privacy Policy change; CI and the image already run the build it adds a check to. It shares no file with the CHG-073 build (PR #255) or the CHG-074 build (PR #256); its build issue waits only for its turn in the factory queue.
+
+- **Spec:** SPEC-002, AC-002-64 to AC-002-68; modifies AC-002-39
+- **Change:** `changes/CHG-075-route-code-splitting/`
+- **API:** none. The page files are served from `/assets/` like the entry file today.
+- **Frontend (planned):** `apps/web/src/App.tsx` (every page but Home, Not Found and Something went wrong through `lazyPage`, one `Suspense` with `PageLoading`, `preloadPages()`), a new `src/lib/lazy-page.ts` (`lazyPage`), a new `src/components/app/PageLoading.tsx` (the hidden "Loading the page…" status and the loading line), a new `apps/web/chunk-budget.ts` (the 500 kB limit, a Vite plugin) used by `vite.config.ts`
+- **Data:** none
+- **Tests (planned):** `apps/web/src/lib/lazy-page.test.tsx` (AC-002-64, AC-002-66), `components/app/PageLoading.test.tsx` (AC-002-65), `test/code-splitting.test.tsx` (AC-002-64 to AC-002-66), `test/chunk-budget.test.ts` (AC-002-67); `test/setup.ts` preloads every page for the existing tests; E2E: `apps/web/e2e/code-splitting.spec.ts` (AC-002-68, with axe in both themes)
+- **Decisions:** Q108, Q451, Q579 to Q582, Q596, Q598, Q661 (this change next), Q662 (which code loads when), Q663 (waiting for a page's code, and when it fails), Q664 (the size limit, the trust boundary and the Privacy Policy), Q665 (how it's tested), Q666 (what's left out)
 
 ## How to keep this current
 
