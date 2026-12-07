@@ -58,7 +58,11 @@ def test_ac_012_10_infracost_threshold():
 
 
 def test_ac_012_11_no_credentials_on_pull_requests():
-    risky = {"pull_request", "pull_request_target", "issue_comment", "workflow_run"}
+    # Every event that can carry text or code from someone other than Jon (PR #72 review: issues, reviews,
+    # discussions and repository_dispatch run on main too, so the main-only aws-deploy environment would accept them).
+    risky = {"pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment",
+             "issue_comment", "issues", "discussion", "discussion_comment", "repository_dispatch", "workflow_run",
+             "fork", "watch", "gollum", "milestone", "label", "merge_group"}
     for path in all_workflows():
         doc = yaml.safe_load(path.read_text())
         doc["on"] = doc.get("on", doc.get(True))
@@ -245,6 +249,9 @@ def test_ac_012_37_deploy_verifies_signatures():
     assert ".github/workflows/release.yml@refs/heads/main" in str(deploy)
     assert run.index("cosign verify") < run.index("put-parameter") < run.index("redeploy.py")
     assert "pushed and recorded only" in run and "services-stable" in run
+    # Fails closed: only ClusterNotFoundException counts as "not running" (PR #72 review).
+    assert not re.search(r"describe-services[^\n]*2>/dev/null", run)
+    assert "grep -q ClusterNotFoundException" in run and "HHD_DESCRIBE_FAILED" in run and "exit 1" in run
 
 
 SHA_PIN = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")

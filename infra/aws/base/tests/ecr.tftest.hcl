@@ -32,7 +32,7 @@ run "ac_012_12_ecr_repositories" {
     error_message = "AC-012-12: immutable tags, scan on push, AES-256."
   }
   assert {
-    condition     = alltrue([for p in aws_ecr_lifecycle_policy.this : jsondecode(p.policy).rules[0].selection.countNumber == 10])
-    error_message = "AC-012-12: keep the newest 10 images."
+    condition     = alltrue([for p in aws_ecr_lifecycle_policy.this : jsondecode(p.policy).rules[0].selection.countNumber == 30])
+    error_message = "AC-012-12: keep the newest 30 artifacts (an image, its .sig and its .att per release)."
   }
 }

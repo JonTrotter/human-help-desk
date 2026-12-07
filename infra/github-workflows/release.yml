@@ -123,9 +123,17 @@ jobs:
             aws ssm put-parameter --name "/hhd/prod/images/$p" --type String --overwrite \
               --value "$(python3 infra/aws/scripts/mirror-images.py --ref infra/aws/images.lock.json "$p" "$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com")" > /dev/null
           done
-          if ! running=$(aws ecs describe-services --cluster hhd --services web --query 'services[?status==`ACTIVE`].desiredCount' --output text 2>/dev/null); then
-            echo "::warning::Couldn't describe the hhd cluster (expected while the stack is stopped); treating it as not running."
-            running=""
+          # Only a missing (or deleted, INACTIVE) cluster means "not running"; any other error fails the job, so a
+          # fix merged while the AWS API errors doesn't silently skip the rollout (PR #72 review).
+          if ! running=$(aws ecs describe-services --cluster hhd --services web --query 'services[?status==`ACTIVE`].desiredCount' --output text 2> describe.err); then
+            if grep -q ClusterNotFoundException describe.err; then
+              echo "::warning::The hhd cluster doesn't exist (the stack is stopped); treating it as not running."
+              running=""
+            else
+              cat describe.err >&2
+              echo "::error::HHD_DESCRIBE_FAILED: couldn't describe the hhd cluster; images are recorded but not rolled out (see the error above)."
+              exit 1
+            fi
           fi
           if [ -z "$running" ] || [ "$running" = "0" ]; then
             echo "The stack isn't running: pushed and recorded only."

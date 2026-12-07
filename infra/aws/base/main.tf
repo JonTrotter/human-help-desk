@@ -28,8 +28,10 @@ resource "aws_ecr_lifecycle_policy" "this" {
   for_each   = aws_ecr_repository.this
   repository = each.value.name
   policy = jsonencode({ rules = [{
-    rulePriority = 1, description = "Keep the newest 10 images",
-    selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 10 },
+    # Each release pushes an image plus cosign's .sig and .att, so 30 artifacts keep about ten releases: the running
+    # digest and the one the circuit breaker rolls back to always survive (PR #72 review).
+    rulePriority = 1, description = "Keep the newest 30 artifacts (about ten signed releases)",
+    selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 30 },
     action       = { type = "expire" }
   }] })
 }

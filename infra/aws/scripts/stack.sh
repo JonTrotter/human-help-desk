@@ -59,6 +59,7 @@ case "${1:?}" in
     # Only hhd-backup's own status lines reach the log; anything else (a database error quoting a row) stays on the
     # instance in /var/log/hhd-backup.err (AC-012-31).
     { inv StandardOutputContent; inv StandardErrorContent; } | grep -E '^(HHD_[A-Z_]+:|hhd-backup:|no dump found)' || true
-    [ "$(inv Status)" = Success ] || { echo "::error::HHD_${doc^^}_FAILED: see the lines above; details in /var/log/hhd-backup.err on the instance"; exit 1; } ;;
+    code=${doc#hhd-}; code=${code^^}; code=${code//-/_}  # hhd-restore -> RESTORE
+    [ "$(inv Status)" = Success ] || { echo "::error::HHD_${code}_FAILED: see the lines above; details in /var/log/hhd-backup.err on the instance"; exit 1; } ;;
   *) echo "unknown step: $1" >&2; exit 2 ;;
 esac
