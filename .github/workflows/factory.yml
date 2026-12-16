@@ -19,14 +19,14 @@ permissions:
 jobs:
   gates:
     if: github.event_name == 'pull_request'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/gates.yml@v0.6.9
     with:
       factory-ref: v0.6.6
     secrets: inherit
 
   review:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/review.yml@v0.6.9
     with:
       factory-ref: v0.6.6
       max-rounds: 3
@@ -35,14 +35,14 @@ jobs:
 
   build:
     if: github.event_name == 'issues' && github.event.label.name == 'factory:build'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/build.yml@v0.6.9
     with:
       factory-ref: v0.6.6
     secrets: inherit
 
   respond:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
-    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/respond.yml@v0.6.9
     with:
       factory-ref: v0.6.6
       reviewer-login: jontrotter-factory-reviewer[bot]
@@ -51,7 +51,7 @@ jobs:
 
   conflicts:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/resolve-conflicts.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/resolve-conflicts.yml@v0.6.9
     with:
       factory-ref: v0.6.6
       max-rounds: 3
@@ -59,7 +59,7 @@ jobs:
 
   telemetry:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.6
+    uses: JonTrotter/SoftwareFactory/.github/workflows/telemetry.yml@v0.6.9
     permissions:
       contents: read
       actions: read     # read run logs
